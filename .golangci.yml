@@ -1,0 +1,13 @@
+version: "2"
+
+linters:
+  default: standard
+  enable:
+    - misspell
+    - unconvert
+    - errorlint
+  exclusions:
+    # Unchecked errors from Close, Flush, fmt.Print… and the like: the
+    # usual exceptions (golangci-lint v1 skipped them by default).
+    presets:
+      - std-error-handling
