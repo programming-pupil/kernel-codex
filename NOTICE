@@ -1,0 +1,9 @@
+kernel-codex
+Copyright 2026 The kernel-codex Authors
+
+kernel-codex is an independent Go implementation whose design follows
+OpenAI Codex (https://github.com/openai/codex), release rust-v0.172.0.
+OpenAI Codex is licensed under the Apache License, Version 2.0.
+
+kernel-codex is not affiliated with, endorsed by or sponsored by OpenAI.
+"OpenAI" and "Codex" are trademarks of their respective owner.
