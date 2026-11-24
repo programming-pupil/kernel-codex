@@ -1,0 +1,46 @@
+// Command kcodex is the command-line entry of kernel-codex, a Go
+// re-implementation of OpenAI Codex. Like the `codex` binary, it is a
+// multitool: each subcommand is a different way to drive the same engine.
+// Lesson 0 only wires up the entry point; later lessons add `exec` and more.
+package main
+
+import (
+	"fmt"
+	"io"
+	"os"
+)
+
+// version is set at build time with -ldflags "-X main.version=...".
+var version = "0.1.0-dev"
+
+const usage = `kcodex - a coding agent in your terminal
+
+Usage:
+  kcodex version                    print the version
+  kcodex help                       print this help
+`
+
+func main() {
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+}
+
+// run executes one command line and returns the process exit code. It takes
+// its arguments and output streams as parameters so tests can call it
+// directly instead of starting a process.
+func run(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		fmt.Fprint(stderr, usage)
+		return 2
+	}
+	switch args[0] {
+	case "version", "--version", "-V":
+		fmt.Fprintln(stdout, "kcodex", version)
+		return 0
+	case "help", "--help", "-h":
+		fmt.Fprint(stdout, usage)
+		return 0
+	default:
+		fmt.Fprintf(stderr, "kcodex: unknown command %q\n\n%s", args[0], usage)
+		return 2
+	}
+}
