@@ -1,7 +1,8 @@
 // Command kcodex is the command-line entry of kernel-codex, a Go
 // re-implementation of OpenAI Codex. Like the `codex` binary, it is a
 // multitool: each subcommand is a different way to drive the same engine.
-// Lesson 0 only wires up the entry point; later lessons add `exec` and more.
+// Lesson 0 wired up the entry point; lesson 1 adds `debug responses`, which
+// calls the model once. Later lessons add `exec` and more.
 package main
 
 import (
@@ -16,6 +17,7 @@ var version = "0.1.0-dev"
 const usage = `kcodex - a coding agent in your terminal
 
 Usage:
+  kcodex debug responses PROMPT     call the model once and show both sides
   kcodex version                    print the version
   kcodex help                       print this help
 `
@@ -33,6 +35,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	switch args[0] {
+	case "debug":
+		return runDebug(args[1:], stdout, stderr)
 	case "version", "--version", "-V":
 		fmt.Fprintln(stdout, "kcodex", version)
 		return 0
