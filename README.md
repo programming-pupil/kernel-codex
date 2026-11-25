@@ -20,7 +20,8 @@
 | 课 | 分支 | 内容 |
 |---|---|---|
 | 00 | `course/00-intro` | 导论：Codex 由哪几部分组成，搭好 kcodex 的骨架 |
-| 01 | 写作中 | 调用一次模型：Responses API 发了什么、收到什么 |
+| 01 | `course/01-model-api` | 调用一次模型：Responses API 发了什么、收到什么 |
+| 02 | 写作中 | 函数调用：调用和结果为什么必须成对，推理内容怎么带回 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -49,19 +50,50 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 0 课 导论
+## 本分支：第 1 课 调用一次模型
 
 | | |
 |---|---|
-| 上一课 | 无，这是第一课 |
-| 下一课 | `course/01-model-api`（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/00-intro` |
+| 上一课 | `course/00-intro` |
+| 下一课 | `course/02-function-calling`（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/00-intro..course/01-model-api` |
 
-这一课结束时，代码能做到：
+这一课新增 `codexapi` 包，对应 Codex 的 codex-api：
 
-- `go run ./cmd/kcodex version` 打印版本号。
-- `make lint test build` 跑通格式检查、静态检查、测试和构建。CI 在每个课程分支上跑同样的检查。
-- 后面每一课的代码，都放进这个骨架。
+- `ResponsesRequest`：请求体。`input` 是一串条目，每条标明是谁说的（developer、user）；`store` 永远写 false。
+- `Response`：回信。`output` 也是一串条目（reasoning、message），`usage` 记着这次用了多少 token。
+- `Client.Create`：一次 HTTP POST 到 `/responses`；不是 200 的回信变成 `*APIError`。
+
+命令行加了两个调试命令：`kcodex debug responses` 调一次模型，`kcodex debug capture` 装成模型服务、看别人发来的请求。
+
+跑起来（要一把 OpenAI 的 API key；用兼容 OpenAI 的服务就再设 `OPENAI_BASE_URL`，写到 `/v1` 为止）：
+
+```bash
+export OPENAI_API_KEY=你的钥匙
+go run ./cmd/kcodex debug responses "Go 里怎么把字符串转成整数？"
+```
+
+它会打印发出去的请求体、收回来的整封回信，最后一行是答案和用量。不想联网也能学：`go test ./codexapi -run TestCreate -v` 用一个假服务器和录下来的真实回信跑通整条路。
+
+想看 Codex 自己发了什么，用 `kcodex debug capture` 在本机装成模型服务，把 Codex 指过来（不联网、不要钥匙）：
+
+```bash
+go run ./cmd/kcodex debug capture        # 终端一：等着收请求
+```
+
+在终端二新建一个目录当 `CODEX_HOME`，里面放一个 `config.toml`：
+
+```toml
+model = "gpt-5.5"
+model_provider = "capture"
+
+[model_providers.capture]
+name = "capture"
+base_url = "http://127.0.0.1:18765/v1"
+wire_api = "responses"
+```
+
+然后 `CODEX_HOME=那个目录 codex exec --skip-git-repo-check "你好"`，终端一会逐个字段列出 Codex 发来的请求。
 
 ## 环境
 
