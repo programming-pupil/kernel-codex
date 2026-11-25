@@ -2,7 +2,8 @@
 // re-implementation of OpenAI Codex. Like the `codex` binary, it is a
 // multitool: each subcommand is a different way to drive the same engine.
 // Lesson 0 wired up the entry point; lesson 1 adds `debug responses`, which
-// calls the model once. Later lessons add `exec` and more.
+// calls the model once, and `debug capture`, which shows what a client sends.
+// Later lessons add `exec` and more.
 package main
 
 import (
@@ -18,6 +19,7 @@ const usage = `kcodex - a coding agent in your terminal
 
 Usage:
   kcodex debug responses PROMPT     call the model once and show both sides
+  kcodex debug capture              print the requests a client sends
   kcodex version                    print the version
   kcodex help                       print this help
 `

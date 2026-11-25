@@ -20,6 +20,8 @@ const (
 const debugUsage = `Usage:
   kcodex debug responses [-m model] [-d instructions] PROMPT
       call the model once; print the request sent and the reply received
+  kcodex debug capture [-addr host:port] [-o dir]
+      pretend to be the Responses API; print every request that comes in
 
 The key is read from OPENAI_API_KEY. Requests go to OPENAI_BASE_URL if it is
 set (everything up to and including /v1), otherwise to the OpenAI API.
@@ -28,11 +30,14 @@ set (everything up to and including /v1), otherwise to the OpenAI API.
 // runDebug handles "kcodex debug …", tools for looking inside kcodex.
 // Codex has a "codex debug" command too (cli/src/main.rs).
 func runDebug(args []string, stdout, stderr io.Writer) int {
-	if len(args) == 0 || args[0] != "responses" {
-		fmt.Fprint(stderr, debugUsage)
-		return 2
+	switch {
+	case len(args) > 0 && args[0] == "responses":
+		return runDebugResponses(args[1:], stdout, stderr)
+	case len(args) > 0 && args[0] == "capture":
+		return runDebugCapture(args[1:], stdout, stderr)
 	}
-	return runDebugResponses(args[1:], stdout, stderr)
+	fmt.Fprint(stderr, debugUsage)
+	return 2
 }
 
 // runDebugResponses makes one call to the model and shows both sides of it.
