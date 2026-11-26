@@ -31,7 +31,14 @@ func runDebugCall(args []string, stdout, stderr io.Writer) int {
 	model := fs.String("m", defaultModel, "model")
 	effort := fs.String("e", "high", "reasoning effort")
 	verbose := fs.Bool("v", false, "also print the full JSON of every request and reply")
+	experiment := fs.String("x", "", "break request 2 on purpose: drop-output, orphan-output or drop-reasoning")
 	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	switch *experiment {
+	case "", "drop-output", "orphan-output", "drop-reasoning":
+	default:
+		fmt.Fprintf(stderr, "kcodex: unknown experiment %q\n", *experiment)
 		return 2
 	}
 	prompt := strings.Join(fs.Args(), " ")
@@ -87,6 +94,14 @@ func runDebugCall(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stdout, "run %s %s → %s\n", c.Name, c.Arguments, summarize(out))
 		req.Input = append(req.Input, codexapi.FunctionCallOutput(c.CallID, out))
 	}
+	switch *experiment {
+	case "drop-output": // a call without its result
+		req.Input = withoutOutput(req.Input, calls[0].CallID)
+		fmt.Fprintf(stdout, "experiment: left out the result of %s\n", shortID(calls[0].CallID))
+	case "orphan-output": // a result without its call
+		req.Input = append(req.Input, codexapi.FunctionCallOutput("call_nobody_made_this", "?"))
+		fmt.Fprintln(stdout, "experiment: added a result for call_nobody_made_this")
+	}
 	printItems(stdout, fmt.Sprintf("→ request 2: %d input items", len(req.Input)), req.Input)
 	second, err := client.Create(ctx, req)
 	if err != nil {
@@ -98,7 +113,42 @@ func runDebugCall(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stdout, "(the model wants more tools: the loop that keeps going comes later)")
 	}
 	printAnswer(stdout, first, second)
+
+	if *experiment == "drop-reasoning" {
+		// The same request 2 again, minus the reasoning items. Same reply 1,
+		// so any difference in input tokens is the reasoning left behind.
+		req.Input = withoutReasoning(req.Input)
+		printItems(stdout, fmt.Sprintf("→ request 2 without reasoning: %d input items", len(req.Input)), req.Input)
+		again, err := client.Create(ctx, req)
+		if err != nil {
+			fmt.Fprintln(stderr, "kcodex:", err)
+			return 1
+		}
+		fmt.Fprintf(stdout, "input tokens: %d with reasoning, %d without\n",
+			inputTokens(second), inputTokens(again))
+	}
 	return 0
+}
+
+func withoutOutput(items []codexapi.Item, callID string) []codexapi.Item {
+	var kept []codexapi.Item
+	for _, it := range items {
+		if it.Type == "function_call_output" && it.CallID == callID {
+			continue
+		}
+		kept = append(kept, it)
+	}
+	return kept
+}
+
+func withoutReasoning(items []codexapi.Item) []codexapi.Item {
+	var kept []codexapi.Item
+	for _, it := range items {
+		if it.Type != "reasoning" {
+			kept = append(kept, it)
+		}
+	}
+	return kept
 }
 
 // runTool runs one function call. It always returns a result, errors
@@ -188,4 +238,11 @@ func printAnswer(w io.Writer, replies ...*codexapi.Response) {
 				u.OutputTokens, u.OutputTokensDetails.ReasoningTokens)
 		}
 	}
+}
+
+func inputTokens(r *codexapi.Response) int {
+	if r.Usage == nil {
+		return 0
+	}
+	return r.Usage.InputTokens
 }

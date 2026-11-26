@@ -104,3 +104,15 @@ func TestCreateErrorNotJSON(t *testing.T) {
 		t.Errorf("err = %v, want HTTP 502 with the raw body as message", err)
 	}
 }
+
+// TestAPIErrorWithoutCode: a 400 about the input comes with "code": null;
+// the message then names the type instead.
+func TestAPIErrorWithoutCode(t *testing.T) {
+	body := []byte(`{"error":{"message":"No tool output found for function call call_1.",` +
+		`"type":"invalid_request_error","param":"input","code":null}}`)
+	got := newAPIError(400, body).Error()
+	want := "HTTP 400 invalid_request_error: No tool output found for function call call_1."
+	if got != want {
+		t.Errorf("Error() = %q, want %q", got, want)
+	}
+}

@@ -21,7 +21,8 @@ const finalReply = `{"id":"resp_2","status":"completed","output":[{"type":"messa
 "usage":{"input_tokens":768,"output_tokens":5,"total_tokens":773}}`
 
 // fakeModel answers the first request with the recorded function-call reply
-// and every later one with finalReply. It keeps the request bodies.
+// and every later one with finalReply, after checking the pairing rule the
+// way the real API does. It keeps the request bodies.
 func fakeModel(t *testing.T) (*httptest.Server, *[][]byte) {
 	t.Helper()
 	first, err := os.ReadFile("../../codexapi/testdata/response_function_call.json")
@@ -37,12 +38,46 @@ func fakeModel(t *testing.T) (*httptest.Server, *[][]byte) {
 			_, _ = w.Write(first)
 			return
 		}
+		var req struct {
+			Input []codexapi.Item `json:"input"`
+		}
+		_ = json.Unmarshal(body, &req)
+		if msg := pairingError(req.Input); msg != "" {
+			w.WriteHeader(http.StatusBadRequest)
+			_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{
+				"message": msg, "type": "invalid_request_error", "param": "input", "code": nil}})
+			return
+		}
 		_, _ = w.Write([]byte(finalReply))
 	}))
 	t.Cleanup(srv.Close)
 	t.Setenv("OPENAI_BASE_URL", srv.URL+"/v1")
 	t.Setenv("OPENAI_API_KEY", "test-key")
 	return srv, &bodies
+}
+
+// pairingError applies the API's rule to an input: every function_call
+// needs a function_call_output with its call_id, and every output needs its
+// call. The messages are the ones the OpenAI API sends back.
+func pairingError(input []codexapi.Item) string {
+	calls, outputs := map[string]bool{}, map[string]bool{}
+	for _, it := range input {
+		switch it.Type {
+		case "function_call":
+			calls[it.CallID] = true
+		case "function_call_output":
+			outputs[it.CallID] = true
+		}
+	}
+	for _, it := range input {
+		switch {
+		case it.Type == "function_call" && !outputs[it.CallID]:
+			return "No tool output found for function call " + it.CallID + "."
+		case it.Type == "function_call_output" && !calls[it.CallID]:
+			return "No tool call found for function call output with call_id " + it.CallID + "."
+		}
+	}
+	return ""
 }
 
 // workDir makes a working directory with go.mod and the CI file; Makefile,
@@ -141,5 +176,45 @@ func TestRunTool(t *testing.T) {
 				t.Errorf("runTool = %q, want it to start with %q", got, tt.want)
 			}
 		})
+	}
+}
+
+// TestDebugCallExperiments breaks request 2 on purpose.
+func TestDebugCallExperiments(t *testing.T) {
+	tests := []struct {
+		x        string
+		wantCode int
+		want     string // in stdout, or in stderr when the call fails
+	}{
+		{"drop-output", 1, "HTTP 400 invalid_request_error: No tool output found for function call call_13b2a86de366458081bb88b56061c13c."},
+		{"orphan-output", 1, "HTTP 400 invalid_request_error: No tool call found for function call output with call_id call_nobody_made_this."},
+		{"drop-reasoning", 0, "input tokens: 768 with reasoning, 768 without"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.x, func(t *testing.T) {
+			_, bodies := fakeModel(t)
+			workDir(t)
+			var stdout, stderr bytes.Buffer
+			code := run([]string{"debug", "call", "-x", tt.x, "降到 1.21 会怎样？"}, &stdout, &stderr)
+			if code != tt.wantCode {
+				t.Fatalf("exit code = %d, want %d; stderr: %s", code, tt.wantCode, stderr.String())
+			}
+			if out := stdout.String() + stderr.String(); !strings.Contains(out, tt.want) {
+				t.Errorf("output is missing %q:\n%s", tt.want, out)
+			}
+			if tt.x == "drop-reasoning" {
+				if len(*bodies) != 3 || bytes.Contains((*bodies)[2], []byte(`"type":"reasoning"`)) {
+					t.Errorf("want a third request without the reasoning item")
+				}
+			}
+		})
+	}
+}
+
+func TestDebugCallUnknownExperiment(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "k")
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"debug", "call", "-x", "nope", "hi"}, &stdout, &stderr); code != 2 {
+		t.Errorf("exit code = %d, want 2", code)
 	}
 }

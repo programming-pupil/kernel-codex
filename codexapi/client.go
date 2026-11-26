@@ -2,6 +2,7 @@ package codexapi
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -90,7 +91,8 @@ type APIError struct {
 }
 
 func (e *APIError) Error() string {
-	return fmt.Sprintf("HTTP %d %s: %s", e.StatusCode, e.Code, e.Message)
+	// Some errors come with "code": null; the type still says what kind.
+	return fmt.Sprintf("HTTP %d %s: %s", e.StatusCode, cmp.Or(e.Code, e.Type), e.Message)
 }
 
 func newAPIError(status int, body []byte) *APIError {

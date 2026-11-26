@@ -21,9 +21,10 @@ const (
 const debugUsage = `Usage:
   kcodex debug responses [-m model] [-d instructions] PROMPT
       call the model once; print the request sent and the reply received
-  kcodex debug call [-m model] [-e effort] [-v] PROMPT
+  kcodex debug call [-m model] [-e effort] [-v] [-x experiment] PROMPT
       one function call: the model asks for files, kcodex reads them and
-      sends the results back paired by call_id, then the model answers
+      sends the results back paired by call_id, then the model answers;
+      -x drop-output | orphan-output | drop-reasoning breaks request 2
   kcodex debug capture [-addr host:port] [-o dir]
       pretend to be the Responses API; print every request that comes in
 
