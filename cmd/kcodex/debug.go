@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -20,6 +21,9 @@ const (
 const debugUsage = `Usage:
   kcodex debug responses [-m model] [-d instructions] PROMPT
       call the model once; print the request sent and the reply received
+  kcodex debug call [-m model] [-e effort] [-v] PROMPT
+      one function call: the model asks for files, kcodex reads them and
+      sends the results back paired by call_id, then the model answers
   kcodex debug capture [-addr host:port] [-o dir]
       pretend to be the Responses API; print every request that comes in
 
@@ -33,6 +37,8 @@ func runDebug(args []string, stdout, stderr io.Writer) int {
 	switch {
 	case len(args) > 0 && args[0] == "responses":
 		return runDebugResponses(args[1:], stdout, stderr)
+	case len(args) > 0 && args[0] == "call":
+		return runDebugCall(args[1:], stdout, stderr)
 	case len(args) > 0 && args[0] == "capture":
 		return runDebugCapture(args[1:], stdout, stderr)
 	}
@@ -54,18 +60,14 @@ func runDebugResponses(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprint(stderr, debugUsage)
 		return 2
 	}
-	key := os.Getenv("OPENAI_API_KEY")
-	if key == "" {
-		fmt.Fprintln(stderr, "kcodex: OPENAI_API_KEY is not set")
+	client, err := clientFromEnv()
+	if err != nil {
+		fmt.Fprintln(stderr, "kcodex:", err)
 		return 1
 	}
-	baseURL := os.Getenv("OPENAI_BASE_URL")
-	if baseURL == "" {
-		baseURL = codexapi.DefaultBaseURL
-	}
+	client.Trace = stdout
 
 	// One request: the program's rules first, then what the user typed.
-	client := &codexapi.Client{BaseURL: baseURL, APIKey: key, Trace: stdout}
 	req := codexapi.ResponsesRequest{
 		Model: *model,
 		Input: []codexapi.Item{
@@ -88,4 +90,17 @@ func runDebugResponses(args []string, stdout, stderr io.Writer) int {
 			u.OutputTokens, u.OutputTokensDetails.ReasoningTokens)
 	}
 	return 0
+}
+
+// clientFromEnv builds a client from OPENAI_API_KEY and OPENAI_BASE_URL.
+func clientFromEnv() (*codexapi.Client, error) {
+	key := os.Getenv("OPENAI_API_KEY")
+	if key == "" {
+		return nil, errors.New("OPENAI_API_KEY is not set")
+	}
+	baseURL := os.Getenv("OPENAI_BASE_URL")
+	if baseURL == "" {
+		baseURL = codexapi.DefaultBaseURL
+	}
+	return &codexapi.Client{BaseURL: baseURL, APIKey: key}, nil
 }
