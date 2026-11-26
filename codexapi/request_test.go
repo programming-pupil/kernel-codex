@@ -27,3 +27,27 @@ func TestRequestJSON(t *testing.T) {
 		t.Errorf("request body\n got: %s\nwant: %s", got, want)
 	}
 }
+
+// TestRequestWithToolsJSON pins a request that offers one tool: tools and
+// reasoning sit between input and store, as in Codex.
+func TestRequestWithToolsJSON(t *testing.T) {
+	params := json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false}`)
+	req := ResponsesRequest{
+		Model:     "gpt-6-luna",
+		Input:     []Item{UserMessage("go.mod 里写的是哪个 Go 版本？")},
+		Tools:     []Tool{FunctionTool("read_file", "读一个文件。", params)},
+		Reasoning: &Reasoning{Effort: "high"},
+	}
+	got, err := json.Marshal(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"model":"gpt-6-luna","stream":false,"input":[` +
+		`{"type":"message","role":"user","content":[{"type":"input_text","text":"go.mod 里写的是哪个 Go 版本？"}]}],` +
+		`"tools":[{"type":"function","name":"read_file","description":"读一个文件。","strict":true,` +
+		`"parameters":` + string(params) + `}],` +
+		`"reasoning":{"effort":"high"},"store":false}`
+	if string(got) != want {
+		t.Errorf("request body\n got: %s\nwant: %s", got, want)
+	}
+}
