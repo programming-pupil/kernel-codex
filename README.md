@@ -21,7 +21,8 @@
 |---|---|---|
 | 00 | `course/00-intro` | 导论：Codex 由哪几部分组成，搭好 kcodex 的骨架 |
 | 01 | `course/01-model-api` | 调用一次模型：Responses API 发了什么、收到什么 |
-| 02 | 写作中 | 函数调用：调用和结果为什么必须成对，推理内容怎么带回 |
+| 02 | `course/02-function-calling` | 函数调用：调用和结果为什么必须成对，推理内容怎么带回 |
+| 03 | 写作中 | 对话条目：历史长什么样，才能原样发回给模型 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -50,50 +51,38 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 1 课 调用一次模型
+## 本分支：第 2 课 函数调用
 
 | | |
 |---|---|
-| 上一课 | `course/00-intro` |
-| 下一课 | `course/02-function-calling`（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/00-intro..course/01-model-api` |
+| 上一课 | `course/01-model-api` |
+| 下一课 | `course/03-conversation-items`（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/01-model-api..course/02-function-calling` |
 
-这一课新增 `codexapi` 包，对应 Codex 的 codex-api：
+这一课让模型能请程序替它干活：
 
-- `ResponsesRequest`：请求体。`input` 是一串条目，每条标明是谁说的（developer、user）；`store` 永远写 false。
-- `Response`：回信。`output` 也是一串条目（reasoning、message），`usage` 记着这次用了多少 token。
-- `Client.Create`：一次 HTTP POST 到 `/responses`；不是 200 的回信变成 `*APIError`。
+- `Tool`：请求里的 `tools`，一个函数的说明书（名字、用途、参数的 JSON Schema）。模型只看说明书，执行的是程序。
+- 三种新条目：模型回的 `function_call`（要调哪个函数、参数、`call_id`），程序交回的 `function_call_output`（同一个 `call_id` 加结果），还有模型的 `reasoning`（加密的推理内容）。
+- `Item.MarshalJSON` 按条目类型补上必填字段：推理条目的 `summary` 哪怕是空数组也得发，不然 400。
 
-命令行加了两个调试命令：`kcodex debug responses` 调一次模型，`kcodex debug capture` 装成模型服务、看别人发来的请求。
-
-跑起来（要一把 OpenAI 的 API key；用兼容 OpenAI 的服务就再设 `OPENAI_BASE_URL`，写到 `/v1` 为止）：
+`kcodex debug call` 把一次函数调用走一遍，工具只有一个 `read_file`，只能读工作目录里的文件：
 
 ```bash
 export OPENAI_API_KEY=你的钥匙
-go run ./cmd/kcodex debug responses "Go 里怎么把字符串转成整数？"
+go run ./cmd/kcodex debug call "项目里有 go.mod、Makefile 和 .github/workflows/ci.yml。如果我把 go.mod 里的 Go 版本降到 1.21，CI 会不会出问题？"
 ```
 
-它会打印发出去的请求体、收回来的整封回信，最后一行是答案和用量。不想联网也能学：`go test ./codexapi -run TestCreate -v` 用一个假服务器和录下来的真实回信跑通整条路。
+请求 2 = 请求 1 的 input + 回信 1 的全部条目（按原顺序）+ 每个调用一条结果（同一个 `call_id`）。模型每次走法不一定一样：有时一次要齐文件，有时先看一个再要下一个；要一直转到模型不再调工具，是后面 agent loop 的事。
 
-想看 Codex 自己发了什么，用 `kcodex debug capture` 在本机装成模型服务，把 Codex 指过来（不联网、不要钥匙）：
+故意配错看看会怎样：
 
 ```bash
-go run ./cmd/kcodex debug capture        # 终端一：等着收请求
+go run ./cmd/kcodex debug call -x drop-output "…"      # 少回一个结果：400
+go run ./cmd/kcodex debug call -x orphan-output "…"    # 多一个对不上号的结果：400
+go run ./cmd/kcodex debug call -x drop-reasoning "…"   # 不带推理再发一次，比 input tokens
 ```
 
-在终端二新建一个目录当 `CODEX_HOME`，里面放一个 `config.toml`：
-
-```toml
-model = "gpt-5.5"
-model_provider = "capture"
-
-[model_providers.capture]
-name = "capture"
-base_url = "http://127.0.0.1:18765/v1"
-wire_api = "responses"
-```
-
-然后 `CODEX_HOME=那个目录 codex exec --skip-git-repo-check "你好"`，终端一会逐个字段列出 Codex 发来的请求。
+不联网也能学：`go test ./cmd/kcodex -run TestDebugCall -v` 用录下来的真回信和一个按真接口规矩检查配对的假服务器跑通整条路。
 
 ## 环境
 
