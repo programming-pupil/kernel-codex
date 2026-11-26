@@ -51,3 +51,37 @@ func TestRequestWithToolsJSON(t *testing.T) {
 		t.Errorf("request body\n got: %s\nwant: %s", got, want)
 	}
 }
+
+// TestItemJSONRequiredFields checks that each kind of item keeps the fields
+// the API requires even when they are empty.
+func TestItemJSONRequiredFields(t *testing.T) {
+	tests := []struct {
+		name string
+		item Item
+		want string
+	}{
+		{"reasoning keeps an empty summary",
+			Item{Type: "reasoning", ID: "rs_1", EncryptedContent: "gAAA"},
+			`{"type":"reasoning","id":"rs_1","encrypted_content":"gAAA","summary":[]}`},
+		{"function_call keeps its arguments",
+			Item{Type: "function_call", ID: "fc_1", CallID: "call_1", Name: "read_file", Arguments: `{"path":"go.mod"}`},
+			`{"type":"function_call","id":"fc_1","call_id":"call_1","name":"read_file","arguments":"{\"path\":\"go.mod\"}"}`},
+		{"function_call_output keeps an empty output",
+			FunctionCallOutput("call_1", ""),
+			`{"type":"function_call_output","call_id":"call_1","output":""}`},
+		{"message has none of those fields",
+			UserMessage("hi"),
+			`{"type":"message","role":"user","content":[{"type":"input_text","text":"hi"}]}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := json.Marshal(tt.item)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(got) != tt.want {
+				t.Errorf("\n got: %s\nwant: %s", got, tt.want)
+			}
+		})
+	}
+}

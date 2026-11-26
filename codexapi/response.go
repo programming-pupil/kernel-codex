@@ -12,8 +12,8 @@ type Response struct {
 	// Model is the model that answered. It can differ from the one asked for.
 	Model string `json:"model"`
 	// Output is what the model wrote, as a list of items: a "reasoning"
-	// item for its thinking, a "message" item for its answer, and in later
-	// lessons "function_call" items for the tools it wants to run.
+	// item for its thinking, a "message" item for its answer, and
+	// "function_call" items for the tools it wants the program to run.
 	Output []Item `json:"output"`
 	Usage  *Usage `json:"usage"`
 }
@@ -57,4 +57,16 @@ func (r *Response) OutputText() string {
 		}
 	}
 	return b.String()
+}
+
+// FunctionCalls returns the function_call items in Output, in order. Each
+// one needs a function_call_output with the same CallID in the next request.
+func (r *Response) FunctionCalls() []Item {
+	var calls []Item
+	for _, it := range r.Output {
+		if it.Type == "function_call" {
+			calls = append(calls, it)
+		}
+	}
+	return calls
 }

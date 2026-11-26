@@ -3,6 +3,7 @@ package codexapi
 import (
 	"encoding/json"
 	"os"
+	"strings"
 	"testing"
 )
 
@@ -53,4 +54,56 @@ func types(items []Item) []string {
 		s = append(s, it.Type)
 	}
 	return s
+}
+
+// TestResponseFunctionCalls reads a real reply in which the model thought
+// first and then asked for three files at once.
+func TestResponseFunctionCalls(t *testing.T) {
+	data, err := os.ReadFile("testdata/response_function_call.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var r Response
+	if err := json.Unmarshal(data, &r); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"reasoning", "function_call", "function_call", "function_call"}
+	if got := types(r.Output); strings.Join(got, " ") != strings.Join(want, " ") {
+		t.Fatalf("output types = %v, want %v", got, want)
+	}
+	calls := r.FunctionCalls()
+	paths := []string{`{"path": "go.mod"}`, `{"path": ".github/workflows/ci.yml"}`, `{"path": "Makefile"}`}
+	for i, c := range calls {
+		if c.Name != "read_file" || c.Arguments != paths[i] || !strings.HasPrefix(c.CallID, "call_") {
+			t.Errorf("call %d = %s %s %s, want read_file %s call_…", i, c.Name, c.Arguments, c.CallID, paths[i])
+		}
+	}
+	if r.OutputText() != "" {
+		t.Errorf("OutputText() = %q, want no answer yet", r.OutputText())
+	}
+}
+
+// TestOutputItemsGoBackAsTheyCame checks that the reply's items, written
+// out again for the next request, keep what the API needs: the reasoning
+// item's id, summary and encrypted_content, and each call's call_id.
+func TestOutputItemsGoBackAsTheyCame(t *testing.T) {
+	data, err := os.ReadFile("testdata/response_function_call.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var r Response
+	if err := json.Unmarshal(data, &r); err != nil {
+		t.Fatal(err)
+	}
+	got, err := json.Marshal(r.Output[:2])
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `[{"type":"reasoning","id":"rs_06b48a7f3352c48c016b083183b4e487d0a3f7be7f3fae2cce",` +
+		`"encrypted_content":"gAAAAABrCDGDUMbqUrb_o28-…(trimmed)","summary":[]},` +
+		`{"type":"function_call","id":"fc_06b48a7f3352c48c016b083183c6ac87d08e2b35d53f0faa2f","status":"completed",` +
+		`"call_id":"call_13b2a86de366458081bb88b56061c13c","name":"read_file","arguments":"{\"path\": \"go.mod\"}"}]`
+	if string(got) != want {
+		t.Errorf("\n got: %s\nwant: %s", got, want)
+	}
 }

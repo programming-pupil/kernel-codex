@@ -31,20 +31,79 @@ type ResponsesRequest struct {
 	Store bool `json:"store"`
 }
 
-// Item is one entry of a request's input or a response's output. Every
-// entry has a Type; lesson 1 writes "message" items and also reads
-// "reasoning" items in replies. Output items have the same shape as input
-// items, so a reply can go into the next request as it is.
+// Item is one entry of a request's input or a response's output. Type says
+// which kind it is, and each kind uses its own fields:
+//
+//   - "message": Role and Content (Phase on the model's messages);
+//   - "reasoning": the model's thinking, kept as EncryptedContent;
+//   - "function_call": the model asks the program to run tool Name with
+//     Arguments, and labels the request CallID;
+//   - "function_call_output": the program's result, Output, for CallID.
+//
+// Output items have the same shape as input items, so a reply's items go
+// into the next request as they are.
 type Item struct {
 	Type    string        `json:"type"`
 	ID      string        `json:"id,omitempty"`     // set by the server on output items
 	Status  string        `json:"status,omitempty"` // "completed", "incomplete"…
 	Role    string        `json:"role,omitempty"`   // "developer", "user" or "assistant"
 	Content []ContentPart `json:"content,omitempty"`
+	// Phase marks the model's messages: "commentary" while it is still
+	// working, "final_answer" for its answer. Send it back unchanged.
+	Phase string `json:"phase,omitempty"`
+
+	// Summary and EncryptedContent belong to "reasoning" items. With
+	// store false the server keeps nothing, so the thinking comes back
+	// encrypted and the program carries it into the next request.
+	Summary          []ContentPart `json:"summary,omitempty"`
+	EncryptedContent string        `json:"encrypted_content,omitempty"`
+
+	// CallID pairs a "function_call" with its "function_call_output".
+	CallID string `json:"call_id,omitempty"`
+	// Name and Arguments belong to "function_call". Arguments is a string
+	// that holds JSON, not a JSON object: the program parses it.
+	Name      string `json:"name,omitempty"`
+	Arguments string `json:"arguments,omitempty"`
+	// Output belongs to "function_call_output": the tool's result as text.
+	Output string `json:"output,omitempty"`
+}
+
+// MarshalJSON writes the fields the API requires for each kind of item,
+// even when they are empty. omitempty alone would drop them: a reasoning
+// item without "summary" is rejected with 400 missing_required_parameter,
+// even if the summary is just [].
+func (it Item) MarshalJSON() ([]byte, error) {
+	type plain Item // same fields, no MarshalJSON: no recursion
+	switch it.Type {
+	case "reasoning":
+		return json.Marshal(struct {
+			plain
+			Summary []ContentPart `json:"summary"` // required, may be []
+		}{plain(it), orEmpty(it.Summary)})
+	case "function_call":
+		return json.Marshal(struct {
+			plain
+			Arguments string `json:"arguments"` // required, may be ""
+		}{plain(it), it.Arguments})
+	case "function_call_output":
+		return json.Marshal(struct {
+			plain
+			Output string `json:"output"` // required, may be ""
+		}{plain(it), it.Output})
+	}
+	return json.Marshal(plain(it))
+}
+
+func orEmpty(parts []ContentPart) []ContentPart {
+	if parts == nil {
+		return []ContentPart{}
+	}
+	return parts
 }
 
 // ContentPart is one piece of a message. Text written by the program or the
-// user is "input_text"; text written by the model is "output_text".
+// user is "input_text"; text written by the model is "output_text"; a
+// reasoning item's summary is made of "summary_text" parts.
 type ContentPart struct {
 	Type string `json:"type"`
 	Text string `json:"text"`
@@ -60,6 +119,12 @@ func UserMessage(text string) Item { return inputMessage("user", text) }
 
 func inputMessage(role, text string) Item {
 	return Item{Type: "message", Role: role, Content: []ContentPart{{Type: "input_text", Text: text}}}
+}
+
+// FunctionCallOutput is the program's answer to the function_call labelled
+// callID. Every call needs exactly one, or the next request is rejected.
+func FunctionCallOutput(callID, output string) Item {
+	return Item{Type: "function_call_output", CallID: callID, Output: output}
 }
 
 // Tool describes one function the model may call: its name, what it does,

@@ -1,0 +1,140 @@
+{
+  "access_programs": null,
+  "background": false,
+  "billing": {
+    "payer": "developer"
+  },
+  "completed_at": 1795699076,
+  "created_at": 1795699074,
+  "error": null,
+  "frequency_penalty": 0.0,
+  "id": "resp_06b48a7f3352c48c016b0831827f6487d0a217792355a4a11c",
+  "image": {
+    "context_compression": "disabled"
+  },
+  "incomplete_details": null,
+  "input_transformations": [],
+  "instructions": null,
+  "max_output_tokens": null,
+  "max_tool_calls": null,
+  "model": "gpt-6-luna",
+  "moderation": null,
+  "object": "response",
+  "output": [
+    {
+      "content": [],
+      "encrypted_content": "gAAAAABrCDGDUMbqUrb_o28-…(trimmed)",
+      "id": "rs_06b48a7f3352c48c016b083183b4e487d0a3f7be7f3fae2cce",
+      "summary": [],
+      "type": "reasoning"
+    },
+    {
+      "arguments": "{\"path\": \"go.mod\"}",
+      "call_id": "call_13b2a86de366458081bb88b56061c13c",
+      "id": "fc_06b48a7f3352c48c016b083183c6ac87d08e2b35d53f0faa2f",
+      "name": "read_file",
+      "status": "completed",
+      "type": "function_call"
+    },
+    {
+      "arguments": "{\"path\": \".github/workflows/ci.yml\"}",
+      "call_id": "call_3434d0e165a1433da7142a840db41b6e",
+      "id": "fc_06b48a7f3352c48c016b0831840ab087d08f9e7750584f290d",
+      "name": "read_file",
+      "status": "completed",
+      "type": "function_call"
+    },
+    {
+      "arguments": "{\"path\": \"Makefile\"}",
+      "call_id": "call_7ae0306f987b4921a255ad736e437202",
+      "id": "fc_06b48a7f3352c48c016b0831840ab087d0a8487e6ffcdc4a56",
+      "name": "read_file",
+      "status": "completed",
+      "type": "function_call"
+    }
+  ],
+  "parallel_tool_calls": true,
+  "presence_penalty": 0.0,
+  "previous_response_id": null,
+  "prompt_cache_key": null,
+  "prompt_cache_retention": "24h",
+  "reasoning": {
+    "context": "all_turns",
+    "effort": "high",
+    "mode": "standard",
+    "summary": null
+  },
+  "safety_identifier": null,
+  "service_tier": "default",
+  "status": "completed",
+  "store": false,
+  "temperature": 1.0,
+  "text": {
+    "format": {
+      "type": "text"
+    },
+    "verbosity": "medium"
+  },
+  "tool_choice": "auto",
+  "tool_usage": {
+    "image_gen": {
+      "input_tokens": 0,
+      "input_tokens_details": {
+        "image_tokens": 0,
+        "text_tokens": 0
+      },
+      "output_tokens": 0,
+      "output_tokens_details": {
+        "image_tokens": 0,
+        "text_tokens": 0
+      },
+      "total_tokens": 0
+    },
+    "web_search": {
+      "num_requests": 0
+    }
+  },
+  "tools": [
+    {
+      "description": "读取工作目录里的一个文本文件，返回全文。",
+      "name": "read_file",
+      "output_schema": null,
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "description": "相对工作目录的路径，比如 go.mod",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "type": "object"
+      },
+      "strict": true,
+      "type": "function"
+    }
+  ],
+  "top_logprobs": 0,
+  "top_p": 0.98,
+  "truncation": "disabled",
+  "usage": {
+    "input_tokens": 119,
+    "input_tokens_details": {
+      "cache_write_tokens": 0,
+      "cache_write_tokens_details": {
+        "ttl_12h_tokens": 0,
+        "ttl_30m_tokens": 0
+      },
+      "cached_tokens": 0
+    },
+    "output_tokens": 167,
+    "output_tokens_details": {
+      "reasoning_tokens": 95
+    },
+    "total_tokens": 286
+  },
+  "user": null,
+  "metadata": {}
+}
