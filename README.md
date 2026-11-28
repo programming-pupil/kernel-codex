@@ -22,7 +22,8 @@
 | 00 | `course/00-intro` | 导论：Codex 由哪几部分组成，搭好 kcodex 的骨架 |
 | 01 | `course/01-model-api` | 调用一次模型：Responses API 发了什么、收到什么 |
 | 02 | `course/02-function-calling` | 函数调用：调用和结果为什么必须成对，推理内容怎么带回 |
-| 03 | 写作中 | 对话条目：历史长什么样，才能原样发回给模型 |
+| 03 | `course/03-conversation-items` | 对话条目：历史长什么样，才能原样发回给模型 |
+| 04 | 写作中 | 模型接口与假模型：不联网、不花钱怎么测 agent |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -51,38 +52,39 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 2 课 函数调用
+## 本分支：第 3 课 对话条目
 
 | | |
 |---|---|
-| 上一课 | `course/01-model-api` |
-| 下一课 | `course/03-conversation-items`（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/01-model-api..course/02-function-calling` |
+| 上一课 | `course/02-function-calling` |
+| 下一课 | `course/04-model-interface`（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/02-function-calling..course/03-conversation-items` |
 
-这一课让模型能请程序替它干活：
+这一课让 kcodex 能多聊几轮：
 
-- `Tool`：请求里的 `tools`，一个函数的说明书（名字、用途、参数的 JSON Schema）。模型只看说明书，执行的是程序。
-- 三种新条目：模型回的 `function_call`（要调哪个函数、参数、`call_id`），程序交回的 `function_call_output`（同一个 `call_id` 加结果），还有模型的 `reasoning`（加密的推理内容）。
-- `Item.MarshalJSON` 按条目类型补上必填字段：推理条目的 `summary` 哪怕是空数组也得发，不然 400。
+- `history.History`：整段对话。`Record` 只往后加，`ForPrompt` 把全部条目交给下一个请求（给的是副本）。没有改条目、删条目的方法：改了前面的条目，缓存就用不上了，GPT-6.2 起后面的推理也会被服务器丢掉。
+- 条目原样带回：消息的 `phase`，`output_text` 的 `annotations` 和 `logprobs`（空数组也留着）。
+- `Item.IsFinalAnswer` 按 `phase` 认答案：`commentary` 是调工具前的说明，`final_answer` 才是答案；没有 `phase` 的老模型，有文字就算答案。
+- 请求的 `reasoning.context`（`current_turn` 只用本轮的推理，`all_turns` 连前几轮的也用）；回信的 `reasoning`（模型实际用的是哪种）和 `input_transformations`（服务器丢了哪些条目、为什么）。
 
-`kcodex debug call` 把一次函数调用走一遍，工具只有一个 `read_file`，只能读工作目录里的文件：
+`kcodex debug chat` 一个参数一轮。每个请求列出全部条目，`+` 标的是服务器没见过的新条目：
 
 ```bash
 export OPENAI_API_KEY=你的钥匙
-go run ./cmd/kcodex debug call "项目里有 go.mod、Makefile 和 .github/workflows/ci.yml。如果我把 go.mod 里的 Go 版本降到 1.21，CI 会不会出问题？"
+go run ./cmd/kcodex debug chat "项目里有 go.mod、Makefile 和 .github/workflows/ci.yml。如果我把 go.mod 里的 Go 版本降到 1.21，CI 会不会出问题？" "那只降到 1.24 呢？"
+go run ./cmd/kcodex debug chat -c current_turn "…" "…"   # 只用本轮的推理
 ```
 
-请求 2 = 请求 1 的 input + 回信 1 的全部条目（按原顺序）+ 每个调用一条结果（同一个 `call_id`）。模型每次走法不一定一样：有时一次要齐文件，有时先看一个再要下一个；要一直转到模型不再调工具，是后面 agent loop 的事。
-
-故意配错看看会怎样：
+故意改历史看看会怎样：对话跑完后，拿最后一个请求改一处再发一次，比输入 token、缓存和服务器丢掉的条目。
 
 ```bash
-go run ./cmd/kcodex debug call -x drop-output "…"      # 少回一个结果：400
-go run ./cmd/kcodex debug call -x orphan-output "…"    # 多一个对不上号的结果：400
-go run ./cmd/kcodex debug call -x drop-reasoning "…"   # 不带推理再发一次，比 input tokens
+go run ./cmd/kcodex debug chat -x again,current-turn,edit-output,swap-phase "…" "…"
+go run ./cmd/kcodex debug chat -x drop-phase,qa-only,no-history "…" "…"
 ```
 
-不联网也能学：`go test ./cmd/kcodex -run TestDebugCall -v` 用录下来的真回信和一个按真接口规矩检查配对的假服务器跑通整条路。
+一次对话加几个实验就是十来个请求，免费额度每分钟的请求数不多，分开跑更稳。
+
+不联网也能学：`go test ./cmd/kcodex -run TestDebugChat -v` 用录下来的两轮真回信跑通整段对话。测试里的假服务器照真接口的规矩配对调用和结果，`current_turn` 时丢掉上一轮的推理。
 
 ## 环境
 
