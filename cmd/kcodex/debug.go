@@ -25,6 +25,9 @@ const debugUsage = `Usage:
       one function call: the model asks for files, kcodex reads them and
       sends the results back paired by call_id, then the model answers;
       -x drop-output | orphan-output | drop-reasoning breaks request 2
+  kcodex debug chat [-m model] [-e effort] [-c context] [-v] TURN...
+      a conversation, one argument per turn: the history only grows at the
+      end and every request sends all of it; -c sets reasoning.context
   kcodex debug capture [-addr host:port] [-o dir]
       pretend to be the Responses API; print every request that comes in
 
@@ -40,6 +43,8 @@ func runDebug(args []string, stdout, stderr io.Writer) int {
 		return runDebugResponses(args[1:], stdout, stderr)
 	case len(args) > 0 && args[0] == "call":
 		return runDebugCall(args[1:], stdout, stderr)
+	case len(args) > 0 && args[0] == "chat":
+		return runDebugChat(args[1:], stdout, stderr)
 	case len(args) > 0 && args[0] == "capture":
 		return runDebugCapture(args[1:], stdout, stderr)
 	}

@@ -3,7 +3,8 @@
 // multitool: each subcommand is a different way to drive the same engine.
 // Lesson 0 wired up the entry point; lesson 1 adds `debug responses`, which
 // calls the model once, and `debug capture`, which shows what a client sends;
-// lesson 2 adds `debug call`, which walks through one function call.
+// lesson 2 adds `debug call`, which walks through one function call;
+// lesson 3 adds `debug chat`, a conversation of several turns.
 // Later lessons add `exec` and more.
 package main
 
@@ -21,6 +22,7 @@ const usage = `kcodex - a coding agent in your terminal
 Usage:
   kcodex debug responses PROMPT     call the model once and show both sides
   kcodex debug call PROMPT          one function call: tools, results, call_id
+  kcodex debug chat TURN...         a conversation: one history, sent in full
   kcodex debug capture              print the requests a client sends
   kcodex version                    print the version
   kcodex help                       print this help
