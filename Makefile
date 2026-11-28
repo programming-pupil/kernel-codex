@@ -1,4 +1,4 @@
-.PHONY: all build test lint cover clean
+.PHONY: all build test lint cover live clean
 
 all: lint test build
 
@@ -11,6 +11,10 @@ test:
 lint:
 	@out=$$(gofmt -l .); if [ -n "$$out" ]; then echo "gofmt needed:"; echo "$$out"; exit 1; fi
 	go vet ./...
+
+# live holds the fake model to the real API (4 requests; needs OPENAI_API_KEY).
+live:
+	KCODEX_LIVE=1 go test ./model/modeltest -run '^TestLive$$' -count=1 -v
 
 cover:
 	go test -race -coverprofile=coverage.out ./...
