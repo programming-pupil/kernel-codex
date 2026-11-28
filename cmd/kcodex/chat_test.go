@@ -3,63 +3,37 @@ package main
 import (
 	"bytes"
 	"encoding/json"
-	"io"
-	"net/http"
-	"net/http/httptest"
-	"os"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/model"
+	"github.com/programming-pupil/kernel-codex/model/modeltest"
 )
 
-// chatRequest is the part of a request body the chat tests look at; Input
-// keeps each item's exact bytes.
+// chatRequest is one request as it goes over the wire: each input item is
+// the JSON the API would get.
 type chatRequest struct {
-	Input     []json.RawMessage   `json:"input"`
-	Reasoning *codexapi.Reasoning `json:"reasoning"`
+	Input     []json.RawMessage
+	Reasoning *codexapi.Reasoning
 }
 
 // fakeChatModel answers with replies recorded from a real two-turn
 // conversation: turn 1 asks for three files, then answers; turn 2 answers
 // from the history. It picks the reply from the end of the input, so the
-// same request sent again gets the same reply. Like the real API, it
-// rejects calls and results that do not pair up, and under
-// reasoning.context current_turn it drops the reasoning items that come
-// before the last user message, saying so in input_transformations.
-func fakeChatModel(t *testing.T) *[]chatRequest {
+// same request sent again gets the same reply. Under reasoning.context
+// current_turn it drops the reasoning items that come before the last user
+// message, saying so in input_transformations, the way the real API does.
+// It is in charge of the debug commands until the test ends.
+func fakeChatModel(t *testing.T) *modeltest.Model {
 	t.Helper()
-	replies := map[string]map[string]any{}
+	replies := map[string]modeltest.Reply{}
 	for _, name := range []string{"chat_reply1_commentary", "chat_reply2_answer", "chat_reply3_turn2"} {
-		data, err := os.ReadFile("../../codexapi/testdata/" + name + ".json")
-		if err != nil {
-			t.Fatal(err)
-		}
-		var m map[string]any
-		if err := json.Unmarshal(data, &m); err != nil {
-			t.Fatal(err)
-		}
-		replies[name] = m
+		replies[name] = modeltest.Recorded(t, "../../codexapi/testdata/"+name+".json")
 	}
-	var bodies []chatRequest
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		data, _ := io.ReadAll(r.Body)
-		var body chatRequest
-		_ = json.Unmarshal(data, &body)
-		bodies = append(bodies, body)
-		var input []codexapi.Item
-		for _, raw := range body.Input {
-			var it codexapi.Item
-			_ = json.Unmarshal(raw, &it)
-			input = append(input, it)
-		}
-		w.Header().Set("Content-Type", "application/json")
-		if msg := pairingError(input); msg != "" {
-			w.WriteHeader(http.StatusBadRequest)
-			_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{
-				"message": msg, "type": "invalid_request_error", "param": "input", "code": nil}})
-			return
-		}
+	m := modeltest.NewFunc(t, func(_ int, p model.Prompt) modeltest.Reply {
+		input := p.Input
 		users, lastUser := 0, 0
 		for i, it := range input {
 			if it.Type == "message" && it.Role == "user" {
@@ -73,25 +47,44 @@ func fakeChatModel(t *testing.T) *[]chatRequest {
 		case users == 1:
 			name = "chat_reply1_commentary"
 		}
-		reply := replies[name]
-		context, removed := "all_turns", []any{}
-		if body.Reasoning != nil && body.Reasoning.Context == "current_turn" {
-			context = "current_turn"
+		reply := modeltest.Reply{Events: slices.Clone(replies[name].Events)}
+		last := len(reply.Events) - 1
+		done := reply.Events[last].(codexapi.Completed)
+		done.Reasoning = &codexapi.Reasoning{Effort: "high", Context: "all_turns"}
+		done.InputTransformations = nil
+		if p.Reasoning != nil && p.Reasoning.Context == "current_turn" {
+			done.Reasoning.Context = "current_turn"
 			for _, it := range input[:lastUser] {
 				if it.Type == "reasoning" {
-					removed = append(removed, map[string]any{"action": "removed", "id": it.ID,
-						"reason": "turn_boundary", "type": "reasoning"})
+					done.InputTransformations = append(done.InputTransformations, codexapi.InputTransformation{
+						Action: "removed", ID: it.ID, Reason: "turn_boundary", Type: "reasoning"})
 				}
 			}
 		}
-		reply["reasoning"] = map[string]any{"context": context, "effort": "high"}
-		reply["input_transformations"] = removed
-		_ = json.NewEncoder(w).Encode(reply)
-	}))
-	t.Cleanup(srv.Close)
-	t.Setenv("OPENAI_BASE_URL", srv.URL+"/v1")
-	t.Setenv("OPENAI_API_KEY", "test-key")
-	return &bodies
+		reply.Events[last] = done
+		return reply
+	})
+	useModel(t, m)
+	return m
+}
+
+// sent turns the prompts the fake got into what would have gone over the
+// wire.
+func sent(t *testing.T, m *modeltest.Model) []chatRequest {
+	t.Helper()
+	var out []chatRequest
+	for _, p := range m.Prompts() {
+		r := chatRequest{Reasoning: p.Reasoning}
+		for _, it := range p.Input {
+			raw, err := json.Marshal(it)
+			if err != nil {
+				t.Fatal(err)
+			}
+			r.Input = append(r.Input, raw)
+		}
+		out = append(out, r)
+	}
+	return out
 }
 
 const (
@@ -102,18 +95,19 @@ const (
 // TestDebugChat holds two turns and checks the rule of this lesson: each
 // request is the one before it, byte for byte, plus new items at the end.
 func TestDebugChat(t *testing.T) {
-	bodies := fakeChatModel(t)
+	m := fakeChatModel(t)
 	workDir(t)
 
 	var stdout, stderr bytes.Buffer
 	if code := run([]string{"debug", "chat", chatQ1, chatQ2}, &stdout, &stderr); code != 0 {
 		t.Fatalf("exit code = %d, stderr: %s", code, stderr.String())
 	}
-	if len(*bodies) != 3 {
-		t.Fatalf("got %d requests, want 3", len(*bodies))
+	bodies := sent(t, m)
+	if len(bodies) != 3 {
+		t.Fatalf("got %d requests, want 3", len(bodies))
 	}
 	for i := 1; i < 3; i++ {
-		prev, next := (*bodies)[i-1].Input, (*bodies)[i].Input
+		prev, next := bodies[i-1].Input, bodies[i].Input
 		if len(next) <= len(prev) {
 			t.Fatalf("request %d has %d items, request %d has %d", i+1, len(next), i, len(prev))
 		}
@@ -126,7 +120,7 @@ func TestDebugChat(t *testing.T) {
 
 	// Request 3: turn 1 as it went, then the new question.
 	var items []codexapi.Item
-	for _, raw := range (*bodies)[2].Input {
+	for _, raw := range bodies[2].Input {
 		var it codexapi.Item
 		_ = json.Unmarshal(raw, &it)
 		items = append(items, it)
@@ -147,8 +141,8 @@ func TestDebugChat(t *testing.T) {
 			t.Errorf("request 3 item %d = %s, want %s", i, got, want[i])
 		}
 	}
-	if !bytes.Contains((*bodies)[2].Input[3], []byte(`"annotations":[],"logprobs":[]`)) {
-		t.Errorf("the commentary lost its annotations and logprobs: %s", (*bodies)[2].Input[3])
+	if !bytes.Contains(bodies[2].Input[3], []byte(`"annotations":[],"logprobs":[]`)) {
+		t.Errorf("the commentary lost its annotations and logprobs: %s", bodies[2].Input[3])
 	}
 	for _, s := range []string{
 		"→ request 3: 13 items, 1 new",
@@ -169,14 +163,15 @@ func TestDebugChat(t *testing.T) {
 // TestDebugChatCurrentTurn sends reasoning.context current_turn: the first
 // turn's reasoning still goes out, and the server drops it, saying why.
 func TestDebugChatCurrentTurn(t *testing.T) {
-	bodies := fakeChatModel(t)
+	m := fakeChatModel(t)
 	workDir(t)
 
 	var stdout, stderr bytes.Buffer
 	if code := run([]string{"debug", "chat", "-c", "current_turn", chatQ1, chatQ2}, &stdout, &stderr); code != 0 {
 		t.Fatalf("exit code = %d, stderr: %s", code, stderr.String())
 	}
-	for i, b := range *bodies {
+	bodies := sent(t, m)
+	for i, b := range bodies {
 		if b.Reasoning == nil || b.Reasoning.Context != "current_turn" {
 			t.Errorf("request %d: reasoning = %+v, want context current_turn", i+1, b.Reasoning)
 		}
@@ -193,19 +188,20 @@ func TestDebugChatCurrentTurn(t *testing.T) {
 // TestDebugChatExperiments sends the last request again, changed seven ways.
 // Each one starts from the same request 3: the history is never touched.
 func TestDebugChatExperiments(t *testing.T) {
-	bodies := fakeChatModel(t)
+	m := fakeChatModel(t)
 	workDir(t)
 
 	var stdout, stderr bytes.Buffer
 	if code := run([]string{"debug", "chat", "-x", "all", chatQ1, chatQ2}, &stdout, &stderr); code != 0 {
 		t.Fatalf("exit code = %d, stderr: %s", code, stderr.String())
 	}
-	if len(*bodies) != 3+len(chatExperiments) {
-		t.Fatalf("got %d requests, want %d", len(*bodies), 3+len(chatExperiments))
+	bodies := sent(t, m)
+	if len(bodies) != 3+len(chatExperiments) {
+		t.Fatalf("got %d requests, want %d", len(bodies), 3+len(chatExperiments))
 	}
-	req3 := (*bodies)[2].Input
+	req3 := bodies[2].Input
 	changed := func(i int) (n int, items []int) { // how request 3+i differs from request 3
-		got := (*bodies)[3+i].Input
+		got := bodies[3+i].Input
 		for j := range min(len(got), len(req3)) {
 			if !bytes.Equal(got[j], req3[j]) {
 				items = append(items, j)
@@ -229,7 +225,7 @@ func TestDebugChatExperiments(t *testing.T) {
 				t.Errorf("%s: %d items, changed %v; want only item 3 changed", e.name, n, items)
 			}
 		case "drop-phase":
-			all, _ := json.Marshal((*bodies)[3+i].Input)
+			all, _ := json.Marshal(bodies[3+i].Input)
 			if n != 13 || len(items) != 2 || bytes.Contains(all, []byte(`"phase"`)) {
 				t.Errorf("%s: %d items, changed %v; want no phase left", e.name, n, items)
 			}
@@ -243,10 +239,10 @@ func TestDebugChatExperiments(t *testing.T) {
 			}
 		}
 	}
-	if c := (*bodies)[4].Reasoning; c == nil || c.Context != "current_turn" {
+	if c := bodies[4].Reasoning; c == nil || c.Context != "current_turn" {
 		t.Errorf("current-turn: reasoning = %+v", c)
 	}
-	if c := (*bodies)[3].Reasoning; c == nil || c.Context != "" {
+	if c := bodies[3].Reasoning; c == nil || c.Context != "" {
 		t.Errorf("again: reasoning = %+v, want no context, like request 3", c)
 	}
 	for _, s := range []string{

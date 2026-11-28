@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/model"
 )
 
 const (
@@ -103,6 +104,30 @@ func runDebugResponses(args []string, stdout, stderr io.Writer) int {
 			u.OutputTokens, u.OutputTokensDetails.ReasoningTokens)
 	}
 	return 0
+}
+
+// connect makes the model the debug commands talk to: the Responses API,
+// with the key and the address from the environment. trace, if not nil,
+// gets the JSON of every request and reply. Tests swap connect for a fake
+// model (modeltest), so they need no network and no key.
+var connect = func(trace io.Writer) (model.Model, error) {
+	client, err := clientFromEnv()
+	if err != nil {
+		return nil, err
+	}
+	client.Trace = trace
+	return model.Responses{Client: client}, nil
+}
+
+// complete sends a prompt and reads the whole reply. The engine sees the
+// model only through m: it does not know whether a server or a test
+// script is answering.
+func complete(ctx context.Context, m model.Model, p model.Prompt) (*codexapi.Response, error) {
+	s, err := m.Stream(ctx, p)
+	if err != nil {
+		return nil, err
+	}
+	return model.Collect(s)
 }
 
 // clientFromEnv builds a client from OPENAI_API_KEY and OPENAI_BASE_URL.

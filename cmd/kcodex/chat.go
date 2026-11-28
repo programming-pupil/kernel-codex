@@ -12,6 +12,7 @@ import (
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/history"
+	"github.com/programming-pupil/kernel-codex/model"
 )
 
 // chatInstructions asks for a note before tool calls, the way Codex's base
@@ -28,7 +29,7 @@ const chatInstructions = "你是 kcodex，一个编程助手。回答只用一�
 func runDebugChat(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("debug chat", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	model := fs.String("m", defaultModel, "model")
+	name := fs.String("m", defaultModel, "model")
 	effort := fs.String("e", "high", "reasoning effort")
 	reasoningContext := fs.String("c", "", "reasoning.context: current_turn or all_turns (empty: the model's default)")
 	verbose := fs.Bool("v", false, "also print the full JSON of every request and reply")
@@ -46,13 +47,14 @@ func runDebugChat(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprint(stderr, debugUsage)
 		return 2
 	}
-	client, err := clientFromEnv()
+	var trace io.Writer
+	if *verbose {
+		trace = stdout
+	}
+	m, err := connect(trace)
 	if err != nil {
 		fmt.Fprintln(stderr, "kcodex:", err)
 		return 1
-	}
-	if *verbose {
-		client.Trace = stdout
 	}
 	root, err := os.OpenRoot(".") // read_file may only read below the working directory
 	if err != nil {
@@ -64,7 +66,7 @@ func runDebugChat(args []string, stdout, stderr io.Writer) int {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 
-	c := &chat{client: client, out: stdout, model: *model,
+	c := &chat{m: m, out: stdout, name: *name,
 		reasoning: codexapi.Reasoning{Effort: *effort, Context: *reasoningContext}}
 	var h history.History
 	h.Record(codexapi.DeveloperMessage(chatInstructions))
@@ -106,9 +108,9 @@ func runDebugChat(args []string, stdout, stderr io.Writer) int {
 
 // chat sends the requests of one conversation.
 type chat struct {
-	client    *codexapi.Client
+	m         model.Model
 	out       io.Writer
-	model     string
+	name      string // the model's
 	reasoning codexapi.Reasoning
 	requests  int             // requests sent so far
 	seen      int             // items the server has seen: the last request's input and its reply
@@ -134,8 +136,8 @@ func (c *chat) ask(ctx context.Context, h *history.History) (*codexapi.Response,
 }
 
 func (c *chat) send(ctx context.Context, input []codexapi.Item, reasoning codexapi.Reasoning) (*codexapi.Response, error) {
-	return c.client.Create(ctx, codexapi.ResponsesRequest{
-		Model:     c.model,
+	return complete(ctx, c.m, model.Prompt{
+		Model:     c.name,
 		Input:     input,
 		Tools:     []codexapi.Tool{readFileTool},
 		Reasoning: &reasoning,

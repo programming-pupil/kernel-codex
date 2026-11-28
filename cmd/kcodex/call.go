@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/model"
 )
 
 const callInstructions = "你是 kcodex，一个编程助手。回答只用一句话。需要看文件时调用 read_file，要看的文件一次全要齐。"
@@ -28,7 +29,7 @@ var readFileTool = codexapi.FunctionTool("read_file", "读取工作目录里的�
 func runDebugCall(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("debug call", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	model := fs.String("m", defaultModel, "model")
+	name := fs.String("m", defaultModel, "model")
 	effort := fs.String("e", "high", "reasoning effort")
 	verbose := fs.Bool("v", false, "also print the full JSON of every request and reply")
 	experiment := fs.String("x", "", "break request 2 on purpose: drop-output, orphan-output or drop-reasoning")
@@ -46,13 +47,14 @@ func runDebugCall(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprint(stderr, debugUsage)
 		return 2
 	}
-	client, err := clientFromEnv()
+	var trace io.Writer
+	if *verbose {
+		trace = stdout
+	}
+	m, err := connect(trace)
 	if err != nil {
 		fmt.Fprintln(stderr, "kcodex:", err)
 		return 1
-	}
-	if *verbose {
-		client.Trace = stdout
 	}
 	// read_file may only read below the working directory.
 	root, err := os.OpenRoot(".")
@@ -66,14 +68,14 @@ func runDebugCall(args []string, stdout, stderr io.Writer) int {
 	defer cancel()
 
 	// Request 1: the question, plus the description of read_file.
-	req := codexapi.ResponsesRequest{
-		Model:     *model,
+	p := model.Prompt{
+		Model:     *name,
 		Input:     []codexapi.Item{codexapi.DeveloperMessage(callInstructions), codexapi.UserMessage(prompt)},
 		Tools:     []codexapi.Tool{readFileTool},
 		Reasoning: &codexapi.Reasoning{Effort: *effort},
 	}
-	printItems(stdout, fmt.Sprintf("→ request 1: %d input items, tool read_file", len(req.Input)), req.Input)
-	first, err := client.Create(ctx, req)
+	printItems(stdout, fmt.Sprintf("→ request 1: %d input items, tool read_file", len(p.Input)), p.Input)
+	first, err := complete(ctx, m, p)
 	if err != nil {
 		fmt.Fprintln(stderr, "kcodex:", err)
 		return 1
@@ -88,22 +90,22 @@ func runDebugCall(args []string, stdout, stderr io.Writer) int {
 	// Request 2 = request 1's input
 	//           + reply 1's output items, all of them, in the order they came
 	//           + one function_call_output per call, with the call's call_id.
-	req.Input = append(req.Input, first.Output...)
+	p.Input = append(p.Input, first.Output...)
 	for _, c := range calls {
 		out := runTool(root, c)
 		fmt.Fprintf(stdout, "run %s %s → %s\n", c.Name, c.Arguments, summarize(out))
-		req.Input = append(req.Input, codexapi.FunctionCallOutput(c.CallID, out))
+		p.Input = append(p.Input, codexapi.FunctionCallOutput(c.CallID, out))
 	}
 	switch *experiment {
 	case "drop-output": // a call without its result
-		req.Input = withoutOutput(req.Input, calls[0].CallID)
+		p.Input = withoutOutput(p.Input, calls[0].CallID)
 		fmt.Fprintf(stdout, "experiment: left out the result of %s\n", shortID(calls[0].CallID))
 	case "orphan-output": // a result without its call
-		req.Input = append(req.Input, codexapi.FunctionCallOutput("call_nobody_made_this", "?"))
+		p.Input = append(p.Input, codexapi.FunctionCallOutput("call_nobody_made_this", "?"))
 		fmt.Fprintln(stdout, "experiment: added a result for call_nobody_made_this")
 	}
-	printItems(stdout, fmt.Sprintf("→ request 2: %d input items", len(req.Input)), req.Input)
-	second, err := client.Create(ctx, req)
+	printItems(stdout, fmt.Sprintf("→ request 2: %d input items", len(p.Input)), p.Input)
+	second, err := complete(ctx, m, p)
 	if err != nil {
 		fmt.Fprintln(stderr, "kcodex:", err)
 		return 1
@@ -117,9 +119,9 @@ func runDebugCall(args []string, stdout, stderr io.Writer) int {
 	if *experiment == "drop-reasoning" {
 		// The same request 2 again, minus the reasoning items. Same reply 1,
 		// so any difference in input tokens is the reasoning left behind.
-		req.Input = withoutReasoning(req.Input)
-		printItems(stdout, fmt.Sprintf("→ request 2 without reasoning: %d input items", len(req.Input)), req.Input)
-		again, err := client.Create(ctx, req)
+		p.Input = withoutReasoning(p.Input)
+		printItems(stdout, fmt.Sprintf("→ request 2 without reasoning: %d input items", len(p.Input)), p.Input)
+		again, err := complete(ctx, m, p)
 		if err != nil {
 			fmt.Fprintln(stderr, "kcodex:", err)
 			return 1

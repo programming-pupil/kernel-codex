@@ -29,12 +29,11 @@ func runDebugEvents(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprint(stderr, debugUsage)
 		return 2
 	}
-	client, err := clientFromEnv()
+	m, err := connect(nil)
 	if err != nil {
 		fmt.Fprintln(stderr, "kcodex:", err)
 		return 1
 	}
-	m := model.Responses{Client: client}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
