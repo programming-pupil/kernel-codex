@@ -23,7 +23,8 @@
 | 01 | `course/01-model-api` | 调用一次模型：Responses API 发了什么、收到什么 |
 | 02 | `course/02-function-calling` | 函数调用：调用和结果为什么必须成对，推理内容怎么带回 |
 | 03 | `course/03-conversation-items` | 对话条目：历史长什么样，才能原样发回给模型 |
-| 04 | 写作中 | 模型接口与假模型：不联网、不花钱怎么测 agent |
+| 04 | `course/04-model-interface` | 模型接口与假模型：不联网、不花钱怎么测 agent |
+| 05 | 写作中 | 流式回信：SSE 一行行到达，怎么变成事件 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -52,39 +53,35 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 3 课 对话条目
+## 本分支：第 4 课 模型接口与假模型
 
 | | |
 |---|---|
-| 上一课 | `course/02-function-calling` |
-| 下一课 | `course/04-model-interface`（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/02-function-calling..course/03-conversation-items` |
+| 上一课 | `course/03-conversation-items` |
+| 下一课 | `course/05-streaming`（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/03-conversation-items..course/04-model-interface` |
 
-这一课让 kcodex 能多聊几轮：
+这一课把「调模型」藏到一个接口后面，测试就能换上假模型：
 
-- `history.History`：整段对话。`Record` 只往后加，`ForPrompt` 把全部条目交给下一个请求（给的是副本）。没有改条目、删条目的方法：改了前面的条目，缓存就用不上了，GPT-6.2 起后面的推理也会被服务器丢掉。
-- 条目原样带回：消息的 `phase`，`output_text` 的 `annotations` 和 `logprobs`（空数组也留着）。
-- `Item.IsFinalAnswer` 按 `phase` 认答案：`commentary` 是调工具前的说明，`final_answer` 才是答案；没有 `phase` 的老模型，有文字就算答案。
-- 请求的 `reasoning.context`（`current_turn` 只用本轮的推理，`all_turns` 连前几轮的也用）；回信的 `reasoning`（模型实际用的是哪种）和 `input_transformations`（服务器丢了哪些条目、为什么）。
+- `codexapi.Event`：一封回信拆成一串事件：`Created`，每条输出条目一个 `OutputItemDone`，最后是 `Completed`。没等到 `Completed` 流就断了，整封回信作废。
+- `model.Model`：`Stream(ctx, Prompt)` 发一个请求，返回的 `model.Stream` 用 `Recv` 一次取一个事件。`model.Collect` 把事件攒回一封回信。`model.Responses` 是真模型：现在先拿整封 JSON 再拆成事件，下一课改成边收边交，用它的代码不用改。
+- `model/modeltest`：假模型。照测试里写的剧本回信，记下每个请求，按真接口的规矩查调用和结果配不配对（配不上就回真接口原话的 400）；剧本用不完、不够用，都算测试失败。
+- debug 命令只经过 `model.Model` 调模型，测试用 `useModel` 换上假模型。
 
-`kcodex debug chat` 一个参数一轮。每个请求列出全部条目，`+` 标的是服务器没见过的新条目：
+看引擎从模型那里收到的一串事件：
 
 ```bash
 export OPENAI_API_KEY=你的钥匙
-go run ./cmd/kcodex debug chat "项目里有 go.mod、Makefile 和 .github/workflows/ci.yml。如果我把 go.mod 里的 Go 版本降到 1.21，CI 会不会出问题？" "那只降到 1.24 呢？"
-go run ./cmd/kcodex debug chat -c current_turn "…" "…"   # 只用本轮的推理
+go run ./cmd/kcodex debug events "项目里有 go.mod、Makefile 和 .github/workflows/ci.yml。如果我把 go.mod 里的 Go 版本降到 1.21，CI 会不会出问题？"
 ```
 
-故意改历史看看会怎样：对话跑完后，拿最后一个请求改一处再发一次，比输入 token、缓存和服务器丢掉的条目。
+不联网、不要钥匙：`go test ./cmd/kcodex -run TestDebugCallScenarios -v` 用剧本演真模型很难按时演出来的情况：不存在的工具、参数不是 JSON、读目录外面的文件、断流、429、结果交回去后还要调工具。
+
+偶尔拿真接口对一对，看假模型有没有走样（发 4 个请求，要钥匙）：
 
 ```bash
-go run ./cmd/kcodex debug chat -x again,current-turn,edit-output,swap-phase "…" "…"
-go run ./cmd/kcodex debug chat -x drop-phase,qa-only,no-history "…" "…"
+make live
 ```
-
-一次对话加几个实验就是十来个请求，免费额度每分钟的请求数不多，分开跑更稳。
-
-不联网也能学：`go test ./cmd/kcodex -run TestDebugChat -v` 用录下来的两轮真回信跑通整段对话。测试里的假服务器照真接口的规矩配对调用和结果，`current_turn` 时丢掉上一轮的推理。
 
 ## 环境
 
