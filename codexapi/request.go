@@ -154,7 +154,15 @@ func FunctionTool(name, description string, parameters json.RawMessage) Tool {
 	return Tool{Type: "function", Name: name, Description: description, Strict: true, Parameters: parameters}
 }
 
-// Reasoning is the "reasoning" request field.
+// Reasoning is the "reasoning" request field. A reply carries it back,
+// saying what the model actually used.
 type Reasoning struct {
 	Effort string `json:"effort"` // "low", "medium", "high"…
+	// Context says which reasoning items of the history the model may use:
+	// "current_turn", only this turn's (those after the last user message);
+	// "all_turns", earlier turns' too. Empty leaves it to the model, and
+	// the reply says what that was: all_turns for gpt-6-luna. Codex sends
+	// all_turns to Responses Lite models only and leaves it empty for the
+	// rest (build_reasoning in core/src/client.rs).
+	Context string `json:"context,omitempty"`
 }

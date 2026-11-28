@@ -184,3 +184,32 @@ func TestIsFinalAnswer(t *testing.T) {
 		})
 	}
 }
+
+// TestInputTransformations reads a real reply to the second turn, sent with
+// reasoning.context current_turn: the server dropped both reasoning items
+// of the first turn, and the reply says so.
+func TestInputTransformations(t *testing.T) {
+	data, err := os.ReadFile("testdata/chat_reply3_current_turn.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var r Response
+	if err := json.Unmarshal(data, &r); err != nil {
+		t.Fatal(err)
+	}
+	if r.Reasoning == nil || r.Reasoning.Context != "current_turn" {
+		t.Errorf("reasoning = %+v, want context current_turn", r.Reasoning)
+	}
+	want := []InputTransformation{
+		{Action: "removed", ID: "rs_0a47ca85b7e9a0e7016b0a51a027c487d0a874cc9134016781", Reason: "turn_boundary", Type: "reasoning"},
+		{Action: "removed", ID: "rs_0a47ca85b7e9a0e7016b0a51a3dd5487d0be3f549eb99d13f5", Reason: "turn_boundary", Type: "reasoning"},
+	}
+	if len(r.InputTransformations) != len(want) {
+		t.Fatalf("input_transformations = %+v, want %+v", r.InputTransformations, want)
+	}
+	for i := range want {
+		if r.InputTransformations[i] != want[i] {
+			t.Errorf("input_transformations[%d] = %+v, want %+v", i, r.InputTransformations[i], want[i])
+		}
+	}
+}

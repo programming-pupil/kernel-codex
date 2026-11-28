@@ -2,6 +2,7 @@ package codexapi
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -83,5 +84,24 @@ func TestItemJSONRequiredFields(t *testing.T) {
 				t.Errorf("\n got: %s\nwant: %s", got, tt.want)
 			}
 		})
+	}
+}
+
+// TestRequestReasoningContext pins where reasoning.context goes, and that an
+// empty one is left out: the model then picks its default.
+func TestRequestReasoningContext(t *testing.T) {
+	for _, tt := range []struct{ context, want string }{
+		{"current_turn", `"reasoning":{"effort":"high","context":"current_turn"}`},
+		{"", `"reasoning":{"effort":"high"}`},
+	} {
+		req := ResponsesRequest{Model: "gpt-6-luna", Input: []Item{UserMessage("hi")},
+			Reasoning: &Reasoning{Effort: "high", Context: tt.context}}
+		got, err := json.Marshal(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(got), tt.want) {
+			t.Errorf("context %q: request body %s, want it to contain %s", tt.context, got, tt.want)
+		}
 	}
 }

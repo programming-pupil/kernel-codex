@@ -16,6 +16,24 @@ type Response struct {
 	// "function_call" items for the tools it wants the program to run.
 	Output []Item `json:"output"`
 	Usage  *Usage `json:"usage"`
+	// Reasoning is what the model actually used. Its Context is
+	// "current_turn" or "all_turns", whatever the request asked for.
+	Reasoning *Reasoning `json:"reasoning"`
+	// InputTransformations lists what the server took out of the input
+	// before the model saw it, and why. Checking it is how you find out
+	// that reasoning items were dropped.
+	InputTransformations []InputTransformation `json:"input_transformations"`
+}
+
+// InputTransformation is one change the server made to the input. Reasons
+// for dropping a reasoning item include "turn_boundary" (an earlier turn's,
+// under current_turn), "prefix_mismatch" (something before it was edited;
+// GPT-6.2 on) and "model_mismatch" (made by another model family).
+type InputTransformation struct {
+	Action string `json:"action"` // "removed"
+	ID     string `json:"id"`     // the id of the item, e.g. "rs_…"
+	Reason string `json:"reason"`
+	Type   string `json:"type"` // the type of the item, e.g. "reasoning"
 }
 
 // IncompleteDetails says why a reply stopped early.
