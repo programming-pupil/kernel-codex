@@ -189,3 +189,85 @@ func TestDebugChatCurrentTurn(t *testing.T) {
 		t.Errorf("stdout is missing the dropped reasoning:\n%s", out)
 	}
 }
+
+// TestDebugChatExperiments sends the last request again, changed seven ways.
+// Each one starts from the same request 3: the history is never touched.
+func TestDebugChatExperiments(t *testing.T) {
+	bodies := fakeChatModel(t)
+	workDir(t)
+
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"debug", "chat", "-x", "all", chatQ1, chatQ2}, &stdout, &stderr); code != 0 {
+		t.Fatalf("exit code = %d, stderr: %s", code, stderr.String())
+	}
+	if len(*bodies) != 3+len(chatExperiments) {
+		t.Fatalf("got %d requests, want %d", len(*bodies), 3+len(chatExperiments))
+	}
+	req3 := (*bodies)[2].Input
+	changed := func(i int) (n int, items []int) { // how request 3+i differs from request 3
+		got := (*bodies)[3+i].Input
+		for j := range min(len(got), len(req3)) {
+			if !bytes.Equal(got[j], req3[j]) {
+				items = append(items, j)
+			}
+		}
+		return len(got), items
+	}
+	for i, e := range chatExperiments {
+		n, items := changed(i)
+		switch e.name {
+		case "again", "current-turn":
+			if n != 13 || len(items) != 0 {
+				t.Errorf("%s: %d items, changed %v; want request 3 as it was", e.name, n, items)
+			}
+		case "edit-output":
+			if n != 13 || len(items) != 1 || items[0] != 7 {
+				t.Errorf("%s: %d items, changed %v; want only item 7 changed", e.name, n, items)
+			}
+		case "swap-phase":
+			if n != 13 || len(items) != 1 || items[0] != 3 {
+				t.Errorf("%s: %d items, changed %v; want only item 3 changed", e.name, n, items)
+			}
+		case "drop-phase":
+			all, _ := json.Marshal((*bodies)[3+i].Input)
+			if n != 13 || len(items) != 2 || bytes.Contains(all, []byte(`"phase"`)) {
+				t.Errorf("%s: %d items, changed %v; want no phase left", e.name, n, items)
+			}
+		case "qa-only":
+			if n != 4 {
+				t.Errorf("%s: %d items, want 4: instructions, question, answer, question", e.name, n)
+			}
+		case "no-history":
+			if n != 2 {
+				t.Errorf("%s: %d items, want 2", e.name, n)
+			}
+		}
+	}
+	if c := (*bodies)[4].Reasoning; c == nil || c.Context != "current_turn" {
+		t.Errorf("current-turn: reasoning = %+v", c)
+	}
+	if c := (*bodies)[3].Reasoning; c == nil || c.Context != "" {
+		t.Errorf("again: reasoning = %+v, want no context, like request 3", c)
+	}
+	for _, s := range []string{
+		"experiment again: the same request again, 13 items",
+		"experiment current-turn: reasoning.context current_turn, 13 items\n    usage:",
+		"    dropped by the server: reasoning rs_0a47ca85b7… (turn_boundary)",
+		"experiment no-history: only the instructions and the last question, 2 items",
+	} {
+		if !strings.Contains(stdout.String(), s) {
+			t.Errorf("stdout is missing %q:\n%s", s, stdout.String())
+		}
+	}
+}
+
+func TestDebugChatUnknownExperiment(t *testing.T) {
+	t.Setenv("OPENAI_API_KEY", "k")
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"debug", "chat", "-x", "again,nope", "hi"}, &stdout, &stderr); code != 2 {
+		t.Errorf("exit code = %d, want 2", code)
+	}
+	if !strings.Contains(stderr.String(), `unknown experiment "nope"`) {
+		t.Errorf("stderr = %q", stderr.String())
+	}
+}

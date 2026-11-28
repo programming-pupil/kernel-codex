@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -31,7 +32,13 @@ func runDebugChat(args []string, stdout, stderr io.Writer) int {
 	effort := fs.String("e", "high", "reasoning effort")
 	reasoningContext := fs.String("c", "", "reasoning.context: current_turn or all_turns (empty: the model's default)")
 	verbose := fs.Bool("v", false, "also print the full JSON of every request and reply")
+	x := fs.String("x", "", "after the last turn, send its request again, changed: "+experimentNames()+", or all")
 	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	experiments, err := pickExperiments(*x)
+	if err != nil {
+		fmt.Fprintln(stderr, "kcodex:", err)
 		return 2
 	}
 	turns := fs.Args()
@@ -88,6 +95,12 @@ func runDebugChat(args []string, stdout, stderr io.Writer) int {
 		}
 		fmt.Fprintln(stdout, "answer:", reply.FinalAnswer())
 	}
+	for _, e := range experiments {
+		if err := c.try(ctx, e); err != nil {
+			fmt.Fprintln(stderr, "kcodex:", err)
+			return 1
+		}
+	}
 	return 0
 }
 
@@ -97,8 +110,9 @@ type chat struct {
 	out       io.Writer
 	model     string
 	reasoning codexapi.Reasoning
-	requests  int // requests sent so far
-	seen      int // items the server has seen: the last request's input and its reply
+	requests  int             // requests sent so far
+	seen      int             // items the server has seen: the last request's input and its reply
+	last      []codexapi.Item // the input of the last request
 }
 
 // ask sends the whole history as the next request and records every item
@@ -112,9 +126,10 @@ func (c *chat) ask(ctx context.Context, h *history.History) (*codexapi.Response,
 		return nil, err
 	}
 	printItems(c.out, fmt.Sprintf("← reply %d: %d items", c.requests, len(reply.Output)), reply.Output)
-	printUsage(c.out, reply)
+	printUsage(c.out, "", reply)
 	h.Record(reply.Output...)
 	c.seen = len(input) + len(reply.Output)
+	c.last = input
 	return reply, nil
 }
 
@@ -143,9 +158,9 @@ func (c *chat) printRequest(input []codexapi.Item) {
 
 // printUsage prints what a request cost, which reasoning.context the model
 // used, and the items the server dropped before the model saw the input.
-func printUsage(w io.Writer, r *codexapi.Response) {
+func printUsage(w io.Writer, indent string, r *codexapi.Response) {
 	if u := r.Usage; u != nil {
-		fmt.Fprintf(w, "usage: input %d (cached %d), output %d (reasoning %d)",
+		fmt.Fprintf(w, "%susage: input %d (cached %d), output %d (reasoning %d)", indent,
 			u.InputTokens, u.InputTokensDetails.CachedTokens,
 			u.OutputTokens, u.OutputTokensDetails.ReasoningTokens)
 	}
@@ -158,6 +173,116 @@ func printUsage(w io.Writer, r *codexapi.Response) {
 		for _, tr := range r.InputTransformations {
 			removed = append(removed, fmt.Sprintf("%s %s (%s)", tr.Type, shortID(tr.ID), tr.Reason))
 		}
-		fmt.Fprintln(w, "dropped by the server:", strings.Join(removed, ", "))
+		fmt.Fprintf(w, "%sdropped by the server: %s\n", indent, strings.Join(removed, ", "))
 	}
+}
+
+// An experiment changes a copy of the last request and sends it again. The
+// history stays as it was, so each experiment starts from the same request.
+type experiment struct {
+	name, about string
+	// change edits input and reasoning in place, or returns ok false when
+	// the conversation has nothing to change.
+	change func(input []codexapi.Item, reasoning *codexapi.Reasoning) (_ []codexapi.Item, ok bool)
+}
+
+var chatExperiments = []experiment{
+	{"again", "the same request again", func(in []codexapi.Item, _ *codexapi.Reasoning) ([]codexapi.Item, bool) {
+		return in, true
+	}},
+	{"current-turn", "reasoning.context current_turn", func(in []codexapi.Item, r *codexapi.Reasoning) ([]codexapi.Item, bool) {
+		r.Context = "current_turn"
+		return in, true
+	}},
+	{"edit-output", "one line added to the first tool result", func(in []codexapi.Item, _ *codexapi.Reasoning) ([]codexapi.Item, bool) {
+		for i := range in {
+			if in[i].Type == "function_call_output" {
+				in[i].Output += "\n// edited after it was sent\n"
+				return in, true
+			}
+		}
+		return in, false
+	}},
+	{"swap-phase", "the commentary sent as final_answer", func(in []codexapi.Item, _ *codexapi.Reasoning) ([]codexapi.Item, bool) {
+		ok := false
+		for i := range in {
+			if in[i].Phase == "commentary" {
+				in[i].Phase, ok = "final_answer", true
+			}
+		}
+		return in, ok
+	}},
+	{"drop-phase", "no phase on any message", func(in []codexapi.Item, _ *codexapi.Reasoning) ([]codexapi.Item, bool) {
+		for i := range in {
+			in[i].Phase = ""
+		}
+		return in, true
+	}},
+	{"qa-only", "only the questions and the answers", func(in []codexapi.Item, _ *codexapi.Reasoning) ([]codexapi.Item, bool) {
+		var kept []codexapi.Item
+		for _, it := range in {
+			if it.Type == "message" && (it.Role != "assistant" || it.IsFinalAnswer()) {
+				kept = append(kept, it)
+			}
+		}
+		return kept, len(kept) < len(in)
+	}},
+	{"no-history", "only the instructions and the last question", func(in []codexapi.Item, _ *codexapi.Reasoning) ([]codexapi.Item, bool) {
+		return []codexapi.Item{in[0], in[len(in)-1]}, true
+	}},
+}
+
+func experimentNames() string {
+	var names []string
+	for _, e := range chatExperiments {
+		names = append(names, e.name)
+	}
+	return strings.Join(names, ", ")
+}
+
+// pickExperiments turns "again,edit-output" or "all" into experiments.
+func pickExperiments(list string) ([]experiment, error) {
+	if list == "" {
+		return nil, nil
+	}
+	if list == "all" {
+		return chatExperiments, nil
+	}
+	var picked []experiment
+next:
+	for _, name := range strings.Split(list, ",") {
+		for _, e := range chatExperiments {
+			if e.name == name {
+				picked = append(picked, e)
+				continue next
+			}
+		}
+		return nil, fmt.Errorf("unknown experiment %q (have %s)", name, experimentNames())
+	}
+	return picked, nil
+}
+
+// try sends the last request again, changed by e, and prints what the
+// server made of it: tokens, cached tokens, dropped items, and what the
+// model did.
+func (c *chat) try(ctx context.Context, e experiment) error {
+	reasoning := c.reasoning
+	input := slices.Clone(c.last) // the history's copy: changing it changes nothing else
+	input, ok := e.change(input, &reasoning)
+	if !ok {
+		fmt.Fprintf(c.out, "experiment %s: nothing to change\n", e.name)
+		return nil
+	}
+	reply, err := c.send(ctx, input, reasoning)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(c.out, "experiment %s: %s, %d items\n", e.name, e.about, len(input))
+	printUsage(c.out, "    ", reply)
+	if calls := reply.FunctionCalls(); len(calls) > 0 {
+		fmt.Fprintf(c.out, "    the model calls %d tools again instead of answering\n", len(calls))
+	} else {
+		fmt.Fprintf(c.out, "    answer: %s\n", preview(reply.FinalAnswer(), 40))
+	}
+	return nil
 }

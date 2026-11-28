@@ -25,9 +25,11 @@ const debugUsage = `Usage:
       one function call: the model asks for files, kcodex reads them and
       sends the results back paired by call_id, then the model answers;
       -x drop-output | orphan-output | drop-reasoning breaks request 2
-  kcodex debug chat [-m model] [-e effort] [-c context] [-v] TURN...
+  kcodex debug chat [-m model] [-e effort] [-c context] [-v] [-x experiments] TURN...
       a conversation, one argument per turn: the history only grows at the
-      end and every request sends all of it; -c sets reasoning.context
+      end and every request sends all of it; -c sets reasoning.context;
+      -x again,current-turn,edit-output,… (or all) sends the last request
+      again, changed, and compares
   kcodex debug capture [-addr host:port] [-o dir]
       pretend to be the Responses API; print every request that comes in
 
