@@ -30,6 +30,9 @@ const debugUsage = `Usage:
       end and every request sends all of it; -c sets reasoning.context;
       -x again,current-turn,edit-output,… (or all) sends the last request
       again, changed, and compares
+  kcodex debug events [-m model] [-e effort] PROMPT
+      one request through the model interface: print each event (created,
+      output_item.done, completed) the moment it arrives
   kcodex debug capture [-addr host:port] [-o dir]
       pretend to be the Responses API; print every request that comes in
 
@@ -47,6 +50,8 @@ func runDebug(args []string, stdout, stderr io.Writer) int {
 		return runDebugCall(args[1:], stdout, stderr)
 	case len(args) > 0 && args[0] == "chat":
 		return runDebugChat(args[1:], stdout, stderr)
+	case len(args) > 0 && args[0] == "events":
+		return runDebugEvents(args[1:], stdout, stderr)
 	case len(args) > 0 && args[0] == "capture":
 		return runDebugCapture(args[1:], stdout, stderr)
 	}
