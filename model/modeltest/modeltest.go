@@ -1,0 +1,256 @@
+// Package modeltest is a fake model for tests. It answers from a script
+// written in the test, not from the network: no key, nothing to pay for,
+// the same reply every time, and replies a real model would hardly ever
+// give on cue (a tool that does not exist, a stream cut in half, a 429).
+// Like the real API, it refuses a prompt whose calls and results do not
+// pair up, with the same 400.
+//
+// Codex's test helpers do the same jobs (core/tests/common/responses.rs):
+// sse and the ev_* functions write replies, mount_sse_sequence answers in
+// order, mount_response_handler answers by what was asked, and
+// validate_request_body_invariants checks every request. Codex fakes the
+// model one level down, as an HTTP server on a local port; this fake sits
+// behind the model.Model interface and needs no port at all.
+package modeltest
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"slices"
+	"sync"
+	"sync/atomic"
+	"testing"
+
+	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/model"
+)
+
+// Reply is one scripted reply.
+type Reply struct {
+	// Err, if set, is what Stream returns instead of a reply: an HTTP error
+	// such as a 429 (*codexapi.APIError), or a connection that failed.
+	Err error
+	// Events are what Recv returns, in order, before io.EOF. Leave out
+	// Completed and the stream is cut short.
+	Events []codexapi.Event
+}
+
+// Model is the fake. Make one with New or NewFunc.
+type Model struct {
+	t      testing.TB
+	script []Reply                           // New: the replies, in order
+	choose func(n int, p model.Prompt) Reply // NewFunc
+
+	mu      sync.Mutex
+	prompts []model.Prompt
+	used    int // replies of the script handed out
+}
+
+// New returns a fake that answers prompts with the replies, in order. A
+// prompt with no reply left is a test failure, and so is a reply never
+// asked for: the engine sent more requests, or fewer, than the test says.
+// A prompt the API would refuse uses no reply.
+func New(t testing.TB, replies ...Reply) *Model {
+	t.Helper()
+	m := &Model{t: t, script: replies}
+	t.Cleanup(func() {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		if left := len(m.script) - m.used; left > 0 {
+			t.Errorf("modeltest: %d of %d scripted replies were never asked for", left, len(m.script))
+		}
+	})
+	return m
+}
+
+// NewFunc returns a fake that works out each reply from the prompt; n is
+// 1 for the first prompt, 2 for the second, and so on.
+func NewFunc(t testing.TB, reply func(n int, p model.Prompt) Reply) *Model {
+	return &Model{t: t, choose: reply}
+}
+
+// Stream implements model.Model: it keeps a copy of the prompt, checks it
+// the way the real API would, then plays back the next reply.
+func (m *Model) Stream(ctx context.Context, p model.Prompt) (model.Stream, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	m.mu.Lock()
+	m.prompts = append(m.prompts, clonePrompt(p))
+	n := len(m.prompts)
+	m.mu.Unlock()
+
+	// The real API checks the input before the model sees it, and refuses
+	// it with a 400. So does the fake, with the same words.
+	if err := PairingError(p.Input); err != nil {
+		return nil, err
+	}
+
+	var r Reply
+	if m.choose != nil {
+		r = m.choose(n, p)
+	} else {
+		m.mu.Lock()
+		if m.used == len(m.script) {
+			m.mu.Unlock()
+			m.t.Errorf("modeltest: prompt %d has no reply: the script has %d", n, len(m.script))
+			return nil, fmt.Errorf("modeltest: prompt %d has no reply", n)
+		}
+		r = m.script[m.used]
+		m.used++
+		m.mu.Unlock()
+	}
+	if r.Err != nil {
+		return nil, r.Err
+	}
+	return &stream{ctx: ctx, events: slices.Clone(r.Events)}, nil
+}
+
+// Prompts returns a copy of every prompt received so far, refused ones
+// included, oldest first.
+func (m *Model) Prompts() []model.Prompt {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]model.Prompt, len(m.prompts))
+	for i, p := range m.prompts {
+		out[i] = clonePrompt(p)
+	}
+	return out
+}
+
+type stream struct {
+	ctx    context.Context
+	events []codexapi.Event
+}
+
+func (s *stream) Recv() (codexapi.Event, error) {
+	if err := s.ctx.Err(); err != nil {
+		return nil, err
+	}
+	if len(s.events) == 0 {
+		return nil, io.EOF
+	}
+	ev := s.events[0]
+	s.events = s.events[1:]
+	return ev, nil
+}
+
+func (s *stream) Close() error {
+	s.events = nil
+	return nil
+}
+
+// PairingError holds an input to the API's rule: every function_call needs
+// a function_call_output with its call_id, and every output needs its call.
+// It returns the 400 the OpenAI API sends back, word for word, or nil.
+func PairingError(input []codexapi.Item) error {
+	calls, outputs := map[string]bool{}, map[string]bool{}
+	for _, it := range input {
+		switch it.Type {
+		case "function_call":
+			calls[it.CallID] = true
+		case "function_call_output":
+			outputs[it.CallID] = true
+		}
+	}
+	for _, it := range input {
+		switch {
+		case it.Type == "function_call" && !outputs[it.CallID]:
+			return badRequest("No tool output found for function call " + it.CallID + ".")
+		case it.Type == "function_call_output" && !calls[it.CallID]:
+			return badRequest("No tool call found for function call output with call_id " + it.CallID + ".")
+		}
+	}
+	return nil
+}
+
+func badRequest(message string) error {
+	return &codexapi.APIError{StatusCode: 400, Type: "invalid_request_error", Message: message}
+}
+
+// Items is a whole reply made of items: Created, one OutputItemDone per
+// item, then Completed.
+func Items(items ...codexapi.Item) Reply {
+	id := nextID("resp")
+	events := []codexapi.Event{codexapi.Created{ResponseID: id}}
+	for _, it := range items {
+		events = append(events, codexapi.OutputItemDone{Item: it})
+	}
+	return Reply{Events: append(events, codexapi.Completed{ResponseID: id})}
+}
+
+// Answer is a reply with nothing but the answer.
+func Answer(text string) Reply { return Items(Message("final_answer", text)) }
+
+// Calls is a reply in which the model only calls tools.
+func Calls(calls ...codexapi.Item) Reply { return Items(calls...) }
+
+// Fail is a reply that never comes: Stream returns err.
+func Fail(err error) Reply { return Reply{Err: err} }
+
+// Message is a message from the model. phase is "commentary",
+// "partial_answer" or "final_answer".
+func Message(phase, text string) codexapi.Item {
+	return codexapi.Item{Type: "message", ID: nextID("msg"), Status: "completed", Role: "assistant",
+		Phase: phase, Content: []codexapi.ContentPart{{Type: "output_text", Text: text,
+			Annotations: json.RawMessage(`[]`), Logprobs: json.RawMessage(`[]`)}}}
+}
+
+// Call is a function_call item: the model asks for tool name with
+// arguments (JSON in a string), labelled callID.
+func Call(callID, name, arguments string) codexapi.Item {
+	return codexapi.Item{Type: "function_call", ID: nextID("fc"), Status: "completed",
+		CallID: callID, Name: name, Arguments: arguments}
+}
+
+// Recorded is a real reply recorded from the API, read from a JSON file
+// and played back as events.
+func Recorded(t testing.TB, path string) Reply {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var r codexapi.Response
+	if err := json.Unmarshal(data, &r); err != nil {
+		t.Fatalf("%s: %v", path, err)
+	}
+	return Reply{Events: r.Events()}
+}
+
+var lastID atomic.Int64
+
+func nextID(prefix string) string {
+	return fmt.Sprintf("%s_fake_%d", prefix, lastID.Add(1))
+}
+
+// clonePrompt copies a prompt down to the bytes, so that whatever the
+// engine does to its slices later cannot change what the fake recorded.
+func clonePrompt(p model.Prompt) model.Prompt {
+	input := make([]codexapi.Item, len(p.Input))
+	for i, it := range p.Input {
+		it.Content = cloneParts(it.Content)
+		it.Summary = cloneParts(it.Summary)
+		input[i] = it
+	}
+	p.Input = input
+	p.Tools = slices.Clone(p.Tools)
+	if p.Reasoning != nil {
+		r := *p.Reasoning
+		p.Reasoning = &r
+	}
+	return p
+}
+
+func cloneParts(parts []codexapi.ContentPart) []codexapi.ContentPart {
+	parts = slices.Clone(parts)
+	for i := range parts {
+		parts[i].Annotations = bytes.Clone(parts[i].Annotations)
+		parts[i].Logprobs = bytes.Clone(parts[i].Logprobs)
+	}
+	return parts
+}
