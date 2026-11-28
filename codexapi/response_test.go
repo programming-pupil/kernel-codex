@@ -133,3 +133,54 @@ func TestMessageGoesBackAsItCame(t *testing.T) {
 		t.Errorf("\n got: %s\nwant: %s", got, want)
 	}
 }
+
+// TestFinalAnswer reads two real replies of one turn. The first one has a
+// note before the tool calls (phase commentary): text, but no answer yet.
+// The second one has the answer (phase final_answer).
+func TestFinalAnswer(t *testing.T) {
+	for _, tt := range []struct {
+		file, outputText, finalAnswer string
+	}{
+		{"chat_reply1_commentary.json", "我会同时检查", ""},
+		{"chat_reply2_answer.json", "从这三份文件看", "从这三份文件看"},
+	} {
+		data, err := os.ReadFile("testdata/" + tt.file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var r Response
+		if err := json.Unmarshal(data, &r); err != nil {
+			t.Fatal(err)
+		}
+		if got := r.OutputText(); !strings.HasPrefix(got, tt.outputText) {
+			t.Errorf("%s: OutputText() = %q, want it to start with %q", tt.file, got, tt.outputText)
+		}
+		if got := r.FinalAnswer(); !strings.HasPrefix(got, tt.finalAnswer) || (tt.finalAnswer == "") != (got == "") {
+			t.Errorf("%s: FinalAnswer() = %q, want it to start with %q", tt.file, got, tt.finalAnswer)
+		}
+	}
+}
+
+func TestIsFinalAnswer(t *testing.T) {
+	text := []ContentPart{{Type: "output_text", Text: "答案"}}
+	tests := []struct {
+		name string
+		item Item
+		want bool
+	}{
+		{"final_answer", Item{Type: "message", Role: "assistant", Phase: "final_answer", Content: text}, true},
+		{"commentary", Item{Type: "message", Role: "assistant", Phase: "commentary", Content: text}, false},
+		{"partial_answer", Item{Type: "message", Role: "assistant", Phase: "partial_answer", Content: text}, false},
+		{"no phase, with text", Item{Type: "message", Role: "assistant", Content: text}, true},
+		{"no phase, no text", Item{Type: "message", Role: "assistant"}, false},
+		{"user message", UserMessage("答案"), false},
+		{"reasoning", Item{Type: "reasoning"}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.item.IsFinalAnswer(); got != tt.want {
+				t.Errorf("IsFinalAnswer() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}

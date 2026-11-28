@@ -230,7 +230,7 @@ func preview(s string, n int) string {
 
 func printAnswer(w io.Writer, replies ...*codexapi.Response) {
 	last := replies[len(replies)-1]
-	fmt.Fprintln(w, "answer:", last.OutputText())
+	fmt.Fprintln(w, "answer:", last.FinalAnswer())
 	for i, r := range replies {
 		if u := r.Usage; u != nil {
 			fmt.Fprintf(w, "usage %d: input %d (cached %d), output %d (reasoning %d)\n", i+1,

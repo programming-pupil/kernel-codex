@@ -42,18 +42,55 @@ type Usage struct {
 	TotalTokens int `json:"total_tokens"`
 }
 
-// OutputText joins the text of the assistant messages in Output: the answer.
-// Other items, such as reasoning, are skipped.
+// OutputText joins the text of all the assistant messages in Output, notes
+// written before tool calls included. Other items, such as reasoning, are
+// skipped. FinalAnswer keeps only the answer.
 func (r *Response) OutputText() string {
 	var b strings.Builder
 	for _, it := range r.Output {
-		if it.Type != "message" || it.Role != "assistant" {
-			continue
+		if it.Type == "message" && it.Role == "assistant" {
+			b.WriteString(it.text())
 		}
-		for _, p := range it.Content {
-			if p.Type == "output_text" {
-				b.WriteString(p.Text)
-			}
+	}
+	return b.String()
+}
+
+// FinalAnswer joins the text of the messages in Output that are the answer
+// (IsFinalAnswer). It is "" while the model is still working.
+func (r *Response) FinalAnswer() string {
+	var b strings.Builder
+	for _, it := range r.Output {
+		if it.IsFinalAnswer() {
+			b.WriteString(it.text())
+		}
+	}
+	return b.String()
+}
+
+// IsFinalAnswer reports whether it is the model's answer, not a note it
+// writes while still working. The phase says which: "final_answer" is the
+// answer, "commentary" and "partial_answer" are not. Older models send no
+// phase; then a model message with text counts as the answer. Codex decides
+// the same way (assistant_message_is_final, core/src/stream_events_utils.rs).
+func (it Item) IsFinalAnswer() bool {
+	if it.Type != "message" || it.Role != "assistant" {
+		return false
+	}
+	switch it.Phase {
+	case "final_answer":
+		return true
+	case "":
+		return strings.TrimSpace(it.text()) != ""
+	}
+	return false // "commentary", "partial_answer"
+}
+
+// text joins the output_text parts of a message.
+func (it Item) text() string {
+	var b strings.Builder
+	for _, p := range it.Content {
+		if p.Type == "output_text" {
+			b.WriteString(p.Text)
 		}
 	}
 	return b.String()

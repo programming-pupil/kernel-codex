@@ -48,8 +48,10 @@ type Item struct {
 	Status  string        `json:"status,omitempty"` // "completed", "incomplete"…
 	Role    string        `json:"role,omitempty"`   // "developer", "user" or "assistant"
 	Content []ContentPart `json:"content,omitempty"`
-	// Phase marks the model's messages: "commentary" while it is still
-	// working, "final_answer" for its answer. Send it back unchanged.
+	// Phase marks the model's messages: "commentary" for a note while it
+	// is still working (say, before calling tools), "partial_answer" for
+	// part of the answer, "final_answer" for the answer itself. The model
+	// reads it too, so it goes back unchanged.
 	Phase string `json:"phase,omitempty"`
 
 	// Summary and EncryptedContent belong to "reasoning" items. With
