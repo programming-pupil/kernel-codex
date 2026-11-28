@@ -107,3 +107,29 @@ func TestOutputItemsGoBackAsTheyCame(t *testing.T) {
 		t.Errorf("\n got: %s\nwant: %s", got, want)
 	}
 }
+
+// TestMessageGoesBackAsItCame reads a real reply whose model message comes
+// before the tool calls, and writes that message out again: phase, id,
+// status and the output_text part's annotations and logprobs, [] included,
+// all stay as they came.
+func TestMessageGoesBackAsItCame(t *testing.T) {
+	data, err := os.ReadFile("testdata/chat_reply1_commentary.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var r Response
+	if err := json.Unmarshal(data, &r); err != nil {
+		t.Fatal(err)
+	}
+	got, err := json.Marshal(r.Output[1])
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"type":"message","id":"msg_0a47ca85b7e9a0e7016b0a51a030f087d09c0c5bc5ab484a18","status":"completed",` +
+		`"role":"assistant","content":[{"type":"output_text",` +
+		`"text":"我会同时检查 ` + "`go.mod`、`Makefile` 和 `.github/workflows/ci.yml`" + `，确认降到 Go 1.21 是否与项目及 CI 配置兼容。",` +
+		`"annotations":[],"logprobs":[]}],"phase":"commentary"}`
+	if string(got) != want {
+		t.Errorf("\n got: %s\nwant: %s", got, want)
+	}
+}

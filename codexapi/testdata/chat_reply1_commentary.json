@@ -1,0 +1,155 @@
+{
+  "access_programs": null,
+  "background": false,
+  "billing": {
+    "payer": "developer"
+  },
+  "completed_at": 1795838369,
+  "created_at": 1795838366,
+  "error": null,
+  "frequency_penalty": 0.0,
+  "id": "resp_0a47ca85b7e9a0e7016b0a519e2ce887d09a570aab507e3cfd",
+  "image": {
+    "context_compression": "disabled"
+  },
+  "incomplete_details": null,
+  "input_transformations": [],
+  "instructions": null,
+  "max_output_tokens": null,
+  "max_tool_calls": null,
+  "model": "gpt-6-luna",
+  "moderation": null,
+  "object": "response",
+  "output": [
+    {
+      "content": [],
+      "encrypted_content": "gAAAAABrClGg7UsQ0Vg_55gd…(trimmed)",
+      "id": "rs_0a47ca85b7e9a0e7016b0a51a027c487d0a874cc9134016781",
+      "summary": [],
+      "type": "reasoning"
+    },
+    {
+      "content": [
+        {
+          "annotations": [],
+          "logprobs": [],
+          "text": "我会同时检查 `go.mod`、`Makefile` 和 `.github/workflows/ci.yml`，确认降到 Go 1.21 是否与项目及 CI 配置兼容。",
+          "type": "output_text"
+        }
+      ],
+      "id": "msg_0a47ca85b7e9a0e7016b0a51a030f087d09c0c5bc5ab484a18",
+      "phase": "commentary",
+      "role": "assistant",
+      "status": "completed",
+      "type": "message"
+    },
+    {
+      "arguments": "{\"path\": \"go.mod\"}",
+      "call_id": "call_4dc6e8c69ac04e99b903f9b467ae9397",
+      "id": "fc_0a47ca85b7e9a0e7016b0a51a0896487d0adc18433cf059afa",
+      "name": "read_file",
+      "status": "completed",
+      "type": "function_call"
+    },
+    {
+      "arguments": "{\"path\": \"Makefile\"}",
+      "call_id": "call_67b09086ac2b492aae7ac98ac9e3420c",
+      "id": "fc_0a47ca85b7e9a0e7016b0a51a0ccac87d0851c8d518886f960",
+      "name": "read_file",
+      "status": "completed",
+      "type": "function_call"
+    },
+    {
+      "arguments": "{\"path\": \".github/workflows/ci.yml\"}",
+      "call_id": "call_273ab4efb06049ac8af44702622bea54",
+      "id": "fc_0a47ca85b7e9a0e7016b0a51a0ccac87d0a5770c9608052e6f",
+      "name": "read_file",
+      "status": "completed",
+      "type": "function_call"
+    }
+  ],
+  "parallel_tool_calls": true,
+  "presence_penalty": 0.0,
+  "previous_response_id": null,
+  "prompt_cache_key": null,
+  "prompt_cache_retention": "24h",
+  "reasoning": {
+    "context": "all_turns",
+    "effort": "high",
+    "mode": "standard",
+    "summary": null
+  },
+  "safety_identifier": null,
+  "service_tier": "default",
+  "status": "completed",
+  "store": false,
+  "temperature": 1.0,
+  "text": {
+    "format": {
+      "type": "text"
+    },
+    "verbosity": "medium"
+  },
+  "tool_choice": "auto",
+  "tool_usage": {
+    "image_gen": {
+      "input_tokens": 0,
+      "input_tokens_details": {
+        "image_tokens": 0,
+        "text_tokens": 0
+      },
+      "output_tokens": 0,
+      "output_tokens_details": {
+        "image_tokens": 0,
+        "text_tokens": 0
+      },
+      "total_tokens": 0
+    },
+    "web_search": {
+      "num_requests": 0
+    }
+  },
+  "tools": [
+    {
+      "description": "读取工作目录里的一个文本文件，返回全文。",
+      "name": "read_file",
+      "output_schema": null,
+      "parameters": {
+        "additionalProperties": false,
+        "properties": {
+          "path": {
+            "description": "相对工作目录的路径，比如 go.mod",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path"
+        ],
+        "type": "object"
+      },
+      "strict": true,
+      "type": "function"
+    }
+  ],
+  "top_logprobs": 0,
+  "top_p": 0.98,
+  "truncation": "disabled",
+  "usage": {
+    "input_tokens": 148,
+    "input_tokens_details": {
+      "cache_write_tokens": 0,
+      "cache_write_tokens_details": {
+        "ttl_12h_tokens": 0,
+        "ttl_30m_tokens": 0
+      },
+      "cached_tokens": 0
+    },
+    "output_tokens": 157,
+    "output_tokens_details": {
+      "reasoning_tokens": 37
+    },
+    "total_tokens": 305
+  },
+  "user": null,
+  "metadata": {}
+}

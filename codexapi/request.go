@@ -107,6 +107,12 @@ func orEmpty(parts []ContentPart) []ContentPart {
 type ContentPart struct {
 	Type string `json:"type"`
 	Text string `json:"text"`
+	// Annotations and Logprobs come with the model's "output_text" parts,
+	// usually as []. Kept as raw JSON, empty arrays included, so the part
+	// goes back exactly as it came. Codex keeps them too (ContentItem in
+	// protocol/src/models.rs).
+	Annotations json.RawMessage `json:"annotations,omitempty"`
+	Logprobs    json.RawMessage `json:"logprobs,omitempty"`
 }
 
 // DeveloperMessage is an instruction from the program: the rules the model
