@@ -29,7 +29,8 @@
 | 07 | `course/07-tool-registry` | 工具接口与注册表：加工具不改引擎 |
 | 08 | `course/08-exec` | 第一个能用的命令行：exec 模式，看到 agent 每一步 |
 | 09 | `course/09-queues` | 提交队列与事件队列：客户端和引擎怎么解耦 |
-| 10 | 写作中 | 任务模型：一轮就是一个任务，怎么准入、怎么收尾 |
+| 10 | `course/10-tasks` | 任务模型：一轮就是一个任务，怎么准入、怎么收尾 |
+| 11 | 写作中 | 中断：一轮随时停下、停得干净 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -58,30 +59,30 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 9 课 提交队列与事件队列
+## 本分支：第 10 课 任务模型
 
 | | |
 |---|---|
-| 上一课 | `course/08-exec` |
-| 下一课 | 第 10 课 任务模型（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/08-exec..course/09-queues` |
+| 上一课 | `course/09-queues` |
+| 下一课 | 第 11 课 中断（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/09-queues..course/10-tasks` |
 
-这一课把引擎放到两个队列后面。exec 不再直接调 `engine.RunTurn`：它起一个会话（`session` 包），把提示词交进提交队列，再从事件队列里一个个读事件；引擎在会话自己的 goroutine 里跑。印出来的和上一课一样，上一课的测试一行没改。
+这一课把「一轮」抽成任务。会话不再写死 `engine.RunTurn`：它只认任务接口（种类、跑），每种活是一种任务，开始、准入、收尾都只在会话里写一次。上一课的测试一行没改。
 
-- 提交队列：客户端往里放提交，每个提交一个 id。用户输入用 `StartTurn` 交，马上拿到回执：开了哪一轮（turn id 就是这次提交的 id），或者为什么没开（`not idle`，一轮正在跑）。控制类操作用 `Submit` 交，本课只有 `Shutdown`。队列最多放 512 个，满了提交的一方等。
-- 事件队列：会话往里放事件，每个事件带着它回应的那个提交的 id。第一个事件是 `SessionConfigured`，不对应任何提交，id 为空；一轮的事件以 `TurnStarted` 开头、`TurnComplete` 结尾；`ShutdownComplete` 是最后一个。事件队列不设上限，引擎发事件从不等。
-- 会话循环：一个 goroutine 按顺序取提交、分派；一轮另起一个 goroutine 跑，循环随时能接下一个提交。
-- 关会话：`Shutdown` 停下正在跑的一轮、等它收尾，发 `ShutdownComplete`；会话的 ctx 结束也一样。之后提交、读事件都报 `ErrClosed`。提交队列从不 close：Go 往关了的通道发会 panic。
+- 一个槽：同一时刻只跑一个任务，历史只有它写。会话先登记、先发 `TurnStarted`，再起 goroutine 跑任务；任务跑完只报到，`TurnComplete` 由会话循环发，是这一轮的最后一个事件。
+- 两种任务：普通一轮（`StartTurn`，问模型）；用户命令（`RunUserShellCommand`，像在 Codex 里敲 `!ls`）：不问模型，用 `/bin/sh -c` 跑，stdout、stderr 合在一起，按 Codex 的格式（`<user_shell_command>`）记进历史，下一轮模型读得到。一轮正在跑时命令不跑，会话回一个 `Error` 事件（not idle）。
+- 停得下命令：命令自成一个进程组，关会话时杀整个组；`WaitDelay` 2 秒：命令自己退了、它起的后台进程还拿着输出时，最多等这么久。
+- 准入钩子 `Config.Admit`：每个任务跑之前问一次名额（比如几个会话共用的名额）。在这一轮自己的 goroutine 里、`TurnStarted` 之后问：循环不等它，问的时候照样能交别的、能关会话。被拒或被停，用户的输入照样记进历史；名额在 `TurnComplete` 之前还回去。
 
-看一个会话里过了哪些提交和事件（`-x busy` 在一轮跑着时再交一次同样的问题）：
+看一条命令和下一轮怎么接上（`!` 开头的参数是用户命令）：
 
 ```bash
 export OPENAI_API_KEY=你的钥匙
 go build -o bin/kcodex ./cmd/kcodex
-./bin/kcodex debug queue -x busy "tools 目录里有哪些文件？" "其中几个是测试文件？"
+./bin/kcodex debug queue "!ls session" "上面那条命令列出了几个 .go 文件？其中几个是测试文件？"
 ```
 
-不联网、不要钥匙：`go test ./session -v` 查事件的顺序和 id、忙时不收、关会话；`go test ./session -run 'TestSlowClient|TestShutdownWithoutReading' -v` 是两个实验：客户端每个事件花 50ms，被回调时三个请求要等它，隔着队列 0ms 就发完；客户端一个事件不读，会话照样关得掉。
+不联网、不要钥匙：`go test ./session -v` 查任务的事件顺序、一个槽、用户命令、进程组、准入钩子；`go test ./session -run 'TestSharedLimit|TestSlowAdmission' -v` 是两个实验：两个会话共用一个名额，一个跑着时另一个被拒、问题不丢；名额要等 2 秒时，会话照样接提交、马上关得掉。
 
 ## 环境
 
