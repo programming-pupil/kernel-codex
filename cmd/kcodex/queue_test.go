@@ -129,3 +129,39 @@ func (h *held) Stream(ctx context.Context, p model.Prompt) (model.Stream, error)
 	}
 	return h.Model.Stream(ctx, p)
 }
+
+// TestDebugQueueShell: "!" makes an argument a user shell command. It
+// takes a turn of its own, with no request; the next turn's request
+// carries what it did, one item more, and the model answers at once.
+func TestDebugQueueShell(t *testing.T) {
+	m := modeltest.New(t, modeltest.Answer("两行。"))
+	useModel(t, m)
+	stillClock(t)
+	workDir(t)
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"debug", "queue", "!printf 'a\\nb\\n'", "上面那条命令印了几行？"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("exit code = %d, stderr: %s", code, stderr.String())
+	}
+	want := `  0.000s ← id=""  SessionConfigured: model gpt-6-luna, tools read_file, list_dir
+  0.000s → RunUserShellCommand "printf 'a\\nb\\n'", id 1
+  0.000s ← id="1" TurnStarted
+  0.000s ← id="1" ShellStarted: printf 'a\nb\n'
+  0.000s ← id="1" ShellDone: exit 0, 2 lines
+  0.000s ← id="1" TurnComplete
+  0.000s → StartTurn "上面那条命令印了几行？"
+  0.000s ← reply: started turn 2
+  0.000s ← id="2" TurnStarted
+  0.000s ← id="2" RequestSent: request 1, 3 items
+  0.000s ← id="2" ReplyReceived: reply 1, 1 item, done
+  0.000s ← id="2" TurnComplete: 1 request, last message "两行。"
+  0.000s → Shutdown, id 3
+  0.000s ← id="3" ShutdownComplete
+  0.000s ← NextEvent: session closed
+`
+	if got := stdout.String(); got != want {
+		t.Errorf("output:\n%s\nwant:\n%s", got, want)
+	}
+	if in := m.Prompts()[0].Input; !strings.HasPrefix(in[1].Content[0].Text, "<user_shell_command>\n<command>\nprintf 'a\\nb\\n'\n") {
+		t.Errorf("request 1, item 1 = %q, want the command's record", in[1].Content[0].Text)
+	}
+}

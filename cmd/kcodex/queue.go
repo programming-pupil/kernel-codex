@@ -20,8 +20,9 @@ import (
 // event that comes out of the event queue, with the id it carries.
 
 // runDebugQueue runs one turn per prompt, one after another, in one
-// session, then shuts it down. -x busy submits each prompt a second time
-// while its turn is running.
+// session, then shuts it down. A prompt that starts with "!" is a command
+// the user runs, without the model. -x busy submits each
+// prompt, not command, a second time while its turn is running.
 func runDebugQueue(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("debug queue", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -65,7 +66,7 @@ func runDebugQueue(args []string, stdout, stderr io.Writer) int {
 		},
 		Instructions: turnInstructions,
 	})
-	q := &queuePrinter{w: stdout, since: since(time.Now())}
+	q := &queuePrinter{w: stdout, since: since(time.Now()), shells: map[string]bool{}}
 	// The first event comes before any submission: the session is up.
 	// Codex's ThreadManager reads it first too.
 	if err := q.readUntil(ctx, sess, func(session.Event) bool { return true }); err != nil {
@@ -73,6 +74,13 @@ func runDebugQueue(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	for _, prompt := range prompts {
+		if command, ok := strings.CutPrefix(prompt, "!"); ok {
+			if err := q.runCommand(ctx, sess, strings.TrimSpace(command)); err != nil {
+				fmt.Fprintln(stderr, "kcodex:", err)
+				return 1
+			}
+			continue
+		}
 		q.submit("StartTurn %q", prompt)
 		start, err := sess.StartTurn(ctx, prompt)
 		if err != nil {
@@ -123,8 +131,28 @@ var since = func(start time.Time) func() time.Duration {
 // queuePrinter prints a session as a client sees it, a line per thing
 // that crosses a queue, with the time the client saw it.
 type queuePrinter struct {
-	w     io.Writer
-	since func() time.Duration
+	w      io.Writer
+	since  func() time.Duration
+	shells map[string]bool // the ids of the user shell commands
+}
+
+// runCommand submits a user shell command, as Codex's "!" does, and reads
+// the events up to its turn's TurnComplete, or the Error that says it did
+// not run.
+func (q *queuePrinter) runCommand(ctx context.Context, sess *session.Session, command string) error {
+	id, err := sess.Submit(ctx, session.RunUserShellCommand{Command: command})
+	if err != nil {
+		return err
+	}
+	q.submit("RunUserShellCommand %q, id %s", command, id)
+	q.shells[id] = true
+	return q.readUntil(ctx, sess, func(ev session.Event) bool {
+		switch ev.Msg.(type) {
+		case session.TurnComplete, session.Error:
+			return ev.ID == id
+		}
+		return false
+	})
 }
 
 func (q *queuePrinter) line(arrow, text string) {
@@ -151,11 +179,23 @@ func (q *queuePrinter) readUntil(ctx context.Context, sess *session.Session, sto
 		if err != nil {
 			return err
 		}
-		q.line("←", fmt.Sprintf("%-6s %s", fmt.Sprintf("id=%q", ev.ID), describeMsg(ev.Msg)))
+		q.line("←", fmt.Sprintf("%-6s %s", fmt.Sprintf("id=%q", ev.ID), q.describe(ev)))
 		if stop(ev) {
 			return nil
 		}
 	}
+}
+
+// describe says what an event says, in one line. A command's turn sends
+// no request, and has no last message: its TurnComplete says neither.
+func (q *queuePrinter) describe(ev session.Event) string {
+	if done, ok := ev.Msg.(session.TurnComplete); ok && q.shells[ev.ID] {
+		if done.Err != nil {
+			return fmt.Sprintf("TurnComplete, error: %v", done.Err)
+		}
+		return "TurnComplete"
+	}
+	return describeMsg(ev.Msg)
 }
 
 // describeMsg says what an event says, in one line.
@@ -187,8 +227,22 @@ func describeMsg(msg session.Msg) string {
 		return fmt.Sprintf("TurnComplete: %s, last message %q", plural(m.Result.Requests, "request"), clip(m.Result.LastMessage, 24))
 	case session.ShutdownComplete:
 		return "ShutdownComplete"
+	case session.ShellStarted:
+		return "ShellStarted: " + m.Command
+	case session.ShellDone:
+		return fmt.Sprintf("ShellDone: exit %d, %s", m.ExitCode, plural(lines(m.Output), "line"))
+	case session.Error:
+		return fmt.Sprintf("Error: %v", m.Err)
 	}
 	return fmt.Sprintf("%T", msg)
+}
+
+// lines counts the lines of a command's output.
+func lines(output string) int {
+	if output == "" {
+		return 0
+	}
+	return strings.Count(strings.TrimRight(output, "\n"), "\n") + 1
 }
 
 // plural is n and the word, with an s unless n is 1.

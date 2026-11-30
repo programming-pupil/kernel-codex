@@ -43,8 +43,10 @@ const debugUsage = `Usage:
   kcodex debug queue [-m model] [-e effort] [-x busy] PROMPT...
       a session seen from the client's side, one turn per argument: what
       goes into the submission queue, what the loop answers, and each event
-      with the id it carries; -x busy submits each prompt again while its
-      turn is running
+      with the id it carries; an argument that starts with ! is a command
+      the user runs, without the model, as with Codex's !: what it did goes
+      into the history, for the model to read in the next turn; -x busy
+      submits each prompt, not command, again while its turn is running
   kcodex debug capture [-addr host:port] [-o dir]
       pretend to be the Responses API; print every request that comes in
 
