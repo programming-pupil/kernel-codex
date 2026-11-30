@@ -59,6 +59,9 @@ func runDebugTurn(args []string, stdout, stderr io.Writer) int {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer cancel()
 
+	// One registry gives the engine both halves of every tool: the
+	// descriptions to send and the code to run the calls.
+	reg := builtinTools(root)
 	var h history.History
 	h.Record(codexapi.DeveloperMessage(turnInstructions))
 	p := &turnPrinter{w: stdout}
@@ -66,8 +69,8 @@ func runDebugTurn(args []string, stdout, stderr io.Writer) int {
 		Model:     m,
 		ModelName: *name,
 		Reasoning: &codexapi.Reasoning{Effort: *effort},
-		Tools:     []codexapi.Tool{readFileTool},
-		RunTool:   func(_ context.Context, call codexapi.Item) string { return runTool(root, call) },
+		Tools:     reg.Specs(),
+		RunTool:   reg.Run,
 		Notify:    p.print,
 	}, &h, prompt)
 	if err != nil {

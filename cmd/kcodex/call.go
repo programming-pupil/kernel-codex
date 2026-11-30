@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
@@ -16,12 +15,6 @@ import (
 )
 
 const callInstructions = "你是 kcodex，一个编程助手。回答只用一句话。需要看文件时调用 read_file，要看的文件一次全要齐。"
-
-// readFileTool is the one tool of lesson 2. The model only sees this
-// description; the program does the reading (runTool).
-var readFileTool = codexapi.FunctionTool("read_file", "读取工作目录里的一个文本文件，返回全文。",
-	json.RawMessage(`{"type":"object","properties":{"path":{"type":"string",`+
-		`"description":"相对工作目录的路径，比如 go.mod"}},"required":["path"],"additionalProperties":false}`))
 
 // runDebugCall walks through one function call: ask, let the model ask for
 // tools, run them, send the results back paired by call_id, ask again.
@@ -151,28 +144,6 @@ func withoutReasoning(items []codexapi.Item) []codexapi.Item {
 		}
 	}
 	return kept
-}
-
-// runTool runs one function call. It always returns a result, errors
-// included, because every call needs exactly one function_call_output: a
-// missing one makes the next request fail with 400.
-func runTool(root *os.Root, call codexapi.Item) string {
-	switch call.Name {
-	case "read_file":
-		var args struct {
-			Path string `json:"path"`
-		}
-		// Arguments is JSON inside a string, written by the model.
-		if err := json.Unmarshal([]byte(call.Arguments), &args); err != nil {
-			return "error: arguments are not valid JSON: " + err.Error()
-		}
-		data, err := root.ReadFile(args.Path) // refuses paths that leave the root
-		if err != nil {
-			return "error: " + err.Error()
-		}
-		return string(data)
-	}
-	return "error: unknown tool " + call.Name
 }
 
 // summarize shows an error result in full and a file by its size.
