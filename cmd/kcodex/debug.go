@@ -35,9 +35,11 @@ const debugUsage = `Usage:
       one request through the model interface: print each event the moment
       it arrives, the text and arguments of the deltas as they come;
       -raw saves the request and the raw reply (server-sent events)
-  kcodex debug turn [-m model] [-e effort] [-v] PROMPT
+  kcodex debug turn [-m model] [-e effort] [-v] [-x reverse-tools] PROMPT
       one turn of the agent loop: send, run the tools the model calls, send
-      the results back, and again, until the model asks for nothing more
+      the results back, and again, until the model asks for nothing more;
+      -x reverse-tools then sends the last request three times more: as it
+      was, with the tools reversed, reversed again; compare the cached tokens
   kcodex debug capture [-addr host:port] [-o dir]
       pretend to be the Responses API; print every request that comes in
 

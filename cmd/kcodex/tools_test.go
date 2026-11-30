@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
 )
 
@@ -112,5 +113,60 @@ func TestDebugTurnListsThenReads(t *testing.T) {
 		if !slices.Equal(names, []string{"read_file", "list_dir"}) {
 			t.Errorf("request %d: tools %v, want [read_file list_dir]", i+1, names)
 		}
+	}
+}
+
+// TestDebugTurnReverseTools: after the turn, the last request goes out
+// three times more with the same input: as it was, with the tools
+// reversed, reversed again; the cached tokens of each reply are printed.
+// The fake answers right away, so the last request is the first; it
+// reports 900 of 1000 tokens cached, then none, then 900 again.
+func TestDebugTurnReverseTools(t *testing.T) {
+	m := modeltest.NewFunc(t, func(n int, p model.Prompt) modeltest.Reply {
+		u := &codexapi.Usage{InputTokens: 1000}
+		if n == 2 || n == 4 {
+			u.InputTokensDetails.CachedTokens = 900
+		}
+		r := modeltest.Answer("go.mod 要求 Go 1.25。")
+		r.Events[len(r.Events)-1] = codexapi.Completed{Usage: u}
+		return r
+	})
+	useModel(t, m)
+	workDir(t)
+
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"debug", "turn", "-x", "reverse-tools", "这个项目要求哪个 Go 版本？"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("exit code = %d, stderr: %s", code, stderr.String())
+	}
+	prompts := m.Prompts()
+	if len(prompts) != 4 {
+		t.Fatalf("sent %d requests, want 4", len(prompts))
+	}
+	for i, want := range [][]string{{"read_file", "list_dir"}, {"read_file", "list_dir"}, {"list_dir", "read_file"}, {"list_dir", "read_file"}} {
+		var names []string
+		for _, tool := range prompts[i].Tools {
+			names = append(names, tool.Name)
+		}
+		if !slices.Equal(names, want) {
+			t.Errorf("request %d: tools %v, want %v", i+1, names, want)
+		}
+		in, _ := json.Marshal(prompts[i].Input)
+		first, _ := json.Marshal(prompts[0].Input)
+		if string(in) != string(first) {
+			t.Errorf("request %d: the input differs from the last request of the turn", i+1)
+		}
+	}
+	for _, s := range []string{
+		"again, same order [read_file list_dir]: input 1000 (cached 900)",
+		"again, tools reversed [list_dir read_file]: input 1000 (cached 0)",
+		"again, reversed again [list_dir read_file]: input 1000 (cached 900)",
+	} {
+		if !strings.Contains(stdout.String(), s) {
+			t.Errorf("output is missing %q:\n%s", s, stdout.String())
+		}
+	}
+	var out bytes.Buffer
+	if code := run([]string{"debug", "turn", "-x", "shuffle", "问"}, &out, &out); code != 2 || !strings.Contains(out.String(), `unknown experiment "shuffle"`) {
+		t.Errorf("an unknown experiment: exit code %d, output %q", code, out.String())
 	}
 }

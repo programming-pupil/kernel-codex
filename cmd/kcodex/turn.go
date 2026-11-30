@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/history"
+	"github.com/programming-pupil/kernel-codex/model"
 )
 
 // turnInstructions lets the model look at files as it goes. Unlike debug
@@ -30,7 +32,12 @@ func runDebugTurn(args []string, stdout, stderr io.Writer) int {
 	name := fs.String("m", defaultModel, "model")
 	effort := fs.String("e", "high", "reasoning effort")
 	verbose := fs.Bool("v", false, "also print the full JSON of every request and reply")
+	experiment := fs.String("x", "", "reverse-tools: after the turn, send its last request three times more: as it was, with the tools reversed, and reversed again")
 	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if *experiment != "" && *experiment != "reverse-tools" {
+		fmt.Fprintf(stderr, "kcodex: unknown experiment %q\n", *experiment)
 		return 2
 	}
 	prompt := strings.Join(fs.Args(), " ")
@@ -65,20 +72,65 @@ func runDebugTurn(args []string, stdout, stderr io.Writer) int {
 	var h history.History
 	h.Record(codexapi.DeveloperMessage(turnInstructions))
 	p := &turnPrinter{w: stdout}
+	var last []codexapi.Item // the input of the last request
+	reasoning := &codexapi.Reasoning{Effort: *effort}
 	res, err := engine.RunTurn(ctx, engine.Config{
 		Model:     m,
 		ModelName: *name,
-		Reasoning: &codexapi.Reasoning{Effort: *effort},
+		Reasoning: reasoning,
 		Tools:     reg.Specs(),
 		RunTool:   reg.Run,
-		Notify:    p.print,
+		Notify: func(ev engine.Event) {
+			if sent, ok := ev.(engine.RequestSent); ok {
+				last = sent.Input
+			}
+			p.print(ev)
+		},
 	}, &h, prompt)
 	if err != nil {
 		fmt.Fprintf(stderr, "kcodex: request %d: %v\n", res.Requests, err)
 		return 1
 	}
 	fmt.Fprintln(stdout, "answer:", res.LastMessage)
+	if *experiment == "reverse-tools" {
+		if err := tryToolOrder(ctx, m, *name, reasoning, last, reg.Specs(), stdout); err != nil {
+			fmt.Fprintln(stderr, "kcodex:", err)
+			return 1
+		}
+	}
 	return 0
+}
+
+// tryToolOrder sends the turn's last request again, three times: as it
+// was, with the list of tools reversed, and reversed once more. The input
+// is the same every time; only the order of the tools changes, so a
+// difference in cached tokens comes from that order alone. The third time
+// shows the cache still works: it is the changed prefix that missed. A
+// registry that ranged over a map would shuffle the tools like this on
+// every request.
+func tryToolOrder(ctx context.Context, m model.Model, name string, reasoning *codexapi.Reasoning,
+	input []codexapi.Item, specs []codexapi.Tool, w io.Writer) error {
+	reversed := slices.Clone(specs)
+	slices.Reverse(reversed)
+	for _, try := range []struct {
+		label string
+		tools []codexapi.Tool
+	}{{"same order", specs}, {"tools reversed", reversed}, {"reversed again", reversed}} {
+		reply, err := complete(ctx, m, model.Prompt{Model: name, Input: input, Tools: try.tools, Reasoning: reasoning})
+		if err != nil {
+			return err
+		}
+		var names []string
+		for _, t := range try.tools {
+			names = append(names, t.Name)
+		}
+		var in, cached int
+		if u := reply.Usage; u != nil {
+			in, cached = u.InputTokens, u.InputTokensDetails.CachedTokens
+		}
+		fmt.Fprintf(w, "again, %s [%s]: input %d (cached %d)\n", try.label, strings.Join(names, " "), in, cached)
+	}
+	return nil
 }
 
 // turnPrinter prints a turn as the engine reports it. Items are numbered
