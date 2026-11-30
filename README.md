@@ -25,7 +25,8 @@
 | 03 | `course/03-conversation-items` | 对话条目：历史长什么样，才能原样发回给模型 |
 | 04 | `course/04-model-interface` | 模型接口与假模型：不联网、不花钱怎么测 agent |
 | 05 | `course/05-streaming` | 流式回信：SSE 一行行到达，怎么变成事件 |
-| 06 | 写作中 | 最小 agent loop：请求 → 执行工具 → 回填 → 再请求，什么时候结束 |
+| 06 | `course/06-agent-loop` | 最小 agent loop：请求 → 执行工具 → 回填 → 再请求，什么时候结束 |
+| 07 | 写作中 | 工具接口与注册表：加工具不改引擎 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -54,31 +55,34 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 5 课 流式回信
+## 本分支：第 6 课 最小 agent loop
 
 | | |
 |---|---|
-| 上一课 | `course/04-model-interface` |
-| 下一课 | 第 6 课 最小 agent loop（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/04-model-interface..course/05-streaming` |
+| 上一课 | `course/05-streaming` |
+| 下一课 | 第 7 课 工具接口与注册表（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/05-streaming..course/06-agent-loop` |
 
-这一课让回信边到边交：请求带上 `stream: true`，服务器把回信写成一串 server-sent events（SSE），kcodex 读到一个事件就交给引擎一个。
+这一课让 kcodex 自己转起来：发请求，跑模型要的工具，把结果记进历史，再发请求，直到模型不再要东西。
 
-- `codexapi.SSEReader`：一行行读 SSE，空行收尾一个事件，冒号开头的注释跳过，最后半个事件丢掉。一行不设长度上限，`response.completed` 一行就是整封回信。
-- `codexapi.Event` 多了三种：`OutputItemAdded`（条目开始，还不完整）、`OutputTextDelta` 和 `FunctionCallArgumentsDelta`（文字和参数的下一段，只拿来显示）。进历史的仍然只有 `OutputItemDone`。`Completed` 多带一个 `EndTurn`。
-- `codexapi.Client.Stream`：只有 `response.completed` 算一封回信，见了就停，不等连接关。流断了、两个事件之间等太久（默认 300 秒，同 Codex）、`response.failed`、`response.incomplete`、`error` 事件，都是错误：这时 HTTP 早就 200 了，错只能从流里认（`*codexapi.StreamError`、`codexapi.ErrIdleTimeout`）。
-- `model.Streaming`：读流式回信的真模型，和整封回信的 `model.Responses` 并排。引擎只改了 `connect` 一行，上一课的测试一行没改。
+- `engine.RunTurn`：一轮。每一圈都从历史拼出整段请求，回信记进历史；回信里有调用，就按调用的顺序一个个跑，结果记进历史，再转一圈。圈与圈之间只靠历史传话。
+- 要不要再请求（`needsFollowUp`）：回信里有调用，或者 `end_turn` 是 `false`（模型说这一轮还没完）。两样都没有，这一轮就结束，交回最后一条消息。
+- 工具出错、调了不存在的工具，也回一个结果（`error: …`），循环照转，模型看着错误自己改。少回一个，下一个请求就是 400。
+- 请求出错就结束这一轮，不重试；已经记进历史的留着，历史照样能发，用户可以接着说。
+- 不设圈数上限：要停，调用方取消 `context`。停在哪一圈，历史里都没有落单的调用。
+- 工具和事件都从 `engine.Config` 传进来：`Tools` 和 `RunTool` 管工具，`Notify` 听每一圈在干什么。引擎不认识任何一个工具。
+- `kcodex debug turn`：一整轮，一圈圈印出来：每个请求发了历史的哪几条，回信多了哪几条，为什么再发或者停下。
 
-看事件一个个到，文字一段段印出来；`-raw` 把原样的流存下来：
+看一轮转几圈：
 
 ```bash
 export OPENAI_API_KEY=你的钥匙
-go run ./cmd/kcodex debug events -raw reply.sse "项目里有 go.mod、Makefile 和 .github/workflows/ci.yml。如果我把 go.mod 里的 Go 版本降到 1.21，CI 会不会出问题？"
+go run ./cmd/kcodex debug turn "kcodex debug turn 默认用哪个模型？从 cmd/kcodex/main.go 看起。"
 ```
 
-不联网、不要钥匙：`go test ./cmd/kcodex -run TestDebugCallStreamScenarios -v` 用本地服务器演七种流：整条流、发完 completed 不关连接、断流、卡住、failed、error 事件、incomplete。`go test ./model -run TestRecordedStream -v` 拿录下来的一封真回信检查读法。
+不联网、不要钥匙：`go test ./cmd/kcodex -run TestDebugTurnScenarios -v` 用假模型演一轮的八种走法：直接回答、调了不存在的工具、读错文件再改、回答和调用在同一封回信、`end_turn` 是 `false`、限流、断流、看了结果还要更多工具。`go test ./engine -v` 测循环本身：按调用顺序回填、出错后历史照样能发、取消时没有落单的调用。
 
-偶尔拿真接口对一对（发 5 个请求，要钥匙）：
+偶尔拿真接口对一对（发 8 个请求左右，要钥匙）：
 
 ```bash
 make live

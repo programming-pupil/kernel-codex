@@ -15,8 +15,10 @@ concurrency:
 
 jobs:
   test:
-    # Private repositories pay for Actions minutes and macOS minutes cost
-    # ten times as much, so CI runs on Linux only.
+    # Standard GitHub-hosted runners cost nothing in a public repository,
+    # macOS ones included. CI still runs on Linux only: nothing so far
+    # depends on the operating system. Lessons that depend on it, such as
+    # the sandboxes, can add a macOS job.
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
