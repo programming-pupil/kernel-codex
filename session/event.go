@@ -9,6 +9,8 @@
 package session
 
 import (
+	"time"
+
 	"github.com/programming-pupil/kernel-codex/engine"
 )
 
@@ -23,8 +25,8 @@ type Event struct {
 	Msg Msg
 }
 
-// Msg is what an event says. Codex's EventMsg has 86 kinds; lesson 9 needs
-// five.
+// Msg is what an event says. Codex's EventMsg has 86 kinds; kcodex has
+// eight so far.
 type Msg interface{ isMsg() }
 
 // SessionConfigured is the first event of every session: it is up, and
@@ -56,8 +58,33 @@ type TurnComplete struct {
 // closed, and NextEvent returns ErrClosed.
 type ShutdownComplete struct{}
 
+// ShellStarted: a user shell command is about to run; ShellDone follows
+// once it has. Codex reports the two as a turn item (CommandExecution,
+// source UserShell) started and completed.
+type ShellStarted struct {
+	Command string
+}
+
+// ShellDone: the command is over. ExitCode is -1 if it did not exit on its
+// own; Output is what it wrote, stdout and stderr in one.
+type ShellDone struct {
+	Command  string
+	ExitCode int
+	Duration time.Duration
+	Output   string
+}
+
+// Error: what a submission asked for was not done; Err says why. Codex's
+// Error event carries a message.
+type Error struct {
+	Err error
+}
+
 func (SessionConfigured) isMsg() {}
 func (TurnStarted) isMsg()       {}
 func (TurnEvent) isMsg()         {}
 func (TurnComplete) isMsg()      {}
 func (ShutdownComplete) isMsg()  {}
+func (ShellStarted) isMsg()      {}
+func (ShellDone) isMsg()         {}
+func (Error) isMsg()             {}

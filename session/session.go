@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strconv"
 	"sync/atomic"
 
@@ -46,7 +47,7 @@ type Session struct {
 }
 
 // Op is an operation a client submits, other than user input: a control
-// operation. Codex's Op has 35 kinds; lesson 9 needs one, Shutdown.
+// operation. Codex's Op has 35 kinds; kcodex has two so far.
 type Op interface{ isOp() }
 
 // Shutdown ends the session: it stops the turn running, if any, sends
@@ -55,6 +56,19 @@ type Op interface{ isOp() }
 type Shutdown struct{}
 
 func (Shutdown) isOp() {}
+
+// RunUserShellCommand runs a command the user typed, without the model: in
+// Codex's TUI, a line that starts with "!". If no turn is running, it
+// takes a turn of its own, whose id is the submission's, and what it did
+// goes into the history, where the model reads it in the next turn. If a
+// turn is running, it does not run: an Error event with its id says so.
+// Codex's Op::RunUserShellCommand runs it beside the running turn instead,
+// and hands what it did to that turn (a later lesson).
+type RunUserShellCommand struct {
+	Command string
+}
+
+func (RunUserShellCommand) isOp() {}
 
 // submission is one entry of the submission queue: an id, and either a
 // control operation or user input. Codex's Submission is the same: its op
@@ -89,6 +103,10 @@ type Reason string
 // start_turn_if_idle answers NotSubmitted { reason: NotIdle }; steering
 // the input into the running turn comes with a later lesson.
 const NotIdle Reason = "not idle"
+
+// ErrNotIdle: a turn is running, and the submission waits for no one. It
+// comes in an Error event.
+var ErrNotIdle = errors.New("not idle")
 
 // activeTurn is the one slot: the turn running, if any, and its task.
 // Codex's is ActiveTurn, behind a lock (Mutex<Option<ActiveTurn>>).
@@ -243,12 +261,26 @@ func (s *Session) handle(ctx context.Context, sub submission) (exit bool) {
 		in.reply <- s.startTask(ctx, sub.id, in.task, in.text)
 		return false
 	}
-	switch sub.op.(type) {
+	switch op := sub.op.(type) {
 	case Shutdown:
 		s.shutdown(sub.id)
 		return true
+	case RunUserShellCommand:
+		s.runUserShellCommand(ctx, sub.id, op.Command)
 	}
 	return false
+}
+
+// runUserShellCommand starts a turn for a user shell command, if none is
+// running. If one is, the command does not run, and an Error event with
+// its id says which turn is in the way. Codex's run_user_shell_command
+// (core/src/session/handlers.rs) starts a turn the same way when none is
+// running.
+func (s *Session) runUserShellCommand(ctx context.Context, id, command string) {
+	if r := s.startTask(ctx, id, userShellTask{command: command}, ""); r.NotStarted != "" {
+		err := fmt.Errorf("%w: %s turn %s is running", ErrNotIdle, s.active.task.kind(), s.active.id)
+		s.events.push(Event{ID: id, Msg: Error{Err: err}})
+	}
 }
 
 // startTask starts task t as turn id, if no turn is running, and says

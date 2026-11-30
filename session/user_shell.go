@@ -1,0 +1,74 @@
+package session
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os/exec"
+	"time"
+
+	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/engine"
+)
+
+// Lesson 10: the second kind of task, a command the user types. It asks
+// no model; what it did goes into the history, for the model to read in
+// the next turn.
+
+const kindUserShell taskKind = "user_shell"
+
+// userShellTask runs a command the user typed, with /bin/sh -c, and
+// records what it did in the history, as a user message in Codex's own
+// format. It runs with the user's own rights: no sandbox, no approval.
+// Codex's UserShellCommandTask is the same full-access escape hatch
+// (PermissionProfile::Disabled, SandboxType::None); its kind is Regular.
+type userShellTask struct{ command string }
+
+func (userShellTask) kind() taskKind { return kindUserShell }
+
+// run reports ShellStarted, runs the command, records it, and reports
+// ShellDone. A command that fails is no failed turn: its exit code is in
+// the history. A command stopped with the turn is recorded as Codex
+// records it: exit code -1, "command aborted by user".
+func (t userShellTask) run(ctx context.Context, tc *turnContext, _ string) (engine.Result, error) {
+	tc.emit(ShellStarted{Command: t.command})
+	code, took, out := runShell(ctx, t.command)
+	if ctx.Err() != nil {
+		code, took, out = -1, 0, "command aborted by user"
+	}
+	tc.history.Record(codexapi.UserMessage(userShellRecord(t.command, code, took, out)))
+	tc.emit(ShellDone{Command: t.command, ExitCode: code, Duration: took, Output: out})
+	return engine.Result{}, ctx.Err()
+}
+
+// runShell runs command with /bin/sh -c, and says how it exited: its exit
+// code, or -1 if it did not exit on its own or never started; how long it
+// took; what it wrote, stdout and stderr in one, in the order written
+// (Codex: aggregated_output), or why it never started.
+func runShell(ctx context.Context, command string) (exitCode int, took time.Duration, output string) {
+	cmd := exec.CommandContext(ctx, "/bin/sh", "-c", command)
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	cmd.Stderr = &out
+	start := time.Now()
+	err := cmd.Run()
+	took = time.Since(start)
+	var exit *exec.ExitError
+	switch {
+	case err == nil:
+		return 0, took, out.String()
+	case errors.As(err, &exit):
+		return exit.ExitCode(), took, out.String()
+	default:
+		return -1, 0, "execution error: " + err.Error()
+	}
+}
+
+// userShellRecord is what a user shell command leaves in the history:
+// Codex's format, word for word (core/src/context/user_shell_command.rs),
+// the markers and the body run together.
+func userShellRecord(command string, exitCode int, took time.Duration, output string) string {
+	return fmt.Sprintf("<user_shell_command>\n<command>\n%s\n</command>\n<result>\nExit code: %d\nDuration: %.4f seconds\nOutput:\n%s\n</result>\n</user_shell_command>",
+		command, exitCode, took.Seconds(), output)
+}
