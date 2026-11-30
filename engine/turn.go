@@ -25,7 +25,47 @@ type Config struct {
 	// and act on. The engine knows no tool by name.
 	Tools   []codexapi.Tool
 	RunTool func(ctx context.Context, call codexapi.Item) string
+
+	// Notify, if set, hears what the turn does as it does it. It must not
+	// change what it is given.
+	Notify func(Event)
 }
+
+func (cfg Config) notify(ev Event) {
+	if cfg.Notify != nil {
+		cfg.Notify(ev)
+	}
+}
+
+// Event is something a turn tells its caller while it runs. The engine
+// only reports; what to show, and how, is the caller's business. Codex's
+// engine reports the same way, with events (EventMsg) that the TUI, exec
+// and app-server each show in their own way.
+type Event interface{ isEvent() }
+
+// RequestSent: request N is going out with Input, the whole history.
+type RequestSent struct {
+	N     int
+	Input []codexapi.Item
+}
+
+// ReplyReceived: request N came back whole and its items are recorded.
+// FollowUp says whether the turn will send another request.
+type ReplyReceived struct {
+	N        int
+	Reply    *codexapi.Response
+	FollowUp bool
+}
+
+// ToolDone: a call ran and its result is recorded.
+type ToolDone struct {
+	Call   codexapi.Item
+	Output string
+}
+
+func (RequestSent) isEvent()   {}
+func (ReplyReceived) isEvent() {}
+func (ToolDone) isEvent()      {}
 
 // Result is how a turn ended.
 type Result struct {
@@ -62,15 +102,21 @@ func RunTurn(ctx context.Context, cfg Config, h *history.History, userMessage st
 	var res Result
 	for {
 		res.Requests++
-		reply, err := complete(ctx, cfg, h.ForPrompt())
+		input := h.ForPrompt()
+		cfg.notify(RequestSent{N: res.Requests, Input: input})
+		reply, err := complete(ctx, cfg, input)
 		if err != nil {
 			return res, err
 		}
 		h.Record(reply.Output...)
+		followUp := needsFollowUp(reply)
+		cfg.notify(ReplyReceived{N: res.Requests, Reply: reply, FollowUp: followUp})
 		for _, call := range reply.FunctionCalls() {
-			h.Record(codexapi.FunctionCallOutput(call.CallID, cfg.RunTool(ctx, call)))
+			out := cfg.RunTool(ctx, call)
+			h.Record(codexapi.FunctionCallOutput(call.CallID, out))
+			cfg.notify(ToolDone{Call: call, Output: out})
 		}
-		if !needsFollowUp(reply) {
+		if !followUp {
 			res.LastMessage = lastMessage(reply)
 			return res, nil
 		}

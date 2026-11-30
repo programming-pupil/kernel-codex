@@ -269,3 +269,36 @@ func TestRunTurnHasNoCap(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestRunTurnNotifies: the caller hears each step as it happens: a
+// request, its reply and whether another follows, each result.
+func TestRunTurnNotifies(t *testing.T) {
+	m := modeltest.New(t,
+		modeltest.Calls(open("call_1", "A")),
+		modeltest.Calls(open("call_2", "C")),
+		modeltest.Answer("数字是 7319。"),
+	)
+	cfg, _ := newTurn(m)
+	var got []string
+	cfg.Notify = func(ev engine.Event) {
+		switch ev := ev.(type) {
+		case engine.RequestSent:
+			got = append(got, fmt.Sprintf("request %d: %d items", ev.N, len(ev.Input)))
+		case engine.ReplyReceived:
+			got = append(got, fmt.Sprintf("reply %d: %d items, follow up %v", ev.N, len(ev.Reply.Output), ev.FollowUp))
+		case engine.ToolDone:
+			got = append(got, fmt.Sprintf("ran %s: %s", ev.Call.CallID, ev.Output))
+		}
+	}
+	if _, err := engine.RunTurn(context.Background(), cfg, newHistory(), "先打开 A 盒子。"); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		"request 1: 2 items", "reply 1: 1 items, follow up true", "ran call_1: " + boxes["A"],
+		"request 2: 4 items", "reply 2: 1 items, follow up true", "ran call_2: 7319",
+		"request 3: 6 items", "reply 3: 1 items, follow up false",
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("events:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
