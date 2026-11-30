@@ -219,10 +219,84 @@ func TestSessionContextEnds(t *testing.T) {
 	if done := complete(t, s, start.TurnID); !errors.Is(done.Err, context.Canceled) {
 		t.Errorf("TurnComplete.Err = %v, want context.Canceled", done.Err)
 	}
+	if ev := next(t, s); ev.ID != "" || ev.Msg != (ShutdownComplete{}) {
+		t.Errorf("after TurnComplete = %s, want ShutdownComplete answering no submission", describe(ev))
+	}
 	if _, err := s.NextEvent(t.Context()); !errors.Is(err, ErrClosed) {
 		t.Errorf("NextEvent after the last event = %v, want ErrClosed", err)
 	}
 	if _, err := s.StartTurn(t.Context(), "还在吗？"); !errors.Is(err, ErrClosed) {
 		t.Errorf("StartTurn after the end = %v, want ErrClosed", err)
+	}
+}
+
+// TestShutdown: Shutdown stops the turn running and waits for it;
+// TurnComplete comes first, then ShutdownComplete with the Shutdown's id,
+// the last event. After it, every submission gets ErrClosed, and so does
+// NextEvent.
+func TestShutdown(t *testing.T) {
+	g := gate(modeltest.New(t)) // the gate never opens
+	s := Start(t.Context(), config(g))
+	next(t, s) // SessionConfigured
+	if _, err := s.StartTurn(t.Context(), "想想"); err != nil {
+		t.Fatal(err)
+	}
+	<-g.arrived
+	id, err := s.Submit(t.Context(), Shutdown{})
+	if err != nil || id != "2" {
+		t.Fatalf("Submit(Shutdown) = %q, %v; want id 2", id, err)
+	}
+	want := []string{
+		"1 session.TurnStarted", "1 engine.RequestSent",
+		"1 session.TurnComplete", "2 session.ShutdownComplete",
+	}
+	for i, w := range want {
+		if got := describe(next(t, s)); got != w {
+			t.Fatalf("event %d = %s, want %s", i, got, w)
+		}
+	}
+	if _, err := s.NextEvent(t.Context()); !errors.Is(err, ErrClosed) {
+		t.Errorf("NextEvent after ShutdownComplete = %v, want ErrClosed", err)
+	}
+	if _, err := s.Submit(t.Context(), Shutdown{}); !errors.Is(err, ErrClosed) {
+		t.Errorf("Submit after the end = %v, want ErrClosed", err)
+	}
+	if _, err := s.StartTurn(t.Context(), "还在吗？"); !errors.Is(err, ErrClosed) {
+		t.Errorf("StartTurn after the end = %v, want ErrClosed", err)
+	}
+}
+
+// TestShutdownAndWait: it returns once the loop has stopped, and again,
+// at once, on a session that is over.
+func TestShutdownAndWait(t *testing.T) {
+	s := Start(t.Context(), config(modeltest.New(t)))
+	for range 2 {
+		if err := within(t, "ShutdownAndWait", func() error { return s.ShutdownAndWait(t.Context()) }); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, w := range []string{" session.SessionConfigured", "1 session.ShutdownComplete"} {
+		if got := describe(next(t, s)); got != w {
+			t.Errorf("event = %s, want %s", got, w)
+		}
+	}
+}
+
+// TestSubmitWaitsWhenFull: with the loop busy, the queue takes 512
+// submissions; the next one waits, until its context ends. The queue
+// pushes back on a client that sends too fast.
+func TestSubmitWaitsWhenFull(t *testing.T) {
+	s := &Session{sq: make(chan submission, SubmissionCapacity), done: make(chan struct{})} // no loop reads it
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	for i := range SubmissionCapacity {
+		if _, err := s.Submit(ctx, Shutdown{}); err != nil {
+			t.Fatalf("submission %d: %v", i+1, err)
+		}
+	}
+	ctx, cancel = context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	if _, err := s.Submit(ctx, Shutdown{}); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("submission 513 = %v, want it to wait until the deadline", err)
 	}
 }

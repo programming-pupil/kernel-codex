@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"sync/atomic"
 
@@ -44,10 +45,23 @@ type Session struct {
 	history history.History
 }
 
-// submission is one entry of the submission queue. Codex's Submission is
-// an id and an op too; user input is one of its ops (SubmissionOp).
+// Op is an operation a client submits, other than user input: a control
+// operation. Codex's Op has 35 kinds; lesson 9 needs one, Shutdown.
+type Op interface{ isOp() }
+
+// Shutdown ends the session: it stops the turn running, if any, sends
+// ShutdownComplete, the last event, and closes the event queue. Codex's
+// Op::Shutdown does the same, ShutdownComplete included.
+type Shutdown struct{}
+
+func (Shutdown) isOp() {}
+
+// submission is one entry of the submission queue: an id, and either a
+// control operation or user input. Codex's Submission is the same: its op
+// (SubmissionOp) is an Op, or TurnInput, which only core can build.
 type submission struct {
 	id   string
+	op   Op         // a control operation, or
 	turn *turnInput // user input
 }
 
@@ -132,6 +146,29 @@ func (s *Session) StartTurn(ctx context.Context, text string) (TurnStart, error)
 	}
 }
 
+// Submit puts a control operation in the submission queue and returns its
+// id, without waiting for it to be handled: the events that answer it
+// carry that id. Once the session is over it returns ErrClosed. Codex's
+// submit does the same, InternalAgentDied for ErrClosed.
+func (s *Session) Submit(ctx context.Context, op Op) (string, error) {
+	id := s.nextID()
+	return id, s.send(ctx, submission{id: id, op: op})
+}
+
+// ShutdownAndWait submits Shutdown and waits for the loop to stop. A
+// session that is over already is fine. Codex has one by the same name.
+func (s *Session) ShutdownAndWait(ctx context.Context) error {
+	if _, err := s.Submit(ctx, Shutdown{}); err != nil && !errors.Is(err, ErrClosed) {
+		return err
+	}
+	select {
+	case <-s.done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
 // NextEvent returns the next event, waiting for one. After the last event
 // of a session that has stopped, it returns ErrClosed.
 func (s *Session) NextEvent(ctx context.Context) (Event, error) {
@@ -145,6 +182,10 @@ func (s *Session) nextID() string {
 }
 
 // send puts a submission in the queue, waiting while the queue is full.
+// The queue is never closed: a send on a closed channel would panic, and a
+// client may send at any time. done says the loop has stopped instead.
+// Codex's channel closes on its own, when the last sender is dropped; a
+// send after that is an error, not a panic.
 func (s *Session) send(ctx context.Context, sub submission) error {
 	select {
 	case <-s.done:
@@ -172,21 +213,33 @@ func (s *Session) loop(ctx context.Context) {
 	for {
 		select {
 		case sub := <-s.sq:
-			s.handle(ctx, sub)
+			if exit := s.handle(ctx, sub); exit {
+				return
+			}
 		case r := <-s.turnDone:
 			s.finishTurn(r)
 		case <-ctx.Done():
-			s.stop()
+			// Like Shutdown, with no submission to answer. Codex's loop
+			// tears down the same way when its channel closes.
+			s.shutdown("")
 			return
 		}
 	}
 }
 
-// handle hands a submission to its handler.
-func (s *Session) handle(ctx context.Context, sub submission) {
+// handle hands a submission to its handler, and says whether the loop is
+// to stop.
+func (s *Session) handle(ctx context.Context, sub submission) (exit bool) {
 	if in := sub.turn; in != nil {
 		in.reply <- s.startTurn(ctx, sub.id, in.text)
+		return false
 	}
+	switch sub.op.(type) {
+	case Shutdown:
+		s.shutdown(sub.id)
+		return true
+	}
+	return false
 }
 
 // startTurn starts a turn if none is running, in a goroutine of its own,
@@ -221,12 +274,14 @@ func (s *Session) finishTurn(r turnResult) {
 	s.events.push(Event{ID: r.id, Msg: TurnComplete{Result: r.res, Err: r.err}})
 }
 
-// stop ends the session: it stops the turn running, if any, waits for it,
-// and closes the event queue.
-func (s *Session) stop() {
+// shutdown ends the session: it stops the turn running, if any, and waits
+// for it; ShutdownComplete, with the id of the Shutdown, is the last
+// event, and the event queue is closed.
+func (s *Session) shutdown(id string) {
 	if s.active != nil {
 		s.active.cancel()
 		s.finishTurn(<-s.turnDone)
 	}
+	s.events.push(Event{ID: id, Msg: ShutdownComplete{}})
 	s.events.close()
 }
