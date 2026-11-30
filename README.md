@@ -27,7 +27,8 @@
 | 05 | `course/05-streaming` | 流式回信：SSE 一行行到达，怎么变成事件 |
 | 06 | `course/06-agent-loop` | 最小 agent loop：请求 → 执行工具 → 回填 → 再请求，什么时候结束 |
 | 07 | `course/07-tool-registry` | 工具接口与注册表：加工具不改引擎 |
-| 08 | 写作中 | 第一个能用的命令行：exec 模式，看到 agent 每一步 |
+| 08 | `course/08-exec` | 第一个能用的命令行：exec 模式，看到 agent 每一步 |
+| 09 | 写作中 | 提交队列与事件队列：客户端和引擎怎么解耦 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -56,43 +57,38 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 7 课 工具接口与注册表
+## 本分支：第 8 课 第一个能用的命令行
 
 | | |
 |---|---|
-| 上一课 | `course/06-agent-loop` |
-| 下一课 | 第 8 课 第一个能用的命令行（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/06-agent-loop..course/07-tool-registry` |
+| 上一课 | `course/07-tool-registry` |
+| 下一课 | 第 9 课 提交队列与事件队列（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/07-tool-registry..course/08-exec` |
 
-这一课给工具安一个家：加一个工具，只写一个文件、在工具表里加一行，引擎一行不改。
+这一课有了第一个给人用的命令：`kcodex exec`。它跑一轮，和 `debug turn` 一样，但按用户要看的样子印：每一步写 stderr，最终回答单独写 stdout。
 
-- `tools.Tool`：一个工具两个方法。`Spec` 是模型看到的说明书，`Handle` 跑一次调用。两半绑在一个值上，不会一半改了另一半忘了改。
-- `tools.Call`：工具拿到的调用是一个结构体，以后要给工具更多东西，加字段就行，不用改每个工具。
-- `tools.New`：用泛型把参数先解码成结构体；解不开就回一句错误，工具的代码不会跑。
-- `tools.Registry`：启动时建好、不再变。重名、没名字的工具在启动时就报错；`Specs` 按注册的顺序给出说明书，每次都一样；`Run` 按名字找到工具，永远回一个结果：调了没有的工具、参数不对、工具报错，甚至工具 panic，都回 `error: …`。
-- 引擎没改：`Run` 的签名就是 `engine.Config` 的 `RunTool`，注册表把说明书和执行一起交给上一课的引擎。
-- 两个内置工具：`read_file`（从命令里搬过来）和新加的 `list_dir`（列一个目录）。`cmd/kcodex/tools.go` 的 `builtinTools` 是 `debug turn` 的工具表。
+- 两条流：过程（模型说的话、调了什么工具、跑了多久、结果的头几行、用了多少 token）写 stderr；回答写 stdout。`> answer.md`、`$(…)`、管道只拿到回答。stdout 和 stderr 是同一个终端时，回答已经在过程里了，不印第二遍。
+- 提示词从哪来：参数；参数是 `-` 或没给时读 stdin；给了参数、stdin 又是管道，管道里的内容拼在下面一个 `<stdin>` 块里，`git diff | kcodex exec "审一下这个改动"`。终端上什么都没给是用法错。
+- 退出码：一轮正常结束 0（有回答就在 stdout 上），一轮失败或被 Ctrl+C 停下 1，命令行或提示词不对 2。
+- 引擎多报一个事件 `ToolStarted`：工具开跑之前报一声，跑完照旧报 `ToolDone`，看的人知道现在在跑什么、跑了多久。上一课的测试一行没改。
+- 颜色：只在终端上上色，`-color auto|always|never`，认 `NO_COLOR`。
 
-看模型先列目录、再读文件：
+问一个要看文件的问题，回答写进文件：
 
 ```bash
 export OPENAI_API_KEY=你的钥匙
-go run ./cmd/kcodex debug turn "kcodex debug 有哪些子命令？从 cmd/kcodex 目录看起。"
+go build -o bin/kcodex ./cmd/kcodex
+./bin/kcodex exec "tools 包里有哪些工具？各干什么？" > answer.md
+cat answer.md
 ```
 
-工具表的顺序为什么要定死：`-x reverse-tools` 在这一轮之后把最后一个请求再发三次（原样、工具倒过来、倒过来再一次），比一比命中缓存的 token 数（多发 3 个请求）。
+把别的命令的输出交给它：
 
 ```bash
-go run ./cmd/kcodex debug turn -x reverse-tools "kcodex debug 有哪些子命令？从 cmd/kcodex 目录看起。"
+go test ./... 2>&1 | ./bin/kcodex exec "测试都过了吗？哪个包最慢？"
 ```
 
-不联网、不要钥匙：`go test ./tools -v` 测接口和注册表（重名、顺序、出错和 panic 都回一个结果），还有拿注册表跑上一课的引擎；`go test ./cmd/kcodex -run 'TestBuiltinTools|TestDebugTurn' -v` 把每个内置工具按规矩查一遍，再用假模型演「先列目录、再读文件」。
-
-偶尔拿真接口对一对（和上一课一样，发 8 个请求左右，要钥匙）：
-
-```bash
-make live
-```
+不联网、不要钥匙：`go test ./cmd/kcodex -run 'TestExec|TestReadPrompt' -v` 用假模型演一轮的九种走法、提示词的几种来源、印出来的每一步；`TestExecProcess*` 把测试程序自己当成 kcodex 起子进程，连本机的假服务，查真管道、真退出码、真 Ctrl+C。`go test ./engine -run TestRunTurnToolStarted -v` 查工具开跑、跑完两个事件的顺序。
 
 ## 环境
 
