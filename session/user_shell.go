@@ -42,12 +42,21 @@ func (t userShellTask) run(ctx context.Context, tc *turnContext, _ string) (engi
 	return engine.Result{}, ctx.Err()
 }
 
+// waitDelay is how long Wait waits, once the context has ended or the
+// shell has exited, for the output pipe to close: something the command
+// started may hold it open long after. Then Wait closes it and returns.
+// Codex waits 2 s too (IO_DRAIN_TIMEOUT_MS, core/src/exec.rs), and then
+// keeps none of the output; kcodex keeps what it has read.
+const waitDelay = 2 * time.Second
+
 // runShell runs command with /bin/sh -c, and says how it exited: its exit
 // code, or -1 if it did not exit on its own or never started; how long it
 // took; what it wrote, stdout and stderr in one, in the order written
 // (Codex: aggregated_output), or why it never started.
 func runShell(ctx context.Context, command string) (exitCode int, took time.Duration, output string) {
 	cmd := exec.CommandContext(ctx, "/bin/sh", "-c", command)
+	killGroup(cmd)
+	cmd.WaitDelay = waitDelay
 	var out bytes.Buffer
 	cmd.Stdout = &out
 	cmd.Stderr = &out
@@ -56,7 +65,9 @@ func runShell(ctx context.Context, command string) (exitCode int, took time.Dura
 	took = time.Since(start)
 	var exit *exec.ExitError
 	switch {
-	case err == nil:
+	case err == nil, errors.Is(err, exec.ErrWaitDelay):
+		// ErrWaitDelay: the shell exited 0, but something it started
+		// still held the output when waitDelay was up.
 		return 0, took, out.String()
 	case errors.As(err, &exit):
 		return exit.ExitCode(), took, out.String()

@@ -160,3 +160,26 @@ func TestShutdownStopsUserShell(t *testing.T) {
 		t.Errorf("recorded:\n%s\nwant:\n%s", got, want)
 	}
 }
+
+// TestUserShellBackground: the shell starts a sleep in the background and
+// exits; the sleep holds the output pipe. The command is over all the
+// same, waitDelay after the shell exited, with what it wrote.
+func TestUserShellBackground(t *testing.T) {
+	t.Parallel() // it takes waitDelay
+	s := Start(t.Context(), config(modeltest.New(t)))
+	id := shell(t, s, "sleep 5 & printf 'started\\n'")
+	ctx, cancel := context.WithTimeout(t.Context(), waitDelay+time.Second)
+	defer cancel()
+	for {
+		ev, err := s.NextEvent(ctx)
+		if err != nil {
+			t.Fatalf("no ShellDone: %v", err)
+		}
+		if done, ok := ev.Msg.(ShellDone); ok && ev.ID == id {
+			if done.ExitCode != 0 || done.Output != "started\n" || done.Duration < waitDelay {
+				t.Errorf("ShellDone = %+v, want exit code 0, started, after waitDelay", done)
+			}
+			return
+		}
+	}
+}
