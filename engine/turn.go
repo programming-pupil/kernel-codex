@@ -42,11 +42,21 @@ type Result struct {
 //  1. send the whole history as the next request;
 //  2. record the reply's items, all of them, in the order they came;
 //  3. run each function call, in order, and record its result;
-//  4. if the reply called a tool, go back to 1; if not, the turn is over.
+//  4. if the reply asks for more (needsFollowUp), go back to 1; if not,
+//     the turn is over.
 //
 // The history is the only thing passed from one round to the next: each
 // request is built from it afresh, and whatever the next request needs has
 // to be recorded there.
+//
+// There is no cap on the rounds: a real task may take dozens of tools, and
+// a cap would cut it off halfway. The caller stops a turn through ctx, with
+// a deadline or a cancel. Codex's run_turn has no cap either.
+//
+// An error ends the turn and comes back as it is; nothing is retried. The
+// history stays good to send, so the user can carry on: a failed request
+// records nothing, and every call recorded gets its result before the next
+// request goes out.
 func RunTurn(ctx context.Context, cfg Config, h *history.History, userMessage string) (Result, error) {
 	h.Record(codexapi.UserMessage(userMessage)) // a user message starts a turn
 	var res Result
@@ -68,10 +78,16 @@ func RunTurn(ctx context.Context, cfg Config, h *history.History, userMessage st
 }
 
 // needsFollowUp reports whether the turn must send another request after
-// reply: the model called a tool and waits for the result. Codex keeps the
-// same flag (needs_follow_up).
+// reply, for one of two reasons: the model called a tool and waits for the
+// result, or it called none but said it is not done (end_turn false). A
+// server that sends no end_turn, like the OpenAI API, leaves it to the
+// calls. Codex decides the same way (needs_follow_up); its third reason, a
+// message the user typed while the turn was running, comes with steering.
 func needsFollowUp(reply *codexapi.Response) bool {
-	return len(reply.FunctionCalls()) > 0
+	if len(reply.FunctionCalls()) > 0 {
+		return true
+	}
+	return reply.EndTurn != nil && !*reply.EndTurn
 }
 
 // complete sends one request and reads the whole reply.

@@ -3,6 +3,7 @@ package engine_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/history"
+	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
 )
 
@@ -166,4 +168,104 @@ func sameItem(a, b codexapi.Item) bool {
 	ja, _ := json.Marshal(a)
 	jb, _ := json.Marshal(b)
 	return string(ja) == string(jb)
+}
+
+// notDone is reply with end_turn false: the model is not done, though it
+// called no tool.
+func notDone(reply modeltest.Reply) modeltest.Reply {
+	last := len(reply.Events) - 1
+	c := reply.Events[last].(codexapi.Completed)
+	endTurn := false
+	c.EndTurn = &endTurn
+	reply.Events[last] = c
+	return reply
+}
+
+// TestRunTurnEndTurnFalse: no call, but end_turn false, so the turn sends
+// the history again, with nothing new from the user, and the model goes on
+// where it left off. Codex tests the same case
+// (partial_answers_preserve_phase_across_sampling_continuation).
+func TestRunTurnEndTurnFalse(t *testing.T) {
+	m := modeltest.New(t,
+		notDone(modeltest.Items(modeltest.Message("partial_answer", "A 里是一张纸条。"))),
+		modeltest.Answer("纸条说数字在 C 盒子里。"),
+	)
+	cfg, _ := newTurn(m)
+	res, err := engine.RunTurn(context.Background(), cfg, newHistory(), "A 里有什么？")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Requests != 2 || res.LastMessage != "纸条说数字在 C 盒子里。" {
+		t.Fatalf("result %+v", res)
+	}
+	input := m.Prompts()[1].Input
+	if last := input[len(input)-1]; last.Role != "assistant" || last.Phase != "partial_answer" {
+		t.Errorf("request 2 ends with %+v, want the partial answer", last)
+	}
+}
+
+// TestRunTurnStopsAtError: the second request fails, so the turn is over,
+// with the error as it came. The history keeps the first round, call and
+// result together, and the next turn can send it as it is.
+func TestRunTurnStopsAtError(t *testing.T) {
+	limited := &codexapi.APIError{StatusCode: 429, Code: "rate_limit_exceeded", Message: "Rate limit reached."}
+	cut := modeltest.Reply{Events: []codexapi.Event{ // no Completed
+		codexapi.Created{ResponseID: "resp_cut"},
+		codexapi.OutputItemDone{Item: open("call_cut", "C")},
+	}}
+	for _, tt := range []struct {
+		name  string
+		reply modeltest.Reply
+		want  error
+	}{
+		{"refused", modeltest.Fail(limited), limited},
+		{"stream cut short", cut, model.ErrStreamClosed},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			m := modeltest.New(t, modeltest.Calls(open("call_1", "A")), tt.reply, modeltest.Answer("接着说。"))
+			cfg, _ := newTurn(m)
+			h := newHistory()
+
+			res, err := engine.RunTurn(context.Background(), cfg, h, "先打开 A 盒子。")
+			if !errors.Is(err, tt.want) || res.Requests != 2 {
+				t.Fatalf("err %v, result %+v", err, res)
+			}
+			want := "message message function_call function_call_output"
+			if got := types(h.ForPrompt()); got != want {
+				t.Fatalf("history after the error: %s\nwant: %s", got, want)
+			}
+			// The user carries on. The fake refuses a history whose calls
+			// and results do not pair up, as the API does.
+			if _, err := engine.RunTurn(context.Background(), cfg, h, "接着找。"); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
+// TestRunTurnHasNoCap: a model that never stops calling tools. The engine
+// does not give up after so many rounds; the caller stops it through ctx,
+// here after 100 requests. Every call in the history still has its result.
+func TestRunTurnHasNoCap(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	m := modeltest.NewFunc(t, func(n int, _ model.Prompt) modeltest.Reply {
+		if n == 100 {
+			cancel() // the caller has had enough
+		}
+		return modeltest.Calls(open(fmt.Sprintf("call_%d", n), "B"))
+	})
+	cfg, ran := newTurn(m)
+	h := newHistory()
+
+	res, err := engine.RunTurn(ctx, cfg, h, "把 B 盒子一直打开下去。")
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v, want context.Canceled", err)
+	}
+	if res.Requests != 100 || len(*ran) != 99 {
+		t.Fatalf("result %+v, %d calls ran", res, len(*ran))
+	}
+	if err := modeltest.PairingError(h.ForPrompt()); err != nil {
+		t.Fatal(err)
+	}
 }
