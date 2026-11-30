@@ -7,8 +7,9 @@
 // lesson 3 adds `debug chat`, a conversation of several turns; lesson 4
 // puts the model behind an interface and adds `debug events`, which shows
 // a reply as the stream of events the engine reads; lesson 6 adds
-// `debug turn`, a whole turn of the agent loop.
-// Later lessons add `exec` and more.
+// `debug turn`, a whole turn of the agent loop; lesson 8 adds `exec`, the
+// first command for people: a turn, its steps on stderr, the answer on
+// stdout. Later lessons add more.
 package main
 
 import (
@@ -23,6 +24,7 @@ var version = "0.1.0-dev"
 const usage = `kcodex - a coding agent in your terminal
 
 Usage:
+  kcodex exec PROMPT                run one turn: the steps on stderr, the answer on stdout
   kcodex debug responses PROMPT     call the model once and show both sides
   kcodex debug call PROMPT          one function call: tools, results, call_id
   kcodex debug chat TURN...         a conversation: one history, sent in full
@@ -46,6 +48,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	switch args[0] {
+	case "exec":
+		return runExec(args[1:], stdout, stderr)
 	case "debug":
 		return runDebug(args[1:], stdout, stderr)
 	case "version", "--version", "-V":
