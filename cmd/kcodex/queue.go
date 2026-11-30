@@ -1,0 +1,200 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/engine"
+	"github.com/programming-pupil/kernel-codex/session"
+)
+
+// Lesson 9: kcodex debug queue shows a session from the client's side:
+// what goes into the submission queue, what the loop answers, and every
+// event that comes out of the event queue, with the id it carries.
+
+// runDebugQueue runs one turn per prompt, one after another, in one
+// session, then shuts it down. -x busy submits each prompt a second time
+// while its turn is running.
+func runDebugQueue(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("debug queue", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	name := fs.String("m", defaultModel, "model")
+	effort := fs.String("e", "medium", "reasoning effort")
+	experiment := fs.String("x", "", "busy: submit each prompt again while its turn is running")
+	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if *experiment != "" && *experiment != "busy" {
+		fmt.Fprintf(stderr, "kcodex: unknown experiment %q\n", *experiment)
+		return 2
+	}
+	prompts := fs.Args()
+	if len(prompts) == 0 {
+		fmt.Fprint(stderr, debugUsage)
+		return 2
+	}
+	m, err := connect(nil)
+	if err != nil {
+		fmt.Fprintln(stderr, "kcodex:", err)
+		return 1
+	}
+	root, err := os.OpenRoot(".") // the tools work below the working directory
+	if err != nil {
+		fmt.Fprintln(stderr, "kcodex:", err)
+		return 1
+	}
+	defer root.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+
+	reg := builtinTools(root)
+	sess := session.Start(ctx, session.Config{
+		Engine: engine.Config{
+			Model:     m,
+			ModelName: *name,
+			Reasoning: &codexapi.Reasoning{Effort: *effort},
+			Tools:     reg.Specs(),
+			RunTool:   reg.Run,
+		},
+		Instructions: turnInstructions,
+	})
+	q := &queuePrinter{w: stdout, since: since(time.Now())}
+	// The first event comes before any submission: the session is up.
+	// Codex's ThreadManager reads it first too.
+	if err := q.readUntil(ctx, sess, func(session.Event) bool { return true }); err != nil {
+		fmt.Fprintln(stderr, "kcodex:", err)
+		return 1
+	}
+	for _, prompt := range prompts {
+		q.submit("StartTurn %q", prompt)
+		start, err := sess.StartTurn(ctx, prompt)
+		if err != nil {
+			fmt.Fprintln(stderr, "kcodex:", err)
+			return 1
+		}
+		q.reply(start)
+		if *experiment == "busy" {
+			q.submit("StartTurn %q, again, while turn %s runs", prompt, start.TurnID)
+			again, err := sess.StartTurn(ctx, prompt)
+			if err != nil {
+				fmt.Fprintln(stderr, "kcodex:", err)
+				return 1
+			}
+			q.reply(again)
+		}
+		if start.NotStarted != "" {
+			continue
+		}
+		if err := q.readUntil(ctx, sess, func(ev session.Event) bool {
+			_, done := ev.Msg.(session.TurnComplete)
+			return done && ev.ID == start.TurnID
+		}); err != nil {
+			fmt.Fprintln(stderr, "kcodex:", err)
+			return 1
+		}
+	}
+	id, err := sess.Submit(ctx, session.Shutdown{})
+	if err != nil {
+		fmt.Fprintln(stderr, "kcodex:", err)
+		return 1
+	}
+	q.submit("Shutdown, id %s", id)
+	if err := q.readUntil(ctx, sess, func(session.Event) bool { return false }); !errors.Is(err, session.ErrClosed) {
+		fmt.Fprintln(stderr, "kcodex:", err)
+		return 1
+	}
+	q.line("←", "NextEvent: "+session.ErrClosed.Error())
+	return 0
+}
+
+// since returns how long it has been since start. Tests swap it for a
+// clock that stands still.
+var since = func(start time.Time) func() time.Duration {
+	return func() time.Duration { return time.Since(start) }
+}
+
+// queuePrinter prints a session as a client sees it, a line per thing
+// that crosses a queue, with the time the client saw it.
+type queuePrinter struct {
+	w     io.Writer
+	since func() time.Duration
+}
+
+func (q *queuePrinter) line(arrow, text string) {
+	fmt.Fprintf(q.w, "%7.3fs %s %s\n", q.since().Seconds(), arrow, text)
+}
+
+func (q *queuePrinter) submit(format string, args ...any) {
+	q.line("→", fmt.Sprintf(format, args...))
+}
+
+func (q *queuePrinter) reply(r session.TurnStart) {
+	if r.NotStarted != "" {
+		q.line("←", "reply: not started, "+string(r.NotStarted))
+		return
+	}
+	q.line("←", "reply: started turn "+r.TurnID)
+}
+
+// readUntil reads and prints events until one satisfies stop, or the
+// queue is closed (ErrClosed).
+func (q *queuePrinter) readUntil(ctx context.Context, sess *session.Session, stop func(session.Event) bool) error {
+	for {
+		ev, err := sess.NextEvent(ctx)
+		if err != nil {
+			return err
+		}
+		q.line("←", fmt.Sprintf("%-6s %s", fmt.Sprintf("id=%q", ev.ID), describeMsg(ev.Msg)))
+		if stop(ev) {
+			return nil
+		}
+	}
+}
+
+// describeMsg says what an event says, in one line.
+func describeMsg(msg session.Msg) string {
+	switch m := msg.(type) {
+	case session.SessionConfigured:
+		return fmt.Sprintf("SessionConfigured: model %s, tools %s", m.Model, strings.Join(m.Tools, ", "))
+	case session.TurnStarted:
+		return "TurnStarted"
+	case session.TurnEvent:
+		switch ev := m.Event.(type) {
+		case engine.RequestSent:
+			return fmt.Sprintf("RequestSent: request %d, %s", ev.N, plural(len(ev.Input), "item"))
+		case engine.ReplyReceived:
+			next := "done"
+			if ev.FollowUp {
+				next = "follow-up"
+			}
+			return fmt.Sprintf("ReplyReceived: reply %d, %s, %s", ev.N, plural(len(ev.Reply.Output), "item"), next)
+		case engine.ToolStarted:
+			return fmt.Sprintf("ToolStarted: %s %s", ev.Call.Name, ev.Call.Arguments)
+		case engine.ToolDone:
+			return fmt.Sprintf("ToolDone: %s, %s", ev.Call.Name, plural(strings.Count(strings.TrimRight(ev.Output, "\n"), "\n")+1, "line"))
+		}
+	case session.TurnComplete:
+		if m.Err != nil {
+			return fmt.Sprintf("TurnComplete: %s, error: %v", plural(m.Result.Requests, "request"), m.Err)
+		}
+		return fmt.Sprintf("TurnComplete: %s, last message %q", plural(m.Result.Requests, "request"), clip(m.Result.LastMessage, 24))
+	case session.ShutdownComplete:
+		return "ShutdownComplete"
+	}
+	return fmt.Sprintf("%T", msg)
+}
+
+// plural is n and the word, with an s unless n is 1.
+func plural(n int, word string) string {
+	if n == 1 {
+		return "1 " + word
+	}
+	return fmt.Sprintf("%d %ss", n, word)
+}

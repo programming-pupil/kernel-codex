@@ -40,6 +40,11 @@ const debugUsage = `Usage:
       the results back, and again, until the model asks for nothing more;
       -x reverse-tools then sends the last request three times more: as it
       was, with the tools reversed, reversed again; compare the cached tokens
+  kcodex debug queue [-m model] [-e effort] [-x busy] PROMPT...
+      a session seen from the client's side, one turn per argument: what
+      goes into the submission queue, what the loop answers, and each event
+      with the id it carries; -x busy submits each prompt again while its
+      turn is running
   kcodex debug capture [-addr host:port] [-o dir]
       pretend to be the Responses API; print every request that comes in
 
@@ -61,6 +66,8 @@ func runDebug(args []string, stdout, stderr io.Writer) int {
 		return runDebugEvents(args[1:], stdout, stderr)
 	case len(args) > 0 && args[0] == "turn":
 		return runDebugTurn(args[1:], stdout, stderr)
+	case len(args) > 0 && args[0] == "queue":
+		return runDebugQueue(args[1:], stdout, stderr)
 	case len(args) > 0 && args[0] == "capture":
 		return runDebugCapture(args[1:], stdout, stderr)
 	}

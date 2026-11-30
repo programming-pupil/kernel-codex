@@ -9,7 +9,9 @@
 // a reply as the stream of events the engine reads; lesson 6 adds
 // `debug turn`, a whole turn of the agent loop; lesson 8 adds `exec`, the
 // first command for people: a turn, its steps on stderr, the answer on
-// stdout. Later lessons add more.
+// stdout; lesson 9 puts the engine behind a session, two queues away from
+// the commands, and adds `debug queue`, which shows what crosses them.
+// Later lessons add more.
 package main
 
 import (
@@ -30,6 +32,7 @@ Usage:
   kcodex debug chat TURN...         a conversation: one history, sent in full
   kcodex debug events PROMPT        a reply, as the events the engine reads
   kcodex debug turn PROMPT          the agent loop: tools until the model is done
+  kcodex debug queue PROMPT...      a session: submissions, replies, events and their ids
   kcodex debug capture              print the requests a client sends
   kcodex version                    print the version
   kcodex help                       print this help
