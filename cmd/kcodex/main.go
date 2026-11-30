@@ -6,7 +6,8 @@
 // lesson 2 adds `debug call`, which walks through one function call;
 // lesson 3 adds `debug chat`, a conversation of several turns; lesson 4
 // puts the model behind an interface and adds `debug events`, which shows
-// a reply as the stream of events the engine reads.
+// a reply as the stream of events the engine reads; lesson 6 adds
+// `debug turn`, a whole turn of the agent loop.
 // Later lessons add `exec` and more.
 package main
 
@@ -26,6 +27,7 @@ Usage:
   kcodex debug call PROMPT          one function call: tools, results, call_id
   kcodex debug chat TURN...         a conversation: one history, sent in full
   kcodex debug events PROMPT        a reply, as the events the engine reads
+  kcodex debug turn PROMPT          the agent loop: tools until the model is done
   kcodex debug capture              print the requests a client sends
   kcodex version                    print the version
   kcodex help                       print this help

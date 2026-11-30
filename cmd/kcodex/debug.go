@@ -35,6 +35,9 @@ const debugUsage = `Usage:
       one request through the model interface: print each event the moment
       it arrives, the text and arguments of the deltas as they come;
       -raw saves the request and the raw reply (server-sent events)
+  kcodex debug turn [-m model] [-e effort] [-v] PROMPT
+      one turn of the agent loop: send, run the tools the model calls, send
+      the results back, and again, until the model asks for nothing more
   kcodex debug capture [-addr host:port] [-o dir]
       pretend to be the Responses API; print every request that comes in
 
@@ -54,6 +57,8 @@ func runDebug(args []string, stdout, stderr io.Writer) int {
 		return runDebugChat(args[1:], stdout, stderr)
 	case len(args) > 0 && args[0] == "events":
 		return runDebugEvents(args[1:], stdout, stderr)
+	case len(args) > 0 && args[0] == "turn":
+		return runDebugTurn(args[1:], stdout, stderr)
 	case len(args) > 0 && args[0] == "capture":
 		return runDebugCapture(args[1:], stdout, stderr)
 	}
