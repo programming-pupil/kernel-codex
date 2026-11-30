@@ -22,15 +22,19 @@ import (
 // answer and nothing else. Codex's counterpart is codex exec
 // (exec/src/lib.rs).
 
-const execUsage = `Usage: kcodex exec [-m model] [-e effort] [-color auto|always|never] PROMPT
+const execUsage = `Usage: kcodex exec [-m model] [-e effort] [-color auto|always|never] [PROMPT | -]
 
 Run one turn: kcodex sends the prompt, runs the tools the model calls
 (read_file, list_dir, below the working directory), and goes on until the
 model is done. Each step goes to stderr, colored if it is a terminal;
 the answer goes to stdout.
 
+The prompt is the argument. Without one, or with "-", it is read from
+stdin; with one, anything piped into stdin is added below it, in a <stdin>
+block: git diff | kcodex exec "review this change".
+
 Exit status: 0 the turn ended, its answer (if any) on stdout; 1 it
-failed or was interrupted (Ctrl+C); 2 the command line was wrong.
+failed or was interrupted (Ctrl+C); 2 the command line or prompt was wrong.
 `
 
 // execInstructions asks the model to say what it is about to do: those
@@ -54,9 +58,9 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "kcodex:", err)
 		return 2
 	}
-	prompt := strings.Join(fs.Args(), " ")
-	if prompt == "" {
-		fmt.Fprint(stderr, execUsage)
+	prompt, err := readPrompt(strings.Join(fs.Args(), " "), stdin, stderr)
+	if err != nil {
+		fmt.Fprintf(stderr, "kcodex: %v\n\n%s", err, execUsage)
 		return 2
 	}
 	m, err := connect(nil)
