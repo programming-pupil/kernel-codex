@@ -71,6 +71,7 @@ func Collect(s Stream) (*codexapi.Response, error) {
 			r.Usage = ev.Usage
 			r.Reasoning = ev.Reasoning
 			r.InputTransformations = ev.InputTransformations
+			r.EndTurn = ev.EndTurn
 			return r, nil
 		}
 	}

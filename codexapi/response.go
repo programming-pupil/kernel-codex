@@ -23,6 +23,9 @@ type Response struct {
 	// before the model saw it, and why. Checking it is how you find out
 	// that reasoning items were dropped.
 	InputTransformations []InputTransformation `json:"input_transformations"`
+	// EndTurn, when the server sends it, says whether the model is done
+	// with the turn (see Completed).
+	EndTurn *bool `json:"end_turn"`
 }
 
 // InputTransformation is one change the server made to the input. Reasons
