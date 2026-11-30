@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 	"time"
 
@@ -15,12 +16,14 @@ import (
 
 // runDebugEvents sends one prompt through the model interface and prints
 // every event the moment Recv returns it, with the time since the request
-// went out. It runs no tools: it shows what the engine gets from a model.
+// went out. The deltas print their text as it comes, under the item they
+// belong to. It runs no tools: it shows what the engine gets from a model.
 func runDebugEvents(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("debug events", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	name := fs.String("m", defaultModel, "model")
 	effort := fs.String("e", "high", "reasoning effort")
+	raw := fs.String("raw", "", "also save the request and the raw reply to this file")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -29,7 +32,17 @@ func runDebugEvents(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprint(stderr, debugUsage)
 		return 2
 	}
-	m, err := connect(nil)
+	var trace io.Writer
+	if *raw != "" {
+		f, err := os.Create(*raw)
+		if err != nil {
+			fmt.Fprintln(stderr, "kcodex:", err)
+			return 1
+		}
+		defer f.Close()
+		trace = f
+	}
+	m, err := connect(trace)
 	if err != nil {
 		fmt.Fprintln(stderr, "kcodex:", err)
 		return 1
@@ -51,17 +64,87 @@ func runDebugEvents(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	defer s.Close()
+	d := &deltaPrinter{w: stdout}
+	completed := false
 	for {
 		ev, err := s.Recv()
-		if errors.Is(err, io.EOF) {
+		if errors.Is(err, io.EOF) && completed {
 			return 0
 		}
+		if errors.Is(err, io.EOF) {
+			err = model.ErrStreamClosed
+		}
 		if err != nil {
+			d.endLine()
 			fmt.Fprintln(stderr, "kcodex:", err)
 			return 1
 		}
-		fmt.Fprintf(stdout, "[%5.2fs] ← %s\n", time.Since(start).Seconds(), describeEvent(ev))
+		at := time.Since(start).Seconds()
+		switch ev := ev.(type) {
+		case codexapi.OutputTextDelta:
+			d.add(ev.ItemID, ev.Delta, at)
+			continue
+		case codexapi.FunctionCallArgumentsDelta:
+			d.add(ev.ItemID, ev.Delta, at)
+			continue
+		case codexapi.Completed:
+			completed = true
+		}
+		d.endLine()
+		line := fmt.Sprintf("[%5.2fs] ← %s", at, describeEvent(ev))
+		if done, ok := ev.(codexapi.OutputItemDone); ok {
+			line += d.summary(done.Item.ID)
+		}
+		fmt.Fprintln(stdout, line)
 	}
+}
+
+// deltaPrinter prints the deltas of an item on one line, as they come,
+// and counts them.
+type deltaPrinter struct {
+	w      io.Writer
+	open   bool // a line of deltas is being printed
+	counts map[string]*deltaCount
+}
+
+type deltaCount struct {
+	n           int
+	first, last float64
+}
+
+func (d *deltaPrinter) add(itemID, delta string, at float64) {
+	if !d.open {
+		fmt.Fprint(d.w, "          ") // under the event, past its time
+		d.open = true
+	}
+	fmt.Fprint(d.w, strings.ReplaceAll(delta, "\n", "↵"))
+	if d.counts == nil {
+		d.counts = map[string]*deltaCount{}
+	}
+	c := d.counts[itemID]
+	if c == nil {
+		c = &deltaCount{first: at}
+		d.counts[itemID] = c
+	}
+	c.n++
+	c.last = at
+}
+
+// endLine ends a line of deltas, if one is open.
+func (d *deltaPrinter) endLine() {
+	if d.open {
+		fmt.Fprintln(d.w)
+		d.open = false
+	}
+}
+
+// summary says how many deltas built the item, and when they came.
+func (d *deltaPrinter) summary(itemID string) string {
+	c := d.counts[itemID]
+	if c == nil {
+		return ""
+	}
+	return fmt.Sprintf("  (%d deltas, %.2fs–%.2fs)", c.n, c.first, c.last)
 }
 
 // describeEvent prints one event on one line.
@@ -69,6 +152,8 @@ func describeEvent(ev codexapi.Event) string {
 	switch ev := ev.(type) {
 	case codexapi.Created:
 		return fmt.Sprintf("%-17s %s", "created", shortID(ev.ResponseID))
+	case codexapi.OutputItemAdded:
+		return fmt.Sprintf("%-17s %s", "output_item.added", describe(ev.Item))
 	case codexapi.OutputItemDone:
 		return fmt.Sprintf("%-17s %s", "output_item.done", describe(ev.Item))
 	case codexapi.Completed:
@@ -77,6 +162,9 @@ func describeEvent(ev codexapi.Event) string {
 			s += fmt.Sprintf(", usage: input %d (cached %d), output %d (reasoning %d)",
 				u.InputTokens, u.InputTokensDetails.CachedTokens,
 				u.OutputTokens, u.OutputTokensDetails.ReasoningTokens)
+		}
+		if ev.EndTurn != nil {
+			s += fmt.Sprintf(", end_turn %v", *ev.EndTurn)
 		}
 		return s
 	}

@@ -31,9 +31,10 @@ const debugUsage = `Usage:
       end and every request sends all of it; -c sets reasoning.context;
       -x again,current-turn,edit-output,… (or all) sends the last request
       again, changed, and compares
-  kcodex debug events [-m model] [-e effort] PROMPT
-      one request through the model interface: print each event (created,
-      output_item.done, completed) the moment it arrives
+  kcodex debug events [-m model] [-e effort] [-raw file] PROMPT
+      one request through the model interface: print each event the moment
+      it arrives, the text and arguments of the deltas as they come;
+      -raw saves the request and the raw reply (server-sent events)
   kcodex debug capture [-addr host:port] [-o dir]
       pretend to be the Responses API; print every request that comes in
 
@@ -107,16 +108,16 @@ func runDebugResponses(args []string, stdout, stderr io.Writer) int {
 }
 
 // connect makes the model the debug commands talk to: the Responses API,
-// with the key and the address from the environment. trace, if not nil,
-// gets the JSON of every request and reply. Tests swap connect for a fake
-// model (modeltest), so they need no network and no key.
+// streamed, with the key and the address from the environment. trace, if
+// not nil, gets the JSON of every request and the raw reply. Tests swap
+// connect for a fake model (modeltest), so they need no network and no key.
 var connect = func(trace io.Writer) (model.Model, error) {
 	client, err := clientFromEnv()
 	if err != nil {
 		return nil, err
 	}
 	client.Trace = trace
-	return model.Responses{Client: client}, nil
+	return model.Streaming{Client: client}, nil
 }
 
 // complete sends a prompt and reads the whole reply. The engine sees the
