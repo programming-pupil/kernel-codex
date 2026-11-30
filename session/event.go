@@ -1,0 +1,63 @@
+// Package session puts the engine behind two queues. Lesson 9 adds it: a
+// client no longer calls engine.RunTurn and waits; it submits to the
+// submission queue and reads the event queue, and the engine runs in a
+// goroutine of its own. Codex does the same: Session runs its
+// submission_loop on a task of its own, and a client holds only the two
+// ends, tx_sub and rx_event (core/src/session/mod.rs, SessionIo). The
+// protocol says so in its first line: a SQ (Submission Queue) / EQ (Event
+// Queue) pattern (protocol/src/protocol.rs).
+package session
+
+import (
+	"github.com/programming-pupil/kernel-codex/engine"
+)
+
+// Event is one entry of the event queue. Codex's is the same pair (Event:
+// id and msg).
+type Event struct {
+	// ID is the submission the event answers. The events of a turn carry
+	// the id of the StartTurn that started it, which is the turn's id. ""
+	// answers none: SessionConfigured, the first event, comes before any
+	// submission (Codex: INITIAL_SUBMIT_ID).
+	ID  string
+	Msg Msg
+}
+
+// Msg is what an event says. Codex's EventMsg has 86 kinds; lesson 9 needs
+// five.
+type Msg interface{ isMsg() }
+
+// SessionConfigured is the first event of every session: it is up, and
+// this is what it runs with. Codex's ThreadManager refuses a thread whose
+// first event is anything else (SessionConfiguredNotFirstEvent).
+type SessionConfigured struct {
+	Model string
+	Tools []string
+}
+
+// TurnStarted: the turn with this event's ID has begun.
+type TurnStarted struct{}
+
+// TurnEvent is one of the engine's own events (RequestSent, ReplyReceived,
+// ToolStarted, ToolDone), passed on as it is. The engine runs in the
+// session's goroutine; what it reports reaches the client through the
+// queue, no longer by a call into the client's code.
+type TurnEvent struct{ engine.Event }
+
+// TurnComplete: the turn is over, the last of its events. Err is why it
+// failed, nil if it did not. Codex's TurnComplete carries the last message,
+// and the error too when the turn failed.
+type TurnComplete struct {
+	Result engine.Result
+	Err    error
+}
+
+// ShutdownComplete is the last event of a session: after it the queue is
+// closed, and NextEvent returns ErrClosed.
+type ShutdownComplete struct{}
+
+func (SessionConfigured) isMsg() {}
+func (TurnStarted) isMsg()       {}
+func (TurnEvent) isMsg()         {}
+func (TurnComplete) isMsg()      {}
+func (ShutdownComplete) isMsg()  {}
