@@ -12,7 +12,7 @@ import (
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/engine"
-	"github.com/programming-pupil/kernel-codex/history"
+	"github.com/programming-pupil/kernel-codex/session"
 )
 
 // Lesson 8: kcodex exec, the first command made for people rather than for
@@ -21,6 +21,10 @@ import (
 // answer, alone, on stdout, so that `> answer.md` or `$(…)` gets the
 // answer and nothing else. Codex's counterpart is codex exec
 // (exec/src/lib.rs).
+//
+// Lesson 9: exec no longer calls the engine. It starts a session, submits
+// the prompt, and reads events until its turn is complete; the engine runs
+// in the session's goroutine. What it prints is the same.
 
 const execUsage = `Usage: kcodex exec [-m model] [-e effort] [-color auto|always|never] [PROMPT | -]
 
@@ -85,16 +89,21 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	reg := builtinTools(root)
 	p := &execPrinter{w: stderr, color: color}
 	p.header(*name, *effort, reg.Specs(), prompt)
-	var h history.History
-	h.Record(codexapi.DeveloperMessage(execInstructions))
-	res, err := engine.RunTurn(ctx, engine.Config{
-		Model:     m,
-		ModelName: *name,
-		Reasoning: &codexapi.Reasoning{Effort: *effort},
-		Tools:     reg.Specs(),
-		RunTool:   reg.Run,
-		Notify:    p.print,
-	}, &h, prompt)
+	// The session lasts as long as ctx: Ctrl+C ends it, and the turn
+	// running with it.
+	sess := session.Start(ctx, session.Config{
+		Engine: engine.Config{
+			Model:     m,
+			ModelName: *name,
+			Reasoning: &codexapi.Reasoning{Effort: *effort},
+			Tools:     reg.Specs(),
+			RunTool:   reg.Run,
+		},
+		Instructions: execInstructions,
+	})
+	// With a context that never ends, ShutdownAndWait cannot fail.
+	defer func() { _ = sess.ShutdownAndWait(context.Background()) }()
+	res, err := execTurn(sess, prompt, p)
 	if err != nil {
 		if ctx.Err() != nil || errors.Is(err, context.Canceled) {
 			p.interrupted()
@@ -114,6 +123,37 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stdout, res.LastMessage)
 	}
 	return 0
+}
+
+// execTurn submits the prompt and reads events until its turn is
+// complete, printing the turn's steps as they come. It reads with a
+// context that never ends: after Ctrl+C the events go on, up to the
+// turn's TurnComplete, which says how it ended. Codex's exec reads on the
+// same way, until the turn is over (finish_turn).
+func execTurn(sess *session.Session, prompt string, p *execPrinter) (engine.Result, error) {
+	ctx := context.Background()
+	start, err := sess.StartTurn(ctx, prompt)
+	if err != nil {
+		return engine.Result{}, err
+	}
+	if start.NotStarted != "" {
+		return engine.Result{}, fmt.Errorf("turn not started: %s", start.NotStarted)
+	}
+	for {
+		ev, err := sess.NextEvent(ctx)
+		if err != nil {
+			return engine.Result{}, err
+		}
+		if ev.ID != start.TurnID {
+			continue // not this turn's
+		}
+		switch m := ev.Msg.(type) {
+		case session.TurnEvent:
+			p.print(m.Event)
+		case session.TurnComplete:
+			return m.Result, m.Err
+		}
+	}
 }
 
 // isTerminal reports whether w is a terminal, the way a shell window is:
