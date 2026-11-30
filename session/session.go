@@ -39,8 +39,8 @@ type Session struct {
 	turnDone chan turnResult // a turn's goroutine reports back to the loop
 	done     chan struct{}   // closed when the loop has stopped
 
-	// Only the loop touches these, and the goroutine of the one turn
-	// running touches the history; no lock is needed.
+	// Only the loop touches active, and only the task in it touches the
+	// history; no lock is needed.
 	active  *activeTurn
 	history history.History
 }
@@ -69,6 +69,7 @@ type submission struct {
 // on reply: Codex's SubmissionOp::TurnInput carries a reply channel the
 // same way.
 type turnInput struct {
+	task  task // what to run: user input is a regularTask
 	text  string
 	reply chan TurnStart // room for the one answer: the loop never waits on it
 }
@@ -89,8 +90,11 @@ type Reason string
 // the input into the running turn comes with a later lesson.
 const NotIdle Reason = "not idle"
 
+// activeTurn is the one slot: the turn running, if any, and its task.
+// Codex's is ActiveTurn, behind a lock (Mutex<Option<ActiveTurn>>).
 type activeTurn struct {
 	id     string
+	task   task
 	cancel context.CancelFunc
 }
 
@@ -127,7 +131,12 @@ func Start(ctx context.Context, cfg Config) *Session {
 // turn's events come on the event queue, with TurnStart.TurnID as their
 // ID. Codex's start_turn_if_idle waits only for the routing decision too.
 func (s *Session) StartTurn(ctx context.Context, text string) (TurnStart, error) {
-	in := &turnInput{text: text, reply: make(chan TurnStart, 1)}
+	return s.start(ctx, regularTask{}, text)
+}
+
+// start submits task t with its input, and waits for the loop's answer.
+func (s *Session) start(ctx context.Context, t task, text string) (TurnStart, error) {
+	in := &turnInput{task: t, text: text, reply: make(chan TurnStart, 1)}
 	if err := s.send(ctx, submission{id: s.nextID(), turn: in}); err != nil {
 		return TurnStart{}, err
 	}
@@ -231,7 +240,7 @@ func (s *Session) loop(ctx context.Context) {
 // to stop.
 func (s *Session) handle(ctx context.Context, sub submission) (exit bool) {
 	if in := sub.turn; in != nil {
-		in.reply <- s.startTurn(ctx, sub.id, in.text)
+		in.reply <- s.startTask(ctx, sub.id, in.task, in.text)
 		return false
 	}
 	switch sub.op.(type) {
@@ -242,32 +251,45 @@ func (s *Session) handle(ctx context.Context, sub submission) (exit bool) {
 	return false
 }
 
-// startTurn starts a turn if none is running, in a goroutine of its own,
-// and says which. Codex's turn handler spawns a task the same way
-// (spawn_task).
-func (s *Session) startTurn(ctx context.Context, id, text string) TurnStart {
+// startTask starts task t as turn id, if no turn is running, and says
+// which. The task runs in a goroutine of its own; TurnStarted goes on the
+// queue before that goroutine starts, so it comes before anything the
+// task reports. Codex's start_task puts the task in its one slot
+// (active_turn) the same way; there each kind of task sends TurnStarted
+// itself.
+func (s *Session) startTask(ctx context.Context, id string, t task, input string) TurnStart {
 	if s.active != nil {
 		return TurnStart{NotStarted: NotIdle}
 	}
-	turnCtx, cancel := context.WithCancel(ctx)
-	s.active = &activeTurn{id: id, cancel: cancel}
+	taskCtx, cancel := context.WithCancel(ctx)
+	s.active = &activeTurn{id: id, task: t, cancel: cancel}
 	s.events.push(Event{ID: id, Msg: TurnStarted{}})
-	go s.runTurn(turnCtx, id, text)
+	go s.runTask(taskCtx, id, t, input)
 	return TurnStart{TurnID: id}
 }
 
-// runTurn is a turn's goroutine. The engine's events go to the queue, with
-// the turn's id; when it is over, it reports back to the loop.
-func (s *Session) runTurn(ctx context.Context, id, text string) {
-	cfg := s.cfg.Engine
-	cfg.Notify = func(ev engine.Event) {
-		s.events.push(Event{ID: id, Msg: TurnEvent{ev}})
-	}
-	res, err := engine.RunTurn(ctx, cfg, &s.history, text)
+// runTask is a turn's goroutine: it runs the task, then reports back to
+// the loop. It closes no books: the loop does that for every task, in
+// finishTurn, and the slot needs no lock, since only the loop touches it.
+// Codex closes them in each task's own future (on_task_finished), with a
+// lock on the slot.
+func (s *Session) runTask(ctx context.Context, id string, t task, input string) {
+	res, err := t.run(ctx, s.turnContext(id), input)
 	s.turnDone <- turnResult{id: id, res: res, err: err}
 }
 
-// finishTurn closes the books on a turn: TurnComplete is its last event.
+// turnContext is what the task of turn id works with.
+func (s *Session) turnContext(id string) *turnContext {
+	return &turnContext{
+		id:      id,
+		cfg:     s.cfg,
+		history: &s.history,
+		emit:    func(m Msg) { s.events.push(Event{ID: id, Msg: m}) },
+	}
+}
+
+// finishTurn closes the books on a turn, whatever its task: TurnComplete
+// is its last event.
 func (s *Session) finishTurn(r turnResult) {
 	s.active.cancel()
 	s.active = nil

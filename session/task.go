@@ -1,0 +1,55 @@
+package session
+
+import (
+	"context"
+
+	"github.com/programming-pupil/kernel-codex/engine"
+	"github.com/programming-pupil/kernel-codex/history"
+)
+
+// Lesson 10: a turn is a task. The session knows no kind of work by name:
+// it starts every task the same way, one at a time, and closes the books
+// on every task the same way.
+
+// task is one kind of work that takes a turn: answering user input, and
+// in later lessons compacting the history, reviewing a change. The
+// session holds one turn at a time; the task in it is the only one that
+// writes the history. Codex's SessionTask is the same (core/src/tasks/
+// mod.rs): kind, span_name, run, and abort, the clean-up after a task is
+// stopped, which no task here needs yet.
+type task interface {
+	kind() taskKind
+	// run does the work and says how it went. It must return soon once
+	// ctx ends: that is how the session stops it. It reports through
+	// tc.emit; TurnStarted and TurnComplete are the session's to send.
+	run(ctx context.Context, tc *turnContext, input string) (engine.Result, error)
+}
+
+// taskKind names a kind of task. Codex's TaskKind has three: Regular,
+// Review, Compact.
+type taskKind string
+
+const kindRegular taskKind = "regular"
+
+// turnContext is what a task works with: the turn's id, the session's
+// config, the history, and a way to report. Codex's TurnContext carries
+// much more: the model, the sandbox, the working directory, ...
+type turnContext struct {
+	id      string // the turn's id: the submission that started it
+	cfg     Config
+	history *history.History // only the task holding the turn writes it
+	emit    func(Msg)        // puts an event with the turn's id on the queue
+}
+
+// regularTask answers user input: one turn of the engine, whose events go
+// out as TurnEvents. Codex's RegularTask runs run_turn, and runs it again
+// while input steered into the turn waits (a later lesson).
+type regularTask struct{}
+
+func (regularTask) kind() taskKind { return kindRegular }
+
+func (regularTask) run(ctx context.Context, tc *turnContext, input string) (engine.Result, error) {
+	cfg := tc.cfg.Engine
+	cfg.Notify = func(ev engine.Event) { tc.emit(TurnEvent{ev}) }
+	return engine.RunTurn(ctx, cfg, tc.history, input)
+}
