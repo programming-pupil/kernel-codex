@@ -28,7 +28,8 @@
 | 06 | `course/06-agent-loop` | 最小 agent loop：请求 → 执行工具 → 回填 → 再请求，什么时候结束 |
 | 07 | `course/07-tool-registry` | 工具接口与注册表：加工具不改引擎 |
 | 08 | `course/08-exec` | 第一个能用的命令行：exec 模式，看到 agent 每一步 |
-| 09 | 写作中 | 提交队列与事件队列：客户端和引擎怎么解耦 |
+| 09 | `course/09-queues` | 提交队列与事件队列：客户端和引擎怎么解耦 |
+| 10 | 写作中 | 任务模型：一轮就是一个任务，怎么准入、怎么收尾 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -57,38 +58,30 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 8 课 第一个能用的命令行
+## 本分支：第 9 课 提交队列与事件队列
 
 | | |
 |---|---|
-| 上一课 | `course/07-tool-registry` |
-| 下一课 | 第 9 课 提交队列与事件队列（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/07-tool-registry..course/08-exec` |
+| 上一课 | `course/08-exec` |
+| 下一课 | 第 10 课 任务模型（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/08-exec..course/09-queues` |
 
-这一课有了第一个给人用的命令：`kcodex exec`。它跑一轮，和 `debug turn` 一样，但按用户要看的样子印：每一步写 stderr，最终回答单独写 stdout。
+这一课把引擎放到两个队列后面。exec 不再直接调 `engine.RunTurn`：它起一个会话（`session` 包），把提示词交进提交队列，再从事件队列里一个个读事件；引擎在会话自己的 goroutine 里跑。印出来的和上一课一样，上一课的测试一行没改。
 
-- 两条流：过程（模型说的话、调了什么工具、跑了多久、结果的头几行、用了多少 token）写 stderr；回答写 stdout。`> answer.md`、`$(…)`、管道只拿到回答。stdout 和 stderr 是同一个终端时，回答已经在过程里了，不印第二遍。
-- 提示词从哪来：参数；参数是 `-` 或没给时读 stdin；给了参数、stdin 又是管道，管道里的内容拼在下面一个 `<stdin>` 块里，`git diff | kcodex exec "审一下这个改动"`。终端上什么都没给是用法错。
-- 退出码：一轮正常结束 0（有回答就在 stdout 上），一轮失败或被 Ctrl+C 停下 1，命令行或提示词不对 2。
-- 引擎多报一个事件 `ToolStarted`：工具开跑之前报一声，跑完照旧报 `ToolDone`，看的人知道现在在跑什么、跑了多久。上一课的测试一行没改。
-- 颜色：只在终端上上色，`-color auto|always|never`，认 `NO_COLOR`。
+- 提交队列：客户端往里放提交，每个提交一个 id。用户输入用 `StartTurn` 交，马上拿到回执：开了哪一轮（turn id 就是这次提交的 id），或者为什么没开（`not idle`，一轮正在跑）。控制类操作用 `Submit` 交，本课只有 `Shutdown`。队列最多放 512 个，满了提交的一方等。
+- 事件队列：会话往里放事件，每个事件带着它回应的那个提交的 id。第一个事件是 `SessionConfigured`，不对应任何提交，id 为空；一轮的事件以 `TurnStarted` 开头、`TurnComplete` 结尾；`ShutdownComplete` 是最后一个。事件队列不设上限，引擎发事件从不等。
+- 会话循环：一个 goroutine 按顺序取提交、分派；一轮另起一个 goroutine 跑，循环随时能接下一个提交。
+- 关会话：`Shutdown` 停下正在跑的一轮、等它收尾，发 `ShutdownComplete`；会话的 ctx 结束也一样。之后提交、读事件都报 `ErrClosed`。提交队列从不 close：Go 往关了的通道发会 panic。
 
-问一个要看文件的问题，回答写进文件：
+看一个会话里过了哪些提交和事件（`-x busy` 在一轮跑着时再交一次同样的问题）：
 
 ```bash
 export OPENAI_API_KEY=你的钥匙
 go build -o bin/kcodex ./cmd/kcodex
-./bin/kcodex exec "tools 包里有哪些工具？各干什么？" > answer.md
-cat answer.md
+./bin/kcodex debug queue -x busy "tools 目录里有哪些文件？" "其中几个是测试文件？"
 ```
 
-把别的命令的输出交给它：
-
-```bash
-go test ./... 2>&1 | ./bin/kcodex exec "测试都过了吗？哪个包最慢？"
-```
-
-不联网、不要钥匙：`go test ./cmd/kcodex -run 'TestExec|TestReadPrompt' -v` 用假模型演一轮的九种走法、提示词的几种来源、印出来的每一步；`TestExecProcess*` 把测试程序自己当成 kcodex 起子进程，连本机的假服务，查真管道、真退出码、真 Ctrl+C。`go test ./engine -run TestRunTurnToolStarted -v` 查工具开跑、跑完两个事件的顺序。
+不联网、不要钥匙：`go test ./session -v` 查事件的顺序和 id、忙时不收、关会话；`go test ./session -run 'TestSlowClient|TestShutdownWithoutReading' -v` 是两个实验：客户端每个事件花 50ms，被回调时三个请求要等它，隔着队列 0ms 就发完；客户端一个事件不读，会话照样关得掉。
 
 ## 环境
 
