@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -139,4 +140,124 @@ func TestShutdownWithoutReading(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Logf("shut down with %d events never read", s.events.len())
+}
+
+// limit is room for a number of turns at a time, shared by whoever is
+// given its admit: sessions of one user, say. When it is full, it says so
+// rather than wait for room, as Codex asks of its hosts
+// (AgentLimitReached).
+type limit struct {
+	mu   sync.Mutex
+	free int
+}
+
+var errLimitReached = errors.New("agent limit reached")
+
+func (l *limit) admit(context.Context, string) (func(), error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.free == 0 {
+		return nil, errLimitReached
+	}
+	l.free--
+	return func() {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		l.free++
+	}, nil
+}
+
+// TestSharedLimit: two sessions share room for one turn. While A's turn
+// runs, B's turn is refused: its TurnComplete says so, its model is asked
+// nothing, and its question is in its history all the same. Once A's turn
+// is over, B asks again and gets in; its request carries both questions.
+func TestSharedLimit(t *testing.T) {
+	room := &limit{free: 1}
+	ma := gate(modeltest.New(t, modeltest.Answer("A 答完了。")))
+	cfgA := config(ma)
+	cfgA.Admit = room.admit
+	a := Start(t.Context(), cfgA)
+	mb := modeltest.New(t, modeltest.Answer("B 答完了。"))
+	cfgB := config(mb)
+	cfgB.Admit = room.admit
+	b := Start(t.Context(), cfgB)
+
+	turnA, err := a.StartTurn(t.Context(), "A 的问题")
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-ma.arrived // A holds the room; its model is thinking
+	first, err := b.StartTurn(t.Context(), "B 的第一个问题")
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := complete(t, b, first.TurnID)
+	t.Logf("B while A runs: turn %s, %d requests, error: %v; B's history ends with %q",
+		first.TurnID, done.Result.Requests, done.Err, lastRecord(b))
+	if !errors.Is(done.Err, errLimitReached) || done.Result.Requests != 0 || lastRecord(b) != "B 的第一个问题" {
+		t.Errorf("B's first turn = %+v, want refused, its question recorded", done)
+	}
+	close(ma.gate)
+	complete(t, a, turnA.TurnID)
+	second, err := b.StartTurn(t.Context(), "B 的第二个问题")
+	if err != nil {
+		t.Fatal(err)
+	}
+	done = complete(t, b, second.TurnID)
+	prompts := mb.Prompts()
+	var asked []string
+	for _, it := range prompts[0].Input[1:] {
+		asked = append(asked, it.Content[0].Text)
+	}
+	t.Logf("B once A is over: turn %s, %d request, error: %v; it carries %q",
+		second.TurnID, done.Result.Requests, done.Err, asked)
+	if done.Err != nil || len(prompts) != 1 || len(asked) != 2 || asked[0] != "B 的第一个问题" {
+		t.Errorf("B's second turn = %+v, request %q; want both questions", done, asked)
+	}
+}
+
+// TestSlowAdmission: room takes 2 s to come. The loop does not wait for
+// it: a command submitted meanwhile is answered not idle at once, and
+// Shutdown stops the turn still asking, in no time. The question is in
+// the history all the same.
+func TestSlowAdmission(t *testing.T) {
+	asked := make(chan struct{})
+	cfg := config(modeltest.New(t))
+	cfg.Admit = func(ctx context.Context, _ string) (func(), error) {
+		close(asked)
+		select {
+		case <-time.After(2 * time.Second):
+			return func() {}, nil
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	s := Start(t.Context(), cfg)
+	next(t, s) // SessionConfigured
+	start := time.Now()
+	turn, err := s.StartTurn(t.Context(), "想想")
+	if err != nil {
+		t.Fatal(err)
+	}
+	answered := time.Since(start)
+	<-asked
+	start = time.Now()
+	id := shell(t, s, "true")
+	ev := next(t, s)
+	for ev.ID != id {
+		ev = next(t, s)
+	}
+	busy := time.Since(start)
+	start = time.Now()
+	if err := within(t, "ShutdownAndWait", func() error { return s.ShutdownAndWait(t.Context()) }); err != nil {
+		t.Fatal(err)
+	}
+	shut := time.Since(start)
+	done := complete(t, s, turn.TurnID)
+	t.Logf("StartTurn answered in %v; the command answered %q in %v; Shutdown done in %v",
+		answered.Round(time.Microsecond), describe(ev)+": "+fmt.Sprint(ev.Msg.(Error).Err), busy.Round(time.Microsecond), shut.Round(time.Microsecond))
+	t.Logf("turn %s: %v; the history ends with %q", turn.TurnID, done.Err, lastRecord(s))
+	if !errors.Is(done.Err, context.Canceled) || lastRecord(s) != "想想" {
+		t.Errorf("TurnComplete = %+v, want canceled, the question recorded", done)
+	}
 }
