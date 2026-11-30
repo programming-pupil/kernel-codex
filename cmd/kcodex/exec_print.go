@@ -4,7 +4,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"strings"
+	"time"
+	"unicode/utf8"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/engine"
@@ -13,13 +16,38 @@ import (
 // execPrinter shows a turn to the person who ran kcodex exec, on stderr,
 // from the events the engine reports. debug turn prints the same events
 // for someone looking inside kcodex; this one prints what a user wants to
-// follow. Codex's exec does the same with EventProcessorWithHumanOutput.
+// follow: what the model says, which tool runs, how it went, how long it
+// took, and in the end the tokens. It prints an item once it is whole, not
+// word by word, as Codex's exec does (EventProcessorWithHumanOutput).
 type execPrinter struct {
-	w io.Writer
+	w     io.Writer
+	color bool
+
+	started time.Time // when the running tool started
+	usage   codexapi.Usage
 }
 
-// header says what kcodex is about to do: where, with which model, and
-// the prompt it got.
+// The ANSI codes execPrinter uses when color is on.
+const (
+	bold    = "1"
+	dim     = "2"
+	italic  = "3"
+	red     = "31"
+	green   = "32"
+	magenta = "35"
+	cyan    = "36"
+)
+
+// style wraps s in the codes, if color is on and there are any.
+func (p *execPrinter) style(s string, codes ...string) string {
+	if !p.color || s == "" || len(codes) == 0 {
+		return s
+	}
+	return "\x1b[" + strings.Join(codes, ";") + "m" + s + "\x1b[0m"
+}
+
+// header says what kcodex is about to do: where, with which model and
+// tools, and the prompt it got (its first lines, if it is long).
 func (p *execPrinter) header(model, effort string, tools []codexapi.Tool, prompt string) {
 	wd, _ := os.Getwd()
 	var names []string
@@ -27,29 +55,89 @@ func (p *execPrinter) header(model, effort string, tools []codexapi.Tool, prompt
 		names = append(names, t.Name)
 	}
 	fmt.Fprintf(p.w, "kcodex %s\n--------\n", version)
-	fmt.Fprintf(p.w, "workdir: %s\nmodel: %s\nreasoning effort: %s\ntools: %s\n", wd, model, effort, strings.Join(names, ", "))
-	fmt.Fprintf(p.w, "--------\nuser\n%s\n", prompt)
+	for _, kv := range [][2]string{{"workdir", wd}, {"model", model}, {"reasoning effort", effort},
+		{"tools", strings.Join(names, ", ")}} {
+		fmt.Fprintf(p.w, "%s %s\n", p.style(kv[0]+":", bold), kv[1])
+	}
+	fmt.Fprintf(p.w, "--------\n%s\n", p.style("user", cyan))
+	p.lines(prompt, 10)
 }
 
 // print is the engine's Notify.
 func (p *execPrinter) print(ev engine.Event) {
-	if ev, ok := ev.(engine.ReplyReceived); ok {
+	switch ev := ev.(type) {
+	case engine.ReplyReceived:
+		if u := ev.Reply.Usage; u != nil {
+			p.usage.InputTokens += u.InputTokens
+			p.usage.InputTokensDetails.CachedTokens += u.InputTokensDetails.CachedTokens
+			p.usage.OutputTokens += u.OutputTokens
+		}
+		// The calls are printed when they start, one by one, each next
+		// to its result.
 		for _, it := range ev.Reply.Output {
-			if it.Type == "message" {
-				fmt.Fprintf(p.w, "kcodex\n%s\n", messageText(it))
+			switch it.Type {
+			case "reasoning":
+				for _, s := range it.Summary {
+					fmt.Fprintln(p.w, p.style(s.Text, dim, italic))
+				}
+			case "message":
+				fmt.Fprintf(p.w, "%s\n%s\n", p.style("kcodex", italic, magenta), messageText(it))
 			}
 		}
+	case engine.ToolStarted:
+		p.started = time.Now()
+		fmt.Fprintf(p.w, "%s\n%s\n", p.style("tool", italic, magenta), p.style(ev.Call.Name+" "+ev.Call.Arguments, bold))
+	case engine.ToolDone:
+		took := duration(time.Since(p.started))
+		// Every tool answers "error: …" when it fails (Registry.Run).
+		if strings.HasPrefix(ev.Output, "error:") {
+			fmt.Fprintln(p.w, p.style(" failed in "+took+":", red))
+			p.lines(ev.Output, 3, red)
+			return
+		}
+		fmt.Fprintln(p.w, p.style(" succeeded in "+took+":", green))
+		p.lines(ev.Output, 3, dim)
 	}
+}
+
+// lines prints the first n lines of s, cut to a screen's width, and says
+// how many more there are: a whole file read by a tool is for the model,
+// not for the person watching.
+func (p *execPrinter) lines(s string, n int, codes ...string) {
+	all := strings.Split(strings.TrimRight(s, "\n"), "\n")
+	for i, line := range all {
+		if i == n {
+			fmt.Fprintln(p.w, p.style(fmt.Sprintf("… +%d lines", len(all)-n), dim))
+			return
+		}
+		if utf8.RuneCountInString(line) > 100 {
+			line = string([]rune(line)[:100]) + "…"
+		}
+		fmt.Fprintln(p.w, p.style(line, codes...))
+	}
+}
+
+// tokens prints what the turn used, the way Codex's exec counts it
+// (blended_total): the input the cache did not cover, plus the output.
+func (p *execPrinter) tokens() {
+	u := p.usage
+	if u.InputTokens == 0 && u.OutputTokens == 0 {
+		return
+	}
+	cached := u.InputTokensDetails.CachedTokens
+	fmt.Fprintln(p.w, p.style(fmt.Sprintf("tokens used: %s = input %s - cached %s + output %s",
+		thousands(u.InputTokens-cached+u.OutputTokens), thousands(u.InputTokens), thousands(cached),
+		thousands(u.OutputTokens)), dim))
 }
 
 // failed says why the turn stopped.
 func (p *execPrinter) failed(err error) {
-	fmt.Fprintln(p.w, "ERROR:", err)
+	fmt.Fprintln(p.w, p.style("ERROR:", red, bold), err)
 }
 
 // interrupted says the turn was stopped on purpose.
 func (p *execPrinter) interrupted() {
-	fmt.Fprintln(p.w, "turn interrupted")
+	fmt.Fprintln(p.w, p.style("turn interrupted", dim))
 }
 
 // messageText is the text of a message from the model.
@@ -61,4 +149,40 @@ func messageText(it codexapi.Item) string {
 		}
 	}
 	return b.String()
+}
+
+// duration is d the way a person reads it: 3ms, 1.2s.
+func duration(d time.Duration) string {
+	if d < time.Second {
+		return strconv.FormatInt(d.Milliseconds(), 10) + "ms"
+	}
+	return strconv.FormatFloat(d.Seconds(), 'f', 1, 64) + "s"
+}
+
+// thousands writes n with a comma every three digits: 12,345.
+func thousands(n int) string {
+	s := strconv.Itoa(n)
+	if n < 0 {
+		return "-" + thousands(-n)
+	}
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	return s
+}
+
+// wantColor decides whether to color stderr: "always", "never", or
+// "auto", which colors a terminal only, and not if NO_COLOR is set (see
+// no-color.org) or the terminal says it is dumb. Codex's exec has the
+// same three (--color, exec/src/cli.rs).
+func wantColor(mode string, stderr io.Writer) (bool, error) {
+	switch mode {
+	case "always":
+		return true, nil
+	case "never":
+		return false, nil
+	case "auto":
+		return isTerminal(stderr) && os.Getenv("NO_COLOR") == "" && os.Getenv("TERM") != "dumb", nil
+	}
+	return false, fmt.Errorf("-color is auto, always or never, not %q", mode)
 }

@@ -22,11 +22,12 @@ import (
 // answer and nothing else. Codex's counterpart is codex exec
 // (exec/src/lib.rs).
 
-const execUsage = `Usage: kcodex exec [-m model] [-e effort] PROMPT
+const execUsage = `Usage: kcodex exec [-m model] [-e effort] [-color auto|always|never] PROMPT
 
 Run one turn: kcodex sends the prompt, runs the tools the model calls
 (read_file, list_dir, below the working directory), and goes on until the
-model is done. Each step goes to stderr; the answer goes to stdout.
+model is done. Each step goes to stderr, colored if it is a terminal;
+the answer goes to stdout.
 
 Exit status: 0 the turn ended, its answer (if any) on stdout; 1 it
 failed or was interrupted (Ctrl+C); 2 the command line was wrong.
@@ -44,7 +45,13 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	fs.Usage = func() { fmt.Fprint(stderr, execUsage) }
 	name := fs.String("m", defaultModel, "model")
 	effort := fs.String("e", "medium", "reasoning effort")
+	colorMode := fs.String("color", "auto", "color the steps: auto (on a terminal), always or never")
 	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	color, err := wantColor(*colorMode, stderr)
+	if err != nil {
+		fmt.Fprintln(stderr, "kcodex:", err)
 		return 2
 	}
 	prompt := strings.Join(fs.Args(), " ")
@@ -72,7 +79,7 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	go func() { <-ctx.Done(); stop() }()
 
 	reg := builtinTools(root)
-	p := &execPrinter{w: stderr}
+	p := &execPrinter{w: stderr, color: color}
 	p.header(*name, *effort, reg.Specs(), prompt)
 	var h history.History
 	h.Record(codexapi.DeveloperMessage(execInstructions))
@@ -84,12 +91,15 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		RunTool:   reg.Run,
 		Notify:    p.print,
 	}, &h, prompt)
-	switch {
-	case ctx.Err() != nil || errors.Is(err, context.Canceled):
-		p.interrupted()
-		return 1
-	case err != nil:
-		p.failed(fmt.Errorf("request %d: %w", res.Requests, err))
+	if err != nil {
+		if ctx.Err() != nil || errors.Is(err, context.Canceled) {
+			p.interrupted()
+		} else {
+			p.failed(fmt.Errorf("request %d: %w", res.Requests, err))
+		}
+	}
+	p.tokens()
+	if err != nil {
 		return 1
 	}
 	// The answer is on stderr already, the last of the steps. stdout gets

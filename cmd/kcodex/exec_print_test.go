@@ -1,0 +1,119 @@
+package main
+
+import (
+	"bytes"
+	"errors"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/engine"
+	"github.com/programming-pupil/kernel-codex/model/modeltest"
+)
+
+// TestExecPrinterSteps feeds the printer a turn's events and checks what a
+// user sees: what the model said, each tool as it starts and as it ends,
+// the first lines of a result, an error in full, and the tokens.
+func TestExecPrinterSteps(t *testing.T) {
+	var buf bytes.Buffer
+	p := &execPrinter{w: &buf}
+	reasoning := codexapi.Item{Type: "reasoning", Summary: []codexapi.ContentPart{{Type: "summary_text", Text: "**Looking at the tools**"}}}
+	list := modeltest.Call("call_1", "list_dir", `{"path":"tools"}`)
+	read := modeltest.Call("call_2", "read_file", `{"path":"tools/nope.go"}`)
+	usage := func(in, cached, out int) *codexapi.Usage {
+		u := &codexapi.Usage{InputTokens: in, OutputTokens: out}
+		u.InputTokensDetails.CachedTokens = cached
+		return u
+	}
+	for _, ev := range []engine.Event{
+		engine.RequestSent{N: 1},
+		engine.ReplyReceived{N: 1, FollowUp: true, Reply: &codexapi.Response{Usage: usage(1200, 0, 80),
+			Output: []codexapi.Item{reasoning, modeltest.Message("commentary", "我先列出 tools 目录。"), list, read}}},
+		engine.ToolStarted{Call: list},
+		engine.ToolDone{Call: list, Output: "list_dir.go\nread_file.go\nregistry.go\ntool.go\ntool_test.go\n"},
+		engine.ToolStarted{Call: read},
+		engine.ToolDone{Call: read, Output: "error: open tools/nope.go: no such file or directory"},
+		engine.RequestSent{N: 2},
+		engine.ReplyReceived{N: 2, Reply: &codexapi.Response{Usage: usage(1500, 1024, 40),
+			Output: []codexapi.Item{modeltest.Message("final_answer", "有两个工具。")}}},
+	} {
+		p.print(ev)
+	}
+	p.tokens()
+	got := regexp.MustCompile(` in \d+ms:`).ReplaceAllString(buf.String(), " in Nms:")
+	want := `**Looking at the tools**
+kcodex
+我先列出 tools 目录。
+tool
+list_dir {"path":"tools"}
+ succeeded in Nms:
+list_dir.go
+read_file.go
+registry.go
+… +2 lines
+tool
+read_file {"path":"tools/nope.go"}
+ failed in Nms:
+error: open tools/nope.go: no such file or directory
+kcodex
+有两个工具。
+tokens used: 1,796 = input 2,700 - cached 1,024 + output 120
+`
+	if got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// TestExecColor: colors go to a terminal only, unless asked for; NO_COLOR
+// turns them off.
+func TestExecColor(t *testing.T) {
+	var file bytes.Buffer
+	for _, tt := range []struct {
+		mode     string
+		terminal bool
+		noColor  string
+		want     bool
+	}{
+		{"auto", true, "", true},
+		{"auto", false, "", false},
+		{"auto", true, "1", false},
+		{"always", false, "", true},
+		{"never", true, "", false},
+	} {
+		useTerminal(t, tt.terminal)
+		t.Setenv("NO_COLOR", tt.noColor)
+		got, err := wantColor(tt.mode, &file)
+		if err != nil || got != tt.want {
+			t.Errorf("wantColor(%q), terminal %v, NO_COLOR=%q = %v, %v; want %v", tt.mode, tt.terminal, tt.noColor, got, err, tt.want)
+		}
+	}
+	if _, err := wantColor("yes", &file); err == nil {
+		t.Error(`wantColor("yes") is not an error`)
+	}
+	var buf bytes.Buffer
+	p := &execPrinter{w: &buf, color: true}
+	p.failed(errors.New("stream cut"))
+	p.lines("没有颜色的一行", 3) // no codes, no escape
+	if got, want := buf.String(), "\x1b[31;1mERROR:\x1b[0m stream cut\n没有颜色的一行\n"; got != want {
+		t.Errorf("colored output = %q, want %q", got, want)
+	}
+}
+
+func TestThousands(t *testing.T) {
+	for n, want := range map[int]string{0: "0", 999: "999", 1000: "1,000", 1234567: "1,234,567", -1500: "-1,500"} {
+		if got := thousands(n); got != want {
+			t.Errorf("thousands(%d) = %q, want %q", n, got, want)
+		}
+	}
+}
+
+// TestExecLongPrompt: the header shows the first ten lines of a long
+// prompt; the model gets all of it.
+func TestExecLongPrompt(t *testing.T) {
+	var buf bytes.Buffer
+	(&execPrinter{w: &buf}).header("m", "medium", nil, strings.Repeat("一行\n", 25))
+	if !strings.HasSuffix(buf.String(), "一行\n… +15 lines\n") || strings.Count(buf.String(), "一行") != 10 {
+		t.Errorf("header:\n%s", buf.String())
+	}
+}
