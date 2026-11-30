@@ -25,6 +25,15 @@ type Config struct {
 	// Instructions, if not "", is a developer message recorded once,
 	// before the first turn.
 	Instructions string
+	// Admit, if set, is asked for room before each turn's task runs:
+	// room shared with other sessions, say. It returns a release, called
+	// once the task is over, or an error: then the task does not run. It
+	// is asked in the turn's own goroutine, after TurnStarted, so the
+	// loop never waits on it; it must return once ctx ends. Codex's
+	// AgentTurnAdmission is asked the same way (core/src/tasks/
+	// admission.rs); when there is no room, it says so (AgentLimitReached)
+	// rather than wait for some.
+	Admit func(ctx context.Context, turnID string) (release func(), err error)
 }
 
 // Session is a conversation run by a goroutine of its own, the loop. A
@@ -306,8 +315,32 @@ func (s *Session) startTask(ctx context.Context, id string, t task, input string
 // Codex closes them in each task's own future (on_task_finished), with a
 // lock on the slot.
 func (s *Session) runTask(ctx context.Context, id string, t task, input string) {
-	res, err := t.run(ctx, s.turnContext(id), input)
+	res, err := s.admitAndRun(ctx, id, t, input)
 	s.turnDone <- turnResult{id: id, res: res, err: err}
+}
+
+// admitAndRun asks Admit for room, if it is set, then runs the task.
+// Refused, or stopped while asking, the task does not run; its input goes
+// into the history all the same, since the user did say it. The room is
+// released before runTask reports, so it is free again by the time the
+// client reads TurnComplete. Codex does the same: it records the input of
+// a turn refused or stopped before it ran (record_pending_initial_input),
+// and lets go of the room before it sends TurnComplete.
+func (s *Session) admitAndRun(ctx context.Context, id string, t task, input string) (engine.Result, error) {
+	tc := s.turnContext(id)
+	if admit := s.cfg.Admit; admit != nil {
+		release, err := admit(ctx, id)
+		if err != nil {
+			if input != "" { // a task that runs records its own input
+				tc.history.Record(codexapi.UserMessage(input))
+			}
+			return engine.Result{}, err
+		}
+		if release != nil {
+			defer release()
+		}
+	}
+	return t.run(ctx, tc, input)
 }
 
 // turnContext is what the task of turn id works with.
