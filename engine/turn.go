@@ -57,6 +57,15 @@ type ReplyReceived struct {
 	FollowUp bool
 }
 
+// ToolStarted: a call is about to run; ToolDone follows once it has.
+// Lesson 8 adds it for the people watching: a tool may take a while (a
+// build, a test suite), and without it a caller can say what ran only
+// after it ran. Codex reports both ends too: item/started when a command
+// starts, item/completed when it exits.
+type ToolStarted struct {
+	Call codexapi.Item
+}
+
 // ToolDone: a call ran and its result is recorded.
 type ToolDone struct {
 	Call   codexapi.Item
@@ -65,6 +74,7 @@ type ToolDone struct {
 
 func (RequestSent) isEvent()   {}
 func (ReplyReceived) isEvent() {}
+func (ToolStarted) isEvent()   {}
 func (ToolDone) isEvent()      {}
 
 // Result is how a turn ended.
@@ -82,6 +92,7 @@ type Result struct {
 //  1. send the whole history as the next request;
 //  2. record the reply's items, all of them, in the order they came;
 //  3. run each function call, in order, and record its result;
+//     ToolStarted and ToolDone tell the caller when each starts and ends;
 //  4. if the reply asks for more (needsFollowUp), go back to 1; if not,
 //     the turn is over.
 //
@@ -112,6 +123,7 @@ func RunTurn(ctx context.Context, cfg Config, h *history.History, userMessage st
 		followUp := needsFollowUp(reply)
 		cfg.notify(ReplyReceived{N: res.Requests, Reply: reply, FollowUp: followUp})
 		for _, call := range reply.FunctionCalls() {
+			cfg.notify(ToolStarted{Call: call})
 			out := cfg.RunTool(ctx, call)
 			h.Record(codexapi.FunctionCallOutput(call.CallID, out))
 			cfg.notify(ToolDone{Call: call, Output: out})
