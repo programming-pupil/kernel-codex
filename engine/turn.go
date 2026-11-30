@@ -1,0 +1,96 @@
+// Package engine is where kcodex's agent loop lives. Lesson 6 starts it
+// with RunTurn, kcodex's counterpart of Codex's run_turn
+// (core/src/session/turn.rs): send, run the tools the model calls, send the
+// results back, and again, until the model has nothing more to ask for.
+package engine
+
+import (
+	"context"
+
+	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/history"
+	"github.com/programming-pupil/kernel-codex/model"
+)
+
+// Config is what a turn needs besides the conversation.
+type Config struct {
+	Model     model.Model // who answers
+	ModelName string      // which model to ask for, e.g. "gpt-6-luna"
+	Reasoning *codexapi.Reasoning
+
+	// Tools are the descriptions the model sees. RunTool runs one call
+	// the model makes and returns its result. It must always return one,
+	// an error included ("error: …"): every call needs exactly one
+	// function_call_output, and an error is something the model can read
+	// and act on. The engine knows no tool by name.
+	Tools   []codexapi.Tool
+	RunTool func(ctx context.Context, call codexapi.Item) string
+}
+
+// Result is how a turn ended.
+type Result struct {
+	// Requests counts the requests the turn sent.
+	Requests int
+	// LastMessage is what the model said last: the final answer of the
+	// last reply, or, if it has none, the text it wrote; "" if it wrote
+	// nothing. Codex hands back the last message too (last_agent_message).
+	LastMessage string
+}
+
+// RunTurn runs one turn. It records the user's message, then goes round:
+//
+//  1. send the whole history as the next request;
+//  2. record the reply's items, all of them, in the order they came;
+//  3. run each function call, in order, and record its result;
+//  4. if the reply called a tool, go back to 1; if not, the turn is over.
+//
+// The history is the only thing passed from one round to the next: each
+// request is built from it afresh, and whatever the next request needs has
+// to be recorded there.
+func RunTurn(ctx context.Context, cfg Config, h *history.History, userMessage string) (Result, error) {
+	h.Record(codexapi.UserMessage(userMessage)) // a user message starts a turn
+	var res Result
+	for {
+		res.Requests++
+		reply, err := complete(ctx, cfg, h.ForPrompt())
+		if err != nil {
+			return res, err
+		}
+		h.Record(reply.Output...)
+		for _, call := range reply.FunctionCalls() {
+			h.Record(codexapi.FunctionCallOutput(call.CallID, cfg.RunTool(ctx, call)))
+		}
+		if !needsFollowUp(reply) {
+			res.LastMessage = lastMessage(reply)
+			return res, nil
+		}
+	}
+}
+
+// needsFollowUp reports whether the turn must send another request after
+// reply: the model called a tool and waits for the result. Codex keeps the
+// same flag (needs_follow_up).
+func needsFollowUp(reply *codexapi.Response) bool {
+	return len(reply.FunctionCalls()) > 0
+}
+
+// complete sends one request and reads the whole reply.
+func complete(ctx context.Context, cfg Config, input []codexapi.Item) (*codexapi.Response, error) {
+	s, err := cfg.Model.Stream(ctx, model.Prompt{
+		Model:     cfg.ModelName,
+		Input:     input,
+		Tools:     cfg.Tools,
+		Reasoning: cfg.Reasoning,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return model.Collect(s)
+}
+
+func lastMessage(reply *codexapi.Response) string {
+	if answer := reply.FinalAnswer(); answer != "" {
+		return answer
+	}
+	return reply.OutputText()
+}
