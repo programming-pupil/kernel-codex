@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 )
 
 // DefaultBaseURL is where requests go unless told otherwise. Like Codex
@@ -24,6 +25,9 @@ type Client struct {
 	// Trace, if set, receives the request body and the raw reply, so you can
 	// see exactly what goes over the wire.
 	Trace io.Writer
+	// IdleTimeout is how long Stream waits for the next event before it
+	// gives up on the reply; 0 means DefaultIdleTimeout.
+	IdleTimeout time.Duration
 }
 
 // Create makes one call: it sends req as one HTTP POST and waits for the
