@@ -26,7 +26,8 @@
 | 04 | `course/04-model-interface` | 模型接口与假模型：不联网、不花钱怎么测 agent |
 | 05 | `course/05-streaming` | 流式回信：SSE 一行行到达，怎么变成事件 |
 | 06 | `course/06-agent-loop` | 最小 agent loop：请求 → 执行工具 → 回填 → 再请求，什么时候结束 |
-| 07 | 写作中 | 工具接口与注册表：加工具不改引擎 |
+| 07 | `course/07-tool-registry` | 工具接口与注册表：加工具不改引擎 |
+| 08 | 写作中 | 第一个能用的命令行：exec 模式，看到 agent 每一步 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -55,34 +56,39 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 6 课 最小 agent loop
+## 本分支：第 7 课 工具接口与注册表
 
 | | |
 |---|---|
-| 上一课 | `course/05-streaming` |
-| 下一课 | 第 7 课 工具接口与注册表（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/05-streaming..course/06-agent-loop` |
+| 上一课 | `course/06-agent-loop` |
+| 下一课 | 第 8 课 第一个能用的命令行（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/06-agent-loop..course/07-tool-registry` |
 
-这一课让 kcodex 自己转起来：发请求，跑模型要的工具，把结果记进历史，再发请求，直到模型不再要东西。
+这一课给工具安一个家：加一个工具，只写一个文件、在工具表里加一行，引擎一行不改。
 
-- `engine.RunTurn`：一轮。每一圈都从历史拼出整段请求，回信记进历史；回信里有调用，就按调用的顺序一个个跑，结果记进历史，再转一圈。圈与圈之间只靠历史传话。
-- 要不要再请求（`needsFollowUp`）：回信里有调用，或者 `end_turn` 是 `false`（模型说这一轮还没完）。两样都没有，这一轮就结束，交回最后一条消息。
-- 工具出错、调了不存在的工具，也回一个结果（`error: …`），循环照转，模型看着错误自己改。少回一个，下一个请求就是 400。
-- 请求出错就结束这一轮，不重试；已经记进历史的留着，历史照样能发，用户可以接着说。
-- 不设圈数上限：要停，调用方取消 `context`。停在哪一圈，历史里都没有落单的调用。
-- 工具和事件都从 `engine.Config` 传进来：`Tools` 和 `RunTool` 管工具，`Notify` 听每一圈在干什么。引擎不认识任何一个工具。
-- `kcodex debug turn`：一整轮，一圈圈印出来：每个请求发了历史的哪几条，回信多了哪几条，为什么再发或者停下。
+- `tools.Tool`：一个工具两个方法。`Spec` 是模型看到的说明书，`Handle` 跑一次调用。两半绑在一个值上，不会一半改了另一半忘了改。
+- `tools.Call`：工具拿到的调用是一个结构体，以后要给工具更多东西，加字段就行，不用改每个工具。
+- `tools.New`：用泛型把参数先解码成结构体；解不开就回一句错误，工具的代码不会跑。
+- `tools.Registry`：启动时建好、不再变。重名、没名字的工具在启动时就报错；`Specs` 按注册的顺序给出说明书，每次都一样；`Run` 按名字找到工具，永远回一个结果：调了没有的工具、参数不对、工具报错，甚至工具 panic，都回 `error: …`。
+- 引擎没改：`Run` 的签名就是 `engine.Config` 的 `RunTool`，注册表把说明书和执行一起交给上一课的引擎。
+- 两个内置工具：`read_file`（从命令里搬过来）和新加的 `list_dir`（列一个目录）。`cmd/kcodex/tools.go` 的 `builtinTools` 是 `debug turn` 的工具表。
 
-看一轮转几圈：
+看模型先列目录、再读文件：
 
 ```bash
 export OPENAI_API_KEY=你的钥匙
-go run ./cmd/kcodex debug turn "kcodex debug turn 默认用哪个模型？从 cmd/kcodex/main.go 看起。"
+go run ./cmd/kcodex debug turn "kcodex debug 有哪些子命令？从 cmd/kcodex 目录看起。"
 ```
 
-不联网、不要钥匙：`go test ./cmd/kcodex -run TestDebugTurnScenarios -v` 用假模型演一轮的八种走法：直接回答、调了不存在的工具、读错文件再改、回答和调用在同一封回信、`end_turn` 是 `false`、限流、断流、看了结果还要更多工具。`go test ./engine -v` 测循环本身：按调用顺序回填、出错后历史照样能发、取消时没有落单的调用。
+工具表的顺序为什么要定死：`-x reverse-tools` 在这一轮之后把最后一个请求再发三次（原样、工具倒过来、倒过来再一次），比一比命中缓存的 token 数（多发 3 个请求）。
 
-偶尔拿真接口对一对（发 8 个请求左右，要钥匙）：
+```bash
+go run ./cmd/kcodex debug turn -x reverse-tools "kcodex debug 有哪些子命令？从 cmd/kcodex 目录看起。"
+```
+
+不联网、不要钥匙：`go test ./tools -v` 测接口和注册表（重名、顺序、出错和 panic 都回一个结果），还有拿注册表跑上一课的引擎；`go test ./cmd/kcodex -run 'TestBuiltinTools|TestDebugTurn' -v` 把每个内置工具按规矩查一遍，再用假模型演「先列目录、再读文件」。
+
+偶尔拿真接口对一对（和上一课一样，发 8 个请求左右，要钥匙）：
 
 ```bash
 make live
