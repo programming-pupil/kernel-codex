@@ -12,10 +12,12 @@ lint:
 	@out=$$(gofmt -l .); if [ -n "$$out" ]; then echo "gofmt needed:"; echo "$$out"; exit 1; fi
 	go vet ./...
 
-# live holds kcodex to the real API (5 requests; needs OPENAI_API_KEY):
-# the fake model (TestLive, 4) and the stream reader (TestLiveStream, 1).
+# live holds kcodex to the real API (8 requests or so; needs
+# OPENAI_API_KEY): the fake model (TestLive, 4), the stream reader
+# (TestLiveStream, 1) and the agent loop (TestLiveTurn, 3 if the model goes
+# straight to the number).
 live:
-	KCODEX_LIVE=1 go test ./model/... -run '^TestLive' -count=1 -v
+	KCODEX_LIVE=1 go test ./model/... ./engine/... -run '^TestLive' -count=1 -v
 
 cover:
 	go test -race -coverprofile=coverage.out ./...

@@ -26,11 +26,12 @@ var boxes = map[string]string{
 }
 
 var openBox = codexapi.FunctionTool("open_box", "打开一个盒子，返回里面的东西。",
-	json.RawMessage(`{"type":"object","properties":{"name":{"type":"string"}},"required":["name"],"additionalProperties":false}`))
+	json.RawMessage(`{"type":"object","properties":{"name":{"type":"string","description":"盒子的名字，一个大写字母，比如 A"}},`+
+		`"required":["name"],"additionalProperties":false}`))
 
-// newTurn returns a config with the fake model m and open_box, and the
-// list the calls it runs go into.
-func newTurn(m *modeltest.Model) (engine.Config, *[]string) {
+// newTurn returns a config with the model m and open_box, and the list
+// the call_ids of the calls it runs go into.
+func newTurn(m model.Model) (engine.Config, *[]string) {
 	var ran []string
 	return engine.Config{
 		Model:     m,
