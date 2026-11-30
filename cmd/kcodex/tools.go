@@ -15,6 +15,7 @@ import (
 func builtinTools(root *os.Root) *tools.Registry {
 	return tools.MustRegistry(
 		tools.ReadFile(root),
+		tools.ListDir(root),
 	)
 }
 
