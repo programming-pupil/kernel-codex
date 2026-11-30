@@ -1,0 +1,228 @@
+package session
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/engine"
+	"github.com/programming-pupil/kernel-codex/model"
+	"github.com/programming-pupil/kernel-codex/model/modeltest"
+)
+
+// lookup is the one tool of these tests: it answers at once.
+var lookup = codexapi.Tool{Type: "function", Name: "lookup", Parameters: []byte(`{"type":"object"}`)}
+
+func config(m model.Model) Config {
+	return Config{
+		Engine: engine.Config{
+			Model:     m,
+			ModelName: "gpt-6-luna",
+			Tools:     []codexapi.Tool{lookup},
+			RunTool: func(_ context.Context, call codexapi.Item) string {
+				return "found " + call.Arguments
+			},
+		},
+		Instructions: "回答只用一句话。",
+	}
+}
+
+// gated holds every request until the test opens the gate, or the
+// request's context ends: a model that is still thinking.
+type gated struct {
+	model.Model
+	arrived chan struct{} // a request has come in
+	gate    chan struct{} // closed to let requests through
+}
+
+func gate(m model.Model) *gated {
+	return &gated{Model: m, arrived: make(chan struct{}, 100), gate: make(chan struct{})}
+}
+
+func (g *gated) Stream(ctx context.Context, p model.Prompt) (model.Stream, error) {
+	g.arrived <- struct{}{}
+	select {
+	case <-g.gate:
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	return g.Model.Stream(ctx, p)
+}
+
+// within fails the test unless f returns within a second.
+func within[T any](t *testing.T, what string, f func() T) T {
+	t.Helper()
+	got := make(chan T, 1)
+	go func() { got <- f() }()
+	select {
+	case v := <-got:
+		return v
+	case <-time.After(time.Second):
+		t.Fatalf("%s: still waiting after a second", what)
+		var zero T
+		return zero
+	}
+}
+
+// next reads the next event, failing the test if it takes over a second.
+func next(t *testing.T, s *Session) Event {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	ev, err := s.NextEvent(ctx)
+	if err != nil {
+		t.Fatalf("NextEvent: %v", err)
+	}
+	return ev
+}
+
+// complete reads events up to the TurnComplete of turn id, and returns it.
+func complete(t *testing.T, s *Session, id string) TurnComplete {
+	t.Helper()
+	for {
+		ev := next(t, s)
+		if done, ok := ev.Msg.(TurnComplete); ok && ev.ID == id {
+			return done
+		}
+	}
+}
+
+// describe is an event in one line: its id and its kind.
+func describe(ev Event) string {
+	switch m := ev.Msg.(type) {
+	case TurnEvent:
+		return fmt.Sprintf("%s %T", ev.ID, m.Event)
+	default:
+		return fmt.Sprintf("%s %T", ev.ID, m)
+	}
+}
+
+// TestSessionFirstEvent: a session's first event is SessionConfigured,
+// answering no submission.
+func TestSessionFirstEvent(t *testing.T) {
+	s := Start(t.Context(), config(modeltest.New(t)))
+	ev := next(t, s)
+	got, ok := ev.Msg.(SessionConfigured)
+	if !ok || ev.ID != "" {
+		t.Fatalf("first event = %s, want SessionConfigured with id \"\"", describe(ev))
+	}
+	if got.Model != "gpt-6-luna" || len(got.Tools) != 1 || got.Tools[0] != "lookup" {
+		t.Errorf("SessionConfigured = %+v", got)
+	}
+}
+
+// TestSessionTurn: StartTurn answers with the turn's id at once; the
+// turn's events follow on the queue, each with that id, TurnStarted first
+// and TurnComplete last.
+func TestSessionTurn(t *testing.T) {
+	m := modeltest.New(t,
+		modeltest.Calls(modeltest.Call("call_1", "lookup", `{"q":"go"}`)),
+		modeltest.Answer("Go 1.25。"),
+	)
+	s := Start(t.Context(), config(m))
+	next(t, s) // SessionConfigured
+	start, err := s.StartTurn(t.Context(), "要求哪个 Go 版本？")
+	if err != nil || start.TurnID != "1" || start.NotStarted != "" {
+		t.Fatalf("StartTurn = %+v, %v; want turn 1", start, err)
+	}
+	want := []string{
+		"1 session.TurnStarted",
+		"1 engine.RequestSent", "1 engine.ReplyReceived", "1 engine.ToolStarted", "1 engine.ToolDone",
+		"1 engine.RequestSent", "1 engine.ReplyReceived",
+		"1 session.TurnComplete",
+	}
+	var last Event
+	for i, w := range want {
+		last = next(t, s)
+		if got := describe(last); got != w {
+			t.Fatalf("event %d = %s, want %s", i, got, w)
+		}
+	}
+	done := last.Msg.(TurnComplete)
+	if done.Err != nil || done.Result.Requests != 2 || done.Result.LastMessage != "Go 1.25。" {
+		t.Errorf("TurnComplete = %+v", done)
+	}
+}
+
+// TestSessionNotIdle: while a turn runs, StartTurn answers at once that it
+// started nothing. The loop is not stuck in the turn: it is free to take
+// the next submission.
+func TestSessionNotIdle(t *testing.T) {
+	g := gate(modeltest.New(t, modeltest.Answer("好。"), modeltest.Answer("也好。")))
+	s := Start(t.Context(), config(g))
+	first, err := s.StartTurn(t.Context(), "第一个问题")
+	if err != nil || first.TurnID == "" {
+		t.Fatalf("StartTurn = %+v, %v", first, err)
+	}
+	<-g.arrived // the model is thinking
+	second := within(t, "a second StartTurn", func() TurnStart {
+		r, err := s.StartTurn(t.Context(), "第二个问题")
+		if err != nil {
+			t.Error(err)
+		}
+		return r
+	})
+	if second.NotStarted != NotIdle || second.TurnID != "" {
+		t.Errorf("second StartTurn = %+v, want NotIdle", second)
+	}
+	close(g.gate)
+	if done := complete(t, s, first.TurnID); done.Err != nil {
+		t.Errorf("turn %s failed: %v", first.TurnID, done.Err)
+	}
+	// Idle again: a new turn starts.
+	third, err := s.StartTurn(t.Context(), "第三个问题")
+	if err != nil || third.TurnID != "3" {
+		t.Fatalf("StartTurn after the turn = %+v, %v; want turn 3", third, err)
+	}
+	if done := complete(t, s, third.TurnID); done.Err != nil {
+		t.Errorf("turn 3 failed: %v", done.Err)
+	}
+}
+
+// TestSessionOneHistory: the turns of a session share one history; the
+// second turn's request carries the first turn.
+func TestSessionOneHistory(t *testing.T) {
+	m := modeltest.New(t, modeltest.Answer("记住了。"), modeltest.Answer("42。"))
+	s := Start(t.Context(), config(m))
+	for _, q := range []string{"记住 42。", "我让你记住什么？"} {
+		start, err := s.StartTurn(t.Context(), q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		complete(t, s, start.TurnID)
+	}
+	prompts := m.Prompts()
+	if n := len(prompts[1].Input); n != 4 {
+		t.Fatalf("the second request has %d items, want 4: developer, user, answer, user", n)
+	}
+	if got := prompts[1].Input[1].Content[0].Text; got != "记住 42。" {
+		t.Errorf("item 1 of the second request = %q, want the first question", got)
+	}
+}
+
+// TestSessionContextEnds: when the session's context ends, the turn
+// running stops, TurnComplete says why, and the session is over: the
+// queue is closed, and StartTurn says so.
+func TestSessionContextEnds(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	g := gate(modeltest.New(t)) // the gate never opens
+	s := Start(ctx, config(g))
+	start, err := s.StartTurn(ctx, "想想")
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-g.arrived
+	cancel()
+	if done := complete(t, s, start.TurnID); !errors.Is(done.Err, context.Canceled) {
+		t.Errorf("TurnComplete.Err = %v, want context.Canceled", done.Err)
+	}
+	if _, err := s.NextEvent(t.Context()); !errors.Is(err, ErrClosed) {
+		t.Errorf("NextEvent after the last event = %v, want ErrClosed", err)
+	}
+	if _, err := s.StartTurn(t.Context(), "还在吗？"); !errors.Is(err, ErrClosed) {
+		t.Errorf("StartTurn after the end = %v, want ErrClosed", err)
+	}
+}
