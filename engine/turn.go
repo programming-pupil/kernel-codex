@@ -6,7 +6,9 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"time"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
@@ -29,6 +31,11 @@ type Config struct {
 	Tools   []codexapi.Tool
 	RunTool func(ctx context.Context, call codexapi.Item) string
 
+	// Process says when the turn takes up the items of a reply: once it
+	// is whole (AfterComplete, the zero value), or as each one comes in
+	// (Streaming). Lesson 13.
+	Process ProcessMode
+
 	// Notify, if set, hears what the turn does as it does it. It must not
 	// change what it is given.
 	Notify func(Event)
@@ -40,6 +47,30 @@ type Config struct {
 	// recorded so far, and the turn goes on. Codex: get_pending_input,
 	// has_pending_input (core/src/session/input_queue.rs).
 	Pending func() []codexapi.Item
+}
+
+// ProcessMode says when a turn takes up the items of a reply. Codex has
+// the same two, as the setting [responses] process_mode.
+type ProcessMode int
+
+const (
+	// AfterComplete takes up a reply once it is whole: it records the
+	// items, then runs the calls. A reply cut short records nothing, and
+	// runs nothing. Lessons 6 to 12 ran every turn this way. Codex's
+	// after_complete_response.
+	AfterComplete ProcessMode = iota
+	// Streaming takes up each item the moment it comes in: it records it,
+	// and if it is a call, starts it, while the model is still writing
+	// the rest of the reply. A reply cut short keeps what came in, and the
+	// calls that came run to the end. Codex's streaming, its default.
+	Streaming
+)
+
+func (m ProcessMode) String() string {
+	if m == Streaming {
+		return "streaming"
+	}
+	return "after-complete"
 }
 
 func (cfg Config) notify(ev Event) {
@@ -70,6 +101,15 @@ type ReplyReceived struct {
 	FollowUp bool
 }
 
+// ItemReceived: in Streaming mode, item came in as part of reply N and is
+// recorded. ReplyReceived still follows once the reply is whole. In
+// AfterComplete mode it is not sent: ReplyReceived brings all the items at
+// once. Lesson 13.
+type ItemReceived struct {
+	N    int
+	Item codexapi.Item
+}
+
 // ToolStarted: a call is about to run; ToolDone follows once it has.
 // Lesson 8 adds it for the people watching: a tool may take a while (a
 // build, a test suite), and without it a caller can say what ran only
@@ -79,9 +119,12 @@ type ToolStarted struct {
 	Call codexapi.Item
 }
 
-// ToolDone: a call ran and its result is recorded. Aborted says the turn
-// was stopped while it ran: Output says after how long, and the tool may
-// still be running.
+// ToolDone: a call ran. Its result is recorded by then if it can be: the
+// reply is whole and the calls before it have theirs. If not, it is
+// recorded as soon as it can, and before the next request, for results go
+// into the history in the order of the calls (Lesson 13). Aborted says the
+// turn was stopped while it ran: Output says after how long, and the tool
+// may still be running.
 type ToolDone struct {
 	Call    codexapi.Item
 	Output  string
@@ -97,6 +140,7 @@ type InputRecorded struct {
 
 func (RequestSent) isEvent()   {}
 func (ReplyReceived) isEvent() {}
+func (ItemReceived) isEvent()  {}
 func (ToolStarted) isEvent()   {}
 func (ToolDone) isEvent()      {}
 func (InputRecorded) isEvent() {}
@@ -126,11 +170,18 @@ type Result struct {
 //  0. record what came in while the turn ran (Config.Pending), if any;
 //  1. send the whole history as the next request;
 //  2. record the reply's items, all of them, in the order they came;
-//  3. run each function call, in order, and record its result;
-//     ToolStarted and ToolDone tell the caller when each starts and ends;
+//  3. run the function calls and record their results, in the order of
+//     the calls; ToolStarted and ToolDone tell the caller when each
+//     starts and ends;
 //  4. if the reply asks for more (needsFollowUp), go back to 0; if not,
 //     and nothing came in meanwhile, the turn is over; if something did,
 //     record it and go back to 1.
+//
+// Steps 2 and 3 run as Config.Process says: one after the other, once the
+// reply is whole (AfterComplete), or side by side, each item taken up the
+// moment it comes in (Streaming). Either way, the calls run one at a
+// time, in the order the model made them, and the results go in after all
+// the reply's items, in the order of the calls (Lesson 13).
 //
 // A turn that goes on with no message of its own passes userMessage "":
 // then the turn starts with what Pending holds.
@@ -144,14 +195,15 @@ type Result struct {
 // a deadline or a cancel. Codex's run_turn has no cap either.
 //
 // An error ends the turn and comes back as it is; nothing is retried. The
-// history stays good to send, so the user can carry on: a failed request
-// records nothing, and every call recorded gets its result before the next
-// request goes out.
+// history stays good to send, so the user can carry on: every call
+// recorded gets its result before RunTurn returns. A failed request records
+// nothing; a reply cut short records nothing in AfterComplete mode, and
+// what came in, with the results of its calls, in Streaming mode.
 //
-// Stopped through ctx, the turn waits for no tool. The call running is
-// left behind, its result "aborted by user after N.Ns"; the calls after it
-// do not run, and get "aborted before dispatch". Every call still has its
-// result, and the turn returns ctx's error at once, sending no more
+// Stopped through ctx, the turn waits for no tool. The calls running are
+// left behind, each with the result "aborted by user after N.Ns"; the calls
+// that never started get "aborted before dispatch". Every call still has
+// its result, and the turn returns ctx's error at once, sending no more
 // requests. Codex records the same two results (core/src/tools/
 // parallel.rs).
 func RunTurn(ctx context.Context, cfg Config, h History, userMessage string) (Result, error) {
@@ -167,27 +219,11 @@ func RunTurn(ctx context.Context, cfg Config, h History, userMessage string) (Re
 		res.Requests++
 		input := h.ForPrompt()
 		cfg.notify(RequestSent{N: res.Requests, Input: input})
-		reply, err := complete(ctx, cfg, input)
+		reply, err := sample(ctx, cfg, h, res.Requests, input)
 		if err != nil {
 			return res, err
 		}
-		h.Record(reply.Output...)
-		followUp := needsFollowUp(reply)
-		cfg.notify(ReplyReceived{N: res.Requests, Reply: reply, FollowUp: followUp})
-		calls := reply.FunctionCalls()
-		for i, call := range calls {
-			if ctx.Err() != nil {
-				for _, c := range calls[i:] {
-					h.Record(codexapi.FunctionCallOutput(c.CallID, abortedBeforeDispatch))
-				}
-				return res, ctx.Err()
-			}
-			cfg.notify(ToolStarted{Call: call})
-			out, aborted := runTool(ctx, cfg, call)
-			h.Record(codexapi.FunctionCallOutput(call.CallID, out))
-			cfg.notify(ToolDone{Call: call, Output: out, Aborted: aborted})
-		}
-		if !followUp {
+		if !needsFollowUp(reply) {
 			if recordPending(cfg, h) == 0 {
 				res.LastMessage = lastMessage(reply)
 				return res, nil
@@ -198,6 +234,189 @@ func RunTurn(ctx context.Context, cfg Config, h History, userMessage string) (Re
 	}
 }
 
+// Lesson 13: the calls of a reply go through a pipeline. A goroutine of
+// its own reads the stream (model.Feed); each call runs in a goroutine of
+// its own; the turn's goroutine waits for all of them in one select, and is
+// the only one that records, reports, and starts calls.
+
+// sample sends request n and takes up its reply: records its items, runs
+// its calls, records their results. It returns the reply once every call
+// recorded has its result.
+func sample(ctx context.Context, cfg Config, h History, n int, input []codexapi.Item) (*codexapi.Response, error) {
+	ctx, cancel := context.WithCancel(ctx) // the stream and the calls end with this request
+	defer cancel()
+	s, err := cfg.Model.Stream(ctx, model.Prompt{
+		Model:     cfg.ModelName,
+		Input:     input,
+		Tools:     cfg.Tools,
+		Reasoning: cfg.Reasoning,
+	})
+	if err != nil {
+		return nil, err
+	}
+	r := &round{ctx: ctx, cfg: cfg, h: h, n: n, finished: make(chan finished), stop: make(chan struct{})}
+	defer close(r.stop)
+	events := model.Feed(s, r.stop)
+	var cut error // the error that cut the reply short, once the calls that came are done
+	for !r.whole || r.recorded < len(r.calls) {
+		var next <-chan model.Received
+		if !r.whole {
+			next = events // only while more may come
+		}
+		select {
+		case <-ctx.Done():
+			r.abort()
+			return nil, ctx.Err()
+		case f := <-r.finished:
+			r.finish(f)
+		case got := <-next:
+			if got.Err != nil {
+				if ctx.Err() != nil {
+					r.abort() // the read failed because the turn was stopped
+					return nil, ctx.Err()
+				}
+				cut = got.Err
+				if errors.Is(cut, io.EOF) {
+					cut = model.ErrStreamClosed // io.EOF before Completed
+				}
+				if cfg.Process == AfterComplete {
+					return nil, cut // nothing recorded, nothing started
+				}
+				r.whole = true // no more calls will come; those that did, run
+				r.admit()
+				r.flush()
+				continue
+			}
+			r.take(got.Event)
+		}
+	}
+	if cut != nil {
+		return nil, cut
+	}
+	return &r.reply, nil
+}
+
+// round is one request of a turn, from the turn's goroutine's view: the
+// reply as it comes in, and its calls. Only that goroutine touches it.
+type round struct {
+	ctx context.Context
+	cfg Config
+	h   History
+	n   int
+
+	reply codexapi.Response
+	whole bool // the reply is in, or cut short: no more calls will come
+
+	calls    []*call // in the order the model made them
+	next     int     // calls[next] is the first that has not started
+	recorded int     // calls[:recorded] have their results recorded
+	running  int     // calls started, not finished
+
+	finished chan finished // a call's goroutine hands in its result here
+	stop     chan struct{} // closed when the round is over
+}
+
+type call struct {
+	item    codexapi.Item
+	started time.Time // zero until it starts
+	done    bool
+	output  string
+}
+
+type finished struct {
+	c      *call
+	output string
+}
+
+// take takes up one event of the reply.
+func (r *round) take(ev codexapi.Event) {
+	switch ev := ev.(type) {
+	case codexapi.Created:
+		r.reply.ID = ev.ResponseID
+	case codexapi.OutputItemDone:
+		r.reply.Output = append(r.reply.Output, ev.Item)
+		if r.cfg.Process == Streaming {
+			r.h.Record(ev.Item) // first the call, then, later, its result
+			r.cfg.notify(ItemReceived{N: r.n, Item: ev.Item})
+			if ev.Item.Type == "function_call" {
+				r.add(ev.Item)
+				r.admit()
+			}
+		}
+	case codexapi.Completed:
+		r.reply.Status = "completed"
+		r.reply.Usage = ev.Usage
+		r.reply.Reasoning = ev.Reasoning
+		r.reply.InputTransformations = ev.InputTransformations
+		r.reply.EndTurn = ev.EndTurn
+		if r.cfg.Process == AfterComplete {
+			r.h.Record(r.reply.Output...)
+			for _, call := range r.reply.FunctionCalls() {
+				r.add(call)
+			}
+		}
+		r.whole = true
+		r.cfg.notify(ReplyReceived{N: r.n, Reply: &r.reply, FollowUp: needsFollowUp(&r.reply)})
+		r.admit()
+		r.flush()
+	}
+}
+
+func (r *round) add(item codexapi.Item) {
+	r.calls = append(r.calls, &call{item: item})
+}
+
+// admit starts the next call if none runs: the calls run one at a time,
+// in the order the model made them.
+func (r *round) admit() {
+	if r.running > 0 || r.next == len(r.calls) {
+		return
+	}
+	c := r.calls[r.next]
+	r.next++
+	r.running++
+	c.started = time.Now()
+	r.cfg.notify(ToolStarted{Call: c.item})
+	go r.run(c)
+}
+
+// run runs one call, in a goroutine of its own, and hands in its result.
+// If the round is over by then, nobody takes it: the goroutine gives up,
+// having touched neither the history nor the events.
+func (r *round) run(c *call) {
+	out := r.cfg.RunTool(r.ctx, c.item)
+	select {
+	case r.finished <- finished{c, out}:
+	case <-r.stop:
+	}
+}
+
+// finish takes a result in: records what it can, reports the call done,
+// and starts the next call.
+func (r *round) finish(f finished) {
+	c := f.c
+	c.done, c.output = true, f.output
+	r.running--
+	r.flush()
+	r.cfg.notify(ToolDone{Call: c.item, Output: c.output})
+	r.admit()
+}
+
+// flush records the results that can be recorded: once the reply is
+// whole, in the order of the calls, up to the first call not done. All
+// the calls of a reply come before their results, as in Codex (core/tests/
+// suite/tool_parallelism.rs: tool_results_grouped).
+func (r *round) flush() {
+	if !r.whole {
+		return
+	}
+	for r.recorded < len(r.calls) && r.calls[r.recorded].done {
+		c := r.calls[r.recorded]
+		r.h.Record(codexapi.FunctionCallOutput(c.item.CallID, c.output))
+		r.recorded++
+	}
+}
+
 // Lesson 11: a turn stopped through ctx waits for no tool, and every call
 // still gets its result.
 
@@ -205,23 +424,25 @@ func RunTurn(ctx context.Context, cfg Config, h History, userMessage string) (Re
 // was stopped before its turn came. Codex's words.
 const abortedBeforeDispatch = "aborted before dispatch"
 
-// runTool runs one call in a goroutine of its own and waits for its
-// result, or for ctx to end, whichever comes first. If ctx ends first, it
-// waits no more: the result says the call was aborted, and after how long
-// (0.1s at least, as Codex says it). The tool goroutine is left behind,
-// still running; that is safe, since all it holds is a channel with room
-// for its result, which nobody reads: it cannot touch the history, or
-// report.
-func runTool(ctx context.Context, cfg Config, call codexapi.Item) (output string, aborted bool) {
-	start := time.Now()
-	done := make(chan string, 1) // room for the result: a tool left behind can still hand it in, and exit
-	go func() { done <- cfg.RunTool(ctx, call) }()
-	select {
-	case out := <-done:
-		return out, false
-	case <-ctx.Done():
-		return fmt.Sprintf("aborted by user after %.1fs", max(time.Since(start).Seconds(), 0.1)), true
+// abort gives every call that has no result yet one: what it returned if
+// it is done, "aborted by user after N.Ns" (0.1s at least, as Codex says
+// it) if it is running, abortedBeforeDispatch if it never started. The
+// goroutines still running are left behind; that is safe, since all they
+// can do is hand in a result that nobody takes.
+func (r *round) abort() {
+	for _, c := range r.calls[r.recorded:] {
+		out := c.output
+		switch {
+		case c.done:
+		case !c.started.IsZero():
+			out = fmt.Sprintf("aborted by user after %.1fs", max(time.Since(c.started).Seconds(), 0.1))
+			r.cfg.notify(ToolDone{Call: c.item, Output: out, Aborted: true})
+		default:
+			out = abortedBeforeDispatch
+		}
+		r.h.Record(codexapi.FunctionCallOutput(c.item.CallID, out))
 	}
+	r.recorded = len(r.calls)
 }
 
 // needsFollowUp reports whether reply asks for another request, for one of
@@ -256,20 +477,6 @@ func recordPending(cfg Config, h History) int {
 		cfg.notify(InputRecorded{Item: it})
 	}
 	return len(items)
-}
-
-// complete sends one request and reads the whole reply.
-func complete(ctx context.Context, cfg Config, input []codexapi.Item) (*codexapi.Response, error) {
-	s, err := cfg.Model.Stream(ctx, model.Prompt{
-		Model:     cfg.ModelName,
-		Input:     input,
-		Tools:     cfg.Tools,
-		Reasoning: cfg.Reasoning,
-	})
-	if err != nil {
-		return nil, err
-	}
-	return model.Collect(s)
 }
 
 func lastMessage(reply *codexapi.Response) string {
