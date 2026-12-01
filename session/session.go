@@ -104,10 +104,11 @@ type submission struct {
 // on reply: Codex's SubmissionOp::TurnInput carries a reply channel the
 // same way.
 type turnInput struct {
-	mode  inputMode // start a turn, or steer the input into the running one
-	task  task      // what to run: user input is a regularTask
-	text  string
-	reply chan TurnStart // room for the one answer: the loop never waits on it
+	mode   inputMode // start a turn, or steer the input into the running one
+	turnID string    // with steerOnly: the turn to steer into
+	task   task      // what to run: user input is a regularTask
+	text   string
+	reply  chan TurnStart // room for the one answer: the loop never waits on it
 }
 
 // TurnStart is what the session did with user input: TurnID or NotStarted

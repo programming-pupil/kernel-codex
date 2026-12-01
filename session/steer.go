@@ -45,14 +45,23 @@ func (p *pendingInput) take() []codexapi.Item {
 type inputMode int
 
 const (
-	ifIdle  inputMode = iota // start a turn if none is running (StartTurn)
-	orSteer                  // start one, or steer into the one running (StartOrSteer)
+	ifIdle    inputMode = iota // start a turn if none is running (StartTurn)
+	orSteer                    // start one, or steer into the one running (StartOrSteer)
+	steerOnly                  // steer into the turn named, and only that (Steer)
 )
 
-// EmptyInput: there is nothing to steer in. An empty message would cost a
-// request and tell the model nothing. Codex's steer_input refuses it the
-// same way.
-const EmptyInput Reason = "empty input"
+// Why input went into no turn, besides NotIdle. Codex's
+// NotSubmittedReason has these, and more for what kcodex has not yet.
+const (
+	// NoActiveTurn: Steer found no turn running.
+	NoActiveTurn Reason = "no active turn"
+	// ExpectedTurnMismatch: Steer named a turn, and another one runs;
+	// TurnStart.Running says which.
+	ExpectedTurnMismatch Reason = "expected turn mismatch"
+	// EmptyInput: there is nothing to steer in. An empty message would
+	// cost a request and tell the model nothing.
+	EmptyInput Reason = "empty input"
+)
 
 // StartOrSteer submits user input and waits for the loop's answer. With
 // no turn running, it starts one, as StartTurn does. With one running, it
@@ -63,6 +72,18 @@ const EmptyInput Reason = "empty input"
 // app-server's turn/start calls it.
 func (s *Session) StartOrSteer(ctx context.Context, text string) (TurnStart, error) {
 	return s.submitInput(ctx, &turnInput{mode: orSteer, task: regularTask{}, text: text})
+}
+
+// Steer submits user input for turn turnID, the one the client saw
+// running, and only that one: it never starts a turn. With none running
+// it says NoActiveTurn; with another one running, ExpectedTurnMismatch,
+// and which one runs. By the time the input reaches the loop, the turn the
+// user was looking at may be over, and another one running: input meant
+// for one task would land in another. The client decides what to do
+// instead. Codex's steer_turn takes the expected turn id the same way
+// (core/src/codex_thread.rs); app-server's turn/steer requires it.
+func (s *Session) Steer(ctx context.Context, text, turnID string) (TurnStart, error) {
+	return s.submitInput(ctx, &turnInput{mode: steerOnly, turnID: turnID, task: regularTask{}, text: text})
 }
 
 // handleInput does what user input asks for: start a turn, or steer into
@@ -76,13 +97,21 @@ func (s *Session) handleInput(ctx context.Context, id string, in *turnInput) Tur
 
 // steer puts the input in the running turn's buffer, and answers at once:
 // it writes nothing into the history, since the turn running is its only
-// writer. With no turn running, it starts one. Codex's start_or_steer
-// tries steer_input first (core/src/session/turn_input.rs), and starts a
-// turn only when that says NoActiveTurn.
+// writer. With no turn running, StartOrSteer starts one. It checks in
+// Codex's order (steer_input, core/src/session/turn_input.rs): a turn
+// running, the one named, something to put in. Codex's start_or_steer
+// tries steer_input first, and starts a turn only when that says
+// NoActiveTurn.
 func (s *Session) steer(ctx context.Context, id string, in *turnInput) TurnStart {
 	a := s.active
 	if a == nil {
+		if in.mode == steerOnly {
+			return TurnStart{NotStarted: NoActiveTurn}
+		}
 		return s.startTask(ctx, id, in.task, in.text)
+	}
+	if in.mode == steerOnly && in.turnID != a.id {
+		return TurnStart{NotStarted: ExpectedTurnMismatch, Running: a.id}
 	}
 	if in.text == "" {
 		return TurnStart{NotStarted: EmptyInput, Running: a.id}

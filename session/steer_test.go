@@ -239,3 +239,81 @@ func TestStartTurnBusy(t *testing.T) {
 		t.Errorf("Requests = %d, want 1", done.Result.Requests)
 	}
 }
+
+// TestSteerNoActiveTurn: Steer never starts a turn. On an idle session it
+// says NoActiveTurn, and sends no event.
+func TestSteerNoActiveTurn(t *testing.T) {
+	s := Start(t.Context(), config(modeltest.New(t, modeltest.Answer("好的。"))))
+	next(t, s) // SessionConfigured
+	r, err := s.Steer(t.Context(), "只要测试文件。", "1")
+	if err != nil || r.NotStarted != NoActiveTurn || r.TurnID != "" || r.Running != "" {
+		t.Errorf("Steer on an idle session = %+v, %v; want NoActiveTurn", r, err)
+	}
+	start, err := s.StartTurn(t.Context(), "列出 session 目录里的文件。")
+	if err != nil || start.TurnID != "2" {
+		t.Fatalf("StartTurn = %+v, %v; want turn 2", start, err)
+	}
+	if ev := next(t, s); describe(ev) != "2 session.TurnStarted" {
+		t.Errorf("the event after Steer = %s, want turn 2's TurnStarted", describe(ev))
+	}
+	complete(t, s, "2")
+}
+
+// TestSteerExpectedTurn: the client steered into turn 1; turn 1 is over by
+// now, and the next question runs as turn 3. More input for turn 1 must
+// not land in turn 3: Steer says ExpectedTurnMismatch, and that turn 3
+// runs. Steer into turn 3 goes in.
+func TestSteerExpectedTurn(t *testing.T) {
+	m := modeltest.New(t,
+		modeltest.Answer("session 目录里有 20 个文件。"), modeltest.Answer("测试文件有 9 个。"), // turn 1
+		modeltest.Answer("engine 目录里有 8 个文件。"), // turn 3
+	)
+	g := gate(m)
+	cfg := config(g)
+	asked, letIn := make(chan struct{}), make(chan struct{})
+	cfg.Admit = func(ctx context.Context, turnID string) (func(), error) {
+		if turnID != "3" {
+			return nil, nil
+		}
+		close(asked)
+		select { // turn 3 waits for room, running all the same
+		case <-letIn:
+			return nil, nil
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	s := Start(t.Context(), cfg)
+	next(t, s) // SessionConfigured
+	if _, err := s.StartTurn(t.Context(), "列出 session 目录里的文件。"); err != nil {
+		t.Fatal(err)
+	}
+	arrived(t, g, "turn 1's request 1")
+	if r, err := s.Steer(t.Context(), "只要测试文件。", "1"); err != nil || r.TurnID != "1" || !r.Steered {
+		t.Fatalf("Steer into turn 1 while it runs = %+v, %v; want steered", r, err)
+	}
+	close(g.gate)
+	complete(t, s, "1")
+	if r, err := s.StartTurn(t.Context(), "再列出 engine 目录。"); err != nil || r.TurnID != "3" {
+		t.Fatalf("StartTurn = %+v, %v; want turn 3", r, err)
+	}
+	within(t, "turn 3's Admit", func() struct{} { return <-asked })
+
+	late, err := s.Steer(t.Context(), "再说一共几个。", "1") // the client still thinks turn 1 runs
+	if err != nil || late.NotStarted != ExpectedTurnMismatch || late.Running != "3" || late.TurnID != "" || late.Steered {
+		t.Errorf("Steer into turn 1 = %+v, %v; want ExpectedTurnMismatch, turn 3 running", late, err)
+	}
+	if r, err := s.Steer(t.Context(), "只要 go 文件。", "3"); err != nil || r.TurnID != "3" || !r.Steered {
+		t.Errorf("Steer into turn 3 = %+v, %v; want steered", r, err)
+	}
+	close(letIn)
+	complete(t, s, "3")
+	got := items(m.Prompts()[2].Input)
+	want := []string{"user 再列出 engine 目录。", "user 只要 go 文件。"}
+	if !slices.Equal(got[len(got)-2:], want) {
+		t.Errorf("turn 3's request:\n got %q\nwant it to end with %q", got, want)
+	}
+	if slices.Contains(got, "user 再说一共几个。") {
+		t.Errorf("turn 3's request carries what was meant for turn 1")
+	}
+}
