@@ -237,3 +237,32 @@ func TestDebugCallUnknownExperiment(t *testing.T) {
 		t.Errorf("exit code = %d, want 2", code)
 	}
 }
+
+// TestDebugCallSteerBetween: -x steer-between puts a user message between
+// the calls and their results in request 2, where it would land if it
+// went into the history the moment it came, while the tools ran. The fake
+// lets it through: it checks only that calls and results pair up.
+func TestDebugCallSteerBetween(t *testing.T) {
+	m := modeltest.New(t, modeltest.Recorded(t, callReply), modeltest.Answer("不会。"))
+	useModel(t, m)
+	workDir(t)
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"debug", "call", "-x", "steer-between", "降到 1.21，CI 会不会出问题？"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("exit code = %d, stderr: %s", code, stderr.String())
+	}
+	var got []string
+	for _, it := range m.Prompts()[1].Input {
+		got = append(got, it.Type+" "+it.Role)
+	}
+	want := []string{"message developer", "message user", "reasoning ", "function_call ", "function_call ", "function_call ",
+		"message user", "function_call_output ", "function_call_output ", "function_call_output "}
+	if !slices.Equal(got, want) {
+		t.Errorf("request 2:\n got %q\nwant %q", got, want)
+	}
+	if in := m.Prompts()[1].Input; in[6].Content[0].Text != steerBetween {
+		t.Errorf("item 6 = %q, want %q", in[6].Content[0].Text, steerBetween)
+	}
+	if s := "experiment: put a user message between call_13b2a86d… and its result\n"; !strings.Contains(stdout.String(), s) {
+		t.Errorf("stdout is missing %q:\n%s", s, stdout.String())
+	}
+}

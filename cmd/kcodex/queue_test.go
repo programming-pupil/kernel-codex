@@ -207,3 +207,60 @@ func TestDebugQueueInterrupt(t *testing.T) {
 		t.Errorf("request 1, item 2 = %q, want the marker", got)
 	}
 }
+
+// TestDebugQueueSteer: -x steer submits the first prompt with
+// StartOrSteer, and the second once the first request is out: it goes
+// into turn 1. The fake model holds its first reply until that answer is
+// out. Request 2 carries it after the call and its result, InputRecorded
+// right before; one turn, one TurnComplete, and Shutdown gets id 3.
+func TestDebugQueueSteer(t *testing.T) {
+	stdout := &watchWriter{want: "steered into turn 1", seen: make(chan struct{})}
+	m := modeltest.New(t,
+		modeltest.Calls(modeltest.Call("call_1", "list_dir", `{"path":"."}`)),
+		modeltest.Answer("只有 go.mod，共 1 个。"),
+	)
+	useModel(t, &held{Model: m, until: stdout.seen})
+	stillClock(t)
+	workDir(t)
+	var stderr bytes.Buffer
+	if code := run([]string{"debug", "queue", "-x", "steer", "列出当前目录里的文件。", "只要 go 开头的，再说一共几个。"}, stdout, &stderr); code != 0 {
+		t.Fatalf("exit code = %d, stderr: %s", code, stderr.String())
+	}
+	want := `  0.000s ← id=""  SessionConfigured: model gpt-6-luna, tools read_file, list_dir
+  0.000s → StartOrSteer "列出当前目录里的文件。"
+  0.000s ← reply: started turn 1
+  0.000s ← id="1" TurnStarted
+  0.000s ← id="1" RequestSent: request 1, 2 items
+  0.000s → StartOrSteer "只要 go 开头的，再说一共几个。"
+  0.000s ← reply: steered into turn 1
+  0.000s ← id="1" ReplyReceived: reply 1, 1 item, follow-up
+  0.000s ← id="1" ToolStarted: list_dir {"path":"."}
+  0.000s ← id="1" ToolDone: list_dir, 2 lines
+  0.000s ← id="1" InputRecorded: user "只要 go 开头的，再说一共几个。"
+  0.000s ← id="1" RequestSent: request 2, 5 items
+  0.000s ← id="1" ReplyReceived: reply 2, 1 item, done
+  0.000s ← id="1" TurnComplete: 2 requests, last message "只有 go.mod，共 1 个。"
+  0.000s → Shutdown, id 3
+  0.000s ← id="3" ShutdownComplete
+  0.000s ← NextEvent: session closed
+`
+	if got := stdout.String(); got != want {
+		t.Errorf("output:\n%s\nwant:\n%s", got, want)
+	}
+	in := m.Prompts()[1].Input
+	if last := in[len(in)-1]; last.Role != "user" || last.Content[0].Text != "只要 go 开头的，再说一共几个。" {
+		t.Errorf("request 2 ends with %+v, want what was steered in", last)
+	}
+}
+
+// TestDebugQueueSteerCommand: -x steer takes no command.
+func TestDebugQueueSteerCommand(t *testing.T) {
+	useModel(t, modeltest.New(t))
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"debug", "queue", "-x", "steer", "在吗？", "!ls"}, &stdout, &stderr); code != 2 {
+		t.Errorf("exit code = %d, want 2", code)
+	}
+	if !strings.Contains(stderr.String(), "-x steer takes prompts, not commands") {
+		t.Errorf("stderr = %q", stderr.String())
+	}
+}

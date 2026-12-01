@@ -21,24 +21,33 @@ import (
 //
 // Lesson 11: -x interrupt submits Interrupt once the first prompt or
 // command has started.
+//
+// Lesson 12: -x steer steers the prompts after the first into its turn,
+// once its first request is out.
 
 // runDebugQueue runs one turn per prompt, one after another, in one
 // session, then shuts it down. A prompt that starts with "!" is a command
 // the user runs, without the model. -x busy submits each
 // prompt, not command, a second time while its turn is running. -x
 // interrupt submits Interrupt once the first prompt or command has
-// started: its first request is out, or the command is running.
+// started: its first request is out, or the command is running. -x steer
+// submits the first prompt with StartOrSteer, and the others after it,
+// with StartOrSteer too, once its first request is out: they go into its
+// turn.
 func runDebugQueue(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("debug queue", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	name := fs.String("m", defaultModel, "model")
 	effort := fs.String("e", "medium", "reasoning effort")
 	experiment := fs.String("x", "", "busy: submit each prompt again while its turn is running; "+
-		"interrupt: interrupt the first prompt or command once it has started")
+		"interrupt: interrupt the first prompt or command once it has started; "+
+		"steer: steer the prompts after the first into its turn")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	if *experiment != "" && *experiment != "busy" && *experiment != "interrupt" {
+	switch *experiment {
+	case "", "busy", "interrupt", "steer":
+	default:
 		fmt.Fprintf(stderr, "kcodex: unknown experiment %q\n", *experiment)
 		return 2
 	}
@@ -46,6 +55,16 @@ func runDebugQueue(args []string, stdout, stderr io.Writer) int {
 	if len(prompts) == 0 {
 		fmt.Fprint(stderr, debugUsage)
 		return 2
+	}
+	var steerIn []string // with -x steer: what goes into the first prompt's turn
+	if *experiment == "steer" {
+		for _, p := range prompts {
+			if strings.HasPrefix(p, "!") {
+				fmt.Fprintln(stderr, "kcodex: -x steer takes prompts, not commands")
+				return 2
+			}
+		}
+		prompts, steerIn = prompts[:1], prompts[1:]
 	}
 	m, err := connect(nil)
 	if err != nil {
@@ -89,8 +108,14 @@ func runDebugQueue(args []string, stdout, stderr io.Writer) int {
 			interrupt = false
 			continue
 		}
-		q.submit("StartTurn %q", prompt)
-		start, err := sess.StartTurn(ctx, prompt)
+		var start session.TurnStart
+		if *experiment == "steer" {
+			q.submit("StartOrSteer %q", prompt)
+			start, err = sess.StartOrSteer(ctx, prompt)
+		} else {
+			q.submit("StartTurn %q", prompt)
+			start, err = sess.StartTurn(ctx, prompt)
+		}
 		if err != nil {
 			fmt.Fprintln(stderr, "kcodex:", err)
 			return 1
@@ -108,8 +133,9 @@ func runDebugQueue(args []string, stdout, stderr io.Writer) int {
 		if start.NotStarted != "" {
 			continue
 		}
+		turns := map[string]bool{start.TurnID: true} // the turns to read to the end
 		if err := q.readUntil(ctx, sess, func(ev session.Event) bool {
-			if ev.ID != start.TurnID {
+			if !turns[ev.ID] {
 				return false
 			}
 			switch m := ev.Msg.(type) {
@@ -118,8 +144,15 @@ func runDebugQueue(args []string, stdout, stderr io.Writer) int {
 					q.interrupt(ctx, sess)
 					interrupt = false
 				}
+				if _, sent := m.Event.(engine.RequestSent); sent && len(steerIn) > 0 {
+					for _, id := range q.steer(ctx, sess, steerIn) {
+						turns[id] = true
+					}
+					steerIn = nil
+				}
 			case session.TurnComplete, session.TurnAborted:
-				return true
+				delete(turns, ev.ID)
+				return len(turns) == 0
 			}
 			return false
 		}); err != nil {
@@ -179,6 +212,26 @@ func (q *queuePrinter) runCommand(ctx context.Context, sess *session.Session, co
 	})
 }
 
+// steer submits each prompt with StartOrSteer, and prints the answers. It
+// returns the turns it started: a prompt that came after the turn was
+// over starts one of its own.
+func (q *queuePrinter) steer(ctx context.Context, sess *session.Session, prompts []string) []string {
+	var started []string
+	for _, prompt := range prompts {
+		q.submit("StartOrSteer %q", prompt)
+		r, err := sess.StartOrSteer(ctx, prompt)
+		if err != nil {
+			q.line("←", "StartOrSteer: "+err.Error())
+			continue
+		}
+		q.reply(r)
+		if r.NotStarted == "" && !r.Steered {
+			started = append(started, r.TurnID)
+		}
+	}
+	return started
+}
+
 // interrupt submits Interrupt, and says so.
 func (q *queuePrinter) interrupt(ctx context.Context, sess *session.Session) {
 	id, err := sess.Submit(ctx, session.Interrupt{})
@@ -198,11 +251,17 @@ func (q *queuePrinter) submit(format string, args ...any) {
 }
 
 func (q *queuePrinter) reply(r session.TurnStart) {
-	if r.NotStarted != "" {
+	switch {
+	case r.NotStarted != "" && r.Running != "" && r.NotStarted != session.NotIdle:
+		// NotIdle says which turn runs too; its line stays as it was.
+		q.line("←", fmt.Sprintf("reply: not started, %s (turn %s is running)", r.NotStarted, r.Running))
+	case r.NotStarted != "":
 		q.line("←", "reply: not started, "+string(r.NotStarted))
-		return
+	case r.Steered:
+		q.line("←", "reply: steered into turn "+r.TurnID)
+	default:
+		q.line("←", "reply: started turn "+r.TurnID)
 	}
-	q.line("←", "reply: started turn "+r.TurnID)
 }
 
 // readUntil reads and prints events until one satisfies stop, or the
@@ -253,6 +312,11 @@ func describeMsg(msg session.Msg) string {
 			return fmt.Sprintf("ToolStarted: %s %s", ev.Call.Name, ev.Call.Arguments)
 		case engine.ToolDone:
 			return fmt.Sprintf("ToolDone: %s, %s", ev.Call.Name, plural(strings.Count(strings.TrimRight(ev.Output, "\n"), "\n")+1, "line"))
+		case engine.InputRecorded:
+			if it := ev.Item; it.Type == "message" && len(it.Content) > 0 {
+				return fmt.Sprintf("InputRecorded: %s %q", it.Role, clip(it.Content[0].Text, 24))
+			}
+			return "InputRecorded: " + ev.Item.Type
 		}
 	case session.TurnComplete:
 		if m.Err != nil {

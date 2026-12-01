@@ -25,12 +25,12 @@ func runDebugCall(args []string, stdout, stderr io.Writer) int {
 	name := fs.String("m", defaultModel, "model")
 	effort := fs.String("e", "high", "reasoning effort")
 	verbose := fs.Bool("v", false, "also print the full JSON of every request and reply")
-	experiment := fs.String("x", "", "break request 2 on purpose: drop-output, orphan-output or drop-reasoning")
+	experiment := fs.String("x", "", "break request 2 on purpose: drop-output, orphan-output, drop-reasoning or steer-between")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 	switch *experiment {
-	case "", "drop-output", "orphan-output", "drop-reasoning":
+	case "", "drop-output", "orphan-output", "drop-reasoning", "steer-between":
 	default:
 		fmt.Fprintf(stderr, "kcodex: unknown experiment %q\n", *experiment)
 		return 2
@@ -96,6 +96,9 @@ func runDebugCall(args []string, stdout, stderr io.Writer) int {
 	case "orphan-output": // a result without its call
 		p.Input = append(p.Input, codexapi.FunctionCallOutput("call_nobody_made_this", "?"))
 		fmt.Fprintln(stdout, "experiment: added a result for call_nobody_made_this")
+	case "steer-between": // Lesson 12: what the user said, written in as it came
+		p.Input = withUserBefore(p.Input, calls[0].CallID, steerBetween)
+		fmt.Fprintf(stdout, "experiment: put a user message between %s and its result\n", shortID(calls[0].CallID))
 	}
 	printItems(stdout, fmt.Sprintf("→ request 2: %d input items", len(p.Input)), p.Input)
 	second, err := complete(ctx, m, p)
@@ -134,6 +137,24 @@ func withoutOutput(items []codexapi.Item, callID string) []codexapi.Item {
 		kept = append(kept, it)
 	}
 	return kept
+}
+
+// steerBetween is what -x steer-between puts between a call and its result:
+// something the user said while the tool ran.
+const steerBetween = "插一句：回答不超过 10 个字。"
+
+// withUserBefore puts a user message with text right before the result of
+// call callID: between the call and its result, where a message written
+// into the history the moment it came would land, while the tool ran.
+func withUserBefore(items []codexapi.Item, callID, text string) []codexapi.Item {
+	var out []codexapi.Item
+	for _, it := range items {
+		if it.Type == "function_call_output" && it.CallID == callID {
+			out = append(out, codexapi.UserMessage(text))
+		}
+		out = append(out, it)
+	}
+	return out
 }
 
 func withoutReasoning(items []codexapi.Item) []codexapi.Item {

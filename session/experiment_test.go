@@ -414,3 +414,255 @@ func TestInterruptLeavesHistory(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// Lesson 12: input steered into a turn.
+
+// pauser holds request number at (1 for the first) until the test lets
+// go: that request is in flight meanwhile.
+type pauser struct {
+	model.Model
+	at      int
+	n       atomic.Int32
+	arrived chan struct{}
+	letGo   chan struct{}
+}
+
+func newPauser(m model.Model, at int) *pauser {
+	return &pauser{Model: m, at: at, arrived: make(chan struct{}), letGo: make(chan struct{})}
+}
+
+func (p *pauser) Stream(ctx context.Context, pr model.Prompt) (model.Stream, error) {
+	if int(p.n.Add(1)) == p.at {
+		close(p.arrived)
+		<-p.letGo
+	}
+	return p.Model.Stream(ctx, pr)
+}
+
+// steered is what each run of TestSteerWhenSeen steers in.
+const steered = "只要测试文件。"
+
+// carrying says which request first carries steered: the turn and the
+// request within it, given how many requests the first turn sent.
+func carrying(prompts []model.Prompt, firstTurn int, secondTurn string) string {
+	for i, p := range prompts {
+		if !carries(p.Input) {
+			continue
+		}
+		if i < firstTurn {
+			return fmt.Sprintf("turn 1, request %d", i+1)
+		}
+		return fmt.Sprintf("turn %s, request %d", secondTurn, i-firstTurn+1)
+	}
+	return "none"
+}
+
+// carries says whether input holds steered, as a user message.
+func carries(input []codexapi.Item) bool {
+	for _, it := range input {
+		if it.Type == "message" && it.Role == "user" && it.Content[0].Text == steered {
+			return true
+		}
+	}
+	return false
+}
+
+// replyText is a TurnStart as debug queue says it.
+func replyText(r TurnStart) string {
+	switch {
+	case r.NotStarted != "":
+		return "not started, " + string(r.NotStarted)
+	case r.Steered:
+		return "steered into turn " + r.TurnID
+	}
+	return "started turn " + r.TurnID
+}
+
+// TestSteerWhenSeen: one turn of three rounds (a call, a call, the
+// answer), and one thing steered in at one of four moments. Which request
+// carries it? ① request 1 in flight: request 2; ② the second tool
+// running: request 3, after its result; ③ the last reply on its way: a
+// fourth request, which the turn would not have sent; ④ after the turn's
+// last look, while it lets go of its room: the buffer is closed, so it
+// starts turn 2, whose first request carries it. Run with -v for the
+// table.
+func TestSteerWhenSeen(t *testing.T) {
+	moments := []struct {
+		name                          string
+		reply                         string
+		carried                       string
+		turnRequests, started, closed int
+	}{
+		{"① request 1 in flight", "steered into turn 1", "turn 1, request 2", 3, 1, 1},
+		{"② tool 2 running", "steered into turn 1", "turn 1, request 3", 3, 1, 1},
+		{"③ last reply on its way", "steered into turn 1", "turn 1, request 4", 4, 1, 1},
+		{"④ after the last look", "started turn 2", "turn 2, request 1", 3, 2, 2},
+	}
+	t.Logf("%-24s %-20s %-18s %-14s %s", "moment", "reply", "carried by", "turn 1 sent", "TurnStarted/TurnComplete")
+	for i, mo := range moments {
+		m := modeltest.NewFunc(t, func(n int, _ model.Prompt) modeltest.Reply {
+			if n <= 2 {
+				return modeltest.Calls(modeltest.Call(fmt.Sprintf("call_%d", n), "lookup", `{"q":"session"}`))
+			}
+			return modeltest.Answer("好的。")
+		})
+		pausedAt := map[int]int{0: 1, 2: 3}[i] // ① pauses request 1, ③ request 3
+		p := newPauser(m, pausedAt)
+		cfg := config(p)
+		toolStarted, toolGo := make(chan struct{}), make(chan struct{})
+		cfg.Engine.RunTool = func(_ context.Context, call codexapi.Item) string {
+			if i == 1 && call.CallID == "call_2" { // ② holds the second tool
+				close(toolStarted)
+				<-toolGo
+			}
+			return "found " + call.Arguments
+		}
+		releasing, letGo := make(chan struct{}), make(chan struct{})
+		if i == 3 { // ④ holds turn 1's release
+			cfg.Admit = lastLookWindow(releasing, letGo)
+		}
+		s := Start(t.Context(), cfg)
+		next(t, s) // SessionConfigured
+		if _, err := s.StartOrSteer(t.Context(), "列出 session 目录里的文件。"); err != nil {
+			t.Fatal(err)
+		}
+		var r TurnStart
+		steer := func() {
+			var err error
+			if r, err = s.StartOrSteer(t.Context(), steered); err != nil {
+				t.Fatal(err)
+			}
+		}
+		switch i {
+		case 0, 2:
+			within(t, "the request", func() struct{} { return <-p.arrived })
+			steer()
+			close(p.letGo)
+		case 1:
+			within(t, "the second tool", func() struct{} { return <-toolStarted })
+			steer()
+			close(toolGo)
+		case 3:
+			within(t, "turn 1's release", func() struct{} { return <-releasing })
+			done := make(chan struct{})
+			go func() { steer(); close(done) }()
+			time.Sleep(reachLoop)
+			close(letGo)
+			within(t, "StartOrSteer", func() struct{} { return <-done })
+		}
+		turns := map[string]bool{"1": true}
+		if !r.Steered && r.TurnID != "" {
+			turns[r.TurnID] = true
+		}
+		var started, closed, turnRequests int
+		for len(turns) > 0 {
+			ev := next(t, s)
+			switch msg := ev.Msg.(type) {
+			case TurnStarted:
+				started++
+			case TurnComplete:
+				closed++
+				if ev.ID == "1" {
+					turnRequests = msg.Result.Requests
+				}
+				delete(turns, ev.ID)
+			}
+		}
+		carried := carrying(m.Prompts(), turnRequests, r.TurnID)
+		t.Logf("%-24s %-20s %-18s %-14d %d/%d", mo.name, replyText(r), carried, turnRequests, started, closed)
+		if replyText(r) != mo.reply || carried != mo.carried || turnRequests != mo.turnRequests || started != mo.started || closed != mo.closed {
+			t.Errorf("%s: %s, %s, %d requests, %d/%d; want %s, %s, %d requests, %d/%d", mo.name,
+				replyText(r), carried, turnRequests, started, closed, mo.reply, mo.carried, mo.turnRequests, mo.started, mo.closed)
+		}
+	}
+}
+
+// TestSteerFates: what becomes of input steered in before the request
+// that would carry it, by how the turn ends. It ends well: the next
+// request carries it. It fails: it goes into the history as the turn
+// closes, and the next turn's model reads it. The user stops it: it is
+// dropped. It is a user shell command's: it goes into the history as the
+// turn closes, after the command's record. Run with -v for the table.
+func TestSteerFates(t *testing.T) {
+	ends := []struct{ name, recorded, end, inTurn, inNext string }{
+		{"ends well", "before RequestSent", "TurnComplete", "request 2", "after: assistant 好的。"},
+		{"fails", "before TurnComplete", "TurnComplete, error", "none", "after: user 列出 session 目录里的文件。"},
+		{"interrupted", "none", "TurnAborted", "none", "none"},
+		{"user shell", "before TurnComplete", "TurnComplete", "none", "after: user <user_shell_command>"},
+	}
+	t.Logf("%-12s %-20s %-21s %-14s %s", "turn", "InputRecorded", "ends with", "turn 1 carries", "turn after, request 1")
+	for i, e := range ends {
+		var replies []modeltest.Reply
+		switch i {
+		case 0:
+			replies = append(replies, modeltest.Answer("好的。"), modeltest.Answer("测试文件有 9 个。"))
+		case 1:
+			replies = append(replies, modeltest.Fail(errServer))
+		}
+		m := modeltest.New(t, append(replies, modeltest.Answer("下一个。"))...)
+		g := gate(m)
+		s := Start(t.Context(), config(g))
+		next(t, s) // SessionConfigured
+		first := "1"
+		if i == 3 {
+			first = shell(t, s, "sleep 0.3")
+			for ev := next(t, s); describe(ev) != first+" session.ShellStarted"; ev = next(t, s) {
+				// the command is not running yet
+			}
+		} else {
+			if _, err := s.StartOrSteer(t.Context(), "列出 session 目录里的文件。"); err != nil {
+				t.Fatal(err)
+			}
+			arrived(t, g, "request 1")
+		}
+		if r, err := s.StartOrSteer(t.Context(), steered); err != nil || !r.Steered {
+			t.Fatalf("%s: StartOrSteer = %+v, %v; want steered", e.name, r, err)
+		}
+		if i == 2 {
+			if _, err := s.Submit(t.Context(), Interrupt{}); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			close(g.gate)
+		}
+		evs := upTo(t, s, first)
+		if i == 2 {
+			close(g.gate) // the next turn's request goes through
+		}
+		recorded, end := "none", strings.TrimPrefix(evs[len(evs)-1], first+" session.")
+		for j, ev := range evs {
+			if ev == first+" engine.InputRecorded" {
+				recorded = "before " + evs[j+1][strings.LastIndex(evs[j+1], ".")+1:]
+			}
+		}
+		turnPrompts := len(m.Prompts())
+		if end == "TurnComplete" && i == 1 {
+			end = "TurnComplete, error"
+		}
+		inTurn := "none"
+		for k, p := range m.Prompts() {
+			if carries(p.Input) {
+				inTurn = fmt.Sprintf("request %d", k+1)
+				break
+			}
+		}
+		start, err := s.StartTurn(t.Context(), "下一个问题。")
+		if err != nil {
+			t.Fatal(err)
+		}
+		complete(t, s, start.TurnID)
+		inNext := "none"
+		in := m.Prompts()[turnPrompts].Input
+		for k, it := range in {
+			if item(it) == "user "+steered {
+				before, _, _ := strings.Cut(item(in[k-1]), "\n")
+				inNext = "after: " + before
+			}
+		}
+		t.Logf("%-12s %-20s %-21s %-14s %s", e.name, recorded, end, inTurn, inNext)
+		if recorded != e.recorded || end != e.end || inTurn != e.inTurn || inNext != e.inNext {
+			t.Errorf("%s: %s, %s, %s, %s; want %s, %s, %s, %s", e.name, recorded, end, inTurn, inNext,
+				e.recorded, e.end, e.inTurn, e.inNext)
+		}
+	}
+}

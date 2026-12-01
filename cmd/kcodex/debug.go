@@ -25,7 +25,8 @@ const debugUsage = `Usage:
   kcodex debug call [-m model] [-e effort] [-v] [-x experiment] PROMPT
       one function call: the model asks for files, kcodex reads them and
       sends the results back paired by call_id, then the model answers;
-      -x drop-output | orphan-output | drop-reasoning breaks request 2
+      -x drop-output | orphan-output | drop-reasoning breaks request 2;
+      -x steer-between puts a user message between a call and its result
   kcodex debug chat [-m model] [-e effort] [-c context] [-v] [-x experiments] TURN...
       a conversation, one argument per turn: the history only grows at the
       end and every request sends all of it; -c sets reasoning.context;
@@ -40,7 +41,7 @@ const debugUsage = `Usage:
       the results back, and again, until the model asks for nothing more;
       -x reverse-tools then sends the last request three times more: as it
       was, with the tools reversed, reversed again; compare the cached tokens
-  kcodex debug queue [-m model] [-e effort] [-x busy|interrupt] PROMPT...
+  kcodex debug queue [-m model] [-e effort] [-x busy|interrupt|steer] PROMPT...
       a session seen from the client's side, one turn per argument: what
       goes into the submission queue, what the loop answers, and each event
       with the id it carries; an argument that starts with ! is a command
@@ -48,7 +49,9 @@ const debugUsage = `Usage:
       into the history, for the model to read in the next turn; -x busy
       submits each prompt, not command, again while its turn is running;
       -x interrupt interrupts the first prompt or command once it has
-      started: its first request is out, or the command is running
+      started: its first request is out, or the command is running;
+      -x steer steers the prompts after the first into its turn, once its
+      first request is out
   kcodex debug capture [-addr host:port] [-o dir]
       pretend to be the Responses API; print every request that comes in
 
