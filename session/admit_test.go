@@ -38,7 +38,8 @@ func TestAdmitDenied(t *testing.T) {
 // TestAdmitWaitsInTurn: asking for room takes as long as it takes, and the
 // loop does not wait: StartTurn is answered at once, TurnStarted is out,
 // another StartTurn is answered NotIdle, and Shutdown stops the turn
-// still asking. The question is in the history all the same.
+// still asking. The question is in the history all the same, before the
+// marker.
 func TestAdmitWaitsInTurn(t *testing.T) {
 	asked := make(chan struct{})
 	cfg := config(modeltest.New(t))
@@ -73,11 +74,9 @@ func TestAdmitWaitsInTurn(t *testing.T) {
 	if err := within(t, "ShutdownAndWait", func() error { return s.ShutdownAndWait(t.Context()) }); err != nil {
 		t.Fatal(err)
 	}
-	if done := complete(t, s, start.TurnID); !errors.Is(done.Err, context.Canceled) {
-		t.Errorf("TurnComplete.Err = %v, want context.Canceled", done.Err)
-	}
-	if got := lastRecord(s); got != "想想" {
-		t.Errorf("the history ends with %q, want the question", got)
+	aborted(t, s, start.TurnID)
+	if record(s, 1) != turnAbortedMarker || record(s, 2) != "想想" {
+		t.Errorf("the history ends with %q, %q; want the question, the marker", record(s, 2), record(s, 1))
 	}
 }
 

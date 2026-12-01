@@ -219,7 +219,7 @@ func TestSharedLimit(t *testing.T) {
 // TestSlowAdmission: room takes 2 s to come. The loop does not wait for
 // it: a command submitted meanwhile is answered not idle at once, and
 // Shutdown stops the turn still asking, in no time. The question is in
-// the history all the same.
+// the history all the same, before the marker.
 func TestSlowAdmission(t *testing.T) {
 	asked := make(chan struct{})
 	cfg := config(modeltest.New(t))
@@ -253,11 +253,11 @@ func TestSlowAdmission(t *testing.T) {
 		t.Fatal(err)
 	}
 	shut := time.Since(start)
-	done := complete(t, s, turn.TurnID)
+	ab := aborted(t, s, turn.TurnID)
 	t.Logf("StartTurn answered in %v; the command answered %q in %v; Shutdown done in %v",
 		answered.Round(time.Microsecond), describe(ev)+": "+fmt.Sprint(ev.Msg.(Error).Err), busy.Round(time.Microsecond), shut.Round(time.Microsecond))
-	t.Logf("turn %s: %v; the history ends with %q", turn.TurnID, done.Err, lastRecord(s))
-	if !errors.Is(done.Err, context.Canceled) || lastRecord(s) != "想想" {
-		t.Errorf("TurnComplete = %+v, want canceled, the question recorded", done)
+	t.Logf("turn %s: aborted, %s; the history ends with %q, then the marker", turn.TurnID, ab.Reason, record(s, 2))
+	if record(s, 2) != "想想" || record(s, 1) != turnAbortedMarker {
+		t.Errorf("the history ends with %q, %q; want the question, the marker", record(s, 2), record(s, 1))
 	}
 }

@@ -105,7 +105,7 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	defer func() { _ = sess.ShutdownAndWait(context.Background()) }()
 	res, err := execTurn(sess, prompt, p)
 	if err != nil {
-		if ctx.Err() != nil || errors.Is(err, context.Canceled) {
+		if ctx.Err() != nil || errors.Is(err, errInterrupted) || errors.Is(err, context.Canceled) {
 			p.interrupted()
 		} else {
 			p.failed(fmt.Errorf("request %d: %w", res.Requests, err))
@@ -128,8 +128,9 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 // execTurn submits the prompt and reads events until its turn is
 // complete, printing the turn's steps as they come. It reads with a
 // context that never ends: after Ctrl+C the events go on, up to the
-// turn's TurnComplete, which says how it ended. Codex's exec reads on the
-// same way, until the turn is over (finish_turn).
+// turn's last event, TurnComplete or TurnAborted, which says how it
+// ended. Codex's exec reads on the same way, until the turn is over
+// (finish_turn).
 func execTurn(sess *session.Session, prompt string, p *execPrinter) (engine.Result, error) {
 	ctx := context.Background()
 	start, err := sess.StartTurn(ctx, prompt)
@@ -152,9 +153,15 @@ func execTurn(sess *session.Session, prompt string, p *execPrinter) (engine.Resu
 			p.print(m.Event)
 		case session.TurnComplete:
 			return m.Result, m.Err
+		case session.TurnAborted:
+			return engine.Result{}, errInterrupted
 		}
 	}
 }
+
+// errInterrupted: the turn ended with TurnAborted, stopped before it was
+// over.
+var errInterrupted = errors.New("turn interrupted")
 
 // isTerminal reports whether w is a terminal, the way a shell window is:
 // a character device. A file, a pipe or a test's buffer is not; nor is

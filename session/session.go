@@ -60,9 +60,10 @@ type Session struct {
 // operation. Codex's Op has 35 kinds; kcodex has three so far.
 type Op interface{ isOp() }
 
-// Shutdown ends the session: it stops the turn running, if any, sends
-// ShutdownComplete, the last event, and closes the event queue. Codex's
-// Op::Shutdown does the same, ShutdownComplete included.
+// Shutdown ends the session: it stops the turn running, if any, as
+// Interrupt does, sends ShutdownComplete, the last event, and closes the
+// event queue. Codex's Op::Shutdown does the same: the turn is aborted as
+// interrupted, and ShutdownComplete follows.
 type Shutdown struct{}
 
 func (Shutdown) isOp() {}
@@ -387,18 +388,14 @@ func (s *Session) finishTurn(r turnResult) {
 	s.events.push(Event{ID: r.id, Msg: TurnComplete{Result: r.res, Err: r.err}})
 }
 
-// shutdown ends the session: it stops the turn running, if any, and waits
-// for it; ShutdownComplete, with the id of the Shutdown, is the last
-// event, and the event queue is closed.
+// shutdown ends the session: it stops the turn running, if any, the way
+// Interrupt does, so the turn ends with TurnAborted; ShutdownComplete,
+// with the id of the Shutdown, is the last event, and the event queue is
+// closed. Codex's shutdown stops the turn the same way
+// (abort_all_tasks(TurnAbortReason::Interrupted)).
 func (s *Session) shutdown(id string) {
 	if s.active != nil {
-		s.active.cancel()
-		for r := range s.turnDone { // a turn left behind may report first
-			if r.id == s.active.id {
-				s.finishTurn(r)
-				break
-			}
-		}
+		s.abortTurn(Interrupted)
 	}
 	s.events.push(Event{ID: id, Msg: ShutdownComplete{}})
 	s.events.close()

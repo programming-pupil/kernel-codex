@@ -204,8 +204,8 @@ func TestSessionOneHistory(t *testing.T) {
 }
 
 // TestSessionContextEnds: when the session's context ends, the turn
-// running stops, TurnComplete says why, and the session is over: the
-// queue is closed, and StartTurn says so.
+// running stops, with TurnAborted, and the session is over: the queue is
+// closed, and StartTurn says so.
 func TestSessionContextEnds(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	g := gate(modeltest.New(t)) // the gate never opens
@@ -216,11 +216,11 @@ func TestSessionContextEnds(t *testing.T) {
 	}
 	<-g.arrived
 	cancel()
-	if done := complete(t, s, start.TurnID); !errors.Is(done.Err, context.Canceled) {
-		t.Errorf("TurnComplete.Err = %v, want context.Canceled", done.Err)
+	if r := aborted(t, s, start.TurnID).Reason; r != Interrupted {
+		t.Errorf("TurnAborted.Reason = %q, want %q", r, Interrupted)
 	}
 	if ev := next(t, s); ev.ID != "" || ev.Msg != (ShutdownComplete{}) {
-		t.Errorf("after TurnComplete = %s, want ShutdownComplete answering no submission", describe(ev))
+		t.Errorf("after TurnAborted = %s, want ShutdownComplete answering no submission", describe(ev))
 	}
 	if _, err := s.NextEvent(t.Context()); !errors.Is(err, ErrClosed) {
 		t.Errorf("NextEvent after the last event = %v, want ErrClosed", err)
@@ -230,8 +230,8 @@ func TestSessionContextEnds(t *testing.T) {
 	}
 }
 
-// TestShutdown: Shutdown stops the turn running and waits for it;
-// TurnComplete comes first, then ShutdownComplete with the Shutdown's id,
+// TestShutdown: Shutdown stops the turn running, as Interrupt does;
+// TurnAborted comes first, then ShutdownComplete with the Shutdown's id,
 // the last event. After it, every submission gets ErrClosed, and so does
 // NextEvent.
 func TestShutdown(t *testing.T) {
@@ -248,11 +248,15 @@ func TestShutdown(t *testing.T) {
 	}
 	want := []string{
 		"1 session.TurnStarted", "1 engine.RequestSent",
-		"1 session.TurnComplete", "2 session.ShutdownComplete",
+		"1 session.TurnAborted", "2 session.ShutdownComplete",
 	}
 	for i, w := range want {
-		if got := describe(next(t, s)); got != w {
+		ev := next(t, s)
+		if got := describe(ev); got != w {
 			t.Fatalf("event %d = %s, want %s", i, got, w)
+		}
+		if a, ok := ev.Msg.(TurnAborted); ok && a.Reason != Interrupted {
+			t.Errorf("TurnAborted.Reason = %q, want %q", a.Reason, Interrupted)
 		}
 	}
 	if _, err := s.NextEvent(t.Context()); !errors.Is(err, ErrClosed) {

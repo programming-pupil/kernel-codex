@@ -141,8 +141,8 @@ func TestUserShellNotIdle(t *testing.T) {
 }
 
 // TestShutdownStopsUserShell: closing the session stops the command, at
-// once. The turn ends canceled, and the history says the command was
-// aborted, as Codex's does.
+// once. The turn ends with TurnAborted, and the history says the command
+// was aborted, as Codex's does; the marker follows.
 func TestShutdownStopsUserShell(t *testing.T) {
 	s := Start(t.Context(), config(modeltest.New(t)))
 	next(t, s) // SessionConfigured
@@ -152,12 +152,10 @@ func TestShutdownStopsUserShell(t *testing.T) {
 	if err := within(t, "ShutdownAndWait", func() error { return s.ShutdownAndWait(t.Context()) }); err != nil {
 		t.Fatal(err)
 	}
-	if done := complete(t, s, id); !errors.Is(done.Err, context.Canceled) {
-		t.Errorf("TurnComplete.Err = %v, want context.Canceled", done.Err)
-	}
+	aborted(t, s, id)
 	want := "<user_shell_command>\n<command>\nsleep 30\n</command>\n<result>\nExit code: -1\nDuration: 0.0000 seconds\nOutput:\ncommand aborted by user\n</result>\n</user_shell_command>"
-	if got := lastRecord(s); got != want {
-		t.Errorf("recorded:\n%s\nwant:\n%s", got, want)
+	if got := record(s, 2); got != want || record(s, 1) != turnAbortedMarker {
+		t.Errorf("recorded:\n%s\nthen:\n%s\nwant:\n%s\nthen the marker", got, record(s, 1), want)
 	}
 }
 

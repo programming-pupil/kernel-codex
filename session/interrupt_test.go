@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"testing"
@@ -30,6 +31,13 @@ func aborted(t *testing.T, s *Session, id string) TurnAborted {
 			t.Fatalf("turn %s: TurnComplete, error %v; want TurnAborted", id, m.Err)
 		}
 	}
+}
+
+// record is the text of the item back from the end of the history: 1 is
+// the last. Call it only when no turn is running.
+func record(s *Session, back int) string {
+	items := s.history.ForPrompt()
+	return items[len(items)-back].Content[0].Text
 }
 
 // lingering is gated, and slow to let go: once a request's context ends,
@@ -430,5 +438,37 @@ func TestInterruptRepairsCalls(t *testing.T) {
 	}
 	if done := complete(t, s, start.TurnID); done.Err != nil {
 		t.Errorf("the next turn: %v", done.Err)
+	}
+}
+
+// TestShutdownStubbornTask: Shutdown stops a task that does not heed ctx
+// the way Interrupt does: it waits 100ms, then leaves it behind; then
+// TurnAborted, and ShutdownComplete. Let go, the task left behind writes
+// and reports into a session that is over: nothing comes of it.
+func TestShutdownStubbornTask(t *testing.T) {
+	s := Start(t.Context(), config(modeltest.New(t)))
+	next(t, s) // SessionConfigured
+	st := newStubborn(t)
+	if _, err := s.start(t.Context(), st, ""); err != nil {
+		t.Fatal(err)
+	}
+	<-st.running
+	begin := time.Now()
+	if err := within(t, "ShutdownAndWait", func() error { return s.ShutdownAndWait(t.Context()) }); err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(begin); took < interruptGrace {
+		t.Errorf("ShutdownAndWait took %v, want the grace, %v, at least", took, interruptGrace)
+	}
+	for _, w := range []string{"1 session.TurnStarted", "1 session.TurnAborted", "2 session.ShutdownComplete"} {
+		if got := describe(next(t, s)); got != w {
+			t.Errorf("event %s, want %s", got, w)
+		}
+	}
+	letGo(st.write)
+	<-st.wrote
+	letGo(st.finish)
+	if ev, err := s.NextEvent(t.Context()); !errors.Is(err, ErrClosed) {
+		t.Errorf("after ShutdownComplete: %s, %v; want ErrClosed", describe(ev), err)
 	}
 }
