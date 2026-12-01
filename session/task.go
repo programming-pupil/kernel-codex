@@ -38,11 +38,13 @@ type turnContext struct {
 	cfg     Config
 	history engine.History // the session's, through the turn's permit
 	emit    func(Msg)      // puts an event with the turn's id on the queue, through the permit
+	pending *pendingInput  // the input steered into the turn (Lesson 12)
 }
 
 // regularTask answers user input: one turn of the engine, whose events go
-// out as TurnEvents. Codex's RegularTask runs run_turn, and runs it again
-// while input steered into the turn waits (a later lesson).
+// out as TurnEvents. The engine takes what is steered into the turn
+// before each request. Codex's RegularTask runs run_turn, and runs it
+// again while input steered into the turn waits (Lesson 12).
 type regularTask struct{}
 
 func (regularTask) kind() taskKind { return kindRegular }
@@ -50,5 +52,6 @@ func (regularTask) kind() taskKind { return kindRegular }
 func (regularTask) run(ctx context.Context, tc *turnContext, input string) (engine.Result, error) {
 	cfg := tc.cfg.Engine
 	cfg.Notify = func(ev engine.Event) { tc.emit(TurnEvent{ev}) }
+	cfg.Pending = tc.pending.take
 	return engine.RunTurn(ctx, cfg, tc.history, input)
 }

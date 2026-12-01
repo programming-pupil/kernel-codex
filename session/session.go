@@ -104,25 +104,31 @@ type submission struct {
 // on reply: Codex's SubmissionOp::TurnInput carries a reply channel the
 // same way.
 type turnInput struct {
-	task  task // what to run: user input is a regularTask
+	mode  inputMode // start a turn, or steer the input into the running one
+	task  task      // what to run: user input is a regularTask
 	text  string
 	reply chan TurnStart // room for the one answer: the loop never waits on it
 }
 
-// TurnStart is what the session did with user input. Exactly one of the
-// two is set. Codex answers with TurnInputSubmission (Started, Steered,
-// NotSubmitted, ...).
+// TurnStart is what the session did with user input: TurnID or NotStarted
+// is set, never both. Codex answers with TurnInputSubmission (Started,
+// Steered, NotSubmitted, ...).
 type TurnStart struct {
-	TurnID     string // the turn it started; its events carry this id
-	NotStarted Reason // why it started none
+	TurnID string // the turn it started, or steered the input into; its events carry this id
+	// Steered: the input went into a turn already running, which carries
+	// it in its next request. No TurnStarted comes for it. The input is
+	// taken, not seen yet: InputRecorded says when the model gets it.
+	Steered    bool
+	NotStarted Reason // why it went into no turn
+	Running    string // with NotStarted: the turn running, if any
 }
 
 // Reason says why user input started no turn.
 type Reason string
 
-// NotIdle: a turn is running, and this one waits for no one. Codex's
-// start_turn_if_idle answers NotSubmitted { reason: NotIdle }; steering
-// the input into the running turn comes with a later lesson.
+// NotIdle: a turn is running, and the input asked only to start one
+// (StartTurn). Codex's start_turn_if_idle answers NotSubmitted { reason:
+// NotIdle }. StartOrSteer would steer it into the turn running instead.
 const NotIdle Reason = "not idle"
 
 // ErrNotIdle: a turn is running, and the submission waits for no one. It
@@ -136,6 +142,9 @@ type activeTurn struct {
 	task   task
 	cancel context.CancelFunc
 	permit *permit // what its task writes the history and reports with
+	// pending is the input steered into the turn, waiting for the next
+	// request (Lesson 12).
+	pending *pendingInput
 }
 
 type turnResult struct {
@@ -170,13 +179,21 @@ func Start(ctx context.Context, cfg Config) *Session {
 // it started, or why it started none. It does not wait for the turn: the
 // turn's events come on the event queue, with TurnStart.TurnID as their
 // ID. Codex's start_turn_if_idle waits only for the routing decision too.
+// It starts a turn only if none is running; StartOrSteer and Steer can
+// add to the one running.
 func (s *Session) StartTurn(ctx context.Context, text string) (TurnStart, error) {
 	return s.start(ctx, regularTask{}, text)
 }
 
-// start submits task t with its input, and waits for the loop's answer.
+// start submits task t with its input, to run if no turn is running, and
+// waits for the loop's answer.
 func (s *Session) start(ctx context.Context, t task, text string) (TurnStart, error) {
-	in := &turnInput{task: t, text: text, reply: make(chan TurnStart, 1)}
+	return s.submitInput(ctx, &turnInput{mode: ifIdle, task: t, text: text})
+}
+
+// submitInput submits user input and waits for the loop's answer.
+func (s *Session) submitInput(ctx context.Context, in *turnInput) (TurnStart, error) {
+	in.reply = make(chan TurnStart, 1)
 	if err := s.send(ctx, submission{id: s.nextID(), turn: in}); err != nil {
 		return TurnStart{}, err
 	}
@@ -284,7 +301,7 @@ func (s *Session) loop(ctx context.Context) {
 // to stop.
 func (s *Session) handle(ctx context.Context, sub submission) (exit bool) {
 	if in := sub.turn; in != nil {
-		in.reply <- s.startTask(ctx, sub.id, in.task, in.text)
+		in.reply <- s.handleInput(ctx, sub.id, in)
 		return false
 	}
 	switch op := sub.op.(type) {
@@ -321,13 +338,16 @@ func (s *Session) runUserShellCommand(ctx context.Context, id, command string) {
 // itself.
 func (s *Session) startTask(ctx context.Context, id string, t task, input string) TurnStart {
 	if s.active != nil {
-		return TurnStart{NotStarted: NotIdle}
+		return TurnStart{NotStarted: NotIdle, Running: s.active.id}
 	}
 	taskCtx, cancel := context.WithCancel(ctx)
 	p := &permit{}
-	s.active = &activeTurn{id: id, task: t, cancel: cancel, permit: p}
+	pending := &pendingInput{}
+	s.active = &activeTurn{id: id, task: t, cancel: cancel, permit: p, pending: pending}
 	s.events.push(Event{ID: id, Msg: TurnStarted{}})
-	go s.runTask(taskCtx, s.turnContext(id, p), t, input)
+	tc := s.turnContext(id, p)
+	tc.pending = pending
+	go s.runTask(taskCtx, tc, t, input)
 	return TurnStart{TurnID: id}
 }
 

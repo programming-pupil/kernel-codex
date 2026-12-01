@@ -1,0 +1,241 @@
+package session
+
+import (
+	"context"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/model/modeltest"
+)
+
+// Lesson 12: input that comes while a turn runs goes into that turn.
+
+// upTo reads the events up to the last one of turn id, TurnComplete or
+// TurnAborted, and returns them in one line each (describe).
+func upTo(t *testing.T, s *Session, id string) []string {
+	t.Helper()
+	var got []string
+	for {
+		ev := next(t, s)
+		got = append(got, describe(ev))
+		switch ev.Msg.(type) {
+		case TurnComplete, TurnAborted:
+			if ev.ID == id {
+				return got
+			}
+		}
+	}
+}
+
+// items is every item of input in one line each (item).
+func items(input []codexapi.Item) []string {
+	var s []string
+	for _, it := range input {
+		s = append(s, item(it))
+	}
+	return s
+}
+
+// arrived waits for g's next request.
+func arrived(t *testing.T, g *gated, what string) {
+	t.Helper()
+	within(t, what, func() struct{} { return <-g.arrived })
+}
+
+// TestStartOrSteer: with no turn running, StartOrSteer starts one; with
+// one running, it steers the input into it: the same turn, no second
+// TurnStarted. The request in flight cannot carry it; the next one does,
+// and InputRecorded comes right before it. One turn, one TurnComplete.
+func TestStartOrSteer(t *testing.T) {
+	m := modeltest.New(t,
+		modeltest.Calls(modeltest.Call("call_1", "lookup", `{"q":"session"}`)),
+		modeltest.Answer("测试文件有 9 个。"),
+	)
+	g := gate(m)
+	s := Start(t.Context(), config(g))
+	next(t, s) // SessionConfigured
+	first, err := s.StartOrSteer(t.Context(), "列出 session 目录里的文件。")
+	if err != nil || first.TurnID != "1" || first.Steered || first.NotStarted != "" {
+		t.Fatalf("StartOrSteer on an idle session = %+v, %v; want turn 1 started", first, err)
+	}
+	arrived(t, g, "request 1")
+	second, err := s.StartOrSteer(t.Context(), "只要测试文件。")
+	if err != nil || second.TurnID != "1" || !second.Steered || second.NotStarted != "" {
+		t.Fatalf("StartOrSteer while turn 1 runs = %+v, %v; want steered into turn 1", second, err)
+	}
+	close(g.gate)
+	got := upTo(t, s, "1")
+	want := []string{
+		"1 session.TurnStarted",
+		"1 engine.RequestSent", "1 engine.ReplyReceived", "1 engine.ToolStarted", "1 engine.ToolDone",
+		"1 engine.InputRecorded", "1 engine.RequestSent", "1 engine.ReplyReceived",
+		"1 session.TurnComplete",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("events:\n got %q\nwant %q", got, want)
+	}
+	in := m.Prompts()[1].Input
+	if last := item(in[len(in)-1]); last != "user 只要测试文件。" {
+		t.Errorf("request 2 ends with %q, want what was steered in", last)
+	}
+}
+
+// slowTool is how long the tool of TestSteerDuringTool runs.
+const slowTool = 100 * time.Millisecond
+
+// TestSteerDuringTool: input steered in while a tool runs goes into the
+// next request after the call and its result, not between them: the turn
+// records it itself, once the round is over. The tool runs for a while on
+// its own, not until the test lets it go, so nothing orders the loop's
+// work after the turn's: if the loop wrote the history itself, -race
+// would see two writers.
+func TestSteerDuringTool(t *testing.T) {
+	m := modeltest.New(t,
+		modeltest.Calls(modeltest.Call("call_1", "lookup", `{"q":"session"}`)),
+		modeltest.Answer("测试文件有 9 个。"),
+	)
+	cfg := config(m)
+	cfg.Engine.RunTool = func(ctx context.Context, call codexapi.Item) string {
+		select {
+		case <-time.After(slowTool):
+		case <-ctx.Done():
+		}
+		return "found " + call.Arguments
+	}
+	s := Start(t.Context(), cfg)
+	next(t, s) // SessionConfigured
+	if _, err := s.StartOrSteer(t.Context(), "列出 session 目录里的文件。"); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		if ev := next(t, s); describe(ev) == "1 engine.ToolStarted" {
+			break
+		}
+	}
+	r, err := s.StartOrSteer(t.Context(), "只要测试文件。")
+	if err != nil || !r.Steered {
+		t.Fatalf("StartOrSteer while the tool runs = %+v, %v; want steered", r, err)
+	}
+	complete(t, s, "1")
+	in := m.Prompts()[1].Input
+	got := items(in[len(in)-3:])
+	want := []string{
+		"function_call call_1",
+		`function_call_output call_1 found {"q":"session"}`,
+		"user 只要测试文件。",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("the end of request 2:\n got %q\nwant %q", got, want)
+	}
+}
+
+// TestSteerTwice: two things steered in go in as two user messages, in
+// the order they came. The model had answered already: what waits makes
+// one more request.
+func TestSteerTwice(t *testing.T) {
+	m := modeltest.New(t, modeltest.Answer("好的。"), modeltest.Answer("只有测试文件，9 个。"))
+	g := gate(m)
+	s := Start(t.Context(), config(g))
+	next(t, s) // SessionConfigured
+	if _, err := s.StartOrSteer(t.Context(), "列出 session 目录里的文件。"); err != nil {
+		t.Fatal(err)
+	}
+	arrived(t, g, "request 1")
+	for _, text := range []string{"只要测试文件。", "再说一共几个。"} {
+		if r, err := s.StartOrSteer(t.Context(), text); err != nil || !r.Steered {
+			t.Fatalf("StartOrSteer %q = %+v, %v; want steered", text, r, err)
+		}
+	}
+	close(g.gate)
+	if done := complete(t, s, "1"); done.Result.Requests != 2 {
+		t.Errorf("Requests = %d, want 2", done.Result.Requests)
+	}
+	in := m.Prompts()[1].Input
+	got := items(in[len(in)-3:])
+	want := []string{"assistant 好的。", "user 只要测试文件。", "user 再说一共几个。"}
+	if !slices.Equal(got, want) {
+		t.Errorf("the end of request 2:\n got %q\nwant %q", got, want)
+	}
+}
+
+// TestSteerEmpty: nothing to steer in. EmptyInput says which turn runs,
+// and the turn sends no request for it.
+func TestSteerEmpty(t *testing.T) {
+	m := modeltest.New(t, modeltest.Answer("好的。"))
+	g := gate(m)
+	s := Start(t.Context(), config(g))
+	next(t, s) // SessionConfigured
+	if _, err := s.StartOrSteer(t.Context(), "列出 session 目录里的文件。"); err != nil {
+		t.Fatal(err)
+	}
+	arrived(t, g, "request 1")
+	r, err := s.StartOrSteer(t.Context(), "")
+	if err != nil || r.NotStarted != EmptyInput || r.Running != "1" || r.TurnID != "" || r.Steered {
+		t.Errorf("StartOrSteer \"\" = %+v, %v; want EmptyInput, turn 1 running", r, err)
+	}
+	close(g.gate)
+	if done := complete(t, s, "1"); done.Result.Requests != 1 {
+		t.Errorf("Requests = %d, want 1", done.Result.Requests)
+	}
+}
+
+// TestSteerWhileAdmitting: input steered in while the turn still waits for
+// room goes out with the first request, after the question. Codex takes
+// nothing before a turn's first request (can_drain_pending_input starts
+// false when the turn has input); kcodex takes before every request, and
+// saves one.
+func TestSteerWhileAdmitting(t *testing.T) {
+	m := modeltest.New(t, modeltest.Answer("只有测试文件，9 个。"))
+	cfg := config(m)
+	asked, letIn := make(chan struct{}), make(chan struct{})
+	cfg.Admit = func(ctx context.Context, _ string) (func(), error) {
+		close(asked)
+		select {
+		case <-letIn:
+			return nil, nil
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	s := Start(t.Context(), cfg)
+	next(t, s) // SessionConfigured
+	if _, err := s.StartOrSteer(t.Context(), "列出 session 目录里的文件。"); err != nil {
+		t.Fatal(err)
+	}
+	within(t, "Admit", func() struct{} { return <-asked })
+	if r, err := s.StartOrSteer(t.Context(), "只要测试文件。"); err != nil || !r.Steered {
+		t.Fatalf("StartOrSteer while admitting = %+v, %v; want steered", r, err)
+	}
+	close(letIn)
+	if done := complete(t, s, "1"); done.Result.Requests != 1 {
+		t.Errorf("Requests = %d, want 1", done.Result.Requests)
+	}
+	got := items(m.Prompts()[0].Input)
+	want := []string{"developer 回答只用一句话。", "user 列出 session 目录里的文件。", "user 只要测试文件。"}
+	if !slices.Equal(got, want) {
+		t.Errorf("request 1:\n got %q\nwant %q", got, want)
+	}
+}
+
+// TestStartTurnBusy: StartTurn still starts a turn only on an idle
+// session; busy, it says NotIdle, and which turn runs.
+func TestStartTurnBusy(t *testing.T) {
+	m := modeltest.New(t, modeltest.Answer("好的。"))
+	g := gate(m)
+	s := Start(t.Context(), config(g))
+	next(t, s) // SessionConfigured
+	if _, err := s.StartTurn(t.Context(), "列出 session 目录里的文件。"); err != nil {
+		t.Fatal(err)
+	}
+	arrived(t, g, "request 1")
+	r, err := s.StartTurn(t.Context(), "只要测试文件。")
+	if err != nil || r.NotStarted != NotIdle || r.Running != "1" || r.TurnID != "" || r.Steered {
+		t.Errorf("StartTurn while turn 1 runs = %+v, %v; want NotIdle, turn 1 running", r, err)
+	}
+	close(g.gate)
+	if done := complete(t, s, "1"); done.Result.Requests != 1 {
+		t.Errorf("Requests = %d, want 1", done.Result.Requests)
+	}
+}
