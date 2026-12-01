@@ -56,6 +56,10 @@ type Config struct {
 	// with.
 	Instructions string
 	// Tools are what the model may call, in every session of the Agent.
+	// They are shared: two sessions may call one tool at the same time,
+	// even a tool that is not Parallel, for the gate that runs such a call
+	// alone holds within one request only (Lesson 13). A tool that keeps
+	// state must guard it.
 	Tools []Tool
 	// MaxRetries is how many times a request that failed for a reason that
 	// may pass goes out again (Lesson 15). 0: DefaultMaxRetries. Negative:
@@ -63,9 +67,14 @@ type Config struct {
 	// Otherwise such a server is waited for, without counting, as Codex
 	// does by default.
 	MaxRetries int
+	// MaxTurns is how many turns may run at once, over all the sessions of
+	// the Agent. A turn over the limit waits for room, after TurnStarted
+	// (Lesson 10); it can be interrupted while it waits. 0: no limit.
+	MaxTurns int
 }
 
-// Agent is what sessions share: the model, the tools, the instructions.
+// Agent is what sessions share: the model, the tools, the instructions,
+// the room for turns.
 // Start opens a session on it; New is cheap, and an Agent is safe for use
 // by many goroutines. Codex's ThreadManager holds what its threads share
 // the same way, and keeps track of them besides (a later lesson).
@@ -77,12 +86,16 @@ type Config struct {
 type Agent struct {
 	cfg   session.Config
 	specs []ToolSpec
+	room  chan struct{} // a token per turn running; nil: no limit
 }
 
 // New checks cfg and makes an Agent of it. It sends no request.
 func New(cfg Config) (*Agent, error) {
 	if cfg.ModelName == "" {
 		return nil, errors.New("kcodex: Config.ModelName is empty")
+	}
+	if cfg.MaxTurns < 0 {
+		return nil, fmt.Errorf("kcodex: Config.MaxTurns is %d", cfg.MaxTurns)
 	}
 	m := cfg.Model
 	if m == nil {
@@ -110,7 +123,7 @@ func New(cfg Config) (*Agent, error) {
 	case cfg.MaxRetries < 0:
 		retry = engine.Retry{}
 	}
-	return &Agent{
+	a := &Agent{
 		cfg: session.Config{
 			Engine: engine.Config{
 				Model:     m,
@@ -126,7 +139,27 @@ func New(cfg Config) (*Agent, error) {
 			InstantInterrupt: true,
 		},
 		specs: reg.Specs(),
-	}, nil
+	}
+	if cfg.MaxTurns > 0 {
+		a.room = make(chan struct{}, cfg.MaxTurns)
+		a.cfg.Admit = a.admit
+	}
+	return a, nil
+}
+
+// admit waits for room for a turn, among the turns of all the sessions of
+// the Agent, and returns what gives it back. A session asks it in the
+// turn's own goroutine (Lesson 10): a turn that waits holds up neither the
+// other sessions nor its own session's loop, and ends its wait once it is
+// interrupted. Codex's host gate (TurnStartAdmission) does not wait: it
+// refuses, for app-server uses it to drain before shutting down.
+func (a *Agent) admit(ctx context.Context, _ string) (release func(), err error) {
+	select {
+	case a.room <- struct{}{}:
+		return func() { <-a.room }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
 }
 
 // ToolSpecs are the descriptions of the tools, as the model sees them, in

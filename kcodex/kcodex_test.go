@@ -27,6 +27,7 @@ func TestNewChecksConfig(t *testing.T) {
 		{"no model name", Config{Model: fake}, "ModelName is empty"},
 		{"no key", Config{ModelName: "gpt-6-luna"}, "APIKey is empty"},
 		{"same tool twice", Config{Model: fake, ModelName: "m", Tools: []Tool{echo, echo}}, "echo"},
+		{"negative MaxTurns", Config{Model: fake, ModelName: "m", MaxTurns: -1}, "MaxTurns"},
 	} {
 		_, err := New(c.cfg)
 		switch {
