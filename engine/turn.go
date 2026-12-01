@@ -6,6 +6,8 @@ package engine
 
 import (
 	"context"
+	"fmt"
+	"time"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/history"
@@ -22,7 +24,9 @@ type Config struct {
 	// the model makes and returns its result. It must always return one,
 	// an error included ("error: …"): every call needs exactly one
 	// function_call_output, and an error is something the model can read
-	// and act on. The engine knows no tool by name.
+	// and act on. The engine knows no tool by name. Each call runs in a
+	// goroutine of its own; once ctx ends, the turn does not wait for it
+	// (see RunTurn), so RunTool should give up then too.
 	Tools   []codexapi.Tool
 	RunTool func(ctx context.Context, call codexapi.Item) string
 
@@ -66,10 +70,13 @@ type ToolStarted struct {
 	Call codexapi.Item
 }
 
-// ToolDone: a call ran and its result is recorded.
+// ToolDone: a call ran and its result is recorded. Aborted says the turn
+// was stopped while it ran: Output says after how long, and the tool may
+// still be running.
 type ToolDone struct {
-	Call   codexapi.Item
-	Output string
+	Call    codexapi.Item
+	Output  string
+	Aborted bool
 }
 
 func (RequestSent) isEvent()   {}
@@ -108,10 +115,20 @@ type Result struct {
 // history stays good to send, so the user can carry on: a failed request
 // records nothing, and every call recorded gets its result before the next
 // request goes out.
+//
+// Stopped through ctx, the turn waits for no tool. The call running is
+// left behind, its result "aborted by user after N.Ns"; the calls after it
+// do not run, and get "aborted before dispatch". Every call still has its
+// result, and the turn returns ctx's error at once, sending no more
+// requests. Codex records the same two results (core/src/tools/
+// parallel.rs).
 func RunTurn(ctx context.Context, cfg Config, h *history.History, userMessage string) (Result, error) {
 	h.Record(codexapi.UserMessage(userMessage)) // a user message starts a turn
 	var res Result
 	for {
+		if err := ctx.Err(); err != nil {
+			return res, err // stopped: a request now would only fail
+		}
 		res.Requests++
 		input := h.ForPrompt()
 		cfg.notify(RequestSent{N: res.Requests, Input: input})
@@ -122,16 +139,49 @@ func RunTurn(ctx context.Context, cfg Config, h *history.History, userMessage st
 		h.Record(reply.Output...)
 		followUp := needsFollowUp(reply)
 		cfg.notify(ReplyReceived{N: res.Requests, Reply: reply, FollowUp: followUp})
-		for _, call := range reply.FunctionCalls() {
+		calls := reply.FunctionCalls()
+		for i, call := range calls {
+			if ctx.Err() != nil {
+				for _, c := range calls[i:] {
+					h.Record(codexapi.FunctionCallOutput(c.CallID, abortedBeforeDispatch))
+				}
+				return res, ctx.Err()
+			}
 			cfg.notify(ToolStarted{Call: call})
-			out := cfg.RunTool(ctx, call)
+			out, aborted := runTool(ctx, cfg, call)
 			h.Record(codexapi.FunctionCallOutput(call.CallID, out))
-			cfg.notify(ToolDone{Call: call, Output: out})
+			cfg.notify(ToolDone{Call: call, Output: out, Aborted: aborted})
 		}
 		if !followUp {
 			res.LastMessage = lastMessage(reply)
 			return res, nil
 		}
+	}
+}
+
+// Lesson 11: a turn stopped through ctx waits for no tool, and every call
+// still gets its result.
+
+// abortedBeforeDispatch is the result of a call that never ran: the turn
+// was stopped before its turn came. Codex's words.
+const abortedBeforeDispatch = "aborted before dispatch"
+
+// runTool runs one call in a goroutine of its own and waits for its
+// result, or for ctx to end, whichever comes first. If ctx ends first, it
+// waits no more: the result says the call was aborted, and after how long
+// (0.1s at least, as Codex says it). The tool goroutine is left behind,
+// still running; that is safe, since all it holds is a channel with room
+// for its result, which nobody reads: it cannot touch the history, or
+// report.
+func runTool(ctx context.Context, cfg Config, call codexapi.Item) (output string, aborted bool) {
+	start := time.Now()
+	done := make(chan string, 1) // room for the result: a tool left behind can still hand it in, and exit
+	go func() { done <- cfg.RunTool(ctx, call) }()
+	select {
+	case out := <-done:
+		return out, false
+	case <-ctx.Done():
+		return fmt.Sprintf("aborted by user after %.1fs", max(time.Since(start).Seconds(), 0.1)), true
 	}
 }
 
