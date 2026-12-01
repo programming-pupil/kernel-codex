@@ -89,6 +89,10 @@ func (p *execPrinter) print(ev engine.Event) {
 		fmt.Fprintf(p.w, "%s\n%s\n", p.style("tool", italic, magenta), p.style(ev.Call.Name+" "+ev.Call.Arguments, bold))
 	case engine.ToolDone:
 		took := duration(time.Since(p.started))
+		if ev.Aborted { // the turn was stopped while it ran: no result to show
+			fmt.Fprintln(p.w, p.style(" aborted after "+took, red))
+			return
+		}
 		// Every tool answers "error: …" when it fails (Registry.Run).
 		if strings.HasPrefix(ev.Output, "error:") {
 			fmt.Fprintln(p.w, p.style(" failed in "+took+":", red))

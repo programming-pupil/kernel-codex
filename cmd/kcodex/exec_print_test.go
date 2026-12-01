@@ -117,3 +117,17 @@ func TestExecLongPrompt(t *testing.T) {
 		t.Errorf("header:\n%s", buf.String())
 	}
 }
+
+// TestExecPrinterAborted: a call stopped with the turn is shown as
+// aborted, not as succeeded: what it got for a result is no tool's output.
+func TestExecPrinterAborted(t *testing.T) {
+	var buf bytes.Buffer
+	p := &execPrinter{w: &buf}
+	call := modeltest.Call("call_1", "list_dir", `{"path":"."}`)
+	p.print(engine.ToolStarted{Call: call})
+	p.print(engine.ToolDone{Call: call, Output: "aborted by user after 0.1s", Aborted: true})
+	got := regexp.MustCompile(` after \d+ms`).ReplaceAllString(buf.String(), " after Nms")
+	if want := "tool\nlist_dir {\"path\":\".\"}\n aborted after Nms\n"; got != want {
+		t.Errorf("printed:\n%s\nwant:\n%s", got, want)
+	}
+}

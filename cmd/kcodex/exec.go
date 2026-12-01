@@ -25,6 +25,9 @@ import (
 // Lesson 9: exec no longer calls the engine. It starts a session, submits
 // the prompt, and reads events until its turn is complete; the engine runs
 // in the session's goroutine. What it prints is the same.
+//
+// Lesson 11: Ctrl+C stops the turn, not the session: it is submitted as
+// Interrupt, and the turn ends with TurnAborted.
 
 const execUsage = `Usage: kcodex exec [-m model] [-e effort] [-color auto|always|never] [PROMPT | -]
 
@@ -82,16 +85,15 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	// Ctrl+C stops the turn instead of killing kcodex on the spot, so it
 	// can say so and exit with 1. A second Ctrl+C, once the first has
 	// been seen, kills it as usual.
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	defer stop()
-	go func() { <-ctx.Done(); stop() }()
+	sigs := make(chan os.Signal, 1)
+	signal.Notify(sigs, os.Interrupt)
+	defer signal.Stop(sigs)
 
 	reg := builtinTools(root)
 	p := &execPrinter{w: stderr, color: color}
 	p.header(*name, *effort, reg.Specs(), prompt)
-	// The session lasts as long as ctx: Ctrl+C ends it, and the turn
-	// running with it.
-	sess := session.Start(ctx, session.Config{
+	// The session lasts until exec is done: Ctrl+C stops only the turn.
+	sess := session.Start(context.Background(), session.Config{
 		Engine: engine.Config{
 			Model:     m,
 			ModelName: *name,
@@ -103,9 +105,9 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	})
 	// With a context that never ends, ShutdownAndWait cannot fail.
 	defer func() { _ = sess.ShutdownAndWait(context.Background()) }()
-	res, err := execTurn(sess, prompt, p)
+	res, err := execTurn(sess, prompt, p, sigs)
 	if err != nil {
-		if ctx.Err() != nil || errors.Is(err, errInterrupted) || errors.Is(err, context.Canceled) {
+		if errors.Is(err, errInterrupted) || errors.Is(err, context.Canceled) {
 			p.interrupted()
 		} else {
 			p.failed(fmt.Errorf("request %d: %w", res.Requests, err))
@@ -125,13 +127,13 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// execTurn submits the prompt and reads events until its turn is
-// complete, printing the turn's steps as they come. It reads with a
-// context that never ends: after Ctrl+C the events go on, up to the
-// turn's last event, TurnComplete or TurnAborted, which says how it
-// ended. Codex's exec reads on the same way, until the turn is over
-// (finish_turn).
-func execTurn(sess *session.Session, prompt string, p *execPrinter) (engine.Result, error) {
+// execTurn submits the prompt and reads events until its turn is over,
+// printing the turn's steps as they come. The first signal from sigs,
+// Ctrl+C, interrupts the turn. It reads with a context that never ends:
+// after Ctrl+C the events go on, up to the turn's last event, TurnComplete
+// or TurnAborted, which says how it ended. Codex's exec reads on the same
+// way, until the turn is over (finish_turn).
+func execTurn(sess *session.Session, prompt string, p *execPrinter, sigs chan os.Signal) (engine.Result, error) {
 	ctx := context.Background()
 	start, err := sess.StartTurn(ctx, prompt)
 	if err != nil {
@@ -140,6 +142,7 @@ func execTurn(sess *session.Session, prompt string, p *execPrinter) (engine.Resu
 	if start.NotStarted != "" {
 		return engine.Result{}, fmt.Errorf("turn not started: %s", start.NotStarted)
 	}
+	defer interruptOnSignal(sess, sigs)()
 	for {
 		ev, err := sess.NextEvent(ctx)
 		if err != nil {
@@ -162,6 +165,25 @@ func execTurn(sess *session.Session, prompt string, p *execPrinter) (engine.Resu
 // errInterrupted: the turn ended with TurnAborted, stopped before it was
 // over.
 var errInterrupted = errors.New("turn interrupted")
+
+// interruptOnSignal submits Interrupt on the first signal from sigs, then
+// stops listening: a second Ctrl+C kills kcodex, as usual. It is called
+// once the turn has started, so that a Ctrl+C that came before, waiting
+// in sigs, stops the turn too, as in Codex's exec: an Interrupt submitted
+// before the turn would find nothing to stop. Call the func it returns
+// once the turn is over.
+func interruptOnSignal(sess *session.Session, sigs chan os.Signal) (stop func()) {
+	done := make(chan struct{})
+	go func() {
+		select {
+		case <-sigs:
+			signal.Stop(sigs)
+			_, _ = sess.Submit(context.Background(), session.Interrupt{})
+		case <-done:
+		}
+	}()
+	return func() { close(done) }
+}
 
 // isTerminal reports whether w is a terminal, the way a shell window is:
 // a character device. A file, a pipe or a test's buffer is not; nor is
