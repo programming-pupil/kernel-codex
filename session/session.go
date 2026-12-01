@@ -56,7 +56,7 @@ type Session struct {
 }
 
 // Op is an operation a client submits, other than user input: a control
-// operation. Codex's Op has 35 kinds; kcodex has two so far.
+// operation. Codex's Op has 35 kinds; kcodex has three so far.
 type Op interface{ isOp() }
 
 // Shutdown ends the session: it stops the turn running, if any, sends
@@ -65,6 +65,16 @@ type Op interface{ isOp() }
 type Shutdown struct{}
 
 func (Shutdown) isOp() {}
+
+// Interrupt stops the turn running, and only the turn: the session goes
+// on. The turn's last event is TurnAborted, out before the loop takes
+// the next submission, so a StartTurn submitted right after Interrupt
+// finds the slot free. With no turn running, Interrupt does nothing and
+// sends no event. Codex's Op::Interrupt is the same: it names no turn,
+// and on an idle session it stops nothing.
+type Interrupt struct{}
+
+func (Interrupt) isOp() {}
 
 // RunUserShellCommand runs a command the user typed, without the model: in
 // Codex's TUI, a line that starts with "!". If no turn is running, it
@@ -274,6 +284,10 @@ func (s *Session) handle(ctx context.Context, sub submission) (exit bool) {
 	case Shutdown:
 		s.shutdown(sub.id)
 		return true
+	case Interrupt:
+		if s.active != nil {
+			s.abortTurn(Interrupted)
+		}
 	case RunUserShellCommand:
 		s.runUserShellCommand(ctx, sub.id, op.Command)
 	}

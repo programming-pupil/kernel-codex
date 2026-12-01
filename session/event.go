@@ -26,7 +26,7 @@ type Event struct {
 }
 
 // Msg is what an event says. Codex's EventMsg has 86 kinds; kcodex has
-// eight so far.
+// nine so far.
 type Msg interface{ isMsg() }
 
 // SessionConfigured is the first event of every session: it is up, and
@@ -53,6 +53,23 @@ type TurnComplete struct {
 	Result engine.Result
 	Err    error
 }
+
+// TurnAborted: the turn was stopped before it was over. It is the last
+// of the turn's events, in place of TurnComplete: a turn ends with one or
+// the other, never both, so a client tells "it failed" from "it was
+// stopped" by the kind of event, not by guessing from an error. Codex's
+// TurnAborted carries the reason too, with the turn's id and its times.
+type TurnAborted struct {
+	Reason AbortReason
+}
+
+// AbortReason says why a turn was stopped. Codex's TurnAbortReason has
+// four (Interrupted, Replaced, ReviewEnded, BudgetLimited); kcodex has the
+// first so far.
+type AbortReason string
+
+// Interrupted: the user stopped the turn. Codex spells it the same way.
+const Interrupted AbortReason = "interrupted"
 
 // ShutdownComplete is the last event of a session: after it the queue is
 // closed, and NextEvent returns ErrClosed.
@@ -84,6 +101,7 @@ func (SessionConfigured) isMsg() {}
 func (TurnStarted) isMsg()       {}
 func (TurnEvent) isMsg()         {}
 func (TurnComplete) isMsg()      {}
+func (TurnAborted) isMsg()       {}
 func (ShutdownComplete) isMsg()  {}
 func (ShellStarted) isMsg()      {}
 func (ShellDone) isMsg()         {}
