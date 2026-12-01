@@ -12,6 +12,8 @@ import (
 // Registry is the set of tools of a session: the descriptions sent with
 // every request, and the code that runs each call. It is built once and
 // never changes, so the engine may read it from anywhere without a lock.
+// Calls run in goroutines of their own, several at once when the tools
+// allow it (Parallel): Run may be called from many goroutines.
 //
 // It keeps the tools twice: in a map, to find a call's tool by its name,
 // and in a slice, in the order they were registered, for the descriptions.
@@ -87,4 +89,13 @@ func (r *Registry) Run(ctx context.Context, call codexapi.Item) (out string) {
 		return "error: " + err.Error()
 	}
 	return res
+}
+
+// Parallel says whether calls to the tool named may run alongside other
+// calls: whether the tool says so (Concurrent). A name not here runs
+// alone, as in Codex (tool_supports_parallel). Parallel fits
+// engine.Config's Parallel.
+func (r *Registry) Parallel(name string) bool {
+	c, ok := r.byName[name].(Concurrent)
+	return ok && c.SupportsParallel()
 }

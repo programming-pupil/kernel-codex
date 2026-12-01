@@ -67,3 +67,22 @@ func (t *typed[A]) Handle(ctx context.Context, call Call) (string, error) {
 	}
 	return t.run(ctx, args)
 }
+
+// Lesson 13: a tool says whether its calls may run alongside others.
+
+// Concurrent is a Tool whose calls may run alongside other calls, its own
+// included: it only reads, and changes nothing another call could see. A
+// Tool that is not Concurrent, or says false, runs alone. Codex's
+// ToolExecutor has the same question, supports_parallel_tool_calls, and
+// its answer is false unless a tool says otherwise.
+type Concurrent interface {
+	Tool
+	SupportsParallel() bool
+}
+
+// Parallel returns t, saying its calls may run alongside other calls.
+func Parallel(t Tool) Tool { return parallel{t} }
+
+type parallel struct{ Tool }
+
+func (parallel) SupportsParallel() bool { return true }

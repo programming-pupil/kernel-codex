@@ -15,8 +15,9 @@ import (
 // line, in order, a directory with a / after its name. Lesson 7 adds it to
 // show what a new tool takes: this file and one line in the list of tools.
 // The engine does not change.
+// It only reads, so its calls may run alongside others (Lesson 13).
 func ListDir(root *os.Root) Tool {
-	return New(listDirSpec, func(_ context.Context, args pathArgs) (string, error) {
+	return Parallel(New(listDirSpec, func(_ context.Context, args pathArgs) (string, error) {
 		f, err := root.Open(args.Path) // refuses paths that leave the root
 		if err != nil {
 			return "", err
@@ -41,7 +42,7 @@ func ListDir(root *os.Root) Tool {
 			return "(empty directory)", nil
 		}
 		return b.String(), nil
-	})
+	}))
 }
 
 var listDirSpec = codexapi.FunctionTool("list_dir", "列出工作目录里一个目录下的文件和子目录，一行一个，子目录后面带 /。",
