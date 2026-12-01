@@ -32,7 +32,8 @@
 | 10 | `course/10-tasks` | 任务模型：一轮就是一个任务，怎么准入、怎么收尾 |
 | 11 | `course/11-interrupt` | 中断：一轮随时停下、停得干净 |
 | 12 | `course/12-steer` | 插队：运行中追加的消息怎么不丢、不乱 |
-| 13 | 写作中 | 工具流水线与读写闸门：多个工具怎么又快又安全 |
+| 13 | `course/13-tool-pipeline` | 工具流水线与读写闸门：多个工具怎么又快又安全 |
+| 14 | 写作中 | 即时打断：插队消息怎么立刻生效 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -61,32 +62,34 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 12 课 插队
+## 本分支：第 13 课 工具流水线与读写闸门
 
 | | |
 |---|---|
-| 上一课 | `course/11-interrupt` |
-| 下一课 | 第 13 课 工具流水线与读写闸门（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/11-interrupt..course/12-steer` |
+| 上一课 | `course/12-steer` |
+| 下一课 | 第 14 课 即时打断（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/12-steer..course/13-tool-pipeline` |
 
-这一课让一轮在跑的时候还能补一句：模型干到一半，你说「只看测试文件」，它下一步就照着做，这一轮不停。上一课只能停，这一课能补。
+模型一封回信里常常同时要好几个文件。上一课以前，kcodex 等整封回信到齐，再一个接一个跑；这一课让调用一到就开跑，只读的几个一起跑，会改东西的单独跑，结果照样按调用的顺序记进历史。
 
-- 三个入口：`StartTurn` 只在空闲时开一轮（不变，忙时回 `not idle`）；`StartOrSteer` 空闲就开、忙就插进正在跑的那一轮（像聊天框里按回车）；`Steer` 只插，还要说插哪一轮，那一轮已经换了就回 `expected turn mismatch`，带上实际在跑的是哪一轮，客户端自己决定。
-- 插进来的话先放进这一轮自己的缓冲（带锁，一轮一个），循环只往里放、马上回执，不写历史。这一轮在每个请求发出之前自己取出来记进历史，排在本圈工具结果后面，一句一条 user 消息，按到达顺序。正在飞的那个请求带不上，下一个请求一定带上。
-- 要不要再请求的第三个理由：缓冲里有话。模型已经给了最终回答也再问一次。
-- 回执 `steered` 只说收下了；模型看到的那一刻是 `InputRecorded` 事件，紧跟着带上它的那个请求。
-- 收尾那一刻不丢：这一轮在还名额、报到之前，拿着缓冲的锁看最后一眼。有话就在同一个 goroutine 里接着跑，名额一直拿着；没话就在同一把锁里把门关上。门关了以后来的话，循环先等这一轮报到、收完尾，再当空闲时来的处理。
-- 没送到模型的话：这一轮出错收尾、或者是用户命令那一轮，收尾时记进历史，下一轮模型看得到；被中断时丢掉（用户自己停的）。
+- 另起一个 goroutine 读流（`model.Feed`），事件进 channel。流式回信那课留下的取舍在这里兑现：读的人在两次 `Recv` 之间忙别的，空闲钟也算进去；现在读流的 goroutine 一直在读，钟量的是服务器。
+- 这一轮的 goroutine 用一个 `select` 同时等三样：流里来了事件、哪个调用跑完了、ctx 结束。记历史、发事件、决定谁开跑，都只有它做。
+- 两种时机（`engine.Config.Process`，对应 Codex 的 `[responses] process_mode`）：`AfterComplete` 回信到齐再记、再跑，零值，06–12 的测试一行不改；`Streaming` 条目一到就记，调用一到就开跑。`exec` 用 `Streaming`。
+- 结果等回信到齐、按调用的顺序记，一封回信的调用都排在结果前面。`Streaming` 下回信中途断了，收到的条目留着，已开跑的调用跑完记上结果再报错，模型下次看得到它跑过。
+- 读写闸门（`engine.Config.Parallel`，对应 Codex 的 `supports_parallel_tool_calls`）：能并行的调用连着一起跑，其余的单独跑：等前面的都跑完，它跑的时候后面的都等。放行按调用的顺序，由这一轮的 goroutine 自己数，不用锁：Go 的 `sync.RWMutex` 不保证先来先得，goroutine 谁先跑到 `Lock` 也不一定。
+- `read_file`、`list_dir` 只读，标成能并行（`tools.Parallel`，`Registry.Parallel` 按名字回答）。
+- 被中断时照中断那课：在跑的记 `aborted by user after N s`，还没轮到的记 `aborted before dispatch`。
 
-看一句话插进正在跑的一轮（`-x steer`：第一个参数开一轮，它的第一个请求一发出，就把后面的参数插进去）：
+在时间线上看一轮（`-mode` 选时机，`-serial` 让每个调用都单独跑，`-delay` 让每个调用都慢一点）：
 
 ```bash
 export OPENAI_API_KEY=你的钥匙
 go build -o bin/kcodex ./cmd/kcodex
-./bin/kcodex debug queue -x steer "列出 session 目录里的文件。" "只要测试文件，按「测试文件 N 个：…」回答。"
+./bin/kcodex debug pipeline -delay 1s "同时读 go.mod、Makefile、.golangci.yml，告诉我要哪个 Go 版本。"
+./bin/kcodex debug pipeline -delay 1s -mode after-complete -serial "同时读 go.mod、Makefile、.golangci.yml，告诉我要哪个 Go 版本。"
 ```
 
-不联网、不要钥匙：`go test ./session ./engine -run 'Steer|Pending|NoUserMessage|TurnBusy' -v` 查缓冲、三个入口、几种拒绝、收尾赛跑、没送到的话去哪；`go test ./session -run 'TestSteerWhenSeen|TestSteerFates' -v` 是两个实验：一轮三圈，在四个时刻插一句，各由哪个请求带上；正常、出错、中断、用户命令四种收尾，插进来的话各去了哪。
+不联网、不要钥匙：`go test ./cmd/kcodex -run TestDebugPipelineTimes -v` 是本课的实验，三个调用每 100ms 到一个、回信 400ms 到齐、每个调用 300ms，四种跑法各用多久；`go test ./engine -run 'Streaming|Parallel|Alone' -v` 查边收边跑、结果的顺序、断流、中断、闸门；`go test ./model -run Feed -v` 对照两种读流的空闲钟。
 
 ## 环境
 
