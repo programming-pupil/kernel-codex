@@ -13,10 +13,16 @@ import (
 // new tool is one more line here, and neither the engine nor the commands
 // change.
 func builtinTools(root *os.Root) *tools.Registry {
-	return tools.MustRegistry(
+	return tools.MustRegistry(builtinToolList(root)...)
+}
+
+// builtinToolList is the same tools, in the same order, for package kcodex,
+// which makes its registry itself (Lesson 16).
+func builtinToolList(root *os.Root) []tools.Tool {
+	return []tools.Tool{
 		tools.ReadFile(root),
 		tools.ListDir(root),
-	)
+	}
 }
 
 // readFileTool is read_file's description. The commands that came before

@@ -10,9 +10,8 @@ import (
 	"os/signal"
 	"strings"
 
-	"github.com/programming-pupil/kernel-codex/codexapi"
-	"github.com/programming-pupil/kernel-codex/engine"
-	"github.com/programming-pupil/kernel-codex/session"
+	// Named kc here: the tests of package main have a func kcodex.
+	kc "github.com/programming-pupil/kernel-codex/kcodex"
 )
 
 // Lesson 8: kcodex exec, the first command made for people rather than for
@@ -28,6 +27,13 @@ import (
 //
 // Lesson 11: Ctrl+C stops the turn, not the session: it is submitted as
 // Interrupt, and the turn ends with TurnAborted.
+//
+// Lesson 16: exec is one more program that embeds kcodex: it goes through
+// package kcodex alone, as any other would. Its defaults are the ones exec
+// set by hand (calls run as they come in, Lesson 13; retries, Lesson 15),
+// and Ctrl+C ends Run's context, which interrupts the turn and waits for it
+// to stop. Codex's exec, too, talks to the engine the way other clients do,
+// through app-server, in its own process.
 
 const execUsage = `Usage: kcodex exec [-m model] [-e effort] [-color auto|always|never] [PROMPT | -]
 
@@ -85,37 +91,29 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	// Ctrl+C stops the turn instead of killing kcodex on the spot, so it
 	// can say so and exit with 1. A second Ctrl+C, once the first has
 	// been seen, kills it as usual.
-	sigs := make(chan os.Signal, 1)
-	signal.Notify(sigs, os.Interrupt)
-	defer signal.Stop(sigs)
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	context.AfterFunc(ctx, stop)
 
-	reg := builtinTools(root)
-	p := &execPrinter{w: stderr, color: color}
-	p.header(*name, *effort, reg.Specs(), prompt)
-	// The session lasts until exec is done: Ctrl+C stops only the turn.
-	sess := session.Start(context.Background(), session.Config{
-		Engine: engine.Config{
-			Model:     m,
-			ModelName: *name,
-			Reasoning: &codexapi.Reasoning{Effort: *effort},
-			Tools:     reg.Specs(),
-			RunTool:   reg.Run,
-			// Lesson 13: calls start as they come in, the ones that only
-			// read side by side; Codex's exec does the same.
-			Process:  engine.Streaming,
-			Parallel: reg.Parallel,
-			// Lesson 15: a request that failed for a reason that may pass
-			// goes out again, up to five times; a server that cannot be
-			// reached is waited for. Codex's defaults.
-			Retry: engine.Retry{Max: 5, Offline: engine.WaitForNetwork},
-		},
+	agent, err := kc.New(kc.Config{
+		Model:        m,
+		ModelName:    *name,
+		Effort:       *effort,
 		Instructions: execInstructions,
+		Tools:        builtinToolList(root),
 	})
-	// With a context that never ends, ShutdownAndWait cannot fail.
-	defer func() { _ = sess.ShutdownAndWait(context.Background()) }()
-	res, err := execTurn(sess, prompt, p, sigs)
 	if err != nil {
-		if errors.Is(err, errInterrupted) || errors.Is(err, context.Canceled) {
+		fmt.Fprintln(stderr, "kcodex:", err)
+		return 1
+	}
+	p := &execPrinter{w: stderr, color: color}
+	p.header(*name, *effort, agent.ToolSpecs(), prompt)
+	// The session lasts until exec is done: Ctrl+C stops only the turn.
+	sess := agent.Start(context.Background())
+	defer func() { _ = sess.Close() }()
+	res, err := sess.Run(ctx, prompt, p.print)
+	if err != nil {
+		if errors.Is(err, kc.ErrInterrupted) || errors.Is(err, context.Canceled) {
 			p.interrupted()
 		} else {
 			p.failed(fmt.Errorf("request %d: %w", res.Requests, err))
@@ -133,64 +131,6 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stdout, res.LastMessage)
 	}
 	return 0
-}
-
-// execTurn submits the prompt and reads events until its turn is over,
-// printing the turn's steps as they come. The first signal from sigs,
-// Ctrl+C, interrupts the turn. It reads with a context that never ends:
-// after Ctrl+C the events go on, up to the turn's last event, TurnComplete
-// or TurnAborted, which says how it ended. Codex's exec reads on the same
-// way, until the turn is over (finish_turn).
-func execTurn(sess *session.Session, prompt string, p *execPrinter, sigs chan os.Signal) (engine.Result, error) {
-	ctx := context.Background()
-	start, err := sess.StartTurn(ctx, prompt)
-	if err != nil {
-		return engine.Result{}, err
-	}
-	if start.NotStarted != "" {
-		return engine.Result{}, fmt.Errorf("turn not started: %s", start.NotStarted)
-	}
-	defer interruptOnSignal(sess, sigs)()
-	for {
-		ev, err := sess.NextEvent(ctx)
-		if err != nil {
-			return engine.Result{}, err
-		}
-		if ev.ID != start.TurnID {
-			continue // not this turn's
-		}
-		switch m := ev.Msg.(type) {
-		case session.TurnEvent:
-			p.print(m.Event)
-		case session.TurnComplete:
-			return m.Result, m.Err
-		case session.TurnAborted:
-			return engine.Result{}, errInterrupted
-		}
-	}
-}
-
-// errInterrupted: the turn ended with TurnAborted, stopped before it was
-// over.
-var errInterrupted = errors.New("turn interrupted")
-
-// interruptOnSignal submits Interrupt on the first signal from sigs, then
-// stops listening: a second Ctrl+C kills kcodex, as usual. It is called
-// once the turn has started, so that a Ctrl+C that came before, waiting
-// in sigs, stops the turn too, as in Codex's exec: an Interrupt submitted
-// before the turn would find nothing to stop. Call the func it returns
-// once the turn is over.
-func interruptOnSignal(sess *session.Session, sigs chan os.Signal) (stop func()) {
-	done := make(chan struct{})
-	go func() {
-		select {
-		case <-sigs:
-			signal.Stop(sigs)
-			_, _ = sess.Submit(context.Background(), session.Interrupt{})
-		case <-done:
-		}
-	}()
-	return func() { close(done) }
 }
 
 // isTerminal reports whether w is a terminal, the way a shell window is:
