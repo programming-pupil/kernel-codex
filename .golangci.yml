@@ -6,13 +6,36 @@ linters:
     - misspell
     - unconvert
     - errorlint
+    - forbidigo
   settings:
+    # A library must not decide for the program it lives in: it prints
+    # nothing (events say what happened), reads no environment variable
+    # (the program passes what it wants), and never exits. Codex's core
+    # denies printing the same way (clippy::print_stdout, print_stderr in
+    # core/src/lib.rs). Lesson 16.
+    forbidigo:
+      forbid:
+        - pattern: ^(fmt\.Print.*|print|println)$
+          msg: a library prints nothing; report it as an event
+        - pattern: ^os\.(Stdout|Stderr|Stdin)$
+          msg: a library touches no terminal; the program does
+        - pattern: ^(os\.(Getenv|LookupEnv|Environ)|flag\..*)$
+          msg: a library reads no environment or flags; take it from Config
+        - pattern: ^(os\.Exit|log\.(Fatal|Panic).*)$
+          msg: a library never ends the program; return an error
     misspell:
       # Codex's own spelling, quoted where kcodex names its constant
       # (GRACEFULL_INTERRUPTION_TIMEOUT_MS).
       ignore-rules:
         - gracefull
   exclusions:
+    rules:
+      # The commands and the examples are programs; tests may print and
+      # read the environment (KCODEX_LIVE).
+      - path: ^(cmd|examples)/
+        linters: [forbidigo]
+      - path: _test\.go$
+        linters: [forbidigo]
     # Unchecked errors from Close, Flush, fmt.Print… and the like: the
     # usual exceptions (golangci-lint v1 skipped them by default).
     presets:
