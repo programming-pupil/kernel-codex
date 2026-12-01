@@ -104,6 +104,10 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 			// read side by side; Codex's exec does the same.
 			Process:  engine.Streaming,
 			Parallel: reg.Parallel,
+			// Lesson 15: a request that failed for a reason that may pass
+			// goes out again, up to five times; a server that cannot be
+			// reached is waited for. Codex's defaults.
+			Retry: engine.Retry{Max: 5, Offline: engine.WaitForNetwork},
 		},
 		Instructions: execInstructions,
 	})

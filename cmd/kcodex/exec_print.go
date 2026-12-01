@@ -38,6 +38,7 @@ const (
 	italic  = "3"
 	red     = "31"
 	green   = "32"
+	yellow  = "33"
 	magenta = "35"
 	cyan    = "36"
 )
@@ -113,7 +114,19 @@ func (p *execPrinter) print(ev engine.Event) {
 		}
 		fmt.Fprintln(p.w, p.style(" succeeded in "+took+":", green))
 		p.lines(ev.Output, 3, dim)
+	case engine.Retrying: // Lesson 15
+		fmt.Fprintln(p.w, p.style(retrying(ev), yellow))
 	}
+}
+
+// retrying says that a request failed and when it goes out again. Codex
+// says it as "Reconnecting... 1/5", or "Reconnecting... waiting for
+// network", with the error after it.
+func retrying(ev engine.Retrying) string {
+	if ev.Offline {
+		return fmt.Sprintf("waiting for the network, try %d in %s: %v", ev.Try, duration(ev.Wait), ev.Err)
+	}
+	return fmt.Sprintf("reconnecting %d/%d in %s: %v", ev.Try, ev.Max, duration(ev.Wait), ev.Err)
 }
 
 // item prints what the model said: a reasoning summary, or a message. The

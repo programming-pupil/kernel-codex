@@ -75,10 +75,12 @@ func TestExecScenarios(t *testing.T) {
 		requests: 2, code: 1,
 		stderr: []string{" succeeded in ", "ERROR: request 2: HTTP 429 rate_limit_exceeded: Rate limit reached for requests.\n"},
 	}, {
-		name:     "stream cut short",
-		script:   []modeltest.Reply{modeltest.Calls(read("call_1", "go.mod")), cut},
-		requests: 2, code: 1,
-		stderr: []string{"ERROR: request 2: stream closed before response.completed\n"},
+		name: "stream cut short",
+		// Lesson 15: exec no longer gives up on a stream cut short: it
+		// sends the request again, and the answer comes.
+		script:   []modeltest.Reply{modeltest.Calls(read("call_1", "go.mod")), cut, modeltest.Answer("不会。")},
+		requests: 3, stdout: "不会。\n",
+		stderr: []string{"reconnecting 1/5 in ", ": stream closed before response.completed\n", "kcodex\n不会。\n"},
 	}, {
 		name:     "interrupted",
 		script:   []modeltest.Reply{modeltest.Calls(read("call_1", "go.mod")), modeltest.Fail(context.Canceled)},
