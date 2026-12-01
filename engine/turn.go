@@ -27,7 +27,8 @@ type Config struct {
 	// function_call_output, and an error is something the model can read
 	// and act on. The engine knows no tool by name. Each call runs in a
 	// goroutine of its own; once ctx ends, the turn does not wait for it
-	// (see RunTurn), so RunTool should give up then too.
+	// (see RunTurn), so RunTool should give up then too. With Parallel
+	// set, several calls may run at once: RunTool must allow that.
 	Tools   []codexapi.Tool
 	RunTool func(ctx context.Context, call codexapi.Item) string
 
@@ -35,6 +36,15 @@ type Config struct {
 	// is whole (AfterComplete, the zero value), or as each one comes in
 	// (Streaming). Lesson 13.
 	Process ProcessMode
+
+	// Parallel, if set, says whether calls to the tool named may run
+	// alongside other calls. If it is not set, or says no, a call runs
+	// alone: it waits for the calls before it to finish, and the calls
+	// after it wait for it. Calls start in the order the model made them,
+	// whatever they wait for. Codex asks each tool the same question
+	// (supports_parallel_tool_calls), and the answer is no unless the
+	// tool says yes. Lesson 13.
+	Parallel func(tool string) bool
 
 	// Notify, if set, hears what the turn does as it does it. It must not
 	// change what it is given.
@@ -179,9 +189,9 @@ type Result struct {
 //
 // Steps 2 and 3 run as Config.Process says: one after the other, once the
 // reply is whole (AfterComplete), or side by side, each item taken up the
-// moment it comes in (Streaming). Either way, the calls run one at a
-// time, in the order the model made them, and the results go in after all
-// the reply's items, in the order of the calls (Lesson 13).
+// moment it comes in (Streaming). Either way, a call starts only when
+// Config.Parallel lets it, and the results go in after all the reply's
+// items, in the order of the calls (Lesson 13).
 //
 // A turn that goes on with no message of its own passes userMessage "":
 // then the turn starts with what Pending holds.
@@ -237,7 +247,7 @@ func RunTurn(ctx context.Context, cfg Config, h History, userMessage string) (Re
 // Lesson 13: the calls of a reply go through a pipeline. A goroutine of
 // its own reads the stream (model.Feed); each call runs in a goroutine of
 // its own; the turn's goroutine waits for all of them in one select, and is
-// the only one that records, reports, and starts calls.
+// the only one that records, reports, and says which call may start.
 
 // sample sends request n and takes up its reply: records its items, runs
 // its calls, records their results. It returns the reply once every call
@@ -311,16 +321,18 @@ type round struct {
 	next     int     // calls[next] is the first that has not started
 	recorded int     // calls[:recorded] have their results recorded
 	running  int     // calls started, not finished
+	alone    bool    // a call that runs alone is running
 
 	finished chan finished // a call's goroutine hands in its result here
 	stop     chan struct{} // closed when the round is over
 }
 
 type call struct {
-	item    codexapi.Item
-	started time.Time // zero until it starts
-	done    bool
-	output  string
+	item     codexapi.Item
+	parallel bool
+	started  time.Time // zero until it starts
+	done     bool
+	output   string
 }
 
 type finished struct {
@@ -363,21 +375,28 @@ func (r *round) take(ev codexapi.Event) {
 }
 
 func (r *round) add(item codexapi.Item) {
-	r.calls = append(r.calls, &call{item: item})
+	r.calls = append(r.calls, &call{item: item, parallel: r.cfg.Parallel != nil && r.cfg.Parallel(item.Name)})
 }
 
-// admit starts the next call if none runs: the calls run one at a time,
-// in the order the model made them.
+// admit starts the calls that may start now, in the order of the calls: a
+// call that runs alone waits until nothing runs, and while it waits or
+// runs, the calls after it wait too. Codex keeps the same order with a
+// read-write lock that serves whoever came first (tokio's RwLock); Go's
+// sync.RWMutex makes no such promise, nor do goroutines reach a lock in
+// the order they were started, so here the turn's goroutine decides.
 func (r *round) admit() {
-	if r.running > 0 || r.next == len(r.calls) {
-		return
+	for r.next < len(r.calls) {
+		c := r.calls[r.next]
+		if r.alone || (!c.parallel && r.running > 0) {
+			return
+		}
+		r.next++
+		r.running++
+		r.alone = !c.parallel
+		c.started = time.Now()
+		r.cfg.notify(ToolStarted{Call: c.item})
+		go r.run(c)
 	}
-	c := r.calls[r.next]
-	r.next++
-	r.running++
-	c.started = time.Now()
-	r.cfg.notify(ToolStarted{Call: c.item})
-	go r.run(c)
 }
 
 // run runs one call, in a goroutine of its own, and hands in its result.
@@ -392,11 +411,14 @@ func (r *round) run(c *call) {
 }
 
 // finish takes a result in: records what it can, reports the call done,
-// and starts the next call.
+// and lets the next calls start.
 func (r *round) finish(f finished) {
 	c := f.c
 	c.done, c.output = true, f.output
 	r.running--
+	if !c.parallel {
+		r.alone = false
+	}
 	r.flush()
 	r.cfg.notify(ToolDone{Call: c.item, Output: c.output})
 	r.admit()
