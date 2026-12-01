@@ -1,0 +1,61 @@
+package session
+
+import (
+	"sync"
+
+	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/history"
+)
+
+// Lesson 11: a turn that does not stop in time is left behind, still
+// running: Go cannot kill a goroutine. What it could harm, the history and
+// the event queue, it holds only through a permit, which the loop takes
+// back before it lets go of the turn.
+
+// permit is what a turn's task writes the history and reports with; each
+// turn gets its own. Once revoked, it does nothing: a task left behind can
+// no longer write the history, read it, or report.
+type permit struct {
+	mu      sync.Mutex
+	revoked bool
+}
+
+// do runs f, unless the permit is revoked. f runs with the permit held,
+// so revoke waits for it.
+func (p *permit) do(f func()) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.revoked {
+		return // taken back: f does not run
+	}
+	f()
+}
+
+// revoke takes the permit back. It waits for the f running, if any: once
+// it returns, nothing done with the permit gets through.
+func (p *permit) revoke() {
+	p.mu.Lock()
+	p.revoked = true
+	p.mu.Unlock()
+}
+
+// turnHistory is the session's history as a turn sees it: every write and
+// every read goes through the turn's permit.
+type turnHistory struct {
+	h *history.History
+	p *permit
+}
+
+// Record records items, unless the permit is revoked.
+func (t turnHistory) Record(items ...codexapi.Item) {
+	t.p.do(func() { t.h.Record(items...) })
+}
+
+// ForPrompt returns every item; nil once the permit is revoked. A turn
+// left behind reading the history while the next turn writes it would be
+// a data race too.
+func (t turnHistory) ForPrompt() []codexapi.Item {
+	var items []codexapi.Item
+	t.p.do(func() { items = t.h.ForPrompt() })
+	return items
+}

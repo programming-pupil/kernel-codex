@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
-	"github.com/programming-pupil/kernel-codex/history"
 	"github.com/programming-pupil/kernel-codex/model"
 )
 
@@ -84,6 +83,16 @@ func (ReplyReceived) isEvent() {}
 func (ToolStarted) isEvent()   {}
 func (ToolDone) isEvent()      {}
 
+// History is the conversation a turn reads and writes. *history.History
+// is one; a session hands each turn a view of its own, which it can take
+// back (Lesson 11).
+type History interface {
+	// Record appends items at the end.
+	Record(items ...codexapi.Item)
+	// ForPrompt returns every item, oldest first: the next request's input.
+	ForPrompt() []codexapi.Item
+}
+
 // Result is how a turn ended.
 type Result struct {
 	// Requests counts the requests the turn sent.
@@ -122,7 +131,7 @@ type Result struct {
 // result, and the turn returns ctx's error at once, sending no more
 // requests. Codex records the same two results (core/src/tools/
 // parallel.rs).
-func RunTurn(ctx context.Context, cfg Config, h *history.History, userMessage string) (Result, error) {
+func RunTurn(ctx context.Context, cfg Config, h History, userMessage string) (Result, error) {
 	h.Record(codexapi.UserMessage(userMessage)) // a user message starts a turn
 	var res Result
 	for {

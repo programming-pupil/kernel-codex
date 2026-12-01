@@ -6,6 +6,12 @@ linters:
     - misspell
     - unconvert
     - errorlint
+  settings:
+    misspell:
+      # Codex's own spelling, quoted where kcodex names its constant
+      # (GRACEFULL_INTERRUPTION_TIMEOUT_MS).
+      ignore-rules:
+        - gracefull
   exclusions:
     # Unchecked errors from Close, Flush, fmt.Print… and the like: the
     # usual exceptions (golangci-lint v1 skipped them by default).

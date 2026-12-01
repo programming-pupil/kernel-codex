@@ -50,7 +50,7 @@ type Session struct {
 	done     chan struct{}   // closed when the loop has stopped
 
 	// Only the loop touches active, and only the task in it touches the
-	// history; no lock is needed.
+	// history, through its permit.
 	active  *activeTurn
 	history history.History
 }
@@ -133,6 +133,7 @@ type activeTurn struct {
 	id     string
 	task   task
 	cancel context.CancelFunc
+	permit *permit // what its task writes the history and reports with
 }
 
 type turnResult struct {
@@ -263,7 +264,11 @@ func (s *Session) loop(ctx context.Context) {
 				return
 			}
 		case r := <-s.turnDone:
-			s.finishTurn(r)
+			// A turn left behind by abortTurn may report long after; its
+			// books are closed, and the slot may hold another turn by now.
+			if s.active != nil && r.id == s.active.id {
+				s.finishTurn(r)
+			}
 		case <-ctx.Done():
 			// Like Shutdown, with no submission to answer. Codex's loop
 			// tears down the same way when its channel closes.
@@ -317,9 +322,10 @@ func (s *Session) startTask(ctx context.Context, id string, t task, input string
 		return TurnStart{NotStarted: NotIdle}
 	}
 	taskCtx, cancel := context.WithCancel(ctx)
-	s.active = &activeTurn{id: id, task: t, cancel: cancel}
+	p := &permit{}
+	s.active = &activeTurn{id: id, task: t, cancel: cancel, permit: p}
 	s.events.push(Event{ID: id, Msg: TurnStarted{}})
-	go s.runTask(taskCtx, id, t, input)
+	go s.runTask(taskCtx, s.turnContext(id, p), t, input)
 	return TurnStart{TurnID: id}
 }
 
@@ -328,9 +334,14 @@ func (s *Session) startTask(ctx context.Context, id string, t task, input string
 // finishTurn, and the slot needs no lock, since only the loop touches it.
 // Codex closes them in each task's own future (on_task_finished), with a
 // lock on the slot.
-func (s *Session) runTask(ctx context.Context, id string, t task, input string) {
-	res, err := s.admitAndRun(ctx, id, t, input)
-	s.turnDone <- turnResult{id: id, res: res, err: err}
+func (s *Session) runTask(ctx context.Context, tc *turnContext, t task, input string) {
+	res, err := s.admitAndRun(ctx, tc, t, input)
+	// A turn left behind may report after the loop has stopped: then
+	// nobody takes the report, and the goroutine must not wait for that.
+	select {
+	case s.turnDone <- turnResult{id: tc.id, res: res, err: err}:
+	case <-s.done:
+	}
 }
 
 // admitAndRun asks Admit for room, if it is set, then runs the task.
@@ -340,10 +351,9 @@ func (s *Session) runTask(ctx context.Context, id string, t task, input string) 
 // client reads TurnComplete. Codex does the same: it records the input of
 // a turn refused or stopped before it ran (record_pending_initial_input),
 // and lets go of the room before it sends TurnComplete.
-func (s *Session) admitAndRun(ctx context.Context, id string, t task, input string) (engine.Result, error) {
-	tc := s.turnContext(id)
+func (s *Session) admitAndRun(ctx context.Context, tc *turnContext, t task, input string) (engine.Result, error) {
 	if admit := s.cfg.Admit; admit != nil {
-		release, err := admit(ctx, id)
+		release, err := admit(ctx, tc.id)
 		if err != nil {
 			if input != "" { // a task that runs records its own input
 				tc.history.Record(codexapi.UserMessage(input))
@@ -357,13 +367,14 @@ func (s *Session) admitAndRun(ctx context.Context, id string, t task, input stri
 	return t.run(ctx, tc, input)
 }
 
-// turnContext is what the task of turn id works with.
-func (s *Session) turnContext(id string) *turnContext {
+// turnContext is what the task of turn id works with. It writes the
+// history and reports through p, the turn's permit.
+func (s *Session) turnContext(id string, p *permit) *turnContext {
 	return &turnContext{
 		id:      id,
 		cfg:     s.cfg,
-		history: &s.history,
-		emit:    func(m Msg) { s.events.push(Event{ID: id, Msg: m}) },
+		history: turnHistory{h: &s.history, p: p},
+		emit:    func(m Msg) { p.do(func() { s.events.push(Event{ID: id, Msg: m}) }) },
 	}
 }
 
@@ -381,7 +392,12 @@ func (s *Session) finishTurn(r turnResult) {
 func (s *Session) shutdown(id string) {
 	if s.active != nil {
 		s.active.cancel()
-		s.finishTurn(<-s.turnDone)
+		for r := range s.turnDone { // a turn left behind may report first
+			if r.id == s.active.id {
+				s.finishTurn(r)
+				break
+			}
+		}
 	}
 	s.events.push(Event{ID: id, Msg: ShutdownComplete{}})
 	s.events.close()

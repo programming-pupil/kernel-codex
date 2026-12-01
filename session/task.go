@@ -4,7 +4,6 @@ import (
 	"context"
 
 	"github.com/programming-pupil/kernel-codex/engine"
-	"github.com/programming-pupil/kernel-codex/history"
 )
 
 // Lesson 10: a turn is a task. The session knows no kind of work by name:
@@ -37,8 +36,8 @@ const kindRegular taskKind = "regular"
 type turnContext struct {
 	id      string // the turn's id: the submission that started it
 	cfg     Config
-	history *history.History // only the task holding the turn writes it
-	emit    func(Msg)        // puts an event with the turn's id on the queue
+	history engine.History // the session's, through the turn's permit
+	emit    func(Msg)      // puts an event with the turn's id on the queue, through the permit
 }
 
 // regularTask answers user input: one turn of the engine, whose events go

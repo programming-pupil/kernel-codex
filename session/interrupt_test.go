@@ -5,9 +5,30 @@ import (
 	"testing"
 	"time"
 
+	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
 )
+
+// aborted reads events up to the TurnAborted of turn id, and returns it.
+// A TurnComplete of turn id fails the test: a turn ends with one or the
+// other.
+func aborted(t *testing.T, s *Session, id string) TurnAborted {
+	t.Helper()
+	for {
+		ev := next(t, s)
+		if ev.ID != id {
+			continue
+		}
+		switch m := ev.Msg.(type) {
+		case TurnAborted:
+			return m
+		case TurnComplete:
+			t.Fatalf("turn %s: TurnComplete, error %v; want TurnAborted", id, m.Err)
+		}
+	}
+}
 
 // lingering is gated, and slow to let go: once a request's context ends,
 // it takes 20ms more to return, as a connection takes a moment to close.
@@ -147,6 +168,114 @@ func TestInterruptUserShell(t *testing.T) {
 				t.Errorf("the next command: %+v", d)
 			}
 			break
+		}
+	}
+}
+
+// stubbornTask is a task that does not heed ctx: a tool stuck in a system
+// call, a model that never looks at ctx. Let go, it does what a task left
+// behind would: it reads the history, writes it, reports, and returns.
+type stubbornTask struct {
+	running chan struct{} // closed once it runs
+	write   chan struct{} // it waits for this, whatever ctx says
+	wrote   chan struct{} // closed once it has read, written and reported
+	finish  chan struct{} // then it waits for this to return
+}
+
+// newStubborn returns a stubbornTask; whatever the test has not let go of
+// by its end, it lets go then, so the task's goroutine is over.
+func newStubborn(t *testing.T) stubbornTask {
+	st := stubbornTask{make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{})}
+	t.Cleanup(func() { letGo(st.write); letGo(st.finish) })
+	return st
+}
+
+// letGo closes c, unless it is closed already. Only the test's goroutine
+// closes the stubbornTask's channels.
+func letGo(c chan struct{}) {
+	select {
+	case <-c:
+	default:
+		close(c)
+	}
+}
+
+func (stubbornTask) kind() taskKind { return "stubborn" }
+
+func (st stubbornTask) run(_ context.Context, tc *turnContext, _ string) (engine.Result, error) {
+	close(st.running)
+	<-st.write
+	_ = tc.history.ForPrompt() // what a model asked now would be sent
+	tc.history.Record(codexapi.UserMessage("迟到的记录"))
+	tc.emit(Noted{"迟到的事件"})
+	close(st.wrote)
+	<-st.finish
+	return engine.Result{}, nil
+}
+
+// TestInterruptStubbornTask: a task that does not heed ctx. Interrupt
+// waits 100ms for it, then leaves it behind: TurnAborted is out, and the
+// next turn starts. Let go, the task left behind reads and writes the
+// history and reports while the next turn runs, and returns: none of it
+// gets through, and its late report does not end the next turn.
+func TestInterruptStubbornTask(t *testing.T) {
+	g := gate(modeltest.New(t, modeltest.Answer("好的。")))
+	s := Start(t.Context(), config(g))
+	next(t, s) // SessionConfigured
+	st := newStubborn(t)
+	if _, err := s.start(t.Context(), st, ""); err != nil { // turn 1
+		t.Fatal(err)
+	}
+	<-st.running
+	begin := time.Now()
+	if _, err := s.Submit(t.Context(), Interrupt{}); err != nil {
+		t.Fatal(err)
+	}
+	aborted(t, s, "1")
+	if took := time.Since(begin); took < interruptGrace || took > time.Second {
+		t.Errorf("TurnAborted after %v, want the grace, %v, and a little more", took, interruptGrace)
+	}
+	// The slot is free at once; the task left behind goes on as the next
+	// turn starts.
+	letGo(st.write)
+	start, err := s.StartTurn(t.Context(), "新的问题")
+	if err != nil || start.TurnID != "3" {
+		t.Fatalf("StartTurn after TurnAborted = %+v, %v; want turn 3", start, err)
+	}
+	<-g.arrived // turn 3 waits for the model
+	for ev := next(t, s); describe(ev) != "3 engine.RequestSent"; ev = next(t, s) {
+		if ev.ID != "3" {
+			t.Errorf("after TurnAborted: %s", describe(ev))
+		}
+	}
+	<-st.wrote
+	letGo(st.finish) // it returns, and reports
+	// The loop has nothing else to do: what the late report does, if
+	// anything, shows now.
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	if ev, err := s.NextEvent(ctx); err == nil {
+		t.Errorf("while turn 3 waits for the model: %s, want no event", describe(ev))
+	}
+	if r, err := s.StartTurn(t.Context(), "再来"); err != nil || r.NotStarted != NotIdle {
+		t.Errorf("StartTurn while turn 3 runs = %+v, %v; want NotIdle", r, err)
+	}
+	close(g.gate)
+	for {
+		ev := next(t, s)
+		if ev.ID == "1" {
+			t.Errorf("after TurnAborted: %s", describe(ev))
+		}
+		if done, ok := ev.Msg.(TurnComplete); ok && ev.ID == "3" {
+			if done.Err != nil {
+				t.Errorf("turn 3 failed: %v", done.Err)
+			}
+			break
+		}
+	}
+	for _, it := range s.history.ForPrompt() {
+		if it.Type == "message" && it.Content[0].Text == "迟到的记录" {
+			t.Error("the history holds what the turn left behind wrote")
 		}
 	}
 }
