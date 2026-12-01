@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/engine"
+	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
 )
 
@@ -34,6 +36,28 @@ func items(input []codexapi.Item) []string {
 	var s []string
 	for _, it := range input {
 		s = append(s, item(it))
+	}
+	return s
+}
+
+// queued returns the events on the queue now, waiting for none.
+func queued(s *Session) []Event {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	var evs []Event
+	for {
+		ev, err := s.NextEvent(ctx)
+		if err != nil {
+			return evs
+		}
+		evs = append(evs, ev)
+	}
+}
+
+func describeAll(evs []Event) []string {
+	var s []string
+	for _, ev := range evs {
+		s = append(s, describe(ev))
 	}
 	return s
 }
@@ -315,5 +339,145 @@ func TestSteerExpectedTurn(t *testing.T) {
 	}
 	if slices.Contains(got, "user 再说一共几个。") {
 		t.Errorf("turn 3's request carries what was meant for turn 1")
+	}
+}
+
+// steerTask is a regular task the test drives. Its first run says it has
+// started, waits for the test, and returns without a look at what was
+// steered in, as if the engine took its last look just before; the run
+// after that takes what waits, and hands it to the test.
+type steerTask struct {
+	started chan struct{}
+	letGo   chan struct{}
+	took    chan []codexapi.Item
+}
+
+func newSteerTask() steerTask {
+	return steerTask{started: make(chan struct{}), letGo: make(chan struct{}), took: make(chan []codexapi.Item, 1)}
+}
+
+func (steerTask) kind() taskKind { return kindRegular }
+
+func (st steerTask) run(_ context.Context, tc *turnContext, input string) (engine.Result, error) {
+	if input != "" {
+		close(st.started)
+		<-st.letGo
+		return engine.Result{Requests: 1, LastMessage: "第一段"}, nil
+	}
+	st.took <- tc.pending.take()
+	return engine.Result{Requests: 1, LastMessage: "第二段"}, nil
+}
+
+// TestSteerContinuesTurn: input that comes after the engine's last look,
+// before the turn's own: the turn's last look finds it, and the same turn
+// goes on, in the same goroutine, holding its room. One TurnStarted, one
+// TurnComplete; the requests of both runs add up.
+func TestSteerContinuesTurn(t *testing.T) {
+	st := newSteerTask()
+	s := Start(t.Context(), config(modeltest.New(t)))
+	next(t, s) // SessionConfigured
+	if _, err := s.start(t.Context(), st, "列出 session 目录里的文件。"); err != nil {
+		t.Fatal(err)
+	}
+	within(t, "the first run", func() struct{} { return <-st.started })
+	if r, err := s.StartOrSteer(t.Context(), "只要测试文件。"); err != nil || r.TurnID != "1" || !r.Steered {
+		t.Fatalf("StartOrSteer = %+v, %v; want steered into turn 1", r, err)
+	}
+	close(st.letGo)
+	took := within(t, "the second run", func() []codexapi.Item { return <-st.took })
+	if got := items(took); !slices.Equal(got, []string{"user 只要测试文件。"}) {
+		t.Errorf("the second run took %q, want what was steered in", got)
+	}
+	got := upTo(t, s, "1")
+	if want := []string{"1 session.TurnStarted", "1 session.TurnComplete"}; !slices.Equal(got, want) {
+		t.Errorf("events:\n got %q\nwant %q", got, want)
+	}
+}
+
+// lastLookWindow returns an Admit whose release, for turn 1 only, says it
+// has been called and waits for the test: it runs after the turn's last
+// look, before its report, so the test can submit input right then.
+func lastLookWindow(releasing, letGo chan struct{}) func(context.Context, string) (func(), error) {
+	return func(_ context.Context, turnID string) (func(), error) {
+		if turnID != "1" {
+			return nil, nil
+		}
+		return func() {
+			close(releasing)
+			<-letGo
+		}, nil
+	}
+}
+
+// reachLoop is how long the test gives a submission to reach the loop.
+const reachLoop = 50 * time.Millisecond
+
+// TestSteerAfterLastLook: input that comes after the turn's last look,
+// while it lets go of its room. The buffer is closed, so it cannot go in;
+// the loop waits for the turn's report, closes its books, and then takes
+// the input as on an idle session: StartOrSteer starts a new turn, which
+// carries it; Steer says NoActiveTurn. Either way TurnComplete of turn 1
+// comes first, before the answer.
+func TestSteerAfterLastLook(t *testing.T) {
+	for _, steer := range []string{"StartOrSteer", "Steer"} {
+		t.Run(steer, func(t *testing.T) {
+			m := modeltest.NewFunc(t, func(int, model.Prompt) modeltest.Reply { return modeltest.Answer("好的。") })
+			cfg := config(m)
+			releasing, letGo := make(chan struct{}), make(chan struct{})
+			cfg.Admit = lastLookWindow(releasing, letGo)
+			s := Start(t.Context(), cfg)
+			next(t, s) // SessionConfigured
+			if _, err := s.StartTurn(t.Context(), "列出 session 目录里的文件。"); err != nil {
+				t.Fatal(err)
+			}
+			within(t, "turn 1's release", func() struct{} { return <-releasing })
+			queued(s) // turn 1's events so far: all out before its release
+			reply := make(chan TurnStart, 1)
+			go func() {
+				var r TurnStart
+				if steer == "Steer" {
+					r, _ = s.Steer(t.Context(), "再补一句。", "1")
+				} else {
+					r, _ = s.StartOrSteer(t.Context(), "再补一句。")
+				}
+				reply <- r
+			}()
+			time.Sleep(reachLoop)
+			close(letGo)
+			r := within(t, steer, func() TurnStart { return <-reply })
+			out := queued(s) // what was out when the answer came
+			if len(out) < 1 || describe(out[0]) != "1 session.TurnComplete" {
+				t.Errorf("out when the answer came: %q; want turn 1's TurnComplete first", describeAll(out))
+				if !slices.Contains(describeAll(out), "1 session.TurnComplete") {
+					complete(t, s, "1")
+				}
+			} else if done := out[0].Msg.(TurnComplete); done.Result.Requests != 1 {
+				t.Errorf("turn 1: Requests = %d, want 1", done.Result.Requests)
+			}
+			if steer == "Steer" {
+				if r.NotStarted != NoActiveTurn || r.Steered {
+					t.Errorf("Steer into turn 1 = %+v, want NoActiveTurn", r)
+				}
+				return
+			}
+			if r.TurnID != "2" || r.Steered {
+				t.Errorf("StartOrSteer = %+v, want turn 2 started", r)
+				for _, p := range m.Prompts() {
+					if slices.Contains(items(p.Input), "user 再补一句。") {
+						return
+					}
+				}
+				t.Fatalf("no request carries what came in: turn 1 never saw it, and no turn started for it")
+			}
+			if len(out) < 2 || describe(out[1]) != "2 session.TurnStarted" {
+				t.Errorf("out when the answer came: %q; want turn 2's TurnStarted after turn 1's TurnComplete", describeAll(out))
+			}
+			if !slices.Contains(describeAll(out), "2 session.TurnComplete") {
+				complete(t, s, "2")
+			}
+			if got := items(m.Prompts()[1].Input); got[len(got)-1] != "user 再补一句。" {
+				t.Errorf("turn 2's request 1 ends with %q, want what came in", got[len(got)-1])
+			}
+		})
 	}
 }

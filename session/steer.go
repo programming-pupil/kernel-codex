@@ -18,16 +18,25 @@ import (
 // with its turn. It holds items, not text: the engine knows nothing of
 // steering, only of items that came in while the turn ran. Codex's is
 // TurnState.pending_input (core/src/state/turn.rs).
+//
+// Once the turn has taken its last look, the buffer is closed: nothing
+// more goes in (finish).
 type pendingInput struct {
-	mu    sync.Mutex
-	items []codexapi.Item
+	mu     sync.Mutex
+	items  []codexapi.Item
+	closed bool
 }
 
-// put adds it at the end.
-func (p *pendingInput) put(it codexapi.Item) {
+// put adds it at the end, and says whether it could: not once the buffer
+// is closed.
+func (p *pendingInput) put(it codexapi.Item) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.closed {
+		return false
+	}
 	p.items = append(p.items, it)
+	return true
 }
 
 // take returns every item, oldest first, and leaves the buffer empty. It
@@ -38,6 +47,31 @@ func (p *pendingInput) take() []codexapi.Item {
 	items := p.items
 	p.items = nil
 	return items
+}
+
+// finish is the turn's last look, before it lets go of its room and
+// reports: if anything waits, it says so (false), and the turn goes on; if
+// nothing does, it closes the buffer and says the turn may end (true).
+// Looking and closing hold the one lock put holds, so input either comes
+// before the look, and the turn takes it, or after the close, and put
+// says so: none is put in a buffer nobody will take from again. Codex
+// looks the same way, with the lock on its slot held (on_task_finished,
+// core/src/tasks/mod.rs).
+func (p *pendingInput) finish() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if len(p.items) > 0 {
+		return false
+	}
+	p.closed = true
+	return true
+}
+
+// isClosed says whether the turn has taken its last look.
+func (p *pendingInput) isClosed() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.closed
 }
 
 // inputMode is what user input asks for. Codex's TurnInputMode has the
@@ -87,8 +121,10 @@ func (s *Session) Steer(ctx context.Context, text, turnID string) (TurnStart, er
 }
 
 // handleInput does what user input asks for: start a turn, or steer into
-// the one running.
+// the one running. A turn that has taken its last look is as good as over:
+// settle waits for it first.
 func (s *Session) handleInput(ctx context.Context, id string, in *turnInput) TurnStart {
+	s.settle()
 	if in.mode == ifIdle {
 		return s.startTask(ctx, id, in.task, in.text)
 	}
@@ -116,6 +152,28 @@ func (s *Session) steer(ctx context.Context, id string, in *turnInput) TurnStart
 	if in.text == "" {
 		return TurnStart{NotStarted: EmptyInput, Running: a.id}
 	}
-	a.pending.put(codexapi.UserMessage(in.text))
+	if !a.pending.put(codexapi.UserMessage(in.text)) {
+		// The turn took its last look since settle did: it is over, but
+		// for its report. Wait for that, then this input comes to an idle
+		// session.
+		s.settle()
+		return s.steer(ctx, id, in)
+	}
 	return TurnStart{TurnID: a.id, Steered: true}
+}
+
+// settle closes the books on the turn in the slot, if it has taken its
+// last look: then all it has left to do is let go of its room and report,
+// and the loop waits for that. It is a short wait, as abortTurn's is, and
+// the answer to the input is true when it comes: the turn is over. Codex
+// waits for nothing here: its steer_input finds no task in the slot, and
+// start_or_steer starts a new turn (core/src/session/turn_input.rs).
+func (s *Session) settle() {
+	a := s.active
+	if a == nil || !a.pending.isClosed() {
+		return
+	}
+	if r, ok := s.waitTurn(a.id, 0); ok {
+		s.finishTurn(r)
+	}
 }

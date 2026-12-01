@@ -45,19 +45,24 @@ func (s *Session) abortTurn(reason AbortReason) {
 	s.events.push(Event{ID: a.id, Msg: TurnAborted{Reason: reason}})
 }
 
-// waitTurn waits up to d for turn id to report. The report of a turn left
+// waitTurn waits up to d for turn id to report, as long as it takes if d
+// is 0, and returns the report, if it came. The report of a turn left
 // behind before, coming only now, is dropped.
-func (s *Session) waitTurn(id string, d time.Duration) {
-	timeout := time.NewTimer(d)
-	defer timeout.Stop()
+func (s *Session) waitTurn(id string, d time.Duration) (r turnResult, ok bool) {
+	var timeout <-chan time.Time // nil: never
+	if d > 0 {
+		t := time.NewTimer(d)
+		defer t.Stop()
+		timeout = t.C
+	}
 	for {
 		select {
 		case r := <-s.turnDone:
 			if r.id == id {
-				return
+				return r, true
 			}
-		case <-timeout.C:
-			return
+		case <-timeout:
+			return turnResult{}, false
 		}
 	}
 }

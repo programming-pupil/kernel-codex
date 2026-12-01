@@ -32,7 +32,8 @@ type Config struct {
 	// loop never waits on it; it must return once ctx ends. Codex's
 	// AgentTurnAdmission is asked the same way (core/src/tasks/
 	// admission.rs); when there is no room, it says so (AgentLimitReached)
-	// rather than wait for some.
+	// rather than wait for some. The release must return soon: input that
+	// comes for a turn that is finishing waits for it (Lesson 12).
 	Admit func(ctx context.Context, turnID string) (release func(), err error)
 }
 
@@ -374,6 +375,12 @@ func (s *Session) runTask(ctx context.Context, tc *turnContext, t task, input st
 // client reads TurnComplete. Codex does the same: it records the input of
 // a turn refused or stopped before it ran (record_pending_initial_input),
 // and lets go of the room before it sends TurnComplete.
+//
+// A regular task that ran without error takes a last look at what was
+// steered in (Lesson 12): if something waits, it runs again, in this
+// goroutine, holding its room, with no input of its own; if nothing does,
+// the buffer is closed, and the turn ends. Codex's task runs run_turns
+// again the same way (core/src/tasks/mod.rs).
 func (s *Session) admitAndRun(ctx context.Context, tc *turnContext, t task, input string) (engine.Result, error) {
 	if admit := s.cfg.Admit; admit != nil {
 		release, err := admit(ctx, tc.id)
@@ -387,7 +394,16 @@ func (s *Session) admitAndRun(ctx context.Context, tc *turnContext, t task, inpu
 			defer release()
 		}
 	}
-	return t.run(ctx, tc, input)
+	var res engine.Result
+	for {
+		r, err := t.run(ctx, tc, input)
+		res.Requests += r.Requests
+		res.LastMessage = r.LastMessage
+		if err != nil || t.kind() != kindRegular || tc.pending.finish() {
+			return res, err
+		}
+		input = "" // something came in after the engine's last look: go on
+	}
 }
 
 // turnContext is what the task of turn id works with. It writes the
