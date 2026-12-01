@@ -41,6 +41,10 @@ const debugUsage = `Usage:
       the results back, and again, until the model asks for nothing more;
       -x reverse-tools then sends the last request three times more: as it
       was, with the tools reversed, reversed again; compare the cached tokens
+  kcodex debug pipeline [-m model] [-e effort] [-mode streaming|after-complete] [-serial] [-delay d] PROMPT
+      one turn on a timeline: when each call starts and ends, against when
+      the reply comes in; -mode after-complete starts calls once the reply
+      is whole; -serial runs every call alone; -delay makes every call slow
   kcodex debug queue [-m model] [-e effort] [-x busy|interrupt|steer] PROMPT...
       a session seen from the client's side, one turn per argument: what
       goes into the submission queue, what the loop answers, and each event
@@ -73,6 +77,8 @@ func runDebug(args []string, stdout, stderr io.Writer) int {
 		return runDebugEvents(args[1:], stdout, stderr)
 	case len(args) > 0 && args[0] == "turn":
 		return runDebugTurn(args[1:], stdout, stderr)
+	case len(args) > 0 && args[0] == "pipeline":
+		return runDebugPipeline(args[1:], stdout, stderr)
 	case len(args) > 0 && args[0] == "queue":
 		return runDebugQueue(args[1:], stdout, stderr)
 	case len(args) > 0 && args[0] == "capture":
