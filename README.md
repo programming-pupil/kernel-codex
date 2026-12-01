@@ -35,7 +35,8 @@
 | 13 | `course/13-tool-pipeline` | 工具流水线与读写闸门：多个工具怎么又快又安全 |
 | 14 | `course/14-instant-interrupt` | 即时打断：插队消息怎么立刻生效 |
 | 15 | `course/15-retry` | 错误分类与重试：断网、限流、卡住的流分别怎么办 |
-| 16 | 写作中 | 库 API：别人怎么把引擎嵌进自己的程序 |
+| 16 | `course/16-library-api` | 库 API：别人怎么把引擎嵌进自己的程序 |
+| 17 | 写作中 | 测试与调试：四层测试、调试场景，后面每课都靠它验 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -64,34 +65,32 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 15 课 错误分类与重试
+## 本分支：第 16 课 库 API
 
 | | |
 |---|---|
-| 上一课 | `course/14-instant-interrupt` |
-| 下一课 | 第 16 课 库 API（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/14-instant-interrupt..course/15-retry` |
+| 上一课 | `course/15-retry` |
+| 下一课 | 第 17 课 测试与调试（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/15-retry..course/16-library-api` |
 
-到上一课为止，请求一出错，这一轮就结束：连接断一下、服务器 500 一次，用户都得再问一遍。这一课让出了错的请求自己再发：先分清该不该再发，再定等多久，再发的请求从历史重新拼。
+到上一课为止，想用 kcodex 的引擎得自己拼：模型客户端、工具注册表、引擎配置、会话配置，五个包，十几个字段，还得知道哪个开关该开。这一课加一个门面包 `kcodex`，别的 Go 程序只 import 它一个，就能开会话、跑一轮、看事件。
 
-- 错分三类（`model.Classify`）：再发也没用的不再发（4xx、额度用完、上下文超长、`response.incomplete`、用户停的）；可能好的等一会儿再发（断流、流卡住、5xx、连接中途断、没见过的错）；连都没连上的等网络。限流和过载要服务器说了等多久才再发，没说就不发。
-- 等多久：服务器说的优先（`Retry-After` 头、流里错误带的 headers、限流原话里的 try again in），从收到那一刻算；没说就退避，0.2 秒起翻倍，上下浮动一成；连不上 5 秒起翻倍、1 分钟封顶，不算次数。
-- 等的时候也听：用户停了马上结束；开着即时打断时用户插话，就不等了，带上它马上发，这个请求的次数从 0 算。
-- 再发的请求不原样重发，回到循环开头从历史重新拼：边收边跑时断流前跑过的工具和结果都带上，不会再跑一遍。
-- 配置 `engine.Config.Retry`，零值不重试，引擎和会话的旧测试一行不改。exec 默认重试（最多 5 次，连不上一直等），所以 exec 的「stream cut short」场景改了：断流后再发一次，拿到回答。
-- 和 Codex 一样分类、一样退避；Codex 还有一层 HTTP 重试，kcodex 只做了这一层。
+- 一个 import：`kcodex.New(Config)` 得到 `Agent`，`Agent.Start` 开 `Session`，`Session.Run` 跑一轮。要用的类型用别名从下面的包转出来（`kcodex.Event` 就是 `engine.Event`），函数包一层（Go 不能给函数起别名）。下面的包照样能 import，前面的课和 kcodex 自己的调试命令都用它们。
+- 零值两种意思：门面的零值是 Codex 的默认（边收边跑、最多重试 5 次连不上一直等、即时打断）；下面的包零值还是前几课的做法，它们的测试一行不改。想关重试给负数。
+- 库不读环境变量、不印、不退出：钥匙从 `Config.APIKey` 给，事件交给回调，错误返回。`.golangci.yml` 加了 forbidigo，`cmd/`、`examples/` 和测试以外不许用 `fmt.Print*`、`os.Getenv`、`os.Exit` 这些。
+- `Run` 读完这一轮的事件才返回，结果是最后一句回答和发了几个请求；ctx 结束就提交中断，等这一轮停下再返回 `ErrInterrupted`。一个会话同时只有一个读者，第二个 `Run` 排队。`Steer` 往正在跑的这一轮插话。
+- 一个 `Agent` 开多个会话：模型连接和工具共用，历史、队列、轮次 id 各是各的。共用的工具可能被两个会话同时调用，有状态的工具自己加锁。`Config.MaxTurns` 限制同时跑几轮，超了的等，等的时候能中断。
+- exec 改用门面，旧测试一行不改照样过。`examples/embed` 是一个只用门面的程序，`kcodex` 包里的测试查它不 import 别的包。
 
-在 HTTP 那层造故障，看真模型上的重试（`-fault` 一个请求一个，`eof`、`500`、`offline` 在本机造，不发到服务器；`cut`、`stall` 截住真回信）：
+真模型跑一遍嵌入程序（三个会话同时问三个问题，同时最多跑两轮，模型用程序自己的 note 工具记笔记）：
 
 ```bash
 export OPENAI_API_KEY=你的钥匙
-go build -o bin/kcodex ./cmd/kcodex
-./bin/kcodex debug retry -fault eof,500,offline "用一句话说说 goroutine 是什么。"
-./bin/kcodex debug retry -fault cut:call "go.mod 里写的 Go 版本是多少？先看文件，一句话回答。"
-./bin/kcodex debug retry -fault 429:30s -after 2s "用一句话说说 goroutine 是什么。" "再用一句话说说 channel。"
+go run ./examples/embed
+go run ./examples/embed -max 1
 ```
 
-不联网、不要钥匙：`go test ./model -run Classify -v` 查分类；`go test ./engine -run 'Retry|Backoff' -v` 查等多久、等的时候听什么、重发的请求带什么；`go test ./cmd/kcodex -run 'DebugRetry|ExecRetry' -v` 用本机的假服务器跑各种故障。
+不联网、不要钥匙：`go test ./kcodex -v` 查门面的默认值、`Run` 的三种结局、排队、插话、同时跑几轮、共用工具；`go test ./examples/embed -v` 用假模型跑嵌入程序。
 
 ## 环境
 
