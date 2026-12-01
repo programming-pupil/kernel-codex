@@ -57,6 +57,21 @@ type Config struct {
 	// recorded so far, and the turn goes on. Codex: get_pending_input,
 	// has_pending_input (core/src/session/input_queue.rs).
 	Pending func() []codexapi.Item
+
+	// Preempt, if set, says input came in that the model has not seen. A
+	// value on it while a reply comes in, and the turn stops waiting for
+	// that reply: it closes the stream and drops the rest of the reply;
+	// what came in before stays as Process says (AfterComplete keeps
+	// nothing, Streaming keeps the items that came, and their calls run to
+	// the end); then the turn sends its next request, which carries the
+	// input (Pending). Only the reading stops: calls running go on, and once
+	// a reply is whole, the value waits for the next one. So whoever sends
+	// on it must take the value back when Pending takes the input, or the
+	// next request is cut short for input it already carries. Codex does the
+	// same with its instant_interrupt feature: a token per request
+	// (StepContext.preempt in core/src/session/step_context.rs) that user
+	// input cancels. Lesson 14.
+	Preempt <-chan struct{}
 }
 
 // ProcessMode says when a turn takes up the items of a reply. Codex has
@@ -141,6 +156,17 @@ type ToolDone struct {
 	Aborted bool
 }
 
+// Preempted: input came in while reply N was on its way (Config.Preempt),
+// and the turn stopped waiting for it. Kept says how many of the reply's
+// items were recorded: those that came before, in Streaming mode; none in
+// AfterComplete mode. The calls among them run to the end, and the next
+// request carries the input. No ReplyReceived comes for reply N: it never
+// came whole. Lesson 14.
+type Preempted struct {
+	N    int
+	Kept int
+}
+
 // InputRecorded: an item that came in while the turn ran (Config.Pending)
 // is recorded; the next request carries it. This is when the model gets to
 // see it, not before.
@@ -151,6 +177,7 @@ type InputRecorded struct {
 func (RequestSent) isEvent()   {}
 func (ReplyReceived) isEvent() {}
 func (ItemReceived) isEvent()  {}
+func (Preempted) isEvent()     {}
 func (ToolStarted) isEvent()   {}
 func (ToolDone) isEvent()      {}
 func (InputRecorded) isEvent() {}
@@ -210,6 +237,11 @@ type Result struct {
 // nothing; a reply cut short records nothing in AfterComplete mode, and
 // what came in, with the results of its calls, in Streaming mode.
 //
+// Input that comes in while a reply is on its way waits for the reply, and
+// goes into the request after it. With Config.Preempt, it does not wait:
+// the turn stops taking up that reply (Preempted), keeps what Process says,
+// and sends the next request at once, carrying the input (Lesson 14).
+//
 // Stopped through ctx, the turn waits for no tool. The calls running are
 // left behind, each with the result "aborted by user after N.Ns"; the calls
 // that never started get "aborted before dispatch". Every call still has
@@ -229,9 +261,12 @@ func RunTurn(ctx context.Context, cfg Config, h History, userMessage string) (Re
 		res.Requests++
 		input := h.ForPrompt()
 		cfg.notify(RequestSent{N: res.Requests, Input: input})
-		reply, err := sample(ctx, cfg, h, res.Requests, input)
+		reply, preempted, err := sample(ctx, cfg, h, res.Requests, input)
 		if err != nil {
 			return res, err
+		}
+		if preempted {
+			continue // the input that came in goes into the next request
 		}
 		if !needsFollowUp(reply) {
 			if recordPending(cfg, h) == 0 {
@@ -251,18 +286,23 @@ func RunTurn(ctx context.Context, cfg Config, h History, userMessage string) (Re
 
 // sample sends request n and takes up its reply: records its items, runs
 // its calls, records their results. It returns the reply once every call
-// recorded has its result.
-func sample(ctx context.Context, cfg Config, h History, n int, input []codexapi.Item) (*codexapi.Response, error) {
-	ctx, cancel := context.WithCancel(ctx) // the stream and the calls end with this request
+// recorded has its result; preempted says input came in before the reply
+// was whole, and the reply was dropped (Lesson 14).
+func sample(ctx context.Context, cfg Config, h History, n int, input []codexapi.Item) (_ *codexapi.Response, preempted bool, _ error) {
+	ctx, cancel := context.WithCancel(ctx) // the calls end with this request
 	defer cancel()
-	s, err := cfg.Model.Stream(ctx, model.Prompt{
+	// The stream ends with the request too, or sooner, when input comes in
+	// (Lesson 14): reading stops, the calls go on.
+	readCtx, stopReading := context.WithCancel(ctx)
+	defer stopReading()
+	s, err := cfg.Model.Stream(readCtx, model.Prompt{
 		Model:     cfg.ModelName,
 		Input:     input,
 		Tools:     cfg.Tools,
 		Reasoning: cfg.Reasoning,
 	})
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	r := &round{ctx: ctx, cfg: cfg, h: h, n: n, finished: make(chan finished), stop: make(chan struct{})}
 	defer close(r.stop)
@@ -270,27 +310,41 @@ func sample(ctx context.Context, cfg Config, h History, n int, input []codexapi.
 	var cut error // the error that cut the reply short, once the calls that came are done
 	for !r.whole || r.recorded < len(r.calls) {
 		var next <-chan model.Received
+		var preempt <-chan struct{}
 		if !r.whole {
 			next = events // only while more may come
+			preempt = cfg.Preempt
+		}
+		// Input that came in goes before any event already waiting: with
+		// both ready, a select picks one at random, and the turn could take
+		// up more of a reply the user has spoken over, Completed too, and
+		// start its calls (Lesson 14).
+		select {
+		case <-preempt:
+			r.preempt(stopReading)
+			continue
+		default:
 		}
 		select {
 		case <-ctx.Done():
 			r.abort()
-			return nil, ctx.Err()
+			return nil, false, ctx.Err()
+		case <-preempt:
+			r.preempt(stopReading)
 		case f := <-r.finished:
 			r.finish(f)
 		case got := <-next:
 			if got.Err != nil {
 				if ctx.Err() != nil {
 					r.abort() // the read failed because the turn was stopped
-					return nil, ctx.Err()
+					return nil, false, ctx.Err()
 				}
 				cut = got.Err
 				if errors.Is(cut, io.EOF) {
 					cut = model.ErrStreamClosed // io.EOF before Completed
 				}
 				if cfg.Process == AfterComplete {
-					return nil, cut // nothing recorded, nothing started
+					return nil, false, cut // nothing recorded, nothing started
 				}
 				r.whole = true // no more calls will come; those that did, run
 				r.admit()
@@ -301,9 +355,9 @@ func sample(ctx context.Context, cfg Config, h History, n int, input []codexapi.
 		}
 	}
 	if cut != nil {
-		return nil, cut
+		return nil, false, cut
 	}
-	return &r.reply, nil
+	return &r.reply, r.preempted, nil
 }
 
 // round is one request of a turn, from the turn's goroutine's view: the
@@ -314,8 +368,9 @@ type round struct {
 	h   History
 	n   int
 
-	reply codexapi.Response
-	whole bool // the reply is in, or cut short: no more calls will come
+	reply     codexapi.Response
+	whole     bool // the reply is in, or cut short: no more calls will come
+	preempted bool // input came in before the reply was whole (Lesson 14)
 
 	calls    []*call // in the order the model made them
 	next     int     // calls[next] is the first that has not started
@@ -372,6 +427,26 @@ func (r *round) take(ev codexapi.Event) {
 		r.admit()
 		r.flush()
 	}
+}
+
+// preempt stops taking up the reply: input came in that the model has not
+// seen (Lesson 14). It closes the stream; the rest of the reply is dropped,
+// and the turn's goroutine takes no more of it. What was recorded stays,
+// and the calls that came run to the end, as when a reply is cut short in
+// Streaming mode; in AfterComplete mode nothing was recorded, and there is
+// no call. Codex stops the same way: the read is wrapped in
+// or_cancel(&preempt), and the task reading the stream is told to stop
+// (consumer_dropped).
+func (r *round) preempt(stopReading context.CancelFunc) {
+	stopReading()
+	r.whole, r.preempted = true, true
+	kept := 0
+	if r.cfg.Process == Streaming {
+		kept = len(r.reply.Output)
+	}
+	r.cfg.notify(Preempted{N: r.n, Kept: kept})
+	r.admit()
+	r.flush()
 }
 
 func (r *round) add(item codexapi.Item) {
