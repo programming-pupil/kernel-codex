@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/engine"
@@ -135,15 +136,21 @@ func (a *Agent) ToolSpecs() []ToolSpec {
 }
 
 // Session is one conversation: its own history, its own queues, its own
-// turn ids. Codex's CodexThread.
+// turn ids. Its turns run one at a time (Run). Codex's CodexThread.
 type Session struct {
 	s *session.Session
+
+	// reader holds a token while a Run reads the session's events: one
+	// reader at a time, or two would take each other's events.
+	reader chan struct{}
+	mu     sync.Mutex
+	turnID string // the turn Run is reading, for Steer; "" if none
 }
 
 // Start opens a session. It lasts until Close, or until ctx ends: then a
 // turn still running is stopped, as Close does.
 func (a *Agent) Start(ctx context.Context) *Session {
-	return &Session{s: session.Start(ctx, a.cfg)}
+	return &Session{s: session.Start(ctx, a.cfg), reader: make(chan struct{}, 1)}
 }
 
 // Close ends the session. A turn still running is stopped: it gets the
