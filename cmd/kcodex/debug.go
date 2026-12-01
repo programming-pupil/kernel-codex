@@ -62,6 +62,16 @@ const debugUsage = `Usage:
       started: its first request is out, or the command is running;
       -x steer steers the prompts after the first into its turn, once its
       first request is out
+  kcodex debug retry [-m model] [-e effort] [-mode streaming|after-complete] [-fault list] [-idle d] [-max n] [-after d] PROMPT [STEER]
+      one turn on a timeline, its requests spoiled on purpose on the way
+      to the server, one fault per request, in order: ok passes it, cut:K
+      ends the reply after K items (cut:call after the first call), stall:K
+      stops it there until the idle timeout (-idle), eof hangs up before
+      the reply, 429 is rate limited (429:30s with a Retry-After), 500 a
+      server error, offline the server not reachable; what failed is sent
+      again (-max times, the network waited for without counting), built
+      afresh from the history; STEER is steered in -after the turn starts
+      (2s), and cuts a wait short
   kcodex debug capture [-addr host:port] [-o dir]
       pretend to be the Responses API; print every request that comes in
 
@@ -89,6 +99,8 @@ func runDebug(args []string, stdout, stderr io.Writer) int {
 		return runDebugPreempt(args[1:], stdout, stderr)
 	case len(args) > 0 && args[0] == "queue":
 		return runDebugQueue(args[1:], stdout, stderr)
+	case len(args) > 0 && args[0] == "retry":
+		return runDebugRetry(args[1:], stdout, stderr)
 	case len(args) > 0 && args[0] == "capture":
 		return runDebugCapture(args[1:], stdout, stderr)
 	}
