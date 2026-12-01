@@ -2,7 +2,9 @@ package session
 
 import (
 	"context"
+	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -479,5 +481,103 @@ func TestSteerAfterLastLook(t *testing.T) {
 				t.Errorf("turn 2's request 1 ends with %q, want what came in", got[len(got)-1])
 			}
 		})
+	}
+}
+
+// errServer is how the model fails in TestSteerLeftAfterError.
+var errServer = errors.New("HTTP 500 server_error: The server had an error while processing your request")
+
+// TestSteerLeftAfterError: the turn fails before the request that would
+// carry what was steered in. It goes into the history as the turn closes,
+// with InputRecorded before TurnComplete; the next turn's model reads it.
+func TestSteerLeftAfterError(t *testing.T) {
+	m := modeltest.New(t, modeltest.Fail(errServer), modeltest.Answer("只有测试文件，9 个。"))
+	g := gate(m)
+	s := Start(t.Context(), config(g))
+	next(t, s) // SessionConfigured
+	if _, err := s.StartOrSteer(t.Context(), "列出 session 目录里的文件。"); err != nil {
+		t.Fatal(err)
+	}
+	arrived(t, g, "request 1")
+	if r, err := s.StartOrSteer(t.Context(), "只要测试文件。"); err != nil || !r.Steered {
+		t.Fatalf("StartOrSteer = %+v, %v; want steered", r, err)
+	}
+	close(g.gate)
+	got := upTo(t, s, "1")
+	want := []string{"1 session.TurnStarted", "1 engine.RequestSent", "1 engine.InputRecorded", "1 session.TurnComplete"}
+	if !slices.Equal(got, want) {
+		t.Errorf("events:\n got %q\nwant %q", got, want)
+	}
+	if last := record(s, 1); last != "只要测试文件。" {
+		t.Errorf("the history ends with %q, want what was steered in", last)
+	}
+	if _, err := s.StartTurn(t.Context(), "再试一次。"); err != nil {
+		t.Fatal(err)
+	}
+	complete(t, s, "3")
+	in := items(m.Prompts()[1].Input)
+	if want := []string{"user 只要测试文件。", "user 再试一次。"}; !slices.Equal(in[len(in)-2:], want) {
+		t.Errorf("the next turn's request:\n got %q\nwant it to end with %q", in, want)
+	}
+}
+
+// TestSteerInterrupted: the user stops the turn before the request that
+// would carry what was steered in. It is dropped: the history ends with
+// the marker, and the next turn's request does not carry it.
+func TestSteerInterrupted(t *testing.T) {
+	m := modeltest.New(t, modeltest.Answer("好的。"))
+	g := gate(m)
+	s := Start(t.Context(), config(g))
+	next(t, s) // SessionConfigured
+	if _, err := s.StartOrSteer(t.Context(), "列出 session 目录里的文件。"); err != nil {
+		t.Fatal(err)
+	}
+	arrived(t, g, "request 1")
+	if r, err := s.StartOrSteer(t.Context(), "只要测试文件。"); err != nil || !r.Steered {
+		t.Fatalf("StartOrSteer = %+v, %v; want steered", r, err)
+	}
+	if _, err := s.Submit(t.Context(), Interrupt{}); err != nil {
+		t.Fatal(err)
+	}
+	aborted(t, s, "1")
+	if last := record(s, 1); last != turnAbortedMarker {
+		t.Errorf("the history ends with %q, want the marker", last)
+	}
+	close(g.gate)
+	if _, err := s.StartTurn(t.Context(), "再列一次。"); err != nil {
+		t.Fatal(err)
+	}
+	complete(t, s, "4")
+	if in := items(m.Prompts()[0].Input); slices.Contains(in, "user 只要测试文件。") {
+		t.Errorf("the next turn's request carries what was steered into the turn stopped:\n%q", in)
+	}
+}
+
+// TestSteerUserShell: a user shell command's turn takes input too. It asks
+// no model, so what was steered in goes into the history as the turn
+// closes, after the command's record; the next turn's model reads it.
+func TestSteerUserShell(t *testing.T) {
+	s := Start(t.Context(), config(modeltest.New(t)))
+	next(t, s) // SessionConfigured
+	id := shell(t, s, "sleep 0.3")
+	for {
+		if ev := next(t, s); describe(ev) == id+" session.ShellStarted" {
+			break
+		}
+	}
+	r, err := s.StartOrSteer(t.Context(), "跑完告诉我结果。")
+	if err != nil || r.TurnID != id || !r.Steered {
+		t.Fatalf("StartOrSteer while the command runs = %+v, %v; want steered into turn %s", r, err, id)
+	}
+	got := upTo(t, s, id)
+	want := []string{id + " session.ShellDone", id + " engine.InputRecorded", id + " session.TurnComplete"}
+	if !slices.Equal(got, want) {
+		t.Errorf("events:\n got %q\nwant %q", got, want)
+	}
+	if prev := record(s, 2); !strings.HasPrefix(prev, "<user_shell_command>") {
+		t.Errorf("the item before the last = %q, want the command's record", prev)
+	}
+	if last := record(s, 1); last != "跑完告诉我结果。" {
+		t.Errorf("the history ends with %q, want what was steered in", last)
 	}
 }

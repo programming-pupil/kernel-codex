@@ -419,7 +419,19 @@ func (s *Session) turnContext(id string, p *permit) *turnContext {
 
 // finishTurn closes the books on a turn, whatever its task: TurnComplete
 // is its last event.
+//
+// Input steered in that never reached the model goes into the history
+// first, each with InputRecorded (Lesson 12): the turn failed before its
+// next request, or its task asks no model (a user shell command). The next
+// turn's model reads it. The turn has reported, so the loop is the
+// history's only writer now, as in abortTurn. Codex records what is left
+// the same way, once the task is over (on_task_finished, core/src/tasks/
+// mod.rs).
 func (s *Session) finishTurn(r turnResult) {
+	for _, it := range s.active.pending.take() {
+		s.history.Record(it)
+		s.events.push(Event{ID: r.id, Msg: TurnEvent{engine.InputRecorded{Item: it}}})
+	}
 	s.active.cancel()
 	s.active = nil
 	s.events.push(Event{ID: r.id, Msg: TurnComplete{Result: r.res, Err: r.err}})

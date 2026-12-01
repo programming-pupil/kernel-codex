@@ -41,6 +41,10 @@ func (s *Session) abortTurn(reason AbortReason) {
 	if reason == Interrupted { // Codex records the marker for this reason only
 		s.history.Record(codexapi.UserMessage(turnAbortedMarker))
 	}
+	// Input steered in that never reached the model goes with the slot,
+	// unrecorded (Lesson 12): the user stopped the turn, and what they
+	// said to it on the way is likely moot too. Codex drops it as well
+	// (clear_pending); its TUI puts it back in the input box.
 	s.active = nil
 	s.events.push(Event{ID: a.id, Msg: TurnAborted{Reason: reason}})
 }
