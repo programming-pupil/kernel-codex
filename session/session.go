@@ -344,7 +344,7 @@ func (s *Session) startTask(ctx context.Context, id string, t task, input string
 	}
 	taskCtx, cancel := context.WithCancel(ctx)
 	p := &permit{}
-	pending := &pendingInput{}
+	pending := newPendingInput()
 	s.active = &activeTurn{id: id, task: t, cancel: cancel, permit: p, pending: pending}
 	s.events.push(Event{ID: id, Msg: TurnStarted{}})
 	tc := s.turnContext(id, p)

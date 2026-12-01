@@ -21,14 +21,28 @@ import (
 //
 // Once the turn has taken its last look, the buffer is closed: nothing
 // more goes in (finish).
+//
+// Lesson 14: the buffer also says when input comes in, on arrived, for a
+// turn that stops waiting for its reply then (engine.Config.Preempt).
 type pendingInput struct {
 	mu     sync.Mutex
 	items  []codexapi.Item
 	closed bool
+
+	// arrived holds a value while items wait that came in after the last
+	// take. put sends it, take takes it back, both under mu: a value never
+	// outlives the items it is for. If it did, the turn's next request,
+	// which carries them, would be cut short for nothing.
+	arrived chan struct{}
+}
+
+func newPendingInput() *pendingInput {
+	return &pendingInput{arrived: make(chan struct{}, 1)}
 }
 
 // put adds it at the end, and says whether it could: not once the buffer
-// is closed.
+// is closed. It sends on arrived, unless a value waits there already: one
+// says all there is to say.
 func (p *pendingInput) put(it codexapi.Item) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -36,14 +50,22 @@ func (p *pendingInput) put(it codexapi.Item) bool {
 		return false
 	}
 	p.items = append(p.items, it)
+	select {
+	case p.arrived <- struct{}{}:
+	default:
+	}
 	return true
 }
 
-// take returns every item, oldest first, and leaves the buffer empty. It
-// is the turn's Config.Pending.
+// take returns every item, oldest first, and leaves the buffer empty, the
+// value on arrived taken back too. It is the turn's Config.Pending.
 func (p *pendingInput) take() []codexapi.Item {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	select {
+	case <-p.arrived:
+	default:
+	}
 	items := p.items
 	p.items = nil
 	return items
