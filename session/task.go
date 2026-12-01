@@ -53,5 +53,8 @@ func (regularTask) run(ctx context.Context, tc *turnContext, input string) (engi
 	cfg := tc.cfg.Engine
 	cfg.Notify = func(ev engine.Event) { tc.emit(TurnEvent{ev}) }
 	cfg.Pending = tc.pending.take
+	if tc.cfg.InstantInterrupt {
+		cfg.Preempt = tc.pending.arrived // Lesson 14
+	}
 	return engine.RunTurn(ctx, cfg, tc.history, input)
 }

@@ -35,6 +35,13 @@ type Config struct {
 	// rather than wait for some. The release must return soon: input that
 	// comes for a turn that is finishing waits for it (Lesson 12).
 	Admit func(ctx context.Context, turnID string) (release func(), err error)
+	// InstantInterrupt, if set, makes input steered into a turn stop it
+	// waiting for the reply on its way: the next request carries the input
+	// at once (engine.Config.Preempt). If not, the input waits for the
+	// reply, as in Lesson 12. Codex's instant_interrupt feature does the
+	// same; it is marked under development there, yet on by default.
+	// Lesson 14.
+	InstantInterrupt bool
 }
 
 // Session is a conversation run by a goroutine of its own, the loop. A
