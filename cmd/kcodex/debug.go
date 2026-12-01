@@ -45,6 +45,12 @@ const debugUsage = `Usage:
       one turn on a timeline: when each call starts and ends, against when
       the reply comes in; -mode after-complete starts calls once the reply
       is whole; -serial runs every call alone; -delay makes every call slow
+  kcodex debug preempt [-m model] [-e effort] [-mode streaming|after-complete] [-instant=false] [-after d] PROMPT STEER
+      one turn on a timeline, with STEER steered into it -after the turn
+      starts (2s), while the model is still writing: the turn stops waiting
+      for the reply on its way, keeps what came in (-mode streaming) or
+      nothing (after-complete), and the next request carries STEER at once;
+      -instant=false lets STEER wait for the reply instead
   kcodex debug queue [-m model] [-e effort] [-x busy|interrupt|steer] PROMPT...
       a session seen from the client's side, one turn per argument: what
       goes into the submission queue, what the loop answers, and each event
@@ -79,6 +85,8 @@ func runDebug(args []string, stdout, stderr io.Writer) int {
 		return runDebugTurn(args[1:], stdout, stderr)
 	case len(args) > 0 && args[0] == "pipeline":
 		return runDebugPipeline(args[1:], stdout, stderr)
+	case len(args) > 0 && args[0] == "preempt":
+		return runDebugPreempt(args[1:], stdout, stderr)
 	case len(args) > 0 && args[0] == "queue":
 		return runDebugQueue(args[1:], stdout, stderr)
 	case len(args) > 0 && args[0] == "capture":
