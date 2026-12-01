@@ -34,7 +34,8 @@
 | 12 | `course/12-steer` | 插队：运行中追加的消息怎么不丢、不乱 |
 | 13 | `course/13-tool-pipeline` | 工具流水线与读写闸门：多个工具怎么又快又安全 |
 | 14 | `course/14-instant-interrupt` | 即时打断：插队消息怎么立刻生效 |
-| 15 | 写作中 | 错误分类与重试：断网、限流、卡住的流分别怎么办 |
+| 15 | `course/15-retry` | 错误分类与重试：断网、限流、卡住的流分别怎么办 |
+| 16 | 写作中 | 库 API：别人怎么把引擎嵌进自己的程序 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -63,33 +64,34 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 14 课 即时打断
+## 本分支：第 15 课 错误分类与重试
 
 | | |
 |---|---|
-| 上一课 | `course/13-tool-pipeline` |
-| 下一课 | 第 15 课 错误分类与重试（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/13-tool-pipeline..course/14-instant-interrupt` |
+| 上一课 | `course/14-instant-interrupt` |
+| 下一课 | 第 16 课 库 API（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/14-instant-interrupt..course/15-retry` |
 
-插队那课，插进来的话要等正在收的这封回信写完，下一个请求才带上它。模型在写一篇长回答时，用户说「不用写了」，还得等它写完。这一课让插进来的话马上生效：这一轮不再等正在收的回信，下一个请求马上带上它。
+到上一课为止，请求一出错，这一轮就结束：连接断一下、服务器 500 一次，用户都得再问一遍。这一课让出了错的请求自己再发：先分清该不该再发，再定等多久，再发的请求从历史重新拼。
 
-- 打断的只是「收回信」：关掉这个请求的流，回信剩下的不要了；这一轮不结束，不发 TurnAborted，接着发下一个请求。和中断不一样：正在跑的工具不停，跑完照样记结果。
-- 引擎多一个 `engine.Config.Preempt`（一个 channel），只在收回信时听。读流和工具分开两个 ctx，打断只取消读流的那个。
-- 被打断的回信留什么，看 `Config.Process`：收齐再跑一条不留；边收边跑留下已经收到的条目，里面的调用跑完、结果按顺序记。回信收齐以后来的插话不打断，等这一圈收尾（插队那课的做法）。
-- 这一轮的 goroutine 先看信号、再取事件：两个都就绪时 `select` 随机挑，可能接着处理用户插话之后的事件，连 `Completed` 都会，调用也就开跑了。
-- 信号从每一轮的缓冲来：放进输入时发一个值，取走输入时把值也取走，同一把锁。值要是比输入活得长，带着这条输入的下一个请求一发出去就会被它白白打断。
-- 开关 `session.Config.InstantInterrupt`，零值是关，前几课的测试一行不改。Codex 的 `instant_interrupt` 标的是开发中，但默认开。
+- 错分三类（`model.Classify`）：再发也没用的不再发（4xx、额度用完、上下文超长、`response.incomplete`、用户停的）；可能好的等一会儿再发（断流、流卡住、5xx、连接中途断、没见过的错）；连都没连上的等网络。限流和过载要服务器说了等多久才再发，没说就不发。
+- 等多久：服务器说的优先（`Retry-After` 头、流里错误带的 headers、限流原话里的 try again in），从收到那一刻算；没说就退避，0.2 秒起翻倍，上下浮动一成；连不上 5 秒起翻倍、1 分钟封顶，不算次数。
+- 等的时候也听：用户停了马上结束；开着即时打断时用户插话，就不等了，带上它马上发，这个请求的次数从 0 算。
+- 再发的请求不原样重发，回到循环开头从历史重新拼：边收边跑时断流前跑过的工具和结果都带上，不会再跑一遍。
+- 配置 `engine.Config.Retry`，零值不重试，引擎和会话的旧测试一行不改。exec 默认重试（最多 5 次，连不上一直等），所以 exec 的「stream cut short」场景改了：断流后再发一次，拿到回答。
+- 和 Codex 一样分类、一样退避；Codex 还有一层 HTTP 重试，kcodex 只做了这一层。
 
-在时间线上看（问一篇长文章，4 秒后插一句短问题；`-instant=false` 是插队那课的做法，`-mode after-complete` 收齐再跑）：
+在 HTTP 那层造故障，看真模型上的重试（`-fault` 一个请求一个，`eof`、`500`、`offline` 在本机造，不发到服务器；`cut`、`stall` 截住真回信）：
 
 ```bash
 export OPENAI_API_KEY=你的钥匙
 go build -o bin/kcodex ./cmd/kcodex
-./bin/kcodex debug preempt -after 4s "用 800 字介绍 Go 的 goroutine 和 channel，分三节写。" "不用写文章了，只用一句话告诉我 goroutine 是什么。"
-./bin/kcodex debug preempt -instant=false -after 4s "用 800 字介绍 Go 的 goroutine 和 channel，分三节写。" "不用写文章了，只用一句话告诉我 goroutine 是什么。"
+./bin/kcodex debug retry -fault eof,500,offline "用一句话说说 goroutine 是什么。"
+./bin/kcodex debug retry -fault cut:call "go.mod 里写的 Go 版本是多少？先看文件，一句话回答。"
+./bin/kcodex debug retry -fault 429:30s -after 2s "用一句话说说 goroutine 是什么。" "再用一句话说说 channel。"
 ```
 
-不联网、不要钥匙：`go test ./cmd/kcodex -run TestDebugPreemptTimes -v` 是本课的实验，模型 2 秒写完一篇长回答、0.5 秒时插话，开着和关着各用多久；`go test ./engine -run Preempt -v` 查打断时停什么、留什么、谁先；`go test ./session -run 'InstantInterrupt|PendingInputArrived' -v` 查会话的开关和信号。
+不联网、不要钥匙：`go test ./model -run Classify -v` 查分类；`go test ./engine -run 'Retry|Backoff' -v` 查等多久、等的时候听什么、重发的请求带什么；`go test ./cmd/kcodex -run 'DebugRetry|ExecRetry' -v` 用本机的假服务器跑各种故障。
 
 ## 环境
 
