@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/json"
 	"fmt"
+	"time"
 )
 
 // StreamError is an error that came inside the stream. By then the server
@@ -14,6 +15,10 @@ type StreamError struct {
 	Event   string // "error", "response.failed" or "response.incomplete"
 	Code    string // the error's code; for response.incomplete, the reason
 	Message string
+	// RetryAt is when the error says to try again: a Retry-After among
+	// its headers, or, for a rate limit, the wait its message names
+	// ("Please try again in 11.054s"). Zero if it does not say. Lesson 15.
+	RetryAt time.Time
 }
 
 func (e *StreamError) Error() string {
@@ -33,11 +38,16 @@ type streamEvent struct {
 	Code    string     `json:"code"`
 	Message string     `json:"message"`
 	Error   *errorBody `json:"error"`
+	// Headers are what the server says along with an error, Retry-After
+	// among them: at the top of an "error" event, or in its error object
+	// (Lesson 15).
+	Headers map[string]any `json:"headers"`
 }
 
 type errorBody struct {
-	Code    string `json:"code"`
-	Message string `json:"message"`
+	Code    string         `json:"code"`
+	Message string         `json:"message"`
+	Headers map[string]any `json:"headers"`
 }
 
 // streamResponse is the reply as an event carries it: response.completed
@@ -94,13 +104,17 @@ func decodeEvent(data string) (Event, error) {
 		err := &StreamError{Event: e.Type, Message: "response.failed event received"} // Codex's words
 		if b := r.Error; b != nil {
 			err.Code, err.Message = b.Code, cmp.Or(b.Message, err.Message)
+			err.RetryAt = adviceIn(b.Code, b.Message, time.Now(), b.Headers)
 		}
 		return nil, err
 	case "error":
 		err := &StreamError{Event: e.Type, Code: e.Code, Message: e.Message}
+		headers := []map[string]any{e.Headers}
 		if b := e.Error; b != nil {
 			err.Code, err.Message = cmp.Or(b.Code, err.Code), cmp.Or(b.Message, err.Message)
+			headers = []map[string]any{b.Headers, e.Headers}
 		}
+		err.RetryAt = adviceIn(err.Code, err.Message, time.Now(), headers...)
 		return nil, err
 	}
 	return nil, nil

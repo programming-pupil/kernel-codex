@@ -70,6 +70,7 @@ func (c *Client) Stream(ctx context.Context, req ResponsesRequest) (*EventStream
 		s.Close()
 		return nil, s.why(err)
 	}
+	received := time.Now()
 	s.body = resp.Body
 
 	if resp.StatusCode != http.StatusOK {
@@ -79,7 +80,7 @@ func (c *Client) Stream(ctx context.Context, req ResponsesRequest) (*EventStream
 			return nil, s.why(err)
 		}
 		c.trace("← "+resp.Status, data)
-		return nil, newAPIError(resp.StatusCode, data)
+		return nil, apiError(resp, data, received)
 	}
 
 	mediaType, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))

@@ -55,6 +55,7 @@ func (c *Client) Create(ctx context.Context, req ResponsesRequest) (*Response, e
 	if err != nil {
 		return nil, err
 	}
+	received := time.Now()
 	defer resp.Body.Close()
 	data, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -63,7 +64,7 @@ func (c *Client) Create(ctx context.Context, req ResponsesRequest) (*Response, e
 	c.trace("← "+resp.Status, data)
 
 	if resp.StatusCode != http.StatusOK {
-		return nil, newAPIError(resp.StatusCode, data)
+		return nil, apiError(resp, data, received)
 	}
 	var out Response
 	if err := json.Unmarshal(data, &out); err != nil {
@@ -92,11 +93,23 @@ type APIError struct {
 	Type       string `json:"type"`
 	Code       string `json:"code"`
 	Message    string `json:"message"`
+	// RetryAt is when the server said to try again, in a Retry-After
+	// header; zero if it did not say. Lesson 15.
+	RetryAt time.Time `json:"-"`
 }
 
 func (e *APIError) Error() string {
 	// Some errors come with "code": null; the type still says what kind.
 	return fmt.Sprintf("HTTP %d %s: %s", e.StatusCode, cmp.Or(e.Code, e.Type), e.Message)
+}
+
+// apiError makes the error for a reply other than 200 OK, received at
+// received, its body read: what the body says, and when the Retry-After
+// header says to try again (Lesson 15).
+func apiError(resp *http.Response, body []byte, received time.Time) *APIError {
+	e := newAPIError(resp.StatusCode, body)
+	e.RetryAt, _ = ParseRetryAfter(resp.Header.Get("Retry-After"), received)
+	return e
 }
 
 func newAPIError(status int, body []byte) *APIError {
