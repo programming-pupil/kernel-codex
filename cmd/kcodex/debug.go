@@ -40,13 +40,15 @@ const debugUsage = `Usage:
       the results back, and again, until the model asks for nothing more;
       -x reverse-tools then sends the last request three times more: as it
       was, with the tools reversed, reversed again; compare the cached tokens
-  kcodex debug queue [-m model] [-e effort] [-x busy] PROMPT...
+  kcodex debug queue [-m model] [-e effort] [-x busy|interrupt] PROMPT...
       a session seen from the client's side, one turn per argument: what
       goes into the submission queue, what the loop answers, and each event
       with the id it carries; an argument that starts with ! is a command
       the user runs, without the model, as with Codex's !: what it did goes
       into the history, for the model to read in the next turn; -x busy
-      submits each prompt, not command, again while its turn is running
+      submits each prompt, not command, again while its turn is running;
+      -x interrupt interrupts the first prompt or command once it has
+      started: its first request is out, or the command is running
   kcodex debug capture [-addr host:port] [-o dir]
       pretend to be the Responses API; print every request that comes in
 

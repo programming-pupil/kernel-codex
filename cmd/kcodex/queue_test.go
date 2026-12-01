@@ -165,3 +165,45 @@ func TestDebugQueueShell(t *testing.T) {
 		t.Errorf("request 1, item 1 = %q, want the command's record", in[1].Content[0].Text)
 	}
 }
+
+// TestDebugQueueInterrupt: -x interrupt stops the first command as soon as
+// it runs: ShellDone says it was aborted, and TurnAborted ends its turn.
+// The session goes on; the next turn's request carries the command's
+// record and the marker after it, one item more each.
+func TestDebugQueueInterrupt(t *testing.T) {
+	m := modeltest.New(t, modeltest.Answer("被打断了，退出码 -1。"))
+	useModel(t, m)
+	stillClock(t)
+	workDir(t)
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"debug", "queue", "-x", "interrupt", "!sleep 30", "上一条命令跑完了吗？"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("exit code = %d, stderr: %s", code, stderr.String())
+	}
+	want := `  0.000s ← id=""  SessionConfigured: model gpt-6-luna, tools read_file, list_dir
+  0.000s → RunUserShellCommand "sleep 30", id 1
+  0.000s ← id="1" TurnStarted
+  0.000s ← id="1" ShellStarted: sleep 30
+  0.000s → Interrupt, id 2
+  0.000s ← id="1" ShellDone: exit -1, 1 line
+  0.000s ← id="1" TurnAborted: interrupted
+  0.000s → StartTurn "上一条命令跑完了吗？"
+  0.000s ← reply: started turn 3
+  0.000s ← id="3" TurnStarted
+  0.000s ← id="3" RequestSent: request 1, 4 items
+  0.000s ← id="3" ReplyReceived: reply 1, 1 item, done
+  0.000s ← id="3" TurnComplete: 1 request, last message "被打断了，退出码 -1。"
+  0.000s → Shutdown, id 4
+  0.000s ← id="4" ShutdownComplete
+  0.000s ← NextEvent: session closed
+`
+	if got := stdout.String(); got != want {
+		t.Errorf("output:\n%s\nwant:\n%s", got, want)
+	}
+	in := m.Prompts()[0].Input
+	if got := in[1].Content[0].Text; !strings.Contains(got, "Exit code: -1") || !strings.Contains(got, "command aborted by user") {
+		t.Errorf("request 1, item 1 = %q, want the command's record, aborted", got)
+	}
+	if got := in[2].Content[0].Text; !strings.HasPrefix(got, "<turn_aborted>\n") {
+		t.Errorf("request 1, item 2 = %q, want the marker", got)
+	}
+}

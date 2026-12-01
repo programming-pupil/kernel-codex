@@ -343,12 +343,12 @@ func TestInterruptMarker(t *testing.T) {
 	}
 }
 
-// TestInterruptMidToolHistory: a turn stopped on the second of three
-// calls, whose tool does not heed ctx. The next request carries the three
-// calls, each with its result, in the order the engine recorded them,
-// then the marker: the results come before it, though the tool is still
-// running.
-func TestInterruptMidToolHistory(t *testing.T) {
+// stopMidTool runs a turn whose model calls three tools, stops it while
+// the second runs, a tool that does not heed ctx, then asks one more
+// question. It returns the model: its second prompt is that question's
+// request.
+func stopMidTool(t *testing.T) *modeltest.Model {
+	t.Helper()
 	m := modeltest.New(t,
 		modeltest.Calls(modeltest.Call("call_1", "lookup", `{"q":"a"}`), modeltest.Call("call_2", "lookup", `{"q":"b"}`),
 			modeltest.Call("call_3", "lookup", `{"q":"c"}`)),
@@ -384,6 +384,16 @@ func TestInterruptMidToolHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	complete(t, s, start.TurnID)
+	return m
+}
+
+// TestInterruptMidToolHistory: a turn stopped on the second of three
+// calls, whose tool does not heed ctx. The next request carries the three
+// calls, each with its result, in the order the engine recorded them,
+// then the marker: the results come before it, though the tool is still
+// running.
+func TestInterruptMidToolHistory(t *testing.T) {
+	m := stopMidTool(t)
 	want := []string{
 		"developer 回答只用一句话。",
 		"user 查三样东西",

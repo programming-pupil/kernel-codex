@@ -18,21 +18,27 @@ import (
 // Lesson 9: kcodex debug queue shows a session from the client's side:
 // what goes into the submission queue, what the loop answers, and every
 // event that comes out of the event queue, with the id it carries.
+//
+// Lesson 11: -x interrupt submits Interrupt once the first prompt or
+// command has started.
 
 // runDebugQueue runs one turn per prompt, one after another, in one
 // session, then shuts it down. A prompt that starts with "!" is a command
 // the user runs, without the model. -x busy submits each
-// prompt, not command, a second time while its turn is running.
+// prompt, not command, a second time while its turn is running. -x
+// interrupt submits Interrupt once the first prompt or command has
+// started: its first request is out, or the command is running.
 func runDebugQueue(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("debug queue", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	name := fs.String("m", defaultModel, "model")
 	effort := fs.String("e", "medium", "reasoning effort")
-	experiment := fs.String("x", "", "busy: submit each prompt again while its turn is running")
+	experiment := fs.String("x", "", "busy: submit each prompt again while its turn is running; "+
+		"interrupt: interrupt the first prompt or command once it has started")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	if *experiment != "" && *experiment != "busy" {
+	if *experiment != "" && *experiment != "busy" && *experiment != "interrupt" {
 		fmt.Fprintf(stderr, "kcodex: unknown experiment %q\n", *experiment)
 		return 2
 	}
@@ -73,12 +79,14 @@ func runDebugQueue(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "kcodex:", err)
 		return 1
 	}
+	interrupt := *experiment == "interrupt" // the first prompt or command only
 	for _, prompt := range prompts {
 		if command, ok := strings.CutPrefix(prompt, "!"); ok {
-			if err := q.runCommand(ctx, sess, strings.TrimSpace(command)); err != nil {
+			if err := q.runCommand(ctx, sess, strings.TrimSpace(command), interrupt); err != nil {
 				fmt.Fprintln(stderr, "kcodex:", err)
 				return 1
 			}
+			interrupt = false
 			continue
 		}
 		q.submit("StartTurn %q", prompt)
@@ -101,12 +109,24 @@ func runDebugQueue(args []string, stdout, stderr io.Writer) int {
 			continue
 		}
 		if err := q.readUntil(ctx, sess, func(ev session.Event) bool {
-			_, done := ev.Msg.(session.TurnComplete)
-			return done && ev.ID == start.TurnID
+			if ev.ID != start.TurnID {
+				return false
+			}
+			switch m := ev.Msg.(type) {
+			case session.TurnEvent:
+				if _, sent := m.Event.(engine.RequestSent); sent && interrupt {
+					q.interrupt(ctx, sess)
+					interrupt = false
+				}
+			case session.TurnComplete, session.TurnAborted:
+				return true
+			}
+			return false
 		}); err != nil {
 			fmt.Fprintln(stderr, "kcodex:", err)
 			return 1
 		}
+		interrupt = false
 	}
 	id, err := sess.Submit(ctx, session.Shutdown{})
 	if err != nil {
@@ -137,9 +157,9 @@ type queuePrinter struct {
 }
 
 // runCommand submits a user shell command, as Codex's "!" does, and reads
-// the events up to its turn's TurnComplete, or the Error that says it did
-// not run.
-func (q *queuePrinter) runCommand(ctx context.Context, sess *session.Session, command string) error {
+// the events up to its turn's last, or the Error that says it did not
+// run. With interrupt, it submits Interrupt once the command is running.
+func (q *queuePrinter) runCommand(ctx context.Context, sess *session.Session, command string, interrupt bool) error {
 	id, err := sess.Submit(ctx, session.RunUserShellCommand{Command: command})
 	if err != nil {
 		return err
@@ -148,11 +168,25 @@ func (q *queuePrinter) runCommand(ctx context.Context, sess *session.Session, co
 	q.shells[id] = true
 	return q.readUntil(ctx, sess, func(ev session.Event) bool {
 		switch ev.Msg.(type) {
-		case session.TurnComplete, session.Error:
+		case session.ShellStarted:
+			if interrupt && ev.ID == id {
+				q.interrupt(ctx, sess)
+			}
+		case session.TurnComplete, session.TurnAborted, session.Error:
 			return ev.ID == id
 		}
 		return false
 	})
+}
+
+// interrupt submits Interrupt, and says so.
+func (q *queuePrinter) interrupt(ctx context.Context, sess *session.Session) {
+	id, err := sess.Submit(ctx, session.Interrupt{})
+	if err != nil {
+		q.submit("Interrupt: %v", err)
+		return
+	}
+	q.submit("Interrupt, id %s", id)
 }
 
 func (q *queuePrinter) line(arrow, text string) {
@@ -225,6 +259,8 @@ func describeMsg(msg session.Msg) string {
 			return fmt.Sprintf("TurnComplete: %s, error: %v", plural(m.Result.Requests, "request"), m.Err)
 		}
 		return fmt.Sprintf("TurnComplete: %s, last message %q", plural(m.Result.Requests, "request"), clip(m.Result.LastMessage, 24))
+	case session.TurnAborted:
+		return "TurnAborted: " + string(m.Reason)
 	case session.ShutdownComplete:
 		return "ShutdownComplete"
 	case session.ShellStarted:
