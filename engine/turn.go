@@ -32,6 +32,14 @@ type Config struct {
 	// Notify, if set, hears what the turn does as it does it. It must not
 	// change what it is given.
 	Notify func(Event)
+
+	// Pending, if set, takes what came in while the turn ran (input the
+	// user steered in), oldest first, and leaves nothing behind. RunTurn
+	// calls it before each request, and once more when a reply asks for
+	// nothing more: what it takes is recorded after all the turn has
+	// recorded so far, and the turn goes on. Codex: get_pending_input,
+	// has_pending_input (core/src/session/input_queue.rs).
+	Pending func() []codexapi.Item
 }
 
 func (cfg Config) notify(ev Event) {
@@ -53,7 +61,9 @@ type RequestSent struct {
 }
 
 // ReplyReceived: request N came back whole and its items are recorded.
-// FollowUp says whether the turn will send another request.
+// FollowUp says whether the reply asks for another request. Input that
+// came in while the turn ran may keep the turn going all the same: then
+// InputRecorded comes before the next RequestSent.
 type ReplyReceived struct {
 	N        int
 	Reply    *codexapi.Response
@@ -78,10 +88,18 @@ type ToolDone struct {
 	Aborted bool
 }
 
+// InputRecorded: an item that came in while the turn ran (Config.Pending)
+// is recorded; the next request carries it. This is when the model gets to
+// see it, not before.
+type InputRecorded struct {
+	Item codexapi.Item
+}
+
 func (RequestSent) isEvent()   {}
 func (ReplyReceived) isEvent() {}
 func (ToolStarted) isEvent()   {}
 func (ToolDone) isEvent()      {}
+func (InputRecorded) isEvent() {}
 
 // History is the conversation a turn reads and writes. *history.History
 // is one; a session hands each turn a view of its own, which it can take
@@ -105,12 +123,17 @@ type Result struct {
 
 // RunTurn runs one turn. It records the user's message, then goes round:
 //
+//  0. record what came in while the turn ran (Config.Pending), if any;
 //  1. send the whole history as the next request;
 //  2. record the reply's items, all of them, in the order they came;
 //  3. run each function call, in order, and record its result;
 //     ToolStarted and ToolDone tell the caller when each starts and ends;
-//  4. if the reply asks for more (needsFollowUp), go back to 1; if not,
-//     the turn is over.
+//  4. if the reply asks for more (needsFollowUp), go back to 0; if not,
+//     and nothing came in meanwhile, the turn is over; if something did,
+//     record it and go back to 1.
+//
+// A turn that goes on with no message of its own passes userMessage "":
+// then the turn starts with what Pending holds.
 //
 // The history is the only thing passed from one round to the next: each
 // request is built from it afresh, and whatever the next request needs has
@@ -132,12 +155,15 @@ type Result struct {
 // requests. Codex records the same two results (core/src/tools/
 // parallel.rs).
 func RunTurn(ctx context.Context, cfg Config, h History, userMessage string) (Result, error) {
-	h.Record(codexapi.UserMessage(userMessage)) // a user message starts a turn
+	if userMessage != "" {
+		h.Record(codexapi.UserMessage(userMessage)) // a user message starts a turn
+	}
 	var res Result
 	for {
 		if err := ctx.Err(); err != nil {
 			return res, err // stopped: a request now would only fail
 		}
+		recordPending(cfg, h) // after this round's results: they are all recorded
 		res.Requests++
 		input := h.ForPrompt()
 		cfg.notify(RequestSent{N: res.Requests, Input: input})
@@ -162,8 +188,12 @@ func RunTurn(ctx context.Context, cfg Config, h History, userMessage string) (Re
 			cfg.notify(ToolDone{Call: call, Output: out, Aborted: aborted})
 		}
 		if !followUp {
-			res.LastMessage = lastMessage(reply)
-			return res, nil
+			if recordPending(cfg, h) == 0 {
+				res.LastMessage = lastMessage(reply)
+				return res, nil
+			}
+			// Something came in while the reply was on its way: the model
+			// has not seen it, so the turn is not over.
 		}
 	}
 }
@@ -194,17 +224,38 @@ func runTool(ctx context.Context, cfg Config, call codexapi.Item) (output string
 	}
 }
 
-// needsFollowUp reports whether the turn must send another request after
-// reply, for one of two reasons: the model called a tool and waits for the
-// result, or it called none but said it is not done (end_turn false). A
-// server that sends no end_turn, like the OpenAI API, leaves it to the
-// calls. Codex decides the same way (needs_follow_up); its third reason, a
-// message the user typed while the turn was running, comes with steering.
+// needsFollowUp reports whether reply asks for another request, for one of
+// two reasons: the model called a tool and waits for the result, or it
+// called none but said it is not done (end_turn false). A server that
+// sends no end_turn, like the OpenAI API, leaves it to the calls. Codex
+// decides the same way (needs_follow_up). The third reason, input that
+// came in while the turn ran, is not the reply's to say: RunTurn weighs
+// it, with recordPending.
 func needsFollowUp(reply *codexapi.Response) bool {
 	if len(reply.FunctionCalls()) > 0 {
 		return true
 	}
 	return reply.EndTurn != nil && !*reply.EndTurn
+}
+
+// Lesson 12: input that comes in while the turn runs waits in the turn's
+// own buffer; the turn records it, before the next request.
+
+// recordPending records what Config.Pending takes, in order, each with
+// InputRecorded, and says how many it recorded. Codex records them the
+// same way, at the top of each round of run_turn (core/src/session/
+// turn.rs), and sends one more request if any wait once a reply is in
+// (needs_follow_up = model_needs_follow_up || has_pending_input).
+func recordPending(cfg Config, h History) int {
+	if cfg.Pending == nil {
+		return 0
+	}
+	items := cfg.Pending()
+	for _, it := range items {
+		h.Record(it)
+		cfg.notify(InputRecorded{Item: it})
+	}
+	return len(items)
 }
 
 // complete sends one request and reads the whole reply.
