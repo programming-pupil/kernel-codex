@@ -72,6 +72,11 @@ type Config struct {
 	// (StepContext.preempt in core/src/session/step_context.rs) that user
 	// input cancels. Lesson 14.
 	Preempt <-chan struct{}
+
+	// Retry says what the turn does when a request fails for a reason
+	// that may pass (model.Classify): wait, then send it again, built
+	// afresh from the history. The zero value never retries. Lesson 15.
+	Retry Retry
 }
 
 // ProcessMode says when a turn takes up the items of a reply. Codex has
@@ -231,11 +236,16 @@ type Result struct {
 // a cap would cut it off halfway. The caller stops a turn through ctx, with
 // a deadline or a cancel. Codex's run_turn has no cap either.
 //
-// An error ends the turn and comes back as it is; nothing is retried. The
-// history stays good to send, so the user can carry on: every call
-// recorded gets its result before RunTurn returns. A failed request records
-// nothing; a reply cut short records nothing in AfterComplete mode, and
-// what came in, with the results of its calls, in Streaming mode.
+// A failed request records nothing; a reply cut short records nothing in
+// AfterComplete mode, and what came in, with the results of its calls, in
+// Streaming mode. Either way the history stays good to send, for every
+// call recorded has its result. With Config.Retry, a request that failed
+// for a reason that may pass is sent again after a wait (Retrying), built
+// afresh from that history like any request: in Streaming mode it carries
+// what came in, and the model goes on from there (Lesson 15). The wait
+// ends early if ctx ends, or if input comes in (Config.Preempt): then the
+// next request carries it at once. Any other error, or one tried Max
+// times, ends the turn and comes back as it is.
 //
 // Input that comes in while a reply is on its way waits for the reply, and
 // goes into the request after it. With Config.Preempt, it does not wait:
@@ -253,6 +263,7 @@ func RunTurn(ctx context.Context, cfg Config, h History, userMessage string) (Re
 		h.Record(codexapi.UserMessage(userMessage)) // a user message starts a turn
 	}
 	var res Result
+	var t tries // of the request going out
 	for {
 		if err := ctx.Err(); err != nil {
 			return res, err // stopped: a request now would only fail
@@ -263,8 +274,25 @@ func RunTurn(ctx context.Context, cfg Config, h History, userMessage string) (Re
 		cfg.notify(RequestSent{N: res.Requests, Input: input})
 		reply, preempted, err := sample(ctx, cfg, h, res.Requests, input)
 		if err != nil {
-			return res, err
+			if ctx.Err() != nil {
+				return res, err
+			}
+			ev, at, ok := t.next(cfg.Retry, err)
+			if !ok {
+				return res, err
+			}
+			ev.N = res.Requests
+			cfg.notify(ev)
+			switch waitUntil(ctx, cfg.Preempt, at) {
+			case stopped:
+				return res, ctx.Err()
+			case steeredIn:
+				cfg.notify(RetryPreempted{N: res.Requests})
+				t = tries{} // the next request carries the input: a new one
+			}
+			continue // built afresh from the history, as every request is
 		}
+		t = tries{}
 		if preempted {
 			continue // the input that came in goes into the next request
 		}

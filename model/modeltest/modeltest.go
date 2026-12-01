@@ -37,6 +37,10 @@ type Reply struct {
 	// Events are what Recv returns, in order, before io.EOF. Leave out
 	// Completed and the stream is cut short.
 	Events []codexapi.Event
+	// End, if set, is what Recv returns after the events, in place of
+	// io.EOF: an error that came inside the stream (*codexapi.StreamError),
+	// a stream gone quiet (codexapi.ErrIdleTimeout). Lesson 15.
+	End error
 }
 
 // Model is the fake. Make one with New or NewFunc.
@@ -107,7 +111,7 @@ func (m *Model) Stream(ctx context.Context, p model.Prompt) (model.Stream, error
 	if r.Err != nil {
 		return nil, r.Err
 	}
-	return &stream{ctx: ctx, events: slices.Clone(r.Events)}, nil
+	return &stream{ctx: ctx, events: slices.Clone(r.Events), end: r.End}, nil
 }
 
 // Prompts returns a copy of every prompt received so far, refused ones
@@ -125,6 +129,7 @@ func (m *Model) Prompts() []model.Prompt {
 type stream struct {
 	ctx    context.Context
 	events []codexapi.Event
+	end    error // in place of io.EOF, if set
 }
 
 func (s *stream) Recv() (codexapi.Event, error) {
@@ -132,6 +137,9 @@ func (s *stream) Recv() (codexapi.Event, error) {
 		return nil, err
 	}
 	if len(s.events) == 0 {
+		if s.end != nil {
+			return nil, s.end
+		}
 		return nil, io.EOF
 	}
 	ev := s.events[0]
