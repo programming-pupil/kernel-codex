@@ -31,7 +31,8 @@
 | 09 | `course/09-queues` | 提交队列与事件队列：客户端和引擎怎么解耦 |
 | 10 | `course/10-tasks` | 任务模型：一轮就是一个任务，怎么准入、怎么收尾 |
 | 11 | `course/11-interrupt` | 中断：一轮随时停下、停得干净 |
-| 12 | 写作中 | 插队：运行中追加的消息怎么不丢、不乱 |
+| 12 | `course/12-steer` | 插队：运行中追加的消息怎么不丢、不乱 |
+| 13 | 写作中 | 工具流水线与读写闸门：多个工具怎么又快又安全 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -60,31 +61,32 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 11 课 中断
+## 本分支：第 12 课 插队
 
 | | |
 |---|---|
-| 上一课 | `course/10-tasks` |
-| 下一课 | 第 12 课 插队（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/10-tasks..course/11-interrupt` |
+| 上一课 | `course/11-interrupt` |
+| 下一课 | 第 13 课 工具流水线与读写闸门（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/11-interrupt..course/12-steer` |
 
-这一课让一轮随时停得下来，而且只停这一轮：模型走偏了，停住它，纠正一句接着聊，会话还在。
+这一课让一轮在跑的时候还能补一句：模型干到一半，你说「只看测试文件」，它下一步就照着做，这一轮不停。上一课只能停，这一课能补。
 
-- 中断是一个提交：`Interrupt` 和别的提交一起排队。会话循环处理到它时停下这一轮，等它停完、发出 `TurnAborted` 才取下一个提交，所以紧跟着的 `StartTurn` 一定开得了。空闲时 `Interrupt` 什么都不做。
-- 两种结局：一轮自己跑完（包括出错）是 `TurnComplete`，被停是 `TurnAborted`（带原因 `interrupted`），只发一种，客户端不用从错误里猜。关会话停下的那一轮也是 `TurnAborted`。
-- 两层都不死等。工具那层：每个调用在自己的 goroutine 里跑，被停就不等它，结果记 `aborted by user after N.Ns`，还没跑的调用记 `aborted before dispatch`。任务那层：等 100ms，等不到就丢下这一轮。Go 杀不掉 goroutine，丢下之前先收回它的通行证（permit）：写历史、读历史、发事件都要拿着通行证，收回以后它做什么都是空操作；它迟到的报到按 turn id 认出来丢掉。
-- 停得干净：停下以后什么都不删。落单的调用补一条 `aborted`，最后记一条 `<turn_aborted>` 标记（Codex 的原话），下一轮模型知道上一轮是被用户打断的、工具可能只跑了一半。
-- `kcodex exec` 的 Ctrl+C 只停这一轮（交一个 `Interrupt`），印 `turn interrupted`、退出码 1；第二下 Ctrl+C 照常杀掉 kcodex。
+- 三个入口：`StartTurn` 只在空闲时开一轮（不变，忙时回 `not idle`）；`StartOrSteer` 空闲就开、忙就插进正在跑的那一轮（像聊天框里按回车）；`Steer` 只插，还要说插哪一轮，那一轮已经换了就回 `expected turn mismatch`，带上实际在跑的是哪一轮，客户端自己决定。
+- 插进来的话先放进这一轮自己的缓冲（带锁，一轮一个），循环只往里放、马上回执，不写历史。这一轮在每个请求发出之前自己取出来记进历史，排在本圈工具结果后面，一句一条 user 消息，按到达顺序。正在飞的那个请求带不上，下一个请求一定带上。
+- 要不要再请求的第三个理由：缓冲里有话。模型已经给了最终回答也再问一次。
+- 回执 `steered` 只说收下了；模型看到的那一刻是 `InputRecorded` 事件，紧跟着带上它的那个请求。
+- 收尾那一刻不丢：这一轮在还名额、报到之前，拿着缓冲的锁看最后一眼。有话就在同一个 goroutine 里接着跑，名额一直拿着；没话就在同一把锁里把门关上。门关了以后来的话，循环先等这一轮报到、收完尾，再当空闲时来的处理。
+- 没送到模型的话：这一轮出错收尾、或者是用户命令那一轮，收尾时记进历史，下一轮模型看得到；被中断时丢掉（用户自己停的）。
 
-看一条命令被打断、下一轮模型怎么知道（`-x interrupt`：第一个问题或命令一开始就交 `Interrupt`）：
+看一句话插进正在跑的一轮（`-x steer`：第一个参数开一轮，它的第一个请求一发出，就把后面的参数插进去）：
 
 ```bash
 export OPENAI_API_KEY=你的钥匙
 go build -o bin/kcodex ./cmd/kcodex
-./bin/kcodex debug queue -x interrupt "!sleep 30" "上一条命令跑完了吗？只答「跑完了」或「被打断了」，再给出退出码。"
+./bin/kcodex debug queue -x steer "列出 session 目录里的文件。" "只要测试文件，按「测试文件 N 个：…」回答。"
 ```
 
-不联网、不要钥匙：`go test ./session ./engine -run Interrupt -v` 查中断的事件、两层不等、通行证、迟到的报到、补调用和标记；`go test ./session -run 'TestInterruptTimes|TestInterruptLeavesHistory' -v` 是两个实验：四种「卡住」（等模型、跑 `sleep 30`、不守 ctx 的工具、不守 ctx 的模型）各停多快、谁兜住的；停在第二个调用上以后，下一个请求里的每一条。
+不联网、不要钥匙：`go test ./session ./engine -run 'Steer|Pending|NoUserMessage|TurnBusy' -v` 查缓冲、三个入口、几种拒绝、收尾赛跑、没送到的话去哪；`go test ./session -run 'TestSteerWhenSeen|TestSteerFates' -v` 是两个实验：一轮三圈，在四个时刻插一句，各由哪个请求带上；正常、出错、中断、用户命令四种收尾，插进来的话各去了哪。
 
 ## 环境
 
