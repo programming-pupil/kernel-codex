@@ -1,0 +1,155 @@
+// Package kcodex is what a Go program imports to have kcodex's engine
+// inside it: one package, one Config, and sessions that run turns.
+// Lesson 16 adds it.
+//
+// The packages below it (session, engine, model, tools, codexapi) stay
+// importable: the lessons build them, and kcodex's own debug commands use
+// them to look inside. This package is the part made for other programs.
+// What it exports is what such a program needs, nothing more, and its zero
+// values are Codex's defaults, where the packages below keep the behavior
+// of the lessons that made them (no retry, replies taken up once whole,
+// no instant interrupt), so that their tests never change.
+//
+// Codex does the same with codex-core-api, a crate that only re-exports
+// what a host needs from codex-core and the crates around it
+// (core-api/src/lib.rs), and a sample program that may depend on nothing
+// else (thread-manager-sample).
+package kcodex
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/engine"
+	"github.com/programming-pupil/kernel-codex/model"
+	"github.com/programming-pupil/kernel-codex/session"
+	"github.com/programming-pupil/kernel-codex/tools"
+)
+
+// DefaultMaxRetries is how many times a failed request goes out again when
+// Config.MaxRetries is 0: Codex's stream_max_retries.
+const DefaultMaxRetries = 5
+
+// Config is what the sessions of an Agent share. ModelName is required,
+// and APIKey unless Model is set; any other field left zero means Codex's
+// default.
+type Config struct {
+	// Model is who answers. nil: the Responses API at BaseURL, with APIKey.
+	// A test sets a fake (model/modeltest).
+	Model Model
+	// APIKey is the key for the Responses API. kcodex reads no environment
+	// variable: the program decides where its key comes from, and may have
+	// one per user. Codex's sample program turns its environment variable
+	// off the same way (enable_codex_api_key_env: false).
+	APIKey string
+	// BaseURL is where requests go. "": codexapi.DefaultBaseURL.
+	BaseURL string
+	// ModelName is the model to ask for, e.g. "gpt-6-luna".
+	ModelName string
+	// Effort is the reasoning effort: "low", "medium", "high". "": none is
+	// sent, and the model uses its own default.
+	Effort string
+	// Instructions, if not "", is a developer message each session starts
+	// with.
+	Instructions string
+	// Tools are what the model may call, in every session of the Agent.
+	Tools []Tool
+	// MaxRetries is how many times a request that failed for a reason that
+	// may pass goes out again (Lesson 15). 0: DefaultMaxRetries. Negative:
+	// never; then a server that cannot be reached ends the turn too.
+	// Otherwise such a server is waited for, without counting, as Codex
+	// does by default.
+	MaxRetries int
+}
+
+// Agent is what sessions share: the model, the tools, the instructions.
+// Start opens a session on it; New is cheap, and an Agent is safe for use
+// by many goroutines. Codex's ThreadManager holds what its threads share
+// the same way, and keeps track of them besides (a later lesson).
+//
+// Every session of an Agent takes up the items of a reply as they come,
+// running calls while the reply is still on its way (Lesson 13), and
+// input steered into a turn stops the reply on its way (instant
+// interrupt, Lesson 14): Codex's defaults.
+type Agent struct {
+	cfg   session.Config
+	specs []ToolSpec
+}
+
+// New checks cfg and makes an Agent of it. It sends no request.
+func New(cfg Config) (*Agent, error) {
+	if cfg.ModelName == "" {
+		return nil, errors.New("kcodex: Config.ModelName is empty")
+	}
+	m := cfg.Model
+	if m == nil {
+		if cfg.APIKey == "" {
+			return nil, errors.New("kcodex: Config.APIKey is empty, and Config.Model is nil")
+		}
+		base := cfg.BaseURL
+		if base == "" {
+			base = codexapi.DefaultBaseURL
+		}
+		m = model.Streaming{Client: &codexapi.Client{BaseURL: base, APIKey: cfg.APIKey}}
+	}
+	reg, err := tools.NewRegistry(cfg.Tools...)
+	if err != nil {
+		return nil, fmt.Errorf("kcodex: %w", err)
+	}
+	var reasoning *codexapi.Reasoning
+	if cfg.Effort != "" {
+		reasoning = &codexapi.Reasoning{Effort: cfg.Effort}
+	}
+	retry := engine.Retry{Max: DefaultMaxRetries, Offline: engine.WaitForNetwork}
+	switch {
+	case cfg.MaxRetries > 0:
+		retry.Max = cfg.MaxRetries
+	case cfg.MaxRetries < 0:
+		retry = engine.Retry{}
+	}
+	return &Agent{
+		cfg: session.Config{
+			Engine: engine.Config{
+				Model:     m,
+				ModelName: cfg.ModelName,
+				Reasoning: reasoning,
+				Tools:     reg.Specs(),
+				RunTool:   reg.Run,
+				Process:   engine.Streaming,
+				Parallel:  reg.Parallel,
+				Retry:     retry,
+			},
+			Instructions:     cfg.Instructions,
+			InstantInterrupt: true,
+		},
+		specs: reg.Specs(),
+	}, nil
+}
+
+// ToolSpecs are the descriptions of the tools, as the model sees them, in
+// the order of Config.Tools.
+func (a *Agent) ToolSpecs() []ToolSpec {
+	return append([]ToolSpec(nil), a.specs...)
+}
+
+// Session is one conversation: its own history, its own queues, its own
+// turn ids. Codex's CodexThread.
+type Session struct {
+	s *session.Session
+}
+
+// Start opens a session. It lasts until Close, or until ctx ends: then a
+// turn still running is stopped, as Close does.
+func (a *Agent) Start(ctx context.Context) *Session {
+	return &Session{s: session.Start(ctx, a.cfg)}
+}
+
+// Close ends the session. A turn still running is stopped: it gets the
+// session's 100ms to stop on its own (Lesson 11). Close waits for the
+// session's goroutine to stop; closing it again does nothing. Codex's
+// shutdown_and_wait.
+func (s *Session) Close() error {
+	return s.s.ShutdownAndWait(context.Background())
+}

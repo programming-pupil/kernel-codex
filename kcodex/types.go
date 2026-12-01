@@ -1,0 +1,69 @@
+package kcodex
+
+import (
+	"context"
+	"encoding/json"
+	"os"
+
+	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/engine"
+	"github.com/programming-pupil/kernel-codex/model"
+	"github.com/programming-pupil/kernel-codex/tools"
+)
+
+// What a program needs from the packages below, under this package's
+// name, so that it imports this one alone. They are aliases: the same
+// types, not copies, so a type switch on kcodex.ToolStarted matches the
+// engine's ToolStarted. Codex's codex-core-api is such a list too, of pub
+// use lines.
+type (
+	// Model is who answers a prompt (model.Model).
+	Model = model.Model
+
+	// Tool is one tool the model may call (tools.Tool).
+	Tool = tools.Tool
+	// ToolSpec is what the model sees of a tool (codexapi.Tool).
+	ToolSpec = codexapi.Tool
+	// Item is one item of the conversation: a message, a call, its output
+	// (codexapi.Item).
+	Item = codexapi.Item
+	// Response is a reply of the model, whole (codexapi.Response).
+	Response = codexapi.Response
+
+	// Event is what a turn reports while it runs (engine.Event); Run hands
+	// each one to its caller. These are its kinds.
+	Event          = engine.Event
+	RequestSent    = engine.RequestSent
+	ReplyReceived  = engine.ReplyReceived
+	ItemReceived   = engine.ItemReceived
+	ToolStarted    = engine.ToolStarted
+	ToolDone       = engine.ToolDone
+	InputRecorded  = engine.InputRecorded
+	Preempted      = engine.Preempted
+	Retrying       = engine.Retrying
+	RetryPreempted = engine.RetryPreempted
+)
+
+// Functions cannot be aliased, so these call through. A generic one could
+// not even be put in a variable: tools.New has no value until A is known.
+
+// NewTool makes a Tool of a description and a function that gets the
+// arguments decoded into A (tools.New).
+func NewTool[A any](spec ToolSpec, run func(ctx context.Context, args A) (string, error)) Tool {
+	return tools.New(spec, run)
+}
+
+// FunctionTool describes a function tool; parameters is its JSON schema
+// (codexapi.FunctionTool).
+func FunctionTool(name, description string, parameters json.RawMessage) ToolSpec {
+	return codexapi.FunctionTool(name, description, parameters)
+}
+
+// Parallel says t's calls may run alongside other calls (tools.Parallel).
+func Parallel(t Tool) Tool { return tools.Parallel(t) }
+
+// ReadFile is the read_file tool, below root (tools.ReadFile).
+func ReadFile(root *os.Root) Tool { return tools.ReadFile(root) }
+
+// ListDir is the list_dir tool, below root (tools.ListDir).
+func ListDir(root *os.Root) Tool { return tools.ListDir(root) }
