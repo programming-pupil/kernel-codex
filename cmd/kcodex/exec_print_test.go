@@ -131,3 +131,45 @@ func TestExecPrinterAborted(t *testing.T) {
 		t.Errorf("printed:\n%s\nwant:\n%s", got, want)
 	}
 }
+
+// TestExecPrinterParallel: items are printed as they come (ItemReceived),
+// and not again with the whole reply. Two calls run side by side and end
+// in the other order: the one whose name is not just above its result gets
+// its name printed again, so each result sits under its call.
+func TestExecPrinterParallel(t *testing.T) {
+	var buf bytes.Buffer
+	p := &execPrinter{w: &buf}
+	msg := modeltest.Message("commentary", "两个文件一起读。")
+	a := modeltest.Call("call_1", "read_file", `{"path":"go.mod"}`)
+	b := modeltest.Call("call_2", "read_file", `{"path":"Makefile"}`)
+	for _, ev := range []engine.Event{
+		engine.RequestSent{N: 1},
+		engine.ItemReceived{N: 1, Item: msg},
+		engine.ItemReceived{N: 1, Item: a},
+		engine.ToolStarted{Call: a},
+		engine.ItemReceived{N: 1, Item: b},
+		engine.ToolStarted{Call: b},
+		engine.ToolDone{Call: b, Output: "build:\n"},
+		engine.ReplyReceived{N: 1, FollowUp: true, Reply: &codexapi.Response{Output: []codexapi.Item{msg, a, b}}},
+		engine.ToolDone{Call: a, Output: "module example\n"},
+	} {
+		p.print(ev)
+	}
+	got := regexp.MustCompile(` in \d+ms:`).ReplaceAllString(buf.String(), " in Nms:")
+	want := `kcodex
+两个文件一起读。
+tool
+read_file {"path":"go.mod"}
+tool
+read_file {"path":"Makefile"}
+ succeeded in Nms:
+build:
+tool
+read_file {"path":"go.mod"}
+ succeeded in Nms:
+module example
+`
+	if got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}

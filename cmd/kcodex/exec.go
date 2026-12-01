@@ -100,6 +100,10 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 			Reasoning: &codexapi.Reasoning{Effort: *effort},
 			Tools:     reg.Specs(),
 			RunTool:   reg.Run,
+			// Lesson 13: calls start as they come in, the ones that only
+			// read side by side; Codex's exec does the same.
+			Process:  engine.Streaming,
+			Parallel: reg.Parallel,
 		},
 		Instructions: execInstructions,
 	})

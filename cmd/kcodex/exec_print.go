@@ -23,8 +23,12 @@ type execPrinter struct {
 	w     io.Writer
 	color bool
 
-	started time.Time // when the running tool started
-	usage   codexapi.Usage
+	usage codexapi.Usage
+
+	// Lesson 13: calls may run side by side, and items come one by one.
+	started  map[string]time.Time // when each running call started, by call_id
+	shown    string               // the call whose name was printed last, if nothing came after it
+	streamed bool                 // this reply's items came as ItemReceived: printed already
 }
 
 // The ANSI codes execPrinter uses when color is on.
@@ -66,29 +70,37 @@ func (p *execPrinter) header(model, effort string, tools []codexapi.Tool, prompt
 // print is the engine's Notify.
 func (p *execPrinter) print(ev engine.Event) {
 	switch ev := ev.(type) {
+	case engine.RequestSent:
+		p.streamed = false
+	case engine.ItemReceived: // Streaming: each item as it comes (Lesson 13)
+		p.streamed = true
+		p.item(ev.Item)
 	case engine.ReplyReceived:
 		if u := ev.Reply.Usage; u != nil {
 			p.usage.InputTokens += u.InputTokens
 			p.usage.InputTokensDetails.CachedTokens += u.InputTokensDetails.CachedTokens
 			p.usage.OutputTokens += u.OutputTokens
 		}
-		// The calls are printed when they start, one by one, each next
-		// to its result.
-		for _, it := range ev.Reply.Output {
-			switch it.Type {
-			case "reasoning":
-				for _, s := range it.Summary {
-					fmt.Fprintln(p.w, p.style(s.Text, dim, italic))
-				}
-			case "message":
-				fmt.Fprintf(p.w, "%s\n%s\n", p.style("kcodex", italic, magenta), messageText(it))
+		if !p.streamed { // AfterComplete: the items come all at once, here
+			for _, it := range ev.Reply.Output {
+				p.item(it)
 			}
 		}
 	case engine.ToolStarted:
-		p.started = time.Now()
-		fmt.Fprintf(p.w, "%s\n%s\n", p.style("tool", italic, magenta), p.style(ev.Call.Name+" "+ev.Call.Arguments, bold))
+		if p.started == nil {
+			p.started = map[string]time.Time{}
+		}
+		p.started[ev.Call.CallID] = time.Now()
+		p.call(ev.Call)
 	case engine.ToolDone:
-		took := duration(time.Since(p.started))
+		took := duration(time.Since(p.started[ev.Call.CallID]))
+		delete(p.started, ev.Call.CallID)
+		// Calls that run side by side end in any order: say which one
+		// this is, unless its name is just above.
+		if p.shown != ev.Call.CallID {
+			p.call(ev.Call)
+		}
+		p.shown = ""
 		if ev.Aborted { // the turn was stopped while it ran: no result to show
 			fmt.Fprintln(p.w, p.style(" aborted after "+took, red))
 			return
@@ -102,6 +114,28 @@ func (p *execPrinter) print(ev engine.Event) {
 		fmt.Fprintln(p.w, p.style(" succeeded in "+took+":", green))
 		p.lines(ev.Output, 3, dim)
 	}
+}
+
+// item prints what the model said: a reasoning summary, or a message. The
+// calls are printed when they start, each next to its result.
+func (p *execPrinter) item(it codexapi.Item) {
+	switch it.Type {
+	case "reasoning":
+		for _, s := range it.Summary {
+			fmt.Fprintln(p.w, p.style(s.Text, dim, italic))
+		}
+	case "message":
+		fmt.Fprintf(p.w, "%s\n%s\n", p.style("kcodex", italic, magenta), messageText(it))
+	default:
+		return
+	}
+	p.shown = ""
+}
+
+// call prints which tool a call runs, and with what.
+func (p *execPrinter) call(c codexapi.Item) {
+	fmt.Fprintf(p.w, "%s\n%s\n", p.style("tool", italic, magenta), p.style(c.Name+" "+c.Arguments, bold))
+	p.shown = c.CallID
 }
 
 // lines prints the first n lines of s, cut to a screen's width, and says
