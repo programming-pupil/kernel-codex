@@ -50,7 +50,8 @@ type Session struct {
 	done     chan struct{}   // closed when the loop has stopped
 
 	// Only the loop touches active, and only the task in it touches the
-	// history, through its permit.
+	// history, through its permit. Once the loop has taken the permit
+	// back, it closes the turn's books in the history (abortTurn).
 	active  *activeTurn
 	history history.History
 }

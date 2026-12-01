@@ -1,11 +1,16 @@
 package session
 
-import "time"
+import (
+	"time"
+
+	"github.com/programming-pupil/kernel-codex/codexapi"
+)
 
 // Lesson 11: a turn can be stopped at any time, alone: the session goes
 // on. Interrupt is a submission like any other; the loop stops the turn,
 // waits for it to stop, and closes its books with TurnAborted before it
-// takes the next submission.
+// takes the next submission. It leaves the history good to send: every
+// call has its result, and a marker says the user stopped the turn.
 
 // interruptGrace is how long abortTurn waits for a turn to stop. Codex
 // waits as long (GRACEFULL_INTERRUPTION_TIMEOUT_MS, 100), then aborts the
@@ -28,6 +33,14 @@ func (s *Session) abortTurn(reason AbortReason) {
 	a.cancel()
 	s.waitTurn(a.id, interruptGrace)
 	a.permit.revoke() // stopped or left behind, it is done with the history and the queue
+	// From here on the loop is the only one that writes the history: the
+	// one time it does, while it empties the slot.
+	for _, id := range unanswered(s.history.ForPrompt()) {
+		s.history.Record(codexapi.FunctionCallOutput(id, "aborted"))
+	}
+	if reason == Interrupted { // Codex records the marker for this reason only
+		s.history.Record(codexapi.UserMessage(turnAbortedMarker))
+	}
 	s.active = nil
 	s.events.push(Event{ID: a.id, Msg: TurnAborted{Reason: reason}})
 }
@@ -47,4 +60,40 @@ func (s *Session) waitTurn(id string, d time.Duration) {
 			return
 		}
 	}
+}
+
+// turnAbortedMarker goes into the history once a turn the user stopped is
+// over, after all the turn wrote. It is a user message: in the next turn
+// the model reads that the user stopped it on purpose, and that what it
+// ran may be half done. Codex's format and words (core/src/context/
+// turn_aborted.rs), but for one sentence: between the two, Codex says "Any
+// running unified exec processes may still be running in the
+// background." kcodex runs nothing in the background yet; the sentence
+// comes back with exec_command.
+const turnAbortedMarker = "<turn_aborted>\n" +
+	"The user interrupted the previous turn on purpose. " +
+	"If any tools/commands were aborted, they may have partially executed.\n" +
+	"</turn_aborted>"
+
+// unanswered returns the call_ids of the function calls in items that have
+// no output, in order. A turn left behind may have recorded a call and not
+// yet its result, when its permit was revoked; the API refuses a request
+// with such a call. abortTurn answers each with "aborted", as Codex does,
+// though Codex checks before every request (ensure_call_outputs_present,
+// core/src/context_manager/normalize.rs): kcodex checks once, when a turn
+// is stopped, the only time a call can be left without its result.
+func unanswered(items []codexapi.Item) []string {
+	answered := map[string]bool{}
+	for _, it := range items {
+		if it.Type == "function_call_output" {
+			answered[it.CallID] = true
+		}
+	}
+	var ids []string
+	for _, it := range items {
+		if it.Type == "function_call" && !answered[it.CallID] {
+			ids = append(ids, it.CallID)
+		}
+	}
+	return ids
 }

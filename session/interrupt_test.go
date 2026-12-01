@@ -2,6 +2,8 @@ package session
 
 import (
 	"context"
+	"fmt"
+	"regexp"
 	"testing"
 	"time"
 
@@ -176,16 +178,17 @@ func TestInterruptUserShell(t *testing.T) {
 // call, a model that never looks at ctx. Let go, it does what a task left
 // behind would: it reads the history, writes it, reports, and returns.
 type stubbornTask struct {
-	running chan struct{} // closed once it runs
-	write   chan struct{} // it waits for this, whatever ctx says
-	wrote   chan struct{} // closed once it has read, written and reported
-	finish  chan struct{} // then it waits for this to return
+	first   []codexapi.Item // recorded the moment it runs
+	running chan struct{}   // closed once it runs
+	write   chan struct{}   // it waits for this, whatever ctx says
+	wrote   chan struct{}   // closed once it has read, written and reported
+	finish  chan struct{}   // then it waits for this to return
 }
 
 // newStubborn returns a stubbornTask; whatever the test has not let go of
 // by its end, it lets go then, so the task's goroutine is over.
 func newStubborn(t *testing.T) stubbornTask {
-	st := stubbornTask{make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{})}
+	st := stubbornTask{nil, make(chan struct{}), make(chan struct{}), make(chan struct{}), make(chan struct{})}
 	t.Cleanup(func() { letGo(st.write); letGo(st.finish) })
 	return st
 }
@@ -203,6 +206,7 @@ func letGo(c chan struct{}) {
 func (stubbornTask) kind() taskKind { return "stubborn" }
 
 func (st stubbornTask) run(_ context.Context, tc *turnContext, _ string) (engine.Result, error) {
+	tc.history.Record(st.first...)
 	close(st.running)
 	<-st.write
 	_ = tc.history.ForPrompt() // what a model asked now would be sent
@@ -277,5 +281,154 @@ func TestInterruptStubbornTask(t *testing.T) {
 		if it.Type == "message" && it.Content[0].Text == "迟到的记录" {
 			t.Error("the history holds what the turn left behind wrote")
 		}
+	}
+}
+
+// item is an item in one line: its kind, and its text, output or call_id.
+func item(it codexapi.Item) string {
+	switch it.Type {
+	case "message":
+		return it.Role + " " + it.Content[0].Text
+	case "function_call":
+		return "function_call " + it.CallID
+	case "function_call_output":
+		return "function_call_output " + it.CallID + " " + it.Output
+	}
+	return it.Type
+}
+
+// TestInterruptMarker: once a turn is stopped, the history gets a marker,
+// a user message in Codex's words, after all the turn wrote: the next
+// request carries the question stopped, the marker, the next question.
+func TestInterruptMarker(t *testing.T) {
+	m := modeltest.New(t, modeltest.Answer("好的。"))
+	g := gate(m)
+	s := Start(t.Context(), config(g))
+	if _, err := s.StartTurn(t.Context(), "想想"); err != nil {
+		t.Fatal(err)
+	}
+	<-g.arrived
+	if _, err := s.Submit(t.Context(), Interrupt{}); err != nil {
+		t.Fatal(err)
+	}
+	aborted(t, s, "1")
+	close(g.gate)
+	start, err := s.StartTurn(t.Context(), "第二个问题")
+	if err != nil {
+		t.Fatal(err)
+	}
+	complete(t, s, start.TurnID)
+	want := []string{
+		"developer 回答只用一句话。",
+		"user 想想",
+		"user <turn_aborted>\nThe user interrupted the previous turn on purpose. If any tools/commands were aborted, they may have partially executed.\n</turn_aborted>",
+		"user 第二个问题",
+	}
+	in := m.Prompts()[0].Input
+	if len(in) != len(want) {
+		t.Fatalf("the next request has %d items, want %d", len(in), len(want))
+	}
+	for i, w := range want {
+		if got := item(in[i]); got != w {
+			t.Errorf("item %d = %q, want %q", i, got, w)
+		}
+	}
+}
+
+// TestInterruptMidToolHistory: a turn stopped on the second of three
+// calls, whose tool does not heed ctx. The next request carries the three
+// calls, each with its result, in the order the engine recorded them,
+// then the marker: the results come before it, though the tool is still
+// running.
+func TestInterruptMidToolHistory(t *testing.T) {
+	m := modeltest.New(t,
+		modeltest.Calls(modeltest.Call("call_1", "lookup", `{"q":"a"}`), modeltest.Call("call_2", "lookup", `{"q":"b"}`),
+			modeltest.Call("call_3", "lookup", `{"q":"c"}`)),
+		modeltest.Answer("好的。"),
+	)
+	cfg := config(m)
+	stuck := make(chan struct{})
+	t.Cleanup(func() { close(stuck) })
+	cfg.Engine.RunTool = func(_ context.Context, call codexapi.Item) string {
+		if call.CallID == "call_2" {
+			<-stuck // it does not heed ctx
+		}
+		return "found " + call.Arguments
+	}
+	s := Start(t.Context(), cfg)
+	if _, err := s.StartTurn(t.Context(), "查三样东西"); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		ev := next(t, s)
+		if e, ok := ev.Msg.(TurnEvent); ok {
+			if st, ok := e.Event.(engine.ToolStarted); ok && st.Call.CallID == "call_2" {
+				break
+			}
+		}
+	}
+	if _, err := s.Submit(t.Context(), Interrupt{}); err != nil {
+		t.Fatal(err)
+	}
+	aborted(t, s, "1")
+	start, err := s.StartTurn(t.Context(), "算了，换个问题")
+	if err != nil {
+		t.Fatal(err)
+	}
+	complete(t, s, start.TurnID)
+	want := []string{
+		"developer 回答只用一句话。",
+		"user 查三样东西",
+		"function_call call_1",
+		"function_call call_2",
+		"function_call call_3",
+		`function_call_output call_1 found {"q":"a"}`,
+		`function_call_output call_2 aborted by user after [0-9]+\.[0-9]s`,
+		"function_call_output call_3 aborted before dispatch",
+		"user <turn_aborted>\n.*",
+		"user 算了，换个问题",
+	}
+	in := m.Prompts()[1].Input
+	if len(in) != len(want) {
+		t.Fatalf("the next request has %d items, want %d: %q", len(in), len(want), in)
+	}
+	for i, w := range want {
+		if got := item(in[i]); !regexp.MustCompile("(?s)^" + w + "$").MatchString(got) {
+			t.Errorf("item %d = %q, want %q", i, got, w)
+		}
+	}
+}
+
+// TestInterruptRepairsCalls: a task records a call, then gets stuck,
+// heeding no ctx, before it records the result; it is left behind. The
+// call gets "aborted" for a result, before the marker, and the next
+// request goes through: the API would refuse a call without its result.
+func TestInterruptRepairsCalls(t *testing.T) {
+	m := modeltest.New(t, modeltest.Answer("好的。"))
+	s := Start(t.Context(), config(m))
+	st := newStubborn(t)
+	st.first = []codexapi.Item{modeltest.Call("call_1", "lookup", `{"q":"a"}`)}
+	if _, err := s.start(t.Context(), st, ""); err != nil {
+		t.Fatal(err)
+	}
+	<-st.running
+	if _, err := s.Submit(t.Context(), Interrupt{}); err != nil {
+		t.Fatal(err)
+	}
+	aborted(t, s, "1")
+	var got []string
+	for _, it := range s.history.ForPrompt() {
+		got = append(got, item(it))
+	}
+	want := []string{"developer 回答只用一句话。", "function_call call_1", "function_call_output call_1 aborted"}
+	if len(got) != 4 || fmt.Sprint(got[:3]) != fmt.Sprint(want) || got[3] != "user "+turnAbortedMarker {
+		t.Errorf("history = %q, want %q and the marker", got, want)
+	}
+	start, err := s.StartTurn(t.Context(), "接着说")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if done := complete(t, s, start.TurnID); done.Err != nil {
+		t.Errorf("the next turn: %v", done.Err)
 	}
 }
