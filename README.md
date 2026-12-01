@@ -33,7 +33,8 @@
 | 11 | `course/11-interrupt` | 中断：一轮随时停下、停得干净 |
 | 12 | `course/12-steer` | 插队：运行中追加的消息怎么不丢、不乱 |
 | 13 | `course/13-tool-pipeline` | 工具流水线与读写闸门：多个工具怎么又快又安全 |
-| 14 | 写作中 | 即时打断：插队消息怎么立刻生效 |
+| 14 | `course/14-instant-interrupt` | 即时打断：插队消息怎么立刻生效 |
+| 15 | 写作中 | 错误分类与重试：断网、限流、卡住的流分别怎么办 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -62,34 +63,33 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 13 课 工具流水线与读写闸门
+## 本分支：第 14 课 即时打断
 
 | | |
 |---|---|
-| 上一课 | `course/12-steer` |
-| 下一课 | 第 14 课 即时打断（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/12-steer..course/13-tool-pipeline` |
+| 上一课 | `course/13-tool-pipeline` |
+| 下一课 | 第 15 课 错误分类与重试（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/13-tool-pipeline..course/14-instant-interrupt` |
 
-模型一封回信里常常同时要好几个文件。上一课以前，kcodex 等整封回信到齐，再一个接一个跑；这一课让调用一到就开跑，只读的几个一起跑，会改东西的单独跑，结果照样按调用的顺序记进历史。
+插队那课，插进来的话要等正在收的这封回信写完，下一个请求才带上它。模型在写一篇长回答时，用户说「不用写了」，还得等它写完。这一课让插进来的话马上生效：这一轮不再等正在收的回信，下一个请求马上带上它。
 
-- 另起一个 goroutine 读流（`model.Feed`），事件进 channel。流式回信那课留下的取舍在这里兑现：读的人在两次 `Recv` 之间忙别的，空闲钟也算进去；现在读流的 goroutine 一直在读，钟量的是服务器。
-- 这一轮的 goroutine 用一个 `select` 同时等三样：流里来了事件、哪个调用跑完了、ctx 结束。记历史、发事件、决定谁开跑，都只有它做。
-- 两种时机（`engine.Config.Process`，对应 Codex 的 `[responses] process_mode`）：`AfterComplete` 回信到齐再记、再跑，零值，06–12 的测试一行不改；`Streaming` 条目一到就记，调用一到就开跑。`exec` 用 `Streaming`。
-- 结果等回信到齐、按调用的顺序记，一封回信的调用都排在结果前面。`Streaming` 下回信中途断了，收到的条目留着，已开跑的调用跑完记上结果再报错，模型下次看得到它跑过。
-- 读写闸门（`engine.Config.Parallel`，对应 Codex 的 `supports_parallel_tool_calls`）：能并行的调用连着一起跑，其余的单独跑：等前面的都跑完，它跑的时候后面的都等。放行按调用的顺序，由这一轮的 goroutine 自己数，不用锁：Go 的 `sync.RWMutex` 不保证先来先得，goroutine 谁先跑到 `Lock` 也不一定。
-- `read_file`、`list_dir` 只读，标成能并行（`tools.Parallel`，`Registry.Parallel` 按名字回答）。
-- 被中断时照中断那课：在跑的记 `aborted by user after N s`，还没轮到的记 `aborted before dispatch`。
+- 打断的只是「收回信」：关掉这个请求的流，回信剩下的不要了；这一轮不结束，不发 TurnAborted，接着发下一个请求。和中断不一样：正在跑的工具不停，跑完照样记结果。
+- 引擎多一个 `engine.Config.Preempt`（一个 channel），只在收回信时听。读流和工具分开两个 ctx，打断只取消读流的那个。
+- 被打断的回信留什么，看 `Config.Process`：收齐再跑一条不留；边收边跑留下已经收到的条目，里面的调用跑完、结果按顺序记。回信收齐以后来的插话不打断，等这一圈收尾（插队那课的做法）。
+- 这一轮的 goroutine 先看信号、再取事件：两个都就绪时 `select` 随机挑，可能接着处理用户插话之后的事件，连 `Completed` 都会，调用也就开跑了。
+- 信号从每一轮的缓冲来：放进输入时发一个值，取走输入时把值也取走，同一把锁。值要是比输入活得长，带着这条输入的下一个请求一发出去就会被它白白打断。
+- 开关 `session.Config.InstantInterrupt`，零值是关，前几课的测试一行不改。Codex 的 `instant_interrupt` 标的是开发中，但默认开。
 
-在时间线上看一轮（`-mode` 选时机，`-serial` 让每个调用都单独跑，`-delay` 让每个调用都慢一点）：
+在时间线上看（问一篇长文章，4 秒后插一句短问题；`-instant=false` 是插队那课的做法，`-mode after-complete` 收齐再跑）：
 
 ```bash
 export OPENAI_API_KEY=你的钥匙
 go build -o bin/kcodex ./cmd/kcodex
-./bin/kcodex debug pipeline -delay 1s "同时读 go.mod、Makefile、.golangci.yml，告诉我要哪个 Go 版本。"
-./bin/kcodex debug pipeline -delay 1s -mode after-complete -serial "同时读 go.mod、Makefile、.golangci.yml，告诉我要哪个 Go 版本。"
+./bin/kcodex debug preempt -after 4s "用 800 字介绍 Go 的 goroutine 和 channel，分三节写。" "不用写文章了，只用一句话告诉我 goroutine 是什么。"
+./bin/kcodex debug preempt -instant=false -after 4s "用 800 字介绍 Go 的 goroutine 和 channel，分三节写。" "不用写文章了，只用一句话告诉我 goroutine 是什么。"
 ```
 
-不联网、不要钥匙：`go test ./cmd/kcodex -run TestDebugPipelineTimes -v` 是本课的实验，三个调用每 100ms 到一个、回信 400ms 到齐、每个调用 300ms，四种跑法各用多久；`go test ./engine -run 'Streaming|Parallel|Alone' -v` 查边收边跑、结果的顺序、断流、中断、闸门；`go test ./model -run Feed -v` 对照两种读流的空闲钟。
+不联网、不要钥匙：`go test ./cmd/kcodex -run TestDebugPreemptTimes -v` 是本课的实验，模型 2 秒写完一篇长回答、0.5 秒时插话，开着和关着各用多久；`go test ./engine -run Preempt -v` 查打断时停什么、留什么、谁先；`go test ./session -run 'InstantInterrupt|PendingInputArrived' -v` 查会话的开关和信号。
 
 ## 环境
 
