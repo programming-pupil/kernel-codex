@@ -41,6 +41,10 @@ type Reply struct {
 	// io.EOF: an error that came inside the stream (*codexapi.StreamError),
 	// a stream gone quiet (codexapi.ErrIdleTimeout). Lesson 15.
 	End error
+	// Gate, if set, holds the reply before event GateAt until the test
+	// opens it (Hold). Lesson 17.
+	Gate   *Gate
+	GateAt int
 }
 
 // Model is the fake. Make one with New or NewFunc.
@@ -111,7 +115,7 @@ func (m *Model) Stream(ctx context.Context, p model.Prompt) (model.Stream, error
 	if r.Err != nil {
 		return nil, r.Err
 	}
-	return &stream{ctx: ctx, events: slices.Clone(r.Events), end: r.End}, nil
+	return &stream{ctx: ctx, events: slices.Clone(r.Events), end: r.End, gate: r.Gate, gateAt: r.GateAt}, nil
 }
 
 // Prompts returns a copy of every prompt received so far, refused ones
@@ -130,11 +134,20 @@ type stream struct {
 	ctx    context.Context
 	events []codexapi.Event
 	end    error // in place of io.EOF, if set
+	gate   *Gate // held before event gateAt, the sent'th
+	gateAt int
+	sent   int
 }
 
 func (s *stream) Recv() (codexapi.Event, error) {
 	if err := s.ctx.Err(); err != nil {
 		return nil, err
+	}
+	if s.gate != nil && s.sent == s.gateAt {
+		if err := s.gate.Pass(s.ctx); err != nil {
+			return nil, err
+		}
+		s.gate = nil
 	}
 	if len(s.events) == 0 {
 		if s.end != nil {
@@ -144,6 +157,7 @@ func (s *stream) Recv() (codexapi.Event, error) {
 	}
 	ev := s.events[0]
 	s.events = s.events[1:]
+	s.sent++
 	return ev, nil
 }
 

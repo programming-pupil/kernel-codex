@@ -15,6 +15,7 @@
 package apitest
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -155,13 +156,18 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	flush()
-	for _, ev := range reply.Events {
+	for i, ev := range reply.Events {
+		if !pass(r.Context(), reply, i) {
+			return
+		}
 		if _, err := w.Write(Encode(ev)); err != nil {
 			return
 		}
 		flush()
 	}
-	s.end(w, r, reply.End)
+	if pass(r.Context(), reply, len(reply.Events)) {
+		s.end(w, r, reply.End)
+	}
 }
 
 // next hands out the reply to request n.
@@ -177,6 +183,12 @@ func (s *Server) next(n int, p model.Prompt) (modeltest.Reply, bool) {
 	}
 	s.used++
 	return s.script[s.used-1], true
+}
+
+// pass holds the reply before event i if its gate is there, until the
+// test opens the gate (true) or the client hangs up (false).
+func pass(ctx context.Context, r modeltest.Reply, i int) bool {
+	return r.Gate == nil || r.GateAt != i || r.Gate.Pass(ctx) == nil
 }
 
 // end finishes a reply after its events, the way modeltest's stream ends
