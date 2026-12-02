@@ -34,12 +34,13 @@ flaky:
 	go test $(RACE) -shuffle=on -count=$(N) -run '$(RUN)' $(PKG)
 
 # snapshots rewrites the context snapshots (testdata/snapshots/*.snap)
-# after a change that was meant to change what the model sees. Read the
-# diff before committing it.
+# after a change that was meant to change what the model sees, and the
+# config's schema (config/config.schema.json) after a change to its keys.
+# Read the diff before committing it.
 snapshots:
 	KCODEX_UPDATE_SNAPSHOTS=1 go test -count=1 ./...
-	git status --short -- '*.snap'
-	git diff --stat -- '*.snap'
+	git status --short -- '*.snap' config/config.schema.json
+	git diff --stat -- '*.snap' config/config.schema.json
 
 cover:
 	go test -race -coverprofile=coverage.out ./...
