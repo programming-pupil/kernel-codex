@@ -49,6 +49,20 @@ func (c *configFlags) add(fs *flag.FlagSet) {
 	fs.Var(featureFlag{&c.overrides, false}, "disable", "turn the feature `NAME` off: -c features.NAME=false")
 }
 
+// knownFeatures is table, the [features] of the config, without the keys
+// that are no feature's. Such a key is a typo, or a feature of another
+// version of kcodex: no reason to stop. The facade takes no such key: a
+// program that sets one has a bug.
+func knownFeatures(table map[string]bool) map[string]bool {
+	out := map[string]bool{}
+	for k, on := range table {
+		if _, ok := features.All.Lookup(k); ok {
+			out[k] = on
+		}
+	}
+	return out
+}
+
 // featureFlag is -enable NAME or -disable NAME: one more -c, among the
 // others in the order given. A name that is not a feature's is a usage
 // error, even where a key kcodex does not know is let through: one typed

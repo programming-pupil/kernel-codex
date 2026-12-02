@@ -24,6 +24,7 @@ import (
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/engine"
+	"github.com/programming-pupil/kernel-codex/features"
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/session"
 	"github.com/programming-pupil/kernel-codex/tools"
@@ -32,6 +33,15 @@ import (
 // DefaultMaxRetries is how many times a failed request goes out again when
 // Config.MaxRetries is 0: Codex's stream_max_retries.
 const DefaultMaxRetries = 5
+
+// The values of Config.ProcessMode, Codex's [responses] process_mode.
+const (
+	// ProcessStreaming takes up the items of a reply as they come in, and
+	// runs its calls at once (Lesson 13). The default.
+	ProcessStreaming = "streaming"
+	// ProcessAfterCompleteResponse takes up a reply once it is whole.
+	ProcessAfterCompleteResponse = "after_complete_response"
+)
 
 // Config is what the sessions of an Agent share. ModelName is required,
 // and APIKey unless Model is set; any other field left zero means Codex's
@@ -71,6 +81,16 @@ type Config struct {
 	// the Agent. A turn over the limit waits for room, after TurnStarted
 	// (Lesson 10); it can be interrupted while it waits. 0: no limit.
 	MaxTurns int
+	// Features turn feature flags on and off, by key: package features
+	// lists them, with their defaults (features.All). A feature not in it
+	// has its default; a key that is no feature's is an error. Two of them
+	// are the facade's: instant_interrupt, unbounded_connection_retries.
+	// Lesson 19.
+	Features map[string]bool
+	// ProcessMode says when the items of a reply are taken up:
+	// ProcessStreaming, or ProcessAfterCompleteResponse. "": streaming.
+	// Lesson 19.
+	ProcessMode string
 }
 
 // Agent is what sessions share: the model, the tools, the instructions,
@@ -82,7 +102,8 @@ type Config struct {
 // Every session of an Agent takes up the items of a reply as they come,
 // running calls while the reply is still on its way (Lesson 13), and
 // input steered into a turn stops the reply on its way (instant
-// interrupt, Lesson 14): Codex's defaults.
+// interrupt, Lesson 14): Codex's defaults, unless Config.ProcessMode and
+// Config.Features say otherwise.
 type Agent struct {
 	cfg   session.Config
 	specs []ToolSpec
@@ -96,6 +117,21 @@ func New(cfg Config) (*Agent, error) {
 	}
 	if cfg.MaxTurns < 0 {
 		return nil, fmt.Errorf("kcodex: Config.MaxTurns is %d", cfg.MaxTurns)
+	}
+	for key := range cfg.Features {
+		if _, ok := features.All.Lookup(key); !ok {
+			return nil, fmt.Errorf("kcodex: Config.Features: no feature is called %q", key)
+		}
+	}
+	on := features.All.Resolve(cfg.Features)
+	process := engine.Streaming
+	switch cfg.ProcessMode {
+	case "", ProcessStreaming:
+	case ProcessAfterCompleteResponse:
+		process = engine.AfterComplete
+	default:
+		return nil, fmt.Errorf("kcodex: Config.ProcessMode is %q: want %q or %q", cfg.ProcessMode,
+			ProcessStreaming, ProcessAfterCompleteResponse)
 	}
 	m := cfg.Model
 	if m == nil {
@@ -116,7 +152,10 @@ func New(cfg Config) (*Agent, error) {
 	if cfg.Effort != "" {
 		reasoning = &codexapi.Reasoning{Effort: cfg.Effort}
 	}
-	retry := engine.Retry{Max: DefaultMaxRetries, Offline: engine.WaitForNetwork}
+	retry := engine.Retry{Max: DefaultMaxRetries}
+	if on.Enabled(features.UnboundedConnectionRetries) {
+		retry.Offline = engine.WaitForNetwork
+	}
 	switch {
 	case cfg.MaxRetries > 0:
 		retry.Max = cfg.MaxRetries
@@ -131,12 +170,12 @@ func New(cfg Config) (*Agent, error) {
 				Reasoning: reasoning,
 				Tools:     reg.Specs(),
 				RunTool:   reg.Run,
-				Process:   engine.Streaming,
+				Process:   process,
 				Parallel:  reg.Parallel,
 				Retry:     retry,
 			},
 			Instructions:     cfg.Instructions,
-			InstantInterrupt: true,
+			InstantInterrupt: on.Enabled(features.InstantInterrupt),
 		},
 		specs: reg.Specs(),
 	}

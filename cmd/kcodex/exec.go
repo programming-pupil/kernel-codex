@@ -10,6 +10,7 @@ import (
 	"os/signal"
 	"strings"
 
+	"github.com/programming-pupil/kernel-codex/config"
 	// Named kc here: the tests of package main have a func kcodex.
 	kc "github.com/programming-pupil/kernel-codex/kcodex"
 )
@@ -37,7 +38,9 @@ import (
 //
 // Lesson 19: -p NAME layers the profile NAME.config.toml on top of the
 // user's config.toml. -enable NAME, -disable NAME turn a feature on or off
-// for this run.
+// for this run. The features in force and [responses] process_mode go to
+// the facade: instant_interrupt, unbounded_connection_retries, and when
+// the items of a reply are taken up, were exec's own settings so far.
 //
 // Lesson 16: exec is one more program that embeds kcodex: it goes through
 // package kcodex alone, as any other would. Its defaults are the ones exec
@@ -129,13 +132,9 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	defer stop()
 	context.AfterFunc(ctx, stop)
 
-	agent, err := kc.New(kc.Config{
-		Model:        m,
-		ModelName:    cfg.Model,
-		Effort:       cfg.ReasoningEffort,
-		Instructions: execInstructions,
-		Tools:        builtinToolList(root),
-	})
+	ac := agentConfig(cfg)
+	ac.Model, ac.Instructions, ac.Tools = m, execInstructions, builtinToolList(root)
+	agent, err := kc.New(ac)
 	if err != nil {
 		fmt.Fprintln(stderr, "kcodex:", err)
 		return 1
@@ -165,6 +164,17 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stdout, res.LastMessage)
 	}
 	return 0
+}
+
+// agentConfig is what of the config goes to the facade: the model, the
+// effort, the features, when a reply's items are taken up.
+func agentConfig(cfg config.Values) kc.Config {
+	return kc.Config{
+		ModelName:   cfg.Model,
+		Effort:      cfg.ReasoningEffort,
+		Features:    knownFeatures(cfg.Features),
+		ProcessMode: cfg.Responses.ProcessMode,
+	}
 }
 
 // isTerminal reports whether w is a terminal, the way a shell window is:

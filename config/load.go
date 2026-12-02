@@ -231,6 +231,16 @@ type Values struct {
 	// SuppressUnstableFeaturesWarning keeps exec from warning about the
 	// features under development the config turns on.
 	SuppressUnstableFeaturesWarning bool `toml:"suppress_unstable_features_warning"`
+	// Responses says how replies are taken up.
+	Responses ResponsesConfig `toml:"responses"`
+}
+
+// ResponsesConfig is the [responses] table.
+type ResponsesConfig struct {
+	// ProcessMode is when the items of a reply are taken up: "streaming",
+	// as they come in, or "after_complete_response", once it is whole.
+	// "": streaming. Codex's [responses] process_mode.
+	ProcessMode string `toml:"process_mode"`
 }
 
 // ProjectConfig is what the user's config says of one project.

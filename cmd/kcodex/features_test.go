@@ -102,3 +102,28 @@ func TestExecUnderDevelopment(t *testing.T) {
 		})
 	}
 }
+
+// TestExecAgentConfig: what exec hands the facade comes from the config:
+// the features in force, and [responses] process_mode. A key in
+// [features] that is no feature's is left out, not an error.
+func TestExecAgentConfig(t *testing.T) {
+	configHome(t, "[features]\nunbounded_connection_retries = false\nfast_mode = true\n"+
+		"[responses]\nprocess_mode = \"after_complete_response\"\n", "")
+	workDir(t)
+	var c configFlags
+	if err := (featureFlag{&c.overrides, false}).Set("instant_interrupt"); err != nil { // -disable
+		t.Fatal(err)
+	}
+	_, vals, err := loadConfig(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ac := agentConfig(vals)
+	if ac.ProcessMode != "after_complete_response" || len(ac.Features) != 2 ||
+		ac.Features["instant_interrupt"] || ac.Features["unbounded_connection_retries"] {
+		t.Errorf("ProcessMode %q, Features %v", ac.ProcessMode, ac.Features)
+	}
+	if ac.ModelName != "gpt-6-luna" || ac.Effort != "medium" {
+		t.Errorf("ModelName %q, Effort %q: want the defaults", ac.ModelName, ac.Effort)
+	}
+}
