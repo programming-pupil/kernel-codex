@@ -37,7 +37,8 @@
 | 15 | `course/15-retry` | 错误分类与重试：断网、限流、卡住的流分别怎么办 |
 | 16 | `course/16-library-api` | 库 API：别人怎么把引擎嵌进自己的程序 |
 | 17 | `course/17-testing` | 测试与调试：四层测试、调试场景，后面每课都靠它验 |
-| 18 | 写作中 | 分层配置与项目信任：用户级、项目级、命令行怎么合并，陌生项目的配置能不能信 |
+| 18 | `course/18-config` | 分层配置与项目信任：用户级、项目级、命令行怎么合并，陌生项目的配置能不能信 |
+| 19 | 写作中 | profile、功能开关与配置校验：一键切换整组配置，实验功能怎么开关 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -66,34 +67,29 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 17 课 测试与调试
+## 本分支：第 18 课 分层配置与项目信任
 
 | | |
 |---|---|
-| 上一课 | `course/16-library-api` |
-| 下一课 | 第 18 课 分层配置与项目信任（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/16-library-api..course/17-testing` |
+| 上一课 | `course/17-testing` |
+| 下一课 | 第 19 课 profile、功能开关与配置校验（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/17-testing..course/18-config` |
 
-前面每课都有测试，但各写各的：假模型只在接口后面，HTTP 那层另起一个 `httptest`，门面默认的等待（断网等一分钟、重试 0.2 秒起翻倍）缩成一毫秒才测，模型收到的请求只查一两个字段。这一课把它们理成四层，按「什么是假的」分，再加几样后面每课都要用的帮手。旧的测试文件一个没改。
+到上一课为止，用哪个模型、推理多用力、请求发往哪，只能靠命令行参数和环境变量，每次跑都得带上。这一课加一个 `config` 包：设置从几层 TOML 文件里读，一层压一层。
 
-- 假服务器 `codexapi/apitest`：一个本机端口上的 Responses API，回放和 `modeltest` 同一份剧本。同一个测试在引擎层、整机层各跑一遍，事件和请求要一样；每个请求都查调用和结果配没配对；一封录下来的真回信也放得出来。
-- 闸门 `modeltest.Gate`：`Reply.Hold(i, g)` 让回信停在第 i 个事件前，测试在那一刻中断、插话。两层通用。
-- 假时钟：Go 1.25 的 `testing/synctest`。门面默认的等待原样跑，三分十五秒不花时间、而且精确；泡泡结束还有 goroutine 卡着就失败，顺带查 `Close` 有没有漏。只配引擎层：卡在网络上的 goroutine 不算卡住。
-- 上下文快照：`modeltest.MatchSnapshot` 把模型收到的每个请求渲染成文字，存在 `testdata/snapshots/*.snap`，和下回比。后一个请求只显示新加的条目；调用 id 换成 `<CALL 1>`，加密推理换成 `<ENCRYPTED>`。改了是有意的，`make snapshots` 重写，评审看 `.snap` 的 diff。
-- 整机测试台 `kcodex/kcodextest`：起门面的一个会话，假的放在哪层由测试挑；`WaitFor` 等这一轮的某个事件；测试失败时日志里自动带上时间线和请求快照。
-- `make test` 加 `-shuffle=on`，`make flaky RUN=测试名` 连跑 50 遍，`make live` 多一个真回信回放对照。调试场景和每课怎么验写在 [docs/testing.md](docs/testing.md)。
+- 五层，从低到高：kcodex 内置的默认值、`/etc/kcodex/config.toml`、kcodex 家目录里的 `config.toml`（`$KCODEX_HOME`，没设就是 `~/.kcodex`）、项目里的 `.kcodex/config.toml`、命令行。表逐个键合并，别的值（数组也算）整个替换。
+- 命令行 `-c key=value`：键按点拆开，值按 TOML 读，读不成就当字符串；`-m`、`-e` 压在 `-c` 上面。
+- 项目层：从当前目录往上找带 `.git` 的文件夹当项目根，根到当前目录之间每个 `.kcodex/` 都是一层，离当前目录越近越优先。只有用户信任的项目才用：信不信写在用户自己的 `config.toml` 里，`[projects."项目根"] trust_level = "trusted"`，项目自己的文件说了不算。没信任的照样读出来，标上为什么没用。
+- 信任了也有几个键项目不能设：`openai_base_url` 这类决定钥匙发往哪的，丢掉并警告。
+- `kcodex exec` 遇到没信任的项目照常跑，在 stderr 说哪份配置没用上、怎么信任；`-trust` 把项目记进用户的 `config.toml`，这次就生效。
+- `kcodex debug config` 列出项目根、信任、每一层，和每个生效的值来自哪一层。
+- 第一个第三方依赖：`github.com/pelletier/go-toml/v2`，读 TOML。
+- 旧的测试文件一个没改。`cmd/kcodex` 的测试把 `KCODEX_HOME` 指到 `testdata/kcodex-home`，本机的 `~/.kcodex` 影响不到它们。
 
 ```bash
 make test
-make flaky RUN=TestInterruptSnapshot
-make snapshots
-```
-
-跑真模型对照（约 9 个请求）：
-
-```bash
-export OPENAI_API_KEY=你的钥匙
-make live
+go run ./cmd/kcodex debug config
+go run ./cmd/kcodex debug config -c model_reasoning_effort=high
 ```
 
 ## 环境

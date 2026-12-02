@@ -35,6 +35,7 @@ kcodex 的测试分四层，按「什么是假的」分。越往下越真，也�
 | 偶尔红 | `make flaky RUN=测试名`（`-race -shuffle=on -count=50`），再 `make flaky RUN=测试名 RACE=` 不带竞态检测跑一遍：竞态检测改了 goroutine 的快慢，有的毛病带着它几乎不露面。常见原因：测试等错了东西（闸门只说回信写到哪了，要等这一轮的事件就用 `WaitFor`）；测试断言了代码没许诺的顺序（边收边跑时，工具做完和回信收完谁先谁后不一定）；或者真有竞态 |
 | 单独过、一起红 | `-shuffle=on` 打乱顺序，失败时 Go 印出种子，`-shuffle=种子` 复现；多半是测试改了全局变量没改回来 |
 | 假的和真的对不上 | `kcodex debug events -raw 文件 …` 录一封真回信，放进 testdata 回放；`make live` |
+| 配置不对 | `kcodex debug config`（可以带 `-c`）：项目根、信不信任、每一层，每个生效的值来自哪一层，没用上的项目层写着为什么 |
 | 想单步看 | `dlv test ./包 -- -test.run 测试名`，断点打在 `modeltest.(*Gate).Pass`：停下时在读回信的 goroutine 上（`model.Feed`）；`goroutines -with userloc turn.go -t 8` 看这一轮的 goroutine 停在哪 |
 
 ## 环境变量
@@ -43,4 +44,5 @@ kcodex 的测试分四层，按「什么是假的」分。越往下越真，也�
 |---|---|
 | `KCODEX_LIVE=1` | 跑真模型的测试（要 `OPENAI_API_KEY`），`KCODEX_LIVE_MODEL` 换模型 |
 | `KCODEX_UPDATE_SNAPSHOTS=1` | 改写快照，不比对；`make snapshots` |
+| `KCODEX_HOME` | kcodex 家目录，用户的 `config.toml` 在这里；`cmd/kcodex` 的测试把它指到 `testdata/kcodex-home` |
 | `KCODEX_SANDBOX_NETWORK_DISABLED=1` | 在不许开端口的沙箱里跑：要本机端口的测试跳过 |
