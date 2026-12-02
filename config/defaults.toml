@@ -1,0 +1,9 @@
+# The defaults built into kcodex: the lowest layer, below the system, user,
+# project and command-line ones. Each later lesson that adds a setting
+# adds its default here.
+
+model = "gpt-6-luna"
+model_reasoning_effort = "medium"
+
+# What marks a project's root (Codex's default too).
+project_root_markers = [".git"]
