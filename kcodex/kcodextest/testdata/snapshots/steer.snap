@@ -1,0 +1,9 @@
+## window 1
+model fake · tools [read_file, list_dir] · reasoning -
+-- request 1 --
+00 user: a.txt 里写的是几？
+-- request 2 --
+01 assistant/commentary: 我先看看 a.txt。
+02 function_call <CALL 1> read_file {"path":"a.txt"}
+03 function_call_output <CALL 1>: 42
+04 user: 只说数字

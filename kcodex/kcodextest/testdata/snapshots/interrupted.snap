@@ -1,0 +1,10 @@
+## window 1
+model fake · tools [read_file, list_dir] · reasoning -
+-- request 1 --
+00 user: 讲个长故事
+-- request 2 --
+01 assistant/commentary: 这个故事很长，
+02 user: <turn_aborted>
+   | The user interrupted the previous turn on purpose. If any tools/commands were aborted, they may have partially executed.
+   | </turn_aborted>
+03 user: 算了
