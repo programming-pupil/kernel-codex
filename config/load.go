@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -73,6 +74,10 @@ type Options struct {
 	Cwd string
 	// Overrides are what the command line sets, the highest layer.
 	Overrides []Override
+	// Strict makes a key kcodex does not read an error, not a warning:
+	// in a file read, but for a project's the user does not trust, and on
+	// the command line. Codex's --strict-config. Lesson 19.
+	Strict bool
 }
 
 // Load reads the layers, lowest first: the defaults, the system file, the
@@ -80,25 +85,30 @@ type Options struct {
 // command line. A file that is not there is an empty layer, but for the
 // profile's: one asked for by name must be there. A file that is not TOML
 // is an error, which says where, unless it is in a project the user does
-// not trust.
+// not trust; with o.Strict, so is a key kcodex does not read.
 func Load(o Options) (*Stack, error) {
 	sysFile := o.SystemFile
 	if sysFile == "" {
 		sysFile = DefaultSystemFile
 	}
-	system, err := ReadLayer(System, sysFile)
+	system, err := readLayer(System, sysFile, o.Strict)
 	if err != nil {
 		return nil, err
 	}
 	userFile := filepath.Join(o.Home, FileName)
-	user, err := ReadLayer(User, userFile)
+	user, err := readLayer(User, userFile, o.Strict)
 	if err != nil {
 		return nil, err
 	}
 	flags := FlagsLayer(o.Overrides)
+	if o.Strict {
+		if err := checkStrictFlags(flags); err != nil {
+			return nil, err
+		}
+	}
 	s := &Stack{Layers: []Layer{DefaultsLayer(), system, user}}
 	if o.Profile != "" {
-		profile, err := readProfile(o.Home, o.Profile)
+		profile, err := readProfile(o.Home, o.Profile, o.Strict)
 		if err != nil {
 			return nil, err
 		}
@@ -112,7 +122,7 @@ func Load(o Options) (*Stack, error) {
 		if err != nil {
 			return nil, err
 		}
-		project, layers, warnings, err := loadProject(o.Cwd, o.Home, userFile, v)
+		project, layers, warnings, err := loadProject(o.Cwd, o.Home, userFile, v, o.Strict)
 		if err != nil {
 			return nil, err
 		}
@@ -154,12 +164,12 @@ func ProfileFile(home, name string) (string, error) {
 // profile that sets nothing. Codex takes a missing file for an empty
 // layer: its TUI writes the settings changed under a profile into that
 // file, and makes it then.
-func readProfile(home, name string) (Layer, error) {
+func readProfile(home, name string, strict bool) (Layer, error) {
 	file, err := ProfileFile(home, name)
 	if err != nil {
 		return Layer{}, err
 	}
-	l, err := ReadLayer(Profile, file)
+	l, err := readLayer(Profile, file, strict)
 	if err == nil && l.Missing {
 		err = fmt.Errorf("profile %s: there is no %s", name, file)
 	}
@@ -168,6 +178,12 @@ func readProfile(home, name string) (Layer, error) {
 
 // ReadLayer reads a config file as a layer of kind.
 func ReadLayer(kind Kind, file string) (Layer, error) {
+	return readLayer(kind, file, false)
+}
+
+// readLayer is ReadLayer; with strict, a key kcodex does not read is an
+// error.
+func readLayer(kind Kind, file string, strict bool) (Layer, error) {
 	l := Layer{Kind: kind, Path: file, Values: map[string]any{}}
 	b, err := os.ReadFile(file)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -179,6 +195,11 @@ func ReadLayer(kind Kind, file string) (Layer, error) {
 	}
 	if l.Values, err = parseFile(file, b); err != nil {
 		return Layer{}, err
+	}
+	if strict {
+		if err := checkStrict(file, b, l.Values); err != nil {
+			return Layer{}, err
+		}
 	}
 	return l, nil
 }
@@ -210,8 +231,9 @@ func (l *Layer) Name() string {
 }
 
 // Values are the settings kcodex reads, out of the configuration in force.
-// Keys are Codex's where they mean the same. A key kcodex does not know is
-// let through: checking for them is a later lesson's.
+// Keys are Codex's where they mean the same. Its fields are the list of
+// the keys there are: a key that is not one of them is let through, with
+// a warning, or is an error with Options.Strict (check.go).
 type Values struct {
 	// Model is the model to ask for.
 	Model string `toml:"model"`
@@ -227,7 +249,7 @@ type Values struct {
 	Projects map[string]ProjectConfig `toml:"projects"`
 	// Features turn features on and off, by key (package features): what
 	// is not set has its default. Lesson 19.
-	Features map[string]bool `toml:"features"`
+	Features map[string]bool `toml:"features" keys:"features"`
 	// SuppressUnstableFeaturesWarning keeps exec from warning about the
 	// features under development the config turns on.
 	SuppressUnstableFeaturesWarning bool `toml:"suppress_unstable_features_warning"`
@@ -240,17 +262,18 @@ type ResponsesConfig struct {
 	// ProcessMode is when the items of a reply are taken up: "streaming",
 	// as they come in, or "after_complete_response", once it is whole.
 	// "": streaming. Codex's [responses] process_mode.
-	ProcessMode string `toml:"process_mode"`
+	ProcessMode string `toml:"process_mode" enum:"streaming,after_complete_response"`
 }
 
 // ProjectConfig is what the user's config says of one project.
 type ProjectConfig struct {
 	// TrustLevel is "trusted", "untrusted", or "" (not said).
-	TrustLevel string `toml:"trust_level"`
+	TrustLevel string `toml:"trust_level" enum:"trusted,untrusted"`
 }
 
 // Values reads the configuration in force into Values. A value of the
-// wrong type is an error that says which layer set it.
+// wrong type, or not one of those its key takes (an enum tag), is an
+// error that says which layer set it.
 func (s *Stack) Values() (Values, error) {
 	var v Values
 	b, err := toml.Marshal(s.Effective())
@@ -260,15 +283,7 @@ func (s *Stack) Values() (Values, error) {
 	if err := toml.Unmarshal(b, &v); err != nil {
 		return v, s.blame(err)
 	}
-	for k, p := range v.Projects {
-		switch p.TrustLevel {
-		case "", "trusted", "untrusted":
-		default:
-			key := KeyPath([]string{"projects", k, "trust_level"})
-			return v, fmt.Errorf("config: %s = %s%s: want \"trusted\" or \"untrusted\"", key, Format(p.TrustLevel), s.from(key))
-		}
-	}
-	return v, nil
+	return v, s.checkEnums(reflect.ValueOf(v), nil)
 }
 
 // blame turns a decoding error into one that says the key, its value and

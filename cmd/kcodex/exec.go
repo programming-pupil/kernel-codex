@@ -40,7 +40,9 @@ import (
 // user's config.toml. -enable NAME, -disable NAME turn a feature on or off
 // for this run. The features in force and [responses] process_mode go to
 // the facade: instant_interrupt, unbounded_connection_retries, and when
-// the items of a reply are taken up, were exec's own settings so far.
+// the items of a reply are taken up, were exec's own settings so far. A
+// key kcodex does not read is let through with a warning, or stops exec
+// with -strict-config, as codex exec --strict-config.
 //
 // Lesson 16: exec is one more program that embeds kcodex: it goes through
 // package kcodex alone, as any other would. Its defaults are the ones exec
@@ -49,7 +51,7 @@ import (
 // to stop. Codex's exec, too, talks to the engine the way other clients do,
 // through app-server, in its own process.
 
-const execUsage = `Usage: kcodex exec [-m model] [-e effort] [-p profile] [-c key=value]... [-enable NAME]... [-disable NAME]... [-trust] [-color auto|always|never] [PROMPT | -]
+const execUsage = `Usage: kcodex exec [-m model] [-e effort] [-p profile] [-c key=value]... [-enable NAME]... [-disable NAME]... [-strict-config] [-trust] [-color auto|always|never] [PROMPT | -]
 
 Run one turn: kcodex sends the prompt, runs the tools the model calls
 (read_file, list_dir, below the working directory), and goes on until the
@@ -64,7 +66,8 @@ its root (the folder with .git) down, then the
 command line: -c key=value (the value is TOML; -c model_reasoning_effort=high),
 and -m, -e, which win. kcodex debug config shows them all. Features are
 turned on and off in the [features] table, or with -enable, -disable;
-kcodex features list shows them.
+kcodex features list shows them. A key kcodex does not read is ignored,
+with a warning; with -strict-config, it is an error.
 
 A project's files are used only if you trust it: -trust adds it to your
 config.toml as trusted, for this run and the next ones. Even then, a

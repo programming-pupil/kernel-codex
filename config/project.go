@@ -65,7 +65,7 @@ var denied = []string{
 // from a project's own files, so that a project can neither move its root
 // nor trust itself. A layer of a project the user does not trust is read
 // all the same, and disabled, with the reason.
-func loadProject(cwd, home, userFile string, v Values) (ProjectInfo, []Layer, []string, error) {
+func loadProject(cwd, home, userFile string, v Values, strict bool) (ProjectInfo, []Layer, []string, error) {
 	cwd, err := filepath.Abs(cwd)
 	if err != nil {
 		return ProjectInfo{}, nil, nil, err
@@ -122,6 +122,13 @@ func loadProject(cwd, home, userFile string, v Values) (ProjectInfo, []Layer, []
 			warnings = append(warnings, fmt.Sprintf(
 				"Ignored project config keys in %s: %s. Set them in your user config if you want them.",
 				file, strings.Join(dropped, ", ")))
+		}
+		if strict && reason == "" && !l.Missing {
+			// After the keys a project may not set are dropped: those
+			// have their own warning.
+			if err := checkStrict(file, b, l.Values); err != nil {
+				return ProjectInfo{}, nil, nil, err
+			}
 		}
 		layers = append(layers, l)
 	}

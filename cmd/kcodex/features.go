@@ -14,7 +14,7 @@ import (
 // layers exec reads, -p, -c, -enable and -disable on top. codex features
 // list prints the same three columns (cli/src/main.rs).
 
-const featuresUsage = `Usage: kcodex features list [-p profile] [-c key=value]... [-enable NAME]... [-disable NAME]...
+const featuresUsage = `Usage: kcodex features list [-p profile] [-c key=value]... [-enable NAME]... [-disable NAME]... [-strict-config]
 
 List the feature flags, by name: how far along each one is, and whether it
 is on, with the config of the working directory. Turn one on or off in the
@@ -38,7 +38,7 @@ func runFeatures(args []string, stdout, stderr io.Writer) int {
 		}
 		return 2
 	}
-	_, vals, err := loadConfig(c)
+	_, vals, err := loadConfig(c, stderr)
 	if err != nil {
 		fmt.Fprintln(stderr, "kcodex:", err)
 		return 1

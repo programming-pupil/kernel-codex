@@ -26,7 +26,9 @@ import (
 // a layer on top of the user's config.toml, as codex --profile does.
 // -enable NAME and -disable NAME turn a feature on and off: they are
 // -c features.NAME=true and =false, for a name kcodex knows only, as
-// codex --enable and --disable.
+// codex --enable and --disable. A key kcodex does not read gets a warning
+// on stderr, which says which layer sets it; -strict-config makes it an
+// error, which says where in which file.
 
 // systemConfigFile is the system layer's file. The tests of this package
 // point it elsewhere: what is on the machine that runs them must not
@@ -39,6 +41,8 @@ type configFlags struct {
 	overrides config.Overrides
 	// profile is -p: the profile picked, "" for none.
 	profile profileFlag
+	// strict is -strict-config: a key kcodex does not read is an error.
+	strict bool
 }
 
 // add sets fs to fill in c.
@@ -47,6 +51,7 @@ func (c *configFlags) add(fs *flag.FlagSet) {
 	fs.Var(&c.profile, "p", "use the profile `NAME`: NAME.config.toml in the kcodex home, on top of config.toml")
 	fs.Var(featureFlag{&c.overrides, true}, "enable", "turn the feature `NAME` on: -c features.NAME=true")
 	fs.Var(featureFlag{&c.overrides, false}, "disable", "turn the feature `NAME` off: -c features.NAME=false")
+	fs.BoolVar(&c.strict, "strict-config", false, "a config key kcodex does not read is an error, not a warning")
 }
 
 // knownFeatures is table, the [features] of the config, without the keys
@@ -97,8 +102,9 @@ func (p *profileFlag) Set(name string) error {
 }
 
 // loadConfig loads the layers for a command run in the working
-// directory, the overrides on top.
-func loadConfig(c configFlags) (*config.Stack, config.Values, error) {
+// directory, the overrides on top. Keys kcodex does not read go to w, in
+// one warning.
+func loadConfig(c configFlags, w io.Writer) (*config.Stack, config.Values, error) {
 	home, err := config.Home(os.Getenv("KCODEX_HOME"))
 	if err != nil {
 		return nil, config.Values{}, err
@@ -113,9 +119,13 @@ func loadConfig(c configFlags) (*config.Stack, config.Values, error) {
 		Profile:    string(c.profile),
 		Cwd:        cwd,
 		Overrides:  c.overrides,
+		Strict:     c.strict,
 	})
 	if err != nil {
 		return nil, config.Values{}, err
+	}
+	if warning := config.UnknownWarning(stack.Unknown()); warning != "" {
+		fmt.Fprintln(w, "kcodex: warning:", warning)
 	}
 	vals, err := stack.Values()
 	return stack, vals, err
@@ -132,7 +142,7 @@ func execConfig(c configFlags, trust bool, w io.Writer) (config.Values, error) {
 			return config.Values{}, err
 		}
 	}
-	stack, vals, err := loadConfig(c)
+	stack, vals, err := loadConfig(c, w)
 	if err != nil {
 		return vals, err
 	}
@@ -168,7 +178,7 @@ func recordTrust(c configFlags, w io.Writer) error {
 			others.overrides = append(others.overrides, o)
 		}
 	}
-	stack, _, err := loadConfig(others)
+	stack, _, err := loadConfig(others, io.Discard) // the run's own load warns
 	if err != nil {
 		return err
 	}
@@ -222,7 +232,7 @@ func connectTo(baseURL string) (model.Model, error) {
 	return model.Streaming{Client: &codexapi.Client{BaseURL: baseURL, APIKey: key}}, nil
 }
 
-const debugConfigUsage = `Usage: kcodex debug config [-p profile] [-c key=value]...
+const debugConfigUsage = `Usage: kcodex debug config [-p profile] [-c key=value]... [-strict-config]
 
 Show the project the working directory is in and whether it is trusted,
 the config layers, lowest precedence first, and each value in force with
@@ -242,7 +252,7 @@ func runDebugConfig(args []string, stdout, stderr io.Writer) int {
 		}
 		return 2
 	}
-	stack, _, err := loadConfig(c)
+	stack, _, err := loadConfig(c, stderr)
 	if stack == nil {
 		fmt.Fprintln(stderr, "kcodex:", err)
 		return 1

@@ -105,7 +105,7 @@ func TestExecUnderDevelopment(t *testing.T) {
 
 // TestExecAgentConfig: what exec hands the facade comes from the config:
 // the features in force, and [responses] process_mode. A key in
-// [features] that is no feature's is left out, not an error.
+// [features] that is no feature's is left out, with a warning.
 func TestExecAgentConfig(t *testing.T) {
 	configHome(t, "[features]\nunbounded_connection_retries = false\nfast_mode = true\n"+
 		"[responses]\nprocess_mode = \"after_complete_response\"\n", "")
@@ -114,9 +114,13 @@ func TestExecAgentConfig(t *testing.T) {
 	if err := (featureFlag{&c.overrides, false}).Set("instant_interrupt"); err != nil { // -disable
 		t.Fatal(err)
 	}
-	_, vals, err := loadConfig(c)
+	var warnings strings.Builder
+	_, vals, err := loadConfig(c, &warnings)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if !strings.Contains(warnings.String(), "`features.fast_mode` is ignored.") {
+		t.Errorf("no warning for features.fast_mode:\n%s", warnings.String())
 	}
 	ac := agentConfig(vals)
 	if ac.ProcessMode != "after_complete_response" || len(ac.Features) != 2 ||
