@@ -36,7 +36,8 @@
 | 14 | `course/14-instant-interrupt` | 即时打断：插队消息怎么立刻生效 |
 | 15 | `course/15-retry` | 错误分类与重试：断网、限流、卡住的流分别怎么办 |
 | 16 | `course/16-library-api` | 库 API：别人怎么把引擎嵌进自己的程序 |
-| 17 | 写作中 | 测试与调试：四层测试、调试场景，后面每课都靠它验 |
+| 17 | `course/17-testing` | 测试与调试：四层测试、调试场景，后面每课都靠它验 |
+| 18 | 写作中 | 分层配置与项目信任：用户级、项目级、命令行怎么合并，陌生项目的配置能不能信 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -65,32 +66,35 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 16 课 库 API
+## 本分支：第 17 课 测试与调试
 
 | | |
 |---|---|
-| 上一课 | `course/15-retry` |
-| 下一课 | 第 17 课 测试与调试（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/15-retry..course/16-library-api` |
+| 上一课 | `course/16-library-api` |
+| 下一课 | 第 18 课 分层配置与项目信任（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/16-library-api..course/17-testing` |
 
-到上一课为止，想用 kcodex 的引擎得自己拼：模型客户端、工具注册表、引擎配置、会话配置，五个包，十几个字段，还得知道哪个开关该开。这一课加一个门面包 `kcodex`，别的 Go 程序只 import 它一个，就能开会话、跑一轮、看事件。
+前面每课都有测试，但各写各的：假模型只在接口后面，HTTP 那层另起一个 `httptest`，门面默认的等待（断网等一分钟、重试 0.2 秒起翻倍）缩成一毫秒才测，模型收到的请求只查一两个字段。这一课把它们理成四层，按「什么是假的」分，再加几样后面每课都要用的帮手。旧的测试文件一个没改。
 
-- 一个 import：`kcodex.New(Config)` 得到 `Agent`，`Agent.Start` 开 `Session`，`Session.Run` 跑一轮。要用的类型用别名从下面的包转出来（`kcodex.Event` 就是 `engine.Event`），函数包一层（Go 不能给函数起别名）。下面的包照样能 import，前面的课和 kcodex 自己的调试命令都用它们。
-- 零值两种意思：门面的零值是 Codex 的默认（边收边跑、最多重试 5 次连不上一直等、即时打断）；下面的包零值还是前几课的做法，它们的测试一行不改。想关重试给负数。
-- 库不读环境变量、不印、不退出：钥匙从 `Config.APIKey` 给，事件交给回调，错误返回。`.golangci.yml` 加了 forbidigo，`cmd/`、`examples/` 和测试以外不许用 `fmt.Print*`、`os.Getenv`、`os.Exit` 这些。
-- `Run` 读完这一轮的事件才返回，结果是最后一句回答和发了几个请求；ctx 结束就提交中断，等这一轮停下再返回 `ErrInterrupted`。一个会话同时只有一个读者，第二个 `Run` 排队。`Steer` 往正在跑的这一轮插话。
-- 一个 `Agent` 开多个会话：模型连接和工具共用，历史、队列、轮次 id 各是各的。共用的工具可能被两个会话同时调用，有状态的工具自己加锁。`Config.MaxTurns` 限制同时跑几轮，超了的等，等的时候能中断。
-- exec 改用门面，旧测试一行不改照样过。`examples/embed` 是一个只用门面的程序，`kcodex` 包里的测试查它不 import 别的包。
+- 假服务器 `codexapi/apitest`：一个本机端口上的 Responses API，回放和 `modeltest` 同一份剧本。同一个测试在引擎层、整机层各跑一遍，事件和请求要一样；每个请求都查调用和结果配没配对；一封录下来的真回信也放得出来。
+- 闸门 `modeltest.Gate`：`Reply.Hold(i, g)` 让回信停在第 i 个事件前，测试在那一刻中断、插话。两层通用。
+- 假时钟：Go 1.25 的 `testing/synctest`。门面默认的等待原样跑，三分十五秒不花时间、而且精确；泡泡结束还有 goroutine 卡着就失败，顺带查 `Close` 有没有漏。只配引擎层：卡在网络上的 goroutine 不算卡住。
+- 上下文快照：`modeltest.MatchSnapshot` 把模型收到的每个请求渲染成文字，存在 `testdata/snapshots/*.snap`，和下回比。后一个请求只显示新加的条目；调用 id 换成 `<CALL 1>`，加密推理换成 `<ENCRYPTED>`。改了是有意的，`make snapshots` 重写，评审看 `.snap` 的 diff。
+- 整机测试台 `kcodex/kcodextest`：起门面的一个会话，假的放在哪层由测试挑；`WaitFor` 等这一轮的某个事件；测试失败时日志里自动带上时间线和请求快照。
+- `make test` 加 `-shuffle=on`，`make flaky RUN=测试名` 连跑 50 遍，`make live` 多一个真回信回放对照。调试场景和每课怎么验写在 [docs/testing.md](docs/testing.md)。
 
-真模型跑一遍嵌入程序（三个会话同时问三个问题，同时最多跑两轮，模型用程序自己的 note 工具记笔记）：
+```bash
+make test
+make flaky RUN=TestInterruptSnapshot
+make snapshots
+```
+
+跑真模型对照（约 9 个请求）：
 
 ```bash
 export OPENAI_API_KEY=你的钥匙
-go run ./examples/embed
-go run ./examples/embed -max 1
+make live
 ```
-
-不联网、不要钥匙：`go test ./kcodex -v` 查门面的默认值、`Run` 的三种结局、排队、插话、同时跑几轮、共用工具；`go test ./examples/embed -v` 用假模型跑嵌入程序。
 
 ## 环境
 
