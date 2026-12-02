@@ -1,0 +1,22 @@
+## window 1
+model m · tools [read_file] · reasoning low
+-- request 1 --
+00 developer: 回答只用一句话。
+01 user: a.txt 写了什么？
+-- request 2 --
+02 reasoning: 先读文件 <ENCRYPTED>
+03 function_call <CALL 1> read_file {"path":"a.txt"}
+04 function_call_output <CALL 1>: 第一行
+   | 第二行
+
+## window 2
+model m · tools [] · reasoning low
+-- request 3 --
+00 developer: 回答只用一句话。
+01 user: a.txt 写了什么？
+02 reasoning: 先读文件 <ENCRYPTED>
+03 function_call <CALL 1> read_file {"path":"a.txt"}
+04 function_call_output <CALL 1>: 第一行
+   | 第二行
+05 assistant/final_answer: 两行字。
+06 user: 长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长长…

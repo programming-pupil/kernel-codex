@@ -88,9 +88,9 @@ func TestSameScriptBothLayers(t *testing.T) {
 		t.Errorf("events differ:\nmodel %q\nhttp  %q", got[0], got[1])
 	}
 	if !reflect.DeepEqual(sent[0], sent[1]) {
-		t.Errorf("requests differ:\nmodel %+v\nhttp  %+v", sent[0], sent[1])
+		t.Errorf("requests differ:\nmodel\n%s\nhttp\n%s", modeltest.Snapshot(sent[0]), modeltest.Snapshot(sent[1]))
 	} else if len(sent[1]) != 2 || len(sent[1][1].Input) != 3 {
-		t.Errorf("both layers sent, but not the turn the script plays: %+v", sent[1])
+		t.Errorf("both layers sent, but not the turn the script plays:\n%s", modeltest.Snapshot(sent[1]))
 	}
 }
 
