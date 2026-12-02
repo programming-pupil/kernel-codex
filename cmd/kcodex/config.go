@@ -50,6 +50,75 @@ func loadConfig(overrides []config.Override) (*config.Stack, config.Values, erro
 	return stack, vals, err
 }
 
+// execConfig loads exec's config. With trust, the project is first
+// recorded as trusted in the user's config.toml (recordTrust). What the
+// user should know goes to w: keys a project may not set, and project
+// config left out, with how to trust the project. Codex's exec says the
+// same (exec/src/lib.rs).
+func execConfig(overrides []config.Override, trust bool, w io.Writer) (config.Values, error) {
+	if trust {
+		if err := recordTrust(overrides, w); err != nil {
+			return config.Values{}, err
+		}
+	}
+	stack, vals, err := loadConfig(overrides)
+	if err != nil {
+		return vals, err
+	}
+	for _, warning := range stack.Warnings {
+		fmt.Fprintln(w, "kcodex: warning:", warning)
+	}
+	for i := len(stack.Layers) - 1; i >= 0; i-- {
+		if l := stack.Layers[i]; l.Kind == config.Project && l.Disabled != "" {
+			hint := " Or run kcodex exec -trust, to trust it for this run and the next ones."
+			if stack.Project.Trust.Level != "" { // -trust would change nothing
+				hint = ""
+			}
+			fmt.Fprintf(w, "kcodex: warning: not using the config in %s. %s%s\n", l.Path, l.Disabled, hint)
+			break // the nearest one says it for all
+		}
+	}
+	return vals, nil
+}
+
+// recordTrust is -trust: it records in the user's config.toml that the
+// user trusts the project, unless the files say so already, or say not
+// to. What the files say is read without the -c that set projects: one
+// that trusts the project for this run must not keep it from being
+// recorded. codex exec --trust does the same.
+func recordTrust(overrides []config.Override, w io.Writer) error {
+	var others []config.Override
+	for _, o := range overrides {
+		if o.Path[0] != "projects" {
+			others = append(others, o)
+		}
+	}
+	stack, _, err := loadConfig(others)
+	if err != nil {
+		return err
+	}
+	switch t := stack.Project.Trust; t.Level {
+	case "untrusted":
+		return fmt.Errorf("%s is marked as untrusted. Change its trust_level first", t.Key)
+	case "":
+		if err := config.SaveTrust(userFile(stack), t.Key); err != nil {
+			return err
+		}
+		fmt.Fprintf(w, "kcodex: trusted %s, in %s\n", t.Key, userFile(stack))
+	}
+	return nil
+}
+
+// userFile is the user layer's file.
+func userFile(s *config.Stack) string {
+	for _, l := range s.Layers {
+		if l.Kind == config.User {
+			return l.Path
+		}
+	}
+	return ""
+}
+
 // flagOverrides turns the flags of fs that stand for a config key, and
 // were given, into overrides: -m model, -e model_reasoning_effort. They go
 // after the -c ones, so a dedicated flag wins over -c, as in Codex, where
