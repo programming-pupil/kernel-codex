@@ -1,0 +1,3 @@
+# The kcodex home of the tests of package main (config_test.go): empty, so
+# that kcodex's defaults hold. A test that needs a config makes a home of
+# its own.

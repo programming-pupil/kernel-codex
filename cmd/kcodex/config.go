@@ -1,0 +1,175 @@
+package main
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"sort"
+
+	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/config"
+	"github.com/programming-pupil/kernel-codex/model"
+)
+
+// Lesson 18: exec reads its settings from layers of config files (package
+// config): the defaults built into kcodex, the system file, the user's file
+// in the kcodex home ($KCODEX_HOME, else ~/.kcodex), and the command line,
+// -c key=value. debug config shows the layers, and which one each value in
+// force comes from, as Codex's /debug-config does.
+
+// systemConfigFile is the system layer's file. The tests of this package
+// point it elsewhere: what is on the machine that runs them must not
+// change what they see.
+var systemConfigFile = config.DefaultSystemFile
+
+// loadConfig loads the layers for a command, the overrides on top.
+func loadConfig(overrides []config.Override) (*config.Stack, config.Values, error) {
+	home, err := config.Home(os.Getenv("KCODEX_HOME"))
+	if err != nil {
+		return nil, config.Values{}, err
+	}
+	stack, err := config.Load(config.Options{
+		Home:       home,
+		SystemFile: systemConfigFile,
+		Overrides:  overrides,
+	})
+	if err != nil {
+		return nil, config.Values{}, err
+	}
+	vals, err := stack.Values()
+	return stack, vals, err
+}
+
+// flagOverrides turns the flags of fs that stand for a config key, and
+// were given, into overrides: -m model, -e model_reasoning_effort. They go
+// after the -c ones, so a dedicated flag wins over -c, as in Codex, where
+// --model is applied on top of the merged layers (ConfigOverrides).
+func flagOverrides(fs *flag.FlagSet, keys map[string]string) []config.Override {
+	var out []config.Override
+	fs.Visit(func(f *flag.Flag) {
+		if key, ok := keys[f.Name]; ok {
+			out = append(out, config.Override{Path: []string{key}, Value: f.Value.String()})
+		}
+	})
+	return out
+}
+
+// connectTo is connect for a command that read its settings from the
+// config: requests go to openai_base_url, unless $OPENAI_BASE_URL is set,
+// which wins, as it did before there was a config.
+func connectTo(baseURL string) (model.Model, error) {
+	if baseURL == "" || os.Getenv("OPENAI_BASE_URL") != "" {
+		return connect(nil)
+	}
+	key := os.Getenv("OPENAI_API_KEY")
+	if key == "" {
+		return nil, errors.New("OPENAI_API_KEY is not set")
+	}
+	return model.Streaming{Client: &codexapi.Client{BaseURL: baseURL, APIKey: key}}, nil
+}
+
+const debugConfigUsage = `Usage: kcodex debug config [-c key=value]...
+
+Show the config layers, lowest precedence first, and each value in force
+with the layer it comes from.
+`
+
+// runDebugConfig shows the config layers and where each value comes from.
+func runDebugConfig(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("debug config", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() { fmt.Fprint(stderr, debugConfigUsage) }
+	var overrides config.Overrides
+	fs.Var(&overrides, "c", "set a config key: -c key=value")
+	if err := fs.Parse(args); err != nil || fs.NArg() > 0 {
+		if err == nil {
+			fs.Usage()
+		}
+		return 2
+	}
+	stack, _, err := loadConfig(overrides)
+	if stack == nil {
+		fmt.Fprintln(stderr, "kcodex:", err)
+		return 1
+	}
+	printConfig(stdout, stack)
+	if err != nil {
+		fmt.Fprintln(stderr, "kcodex:", err)
+		return 1
+	}
+	return 0
+}
+
+// printConfig writes the layers and the values in force.
+func printConfig(w io.Writer, s *config.Stack) {
+	fmt.Fprintln(w, "layers, lowest precedence first:")
+	num := map[*config.Layer]int{}
+	for i := range s.Layers {
+		l := &s.Layers[i]
+		num[l] = i + 1
+		where := l.Path
+		switch {
+		case l.Kind == config.Defaults:
+			where = "(built in)"
+		case l.Kind == config.Flags && len(l.Values) == 0:
+			where = "(none)"
+		case l.Missing:
+			where += " (no file)"
+		}
+		if where == "" {
+			fmt.Fprintf(w, "  %d. %s\n", i+1, l.Kind)
+		} else {
+			fmt.Fprintf(w, "  %d. %-8s %s\n", i+1, l.Kind, where)
+		}
+		if l.Kind == config.Flags {
+			for _, kv := range flatten(l.Values) {
+				fmt.Fprintf(w, "       %s = %s\n", kv.key, kv.value)
+			}
+		}
+		if l.Disabled != "" {
+			fmt.Fprintf(w, "     disabled: %s\n", l.Disabled)
+		}
+	}
+	fmt.Fprintln(w, "values in force:")
+	origins := s.Origins()
+	lines := flatten(s.Effective())
+	// The comments line up past the longest line, unless it is longer
+	// than alignUpTo (a project's path, as a key): that one gets two spaces.
+	width := 0
+	for _, kv := range lines {
+		if n := len(kv.key) + len(kv.value) + 3; n <= alignUpTo {
+			width = max(width, n)
+		}
+	}
+	for _, kv := range lines {
+		l := origins[kv.key]
+		fmt.Fprintf(w, "  %-*s  # %d %s\n", width, kv.key+" = "+kv.value, num[l], l.Kind)
+	}
+}
+
+// alignUpTo is how far the comments of debug config may be pushed.
+const alignUpTo = 48
+
+// keyValue is a value of a config, its key a dotted path.
+type keyValue struct{ key, value string }
+
+// flatten lists the values of t that are not tables, sorted by key.
+func flatten(t map[string]any) []keyValue {
+	var out []keyValue
+	var walk func(map[string]any, []string)
+	walk = func(t map[string]any, path []string) {
+		for k, v := range t {
+			p := append(path[:len(path):len(path)], k)
+			if sub, ok := v.(map[string]any); ok {
+				walk(sub, p)
+				continue
+			}
+			out = append(out, keyValue{config.KeyPath(p), config.Format(v)})
+		}
+	}
+	walk(t, nil)
+	sort.Slice(out, func(i, j int) bool { return out[i].key < out[j].key })
+	return out
+}

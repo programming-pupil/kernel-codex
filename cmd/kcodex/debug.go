@@ -74,6 +74,9 @@ const debugUsage = `Usage:
       (2s), and cuts a wait short
   kcodex debug capture [-addr host:port] [-o dir]
       pretend to be the Responses API; print every request that comes in
+  kcodex debug config [-c key=value]...
+      the config layers, lowest precedence first, and each value in force
+      with the layer it comes from
 
 The key is read from OPENAI_API_KEY. Requests go to OPENAI_BASE_URL if it is
 set (everything up to and including /v1), otherwise to the OpenAI API.
@@ -103,6 +106,8 @@ func runDebug(args []string, stdout, stderr io.Writer) int {
 		return runDebugRetry(args[1:], stdout, stderr)
 	case len(args) > 0 && args[0] == "capture":
 		return runDebugCapture(args[1:], stdout, stderr)
+	case len(args) > 0 && args[0] == "config":
+		return runDebugConfig(args[1:], stdout, stderr)
 	}
 	fmt.Fprint(stderr, debugUsage)
 	return 2

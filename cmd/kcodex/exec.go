@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	// Named kc here: the tests of package main have a func kcodex.
+	"github.com/programming-pupil/kernel-codex/config"
 	kc "github.com/programming-pupil/kernel-codex/kcodex"
 )
 
@@ -28,6 +29,11 @@ import (
 // Lesson 11: Ctrl+C stops the turn, not the session: it is submitted as
 // Interrupt, and the turn ends with TurnAborted.
 //
+// Lesson 18: exec reads its settings from the config layers (config.go):
+// the model, the reasoning effort and where requests go. -c key=value sets
+// any key for this run; -m and -e stand for model and
+// model_reasoning_effort, and win over -c.
+//
 // Lesson 16: exec is one more program that embeds kcodex: it goes through
 // package kcodex alone, as any other would. Its defaults are the ones exec
 // set by hand (calls run as they come in, Lesson 13; retries, Lesson 15),
@@ -35,12 +41,18 @@ import (
 // to stop. Codex's exec, too, talks to the engine the way other clients do,
 // through app-server, in its own process.
 
-const execUsage = `Usage: kcodex exec [-m model] [-e effort] [-color auto|always|never] [PROMPT | -]
+const execUsage = `Usage: kcodex exec [-m model] [-e effort] [-c key=value]... [-color auto|always|never] [PROMPT | -]
 
 Run one turn: kcodex sends the prompt, runs the tools the model calls
 (read_file, list_dir, below the working directory), and goes on until the
 model is done. Each step goes to stderr, colored if it is a terminal;
 the answer goes to stdout.
+
+Settings come from config files, lowest precedence first: kcodex's
+defaults, /etc/kcodex/config.toml, config.toml in the kcodex home
+($KCODEX_HOME, else ~/.kcodex), then the command line: -c key=value (the
+value is TOML; -c model_reasoning_effort=high), and -m, -e, which win.
+kcodex debug config shows them all.
 
 The prompt is the argument. Without one, or with "-", it is read from
 stdin; with one, anything piped into stdin is added below it, in a <stdin>
@@ -60,8 +72,10 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("exec", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.Usage = func() { fmt.Fprint(stderr, execUsage) }
-	name := fs.String("m", defaultModel, "model")
-	effort := fs.String("e", "medium", "reasoning effort")
+	fs.String("m", "", "model (config key: model)")
+	fs.String("e", "", "reasoning effort (config key: model_reasoning_effort)")
+	var overrides config.Overrides
+	fs.Var(&overrides, "c", "set a config key: -c key=value")
 	colorMode := fs.String("color", "auto", "color the steps: auto (on a terminal), always or never")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -71,12 +85,18 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "kcodex:", err)
 		return 2
 	}
+	overrides = append(overrides, flagOverrides(fs, map[string]string{"m": "model", "e": "model_reasoning_effort"})...)
+	_, cfg, err := loadConfig(overrides)
+	if err != nil {
+		fmt.Fprintln(stderr, "kcodex:", err)
+		return 1
+	}
 	prompt, err := readPrompt(strings.Join(fs.Args(), " "), stdin, stderr)
 	if err != nil {
 		fmt.Fprintf(stderr, "kcodex: %v\n\n%s", err, execUsage)
 		return 2
 	}
-	m, err := connect(nil)
+	m, err := connectTo(cfg.OpenAIBaseURL)
 	if err != nil {
 		fmt.Fprintln(stderr, "kcodex:", err)
 		return 1
@@ -97,8 +117,8 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 
 	agent, err := kc.New(kc.Config{
 		Model:        m,
-		ModelName:    *name,
-		Effort:       *effort,
+		ModelName:    cfg.Model,
+		Effort:       cfg.ReasoningEffort,
 		Instructions: execInstructions,
 		Tools:        builtinToolList(root),
 	})
@@ -107,7 +127,7 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	p := &execPrinter{w: stderr, color: color}
-	p.header(*name, *effort, agent.ToolSpecs(), prompt)
+	p.header(cfg.Model, cfg.ReasoningEffort, agent.ToolSpecs(), prompt)
 	// The session lasts until exec is done: Ctrl+C stops only the turn.
 	sess := agent.Start(context.Background())
 	defer func() { _ = sess.Close() }()

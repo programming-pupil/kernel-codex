@@ -34,6 +34,7 @@ Usage:
   kcodex debug turn PROMPT          the agent loop: tools until the model is done
   kcodex debug queue PROMPT...      a session: submissions, replies, events and their ids
   kcodex debug capture              print the requests a client sends
+  kcodex debug config               the config layers, and where each value comes from
   kcodex version                    print the version
   kcodex help                       print this help
 `

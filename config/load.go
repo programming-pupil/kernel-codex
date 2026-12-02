@@ -1,0 +1,197 @@
+package config
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/pelletier/go-toml/v2"
+)
+
+// DefaultSystemFile is the machine's config file, for every user on it.
+// Codex's is /etc/codex/config.toml.
+const DefaultSystemFile = "/etc/kcodex/config.toml"
+
+// FileName is the name of a config file, in the kcodex home and in a
+// project's .kcodex folder.
+const FileName = "config.toml"
+
+// Home finds the kcodex home, where the user's config.toml lives. env is
+// $KCODEX_HOME, which the program reads (a library reads no environment):
+// if set, it must be a folder that is there, and Home returns its real
+// path, links resolved; if not, the home is ~/.kcodex, there or not.
+// Codex's CODEX_HOME follows the same rules (find_codex_home,
+// utils/home-dir/src/lib.rs). kcodex has a home of its own, apart from
+// Codex's ~/.codex: the two do not read the same keys.
+func Home(env string) (string, error) {
+	if env == "" {
+		h, err := os.UserHomeDir()
+		if err != nil {
+			return "", fmt.Errorf("cannot find the home folder: %w", err)
+		}
+		return filepath.Join(h, ".kcodex"), nil
+	}
+	fi, err := os.Stat(env)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return "", fmt.Errorf("KCODEX_HOME points to %q, but that path does not exist", env)
+	case err != nil:
+		return "", fmt.Errorf("KCODEX_HOME %q: %w", env, err)
+	case !fi.IsDir():
+		return "", fmt.Errorf("KCODEX_HOME points to %q, but that path is not a folder", env)
+	}
+	return realPath(env)
+}
+
+// realPath is path made absolute, its links resolved.
+func realPath(path string) (string, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	return filepath.EvalSymlinks(abs)
+}
+
+// Options says what Load reads.
+type Options struct {
+	// Home is the kcodex home (Home finds it): the user layer is its
+	// config.toml.
+	Home string
+	// SystemFile is the system layer's file. "": DefaultSystemFile.
+	SystemFile string
+	// Overrides are what the command line sets, the highest layer.
+	Overrides []Override
+}
+
+// Load reads the layers, lowest first: the defaults, the system file, the
+// user file, the command line. A file that is not there is an empty layer;
+// a file that is not TOML is an error, which says where.
+func Load(o Options) (*Stack, error) {
+	sysFile := o.SystemFile
+	if sysFile == "" {
+		sysFile = DefaultSystemFile
+	}
+	system, err := ReadLayer(System, sysFile)
+	if err != nil {
+		return nil, err
+	}
+	user, err := ReadLayer(User, filepath.Join(o.Home, FileName))
+	if err != nil {
+		return nil, err
+	}
+	s := &Stack{Layers: []Layer{DefaultsLayer(), system, user}}
+	s.Layers = append(s.Layers, FlagsLayer(o.Overrides))
+	return s, nil
+}
+
+// ReadLayer reads a config file as a layer of kind.
+func ReadLayer(kind Kind, file string) (Layer, error) {
+	l := Layer{Kind: kind, Path: file, Values: map[string]any{}}
+	b, err := os.ReadFile(file)
+	if errors.Is(err, fs.ErrNotExist) {
+		l.Missing = true
+		return l, nil
+	}
+	if err != nil {
+		return Layer{}, err
+	}
+	if l.Values, err = parseFile(file, b); err != nil {
+		return Layer{}, err
+	}
+	return l, nil
+}
+
+// parseFile reads a config file's TOML; an error says the file, the line
+// and the column.
+func parseFile(file string, b []byte) (map[string]any, error) {
+	var v map[string]any
+	if err := toml.Unmarshal(b, &v); err != nil {
+		var de *toml.DecodeError
+		if errors.As(err, &de) {
+			row, col := de.Position()
+			return nil, fmt.Errorf("%s:%d:%d: %s", file, row, col, strings.TrimPrefix(err.Error(), "toml: "))
+		}
+		return nil, fmt.Errorf("%s: %w", file, err)
+	}
+	if v == nil {
+		v = map[string]any{}
+	}
+	return v, nil
+}
+
+// Name says which layer l is: its kind, and its file or folder if any.
+func (l *Layer) Name() string {
+	if l.Path == "" {
+		return l.Kind.String()
+	}
+	return l.Kind.String() + " " + l.Path
+}
+
+// Values are the settings kcodex reads, out of the configuration in force.
+// Keys are Codex's where they mean the same. A key kcodex does not know is
+// let through: checking for them is a later lesson's.
+type Values struct {
+	// Model is the model to ask for.
+	Model string `toml:"model"`
+	// ReasoningEffort is how hard the model thinks: "low", "medium",
+	// "high".
+	ReasoningEffort string `toml:"model_reasoning_effort"`
+	// OpenAIBaseURL is where requests go, if $OPENAI_BASE_URL is not set.
+	OpenAIBaseURL string `toml:"openai_base_url"`
+	// ProjectRootMarkers are the names whose presence in a folder marks
+	// it as a project's root.
+	ProjectRootMarkers []string `toml:"project_root_markers"`
+	// Projects say, per project folder, whether the user trusts it.
+	Projects map[string]ProjectConfig `toml:"projects"`
+}
+
+// ProjectConfig is what the user's config says of one project.
+type ProjectConfig struct {
+	// TrustLevel is "trusted", "untrusted", or "" (not said).
+	TrustLevel string `toml:"trust_level"`
+}
+
+// Values reads the configuration in force into Values. A value of the
+// wrong type is an error that says which layer set it.
+func (s *Stack) Values() (Values, error) {
+	var v Values
+	b, err := toml.Marshal(s.Effective())
+	if err != nil {
+		return v, fmt.Errorf("config: %w", err)
+	}
+	if err := toml.Unmarshal(b, &v); err != nil {
+		return v, s.blame(err)
+	}
+	for k, p := range v.Projects {
+		switch p.TrustLevel {
+		case "", "trusted", "untrusted":
+		default:
+			key := KeyPath([]string{"projects", k, "trust_level"})
+			return v, fmt.Errorf("config: %s = %s%s: want \"trusted\" or \"untrusted\"", key, Format(p.TrustLevel), s.from(key))
+		}
+	}
+	return v, nil
+}
+
+// blame turns a decoding error into one that says the key, its value and
+// the layer that set it.
+func (s *Stack) blame(err error) error {
+	var de *toml.DecodeError
+	if !errors.As(err, &de) || len(de.Key()) == 0 {
+		return fmt.Errorf("config: %w", err)
+	}
+	key := KeyPath(de.Key())
+	val, _ := lookup(s.Effective(), de.Key())
+	return fmt.Errorf("config: %s = %s%s: %s", key, Format(val), s.from(key), strings.TrimPrefix(err.Error(), "toml: "))
+}
+
+// from says which layer set key, for an error message.
+func (s *Stack) from(key string) string {
+	if l := s.Origins()[key]; l != nil {
+		return " (" + l.Name() + ")"
+	}
+	return ""
+}
