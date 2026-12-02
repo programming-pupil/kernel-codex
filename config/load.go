@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -63,6 +64,10 @@ type Options struct {
 	Home string
 	// SystemFile is the system layer's file. "": DefaultSystemFile.
 	SystemFile string
+	// Profile is the profile picked on the command line (-p): its file,
+	// ProfileFile, is a layer on top of the user's, so it holds only what
+	// differs. "": none. Lesson 19.
+	Profile string
 	// Cwd is the working directory: the project layers are those of the
 	// project it is in. "": no project layers.
 	Cwd string
@@ -71,9 +76,11 @@ type Options struct {
 }
 
 // Load reads the layers, lowest first: the defaults, the system file, the
-// user file, the project's files, the command line. A file that is not
-// there is an empty layer; a file that is not TOML is an error, which says
-// where, unless it is in a project the user does not trust.
+// user file, the profile's file if one is picked, the project's files, the
+// command line. A file that is not there is an empty layer, but for the
+// profile's: one asked for by name must be there. A file that is not TOML
+// is an error, which says where, unless it is in a project the user does
+// not trust.
 func Load(o Options) (*Stack, error) {
 	sysFile := o.SystemFile
 	if sysFile == "" {
@@ -90,6 +97,13 @@ func Load(o Options) (*Stack, error) {
 	}
 	flags := FlagsLayer(o.Overrides)
 	s := &Stack{Layers: []Layer{DefaultsLayer(), system, user}}
+	if o.Profile != "" {
+		profile, err := readProfile(o.Home, o.Profile)
+		if err != nil {
+			return nil, err
+		}
+		s.Layers = append(s.Layers, profile)
+	}
 	if o.Cwd != "" {
 		// Every layer but the project's own decides what the project
 		// is and whether to trust it: the command line too.
@@ -107,6 +121,49 @@ func Load(o Options) (*Stack, error) {
 	}
 	s.Layers = append(s.Layers, flags)
 	return s, nil
+}
+
+// ProfileSuffix ends the name of a profile's file: work.config.toml, in
+// the kcodex home, is the profile work. Codex's suffix is the same.
+const ProfileSuffix = ".config.toml"
+
+// profileName is what a profile may be called: letters, digits, _ and -.
+var profileName = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+
+// CheckProfile says whether name may be a profile's: a plain name, with no
+// / and no .., so that the profile's file is in the kcodex home and nowhere
+// else. Codex checks its --profile the same way, as it reads the command
+// line (ProfileV2Name).
+func CheckProfile(name string) error {
+	if !profileName.MatchString(name) {
+		return fmt.Errorf("invalid profile name %q: use a plain name, such as work", name)
+	}
+	return nil
+}
+
+// ProfileFile is the file of the profile name, in the kcodex home.
+func ProfileFile(home, name string) (string, error) {
+	if err := CheckProfile(name); err != nil {
+		return "", err
+	}
+	return filepath.Join(home, name+ProfileSuffix), nil
+}
+
+// readProfile reads the profile name as a layer. Its file must be there:
+// the user asked for it by name, and a name mistyped must not pass for a
+// profile that sets nothing. Codex takes a missing file for an empty
+// layer: its TUI writes the settings changed under a profile into that
+// file, and makes it then.
+func readProfile(home, name string) (Layer, error) {
+	file, err := ProfileFile(home, name)
+	if err != nil {
+		return Layer{}, err
+	}
+	l, err := ReadLayer(Profile, file)
+	if err == nil && l.Missing {
+		err = fmt.Errorf("profile %s: there is no %s", name, file)
+	}
+	return l, err
 }
 
 // ReadLayer reads a config file as a layer of kind.

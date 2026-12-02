@@ -3,7 +3,8 @@
 // Lesson 18 adds it.
 //
 // A layer is one source: the built-in defaults, the machine's system
-// file, the user's file, a project's file, the command line. Each holds
+// file, the user's file, a profile's file, a project's file, the command
+// line. Each holds
 // only the keys it sets. A higher layer wins key by key: tables merge,
 // any other value, an array too, replaces the one below it. Which layer
 // set each key is kept, for whoever needs to know why a value is what it
@@ -34,6 +35,10 @@ const (
 	System
 	// User is the file in the kcodex home.
 	User
+	// Profile is the file of a profile picked on the command line (-p
+	// work): work.config.toml in the kcodex home, on top of the user's
+	// config.toml. Lesson 19.
+	Profile
 	// Project is a .kcodex/config.toml in a project: one layer for each
 	// folder from the project root down to the working directory.
 	Project
@@ -50,6 +55,8 @@ func (k Kind) String() string {
 		return "system"
 	case User:
 		return "user"
+	case Profile:
+		return "profile"
 	case Project:
 		return "project"
 	case Flags:

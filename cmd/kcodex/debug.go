@@ -74,7 +74,7 @@ const debugUsage = `Usage:
       (2s), and cuts a wait short
   kcodex debug capture [-addr host:port] [-o dir]
       pretend to be the Responses API; print every request that comes in
-  kcodex debug config [-c key=value]...
+  kcodex debug config [-p profile] [-c key=value]...
       the config layers, lowest precedence first, and each value in force
       with the layer it comes from
 

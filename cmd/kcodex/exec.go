@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	// Named kc here: the tests of package main have a func kcodex.
-	"github.com/programming-pupil/kernel-codex/config"
 	kc "github.com/programming-pupil/kernel-codex/kcodex"
 )
 
@@ -36,6 +35,9 @@ import (
 // has not trusted is not used: exec asks nobody, it says so on stderr, and
 // -trust records that the user trusts the project, as codex exec --trust.
 //
+// Lesson 19: -p NAME layers the profile NAME.config.toml on top of the
+// user's config.toml.
+//
 // Lesson 16: exec is one more program that embeds kcodex: it goes through
 // package kcodex alone, as any other would. Its defaults are the ones exec
 // set by hand (calls run as they come in, Lesson 13; retries, Lesson 15),
@@ -43,7 +45,7 @@ import (
 // to stop. Codex's exec, too, talks to the engine the way other clients do,
 // through app-server, in its own process.
 
-const execUsage = `Usage: kcodex exec [-m model] [-e effort] [-c key=value]... [-trust] [-color auto|always|never] [PROMPT | -]
+const execUsage = `Usage: kcodex exec [-m model] [-e effort] [-p profile] [-c key=value]... [-trust] [-color auto|always|never] [PROMPT | -]
 
 Run one turn: kcodex sends the prompt, runs the tools the model calls
 (read_file, list_dir, below the working directory), and goes on until the
@@ -52,8 +54,9 @@ the answer goes to stdout.
 
 Settings come from config files, lowest precedence first: kcodex's
 defaults, /etc/kcodex/config.toml, config.toml in the kcodex home
-($KCODEX_HOME, else ~/.kcodex), the .kcodex/config.toml files of the
-project you are in, from its root (the folder with .git) down, then the
+($KCODEX_HOME, else ~/.kcodex), with -p work the profile work.config.toml
+next to it, the .kcodex/config.toml files of the project you are in, from
+its root (the folder with .git) down, then the
 command line: -c key=value (the value is TOML; -c model_reasoning_effort=high),
 and -m, -e, which win. kcodex debug config shows them all.
 
@@ -81,8 +84,8 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	fs.Usage = func() { fmt.Fprint(stderr, execUsage) }
 	fs.String("m", "", "model (config key: model)")
 	fs.String("e", "", "reasoning effort (config key: model_reasoning_effort)")
-	var overrides config.Overrides
-	fs.Var(&overrides, "c", "set a config key: -c key=value")
+	var c configFlags
+	c.add(fs)
 	trust := fs.Bool("trust", false, "trust this project: record it in your config.toml")
 	colorMode := fs.String("color", "auto", "color the steps: auto (on a terminal), always or never")
 	if err := fs.Parse(args); err != nil {
@@ -93,8 +96,8 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "kcodex:", err)
 		return 2
 	}
-	overrides = append(overrides, flagOverrides(fs, map[string]string{"m": "model", "e": "model_reasoning_effort"})...)
-	cfg, err := execConfig(overrides, *trust, stderr)
+	c.overrides = append(c.overrides, flagOverrides(fs, map[string]string{"m": "model", "e": "model_reasoning_effort"})...)
+	cfg, err := execConfig(c, *trust, stderr)
 	if err != nil {
 		fmt.Fprintln(stderr, "kcodex:", err)
 		return 1

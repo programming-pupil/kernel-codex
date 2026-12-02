@@ -20,15 +20,46 @@ import (
 // and the command line, -c key=value. debug config shows the project, the
 // layers, and which one each value in force comes from, as Codex's
 // /debug-config does.
+//
+// Lesson 19: -p NAME picks a profile, NAME.config.toml in the kcodex home,
+// a layer on top of the user's config.toml, as codex --profile does.
 
 // systemConfigFile is the system layer's file. The tests of this package
 // point it elsewhere: what is on the machine that runs them must not
 // change what they see.
 var systemConfigFile = config.DefaultSystemFile
 
+// configFlags are the flags of a command that reads the config.
+type configFlags struct {
+	// overrides are -c key=value, then the flags that stand for a key.
+	overrides config.Overrides
+	// profile is -p: the profile picked, "" for none.
+	profile profileFlag
+}
+
+// add sets fs to fill in c.
+func (c *configFlags) add(fs *flag.FlagSet) {
+	fs.Var(&c.overrides, "c", "set a config key: -c key=value")
+	fs.Var(&c.profile, "p", "use the profile `NAME`: NAME.config.toml in the kcodex home, on top of config.toml")
+}
+
+// profileFlag is -p NAME. A name that cannot be a profile's is a usage
+// error, found as the command line is read, as -c without = is.
+type profileFlag string
+
+func (p *profileFlag) String() string { return string(*p) }
+
+func (p *profileFlag) Set(name string) error {
+	if err := config.CheckProfile(name); err != nil {
+		return err
+	}
+	*p = profileFlag(name)
+	return nil
+}
+
 // loadConfig loads the layers for a command run in the working
 // directory, the overrides on top.
-func loadConfig(overrides []config.Override) (*config.Stack, config.Values, error) {
+func loadConfig(c configFlags) (*config.Stack, config.Values, error) {
 	home, err := config.Home(os.Getenv("KCODEX_HOME"))
 	if err != nil {
 		return nil, config.Values{}, err
@@ -40,8 +71,9 @@ func loadConfig(overrides []config.Override) (*config.Stack, config.Values, erro
 	stack, err := config.Load(config.Options{
 		Home:       home,
 		SystemFile: systemConfigFile,
+		Profile:    string(c.profile),
 		Cwd:        cwd,
-		Overrides:  overrides,
+		Overrides:  c.overrides,
 	})
 	if err != nil {
 		return nil, config.Values{}, err
@@ -55,13 +87,13 @@ func loadConfig(overrides []config.Override) (*config.Stack, config.Values, erro
 // user should know goes to w: keys a project may not set, and project
 // config left out, with how to trust the project. Codex's exec says the
 // same (exec/src/lib.rs).
-func execConfig(overrides []config.Override, trust bool, w io.Writer) (config.Values, error) {
+func execConfig(c configFlags, trust bool, w io.Writer) (config.Values, error) {
 	if trust {
-		if err := recordTrust(overrides, w); err != nil {
+		if err := recordTrust(c, w); err != nil {
 			return config.Values{}, err
 		}
 	}
-	stack, vals, err := loadConfig(overrides)
+	stack, vals, err := loadConfig(c)
 	if err != nil {
 		return vals, err
 	}
@@ -86,11 +118,12 @@ func execConfig(overrides []config.Override, trust bool, w io.Writer) (config.Va
 // to. What the files say is read without the -c that set projects: one
 // that trusts the project for this run must not keep it from being
 // recorded. codex exec --trust does the same.
-func recordTrust(overrides []config.Override, w io.Writer) error {
-	var others []config.Override
-	for _, o := range overrides {
+func recordTrust(c configFlags, w io.Writer) error {
+	others := c
+	others.overrides = nil
+	for _, o := range c.overrides {
 		if o.Path[0] != "projects" {
-			others = append(others, o)
+			others.overrides = append(others.overrides, o)
 		}
 	}
 	stack, _, err := loadConfig(others)
@@ -109,7 +142,7 @@ func recordTrust(overrides []config.Override, w io.Writer) error {
 	return nil
 }
 
-// userFile is the user layer's file.
+// userFile is the user layer's file: config.toml, even with a profile.
 func userFile(s *config.Stack) string {
 	for _, l := range s.Layers {
 		if l.Kind == config.User {
@@ -147,7 +180,7 @@ func connectTo(baseURL string) (model.Model, error) {
 	return model.Streaming{Client: &codexapi.Client{BaseURL: baseURL, APIKey: key}}, nil
 }
 
-const debugConfigUsage = `Usage: kcodex debug config [-c key=value]...
+const debugConfigUsage = `Usage: kcodex debug config [-p profile] [-c key=value]...
 
 Show the project the working directory is in and whether it is trusted,
 the config layers, lowest precedence first, and each value in force with
@@ -159,15 +192,15 @@ func runDebugConfig(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("debug config", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.Usage = func() { fmt.Fprint(stderr, debugConfigUsage) }
-	var overrides config.Overrides
-	fs.Var(&overrides, "c", "set a config key: -c key=value")
+	var c configFlags
+	c.add(fs)
 	if err := fs.Parse(args); err != nil || fs.NArg() > 0 {
 		if err == nil {
 			fs.Usage()
 		}
 		return 2
 	}
-	stack, _, err := loadConfig(overrides)
+	stack, _, err := loadConfig(c)
 	if stack == nil {
 		fmt.Fprintln(stderr, "kcodex:", err)
 		return 1
