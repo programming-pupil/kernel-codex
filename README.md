@@ -38,7 +38,8 @@
 | 16 | `course/16-library-api` | 库 API：别人怎么把引擎嵌进自己的程序 |
 | 17 | `course/17-testing` | 测试与调试：四层测试、调试场景，后面每课都靠它验 |
 | 18 | `course/18-config` | 分层配置与项目信任：用户级、项目级、命令行怎么合并，陌生项目的配置能不能信 |
-| 19 | 写作中 | profile、功能开关与配置校验：一键切换整组配置，实验功能怎么开关 |
+| 19 | `course/19-profiles-features` | profile、功能开关与配置校验：一键切换整组配置，实验功能怎么开关 |
+| 20 | 写作中 | 管理员约束：公司强制下发的配置，用户改不掉，多层约束叠加听谁的 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -67,29 +68,29 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 18 课 分层配置与项目信任
+## 本分支：第 19 课 profile、功能开关与配置校验
 
 | | |
 |---|---|
-| 上一课 | `course/17-testing` |
-| 下一课 | 第 19 课 profile、功能开关与配置校验（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/17-testing..course/18-config` |
+| 上一课 | `course/18-config` |
+| 下一课 | 第 20 课 管理员约束（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/18-config..course/19-profiles-features` |
 
-到上一课为止，用哪个模型、推理多用力、请求发往哪，只能靠命令行参数和环境变量，每次跑都得带上。这一课加一个 `config` 包：设置从几层 TOML 文件里读，一层压一层。
+上一课把配置分了层。这一课加三样：一组设置用一个名字切换；几个写死的行为做成功能开关；配置里写了 kcodex 不认识的键，有人说。
 
-- 五层，从低到高：kcodex 内置的默认值、`/etc/kcodex/config.toml`、kcodex 家目录里的 `config.toml`（`$KCODEX_HOME`，没设就是 `~/.kcodex`）、项目里的 `.kcodex/config.toml`、命令行。表逐个键合并，别的值（数组也算）整个替换。
-- 命令行 `-c key=value`：键按点拆开，值按 TOML 读，读不成就当字符串；`-m`、`-e` 压在 `-c` 上面。
-- 项目层：从当前目录往上找带 `.git` 的文件夹当项目根，根到当前目录之间每个 `.kcodex/` 都是一层，离当前目录越近越优先。只有用户信任的项目才用：信不信写在用户自己的 `config.toml` 里，`[projects."项目根"] trust_level = "trusted"`，项目自己的文件说了不算。没信任的照样读出来，标上为什么没用。
-- 信任了也有几个键项目不能设：`openai_base_url` 这类决定钥匙发往哪的，丢掉并警告。
-- `kcodex exec` 遇到没信任的项目照常跑，在 stderr 说哪份配置没用上、怎么信任；`-trust` 把项目记进用户的 `config.toml`，这次就生效。
-- `kcodex debug config` 列出项目根、信任、每一层，和每个生效的值来自哪一层。
-- 第一个第三方依赖：`github.com/pelletier/go-toml/v2`，读 TOML。
-- 旧的测试文件一个没改。`cmd/kcodex` 的测试把 `KCODEX_HOME` 指到 `testdata/kcodex-home`，本机的 `~/.kcodex` 影响不到它们。
+- profile：kcodex 家目录里的 `名字.config.toml`，`-p 名字` 选它。它是一层，在用户层之上、项目层和命令行之下，只写和平时不一样的键。名字只许字母、数字、`_`、`-`；文件不在就报错。
+- 功能开关：新包 `features` 是一张注册表，每个功能一个名字、一个阶段（开发中、实验、稳定、弃用、已删除）、一个默认值。配置里的 `[features]` 表跟着层合并；`-enable 名字`、`-disable 名字` 只管这一次。`kcodex features list` 列出每个开关的阶段和开没开。配置写明打开开发中的功能会警告一次，`suppress_unstable_features_warning = true` 关掉。
+- 原来写死的三个行为能关了：`instant_interrupt`（插话立刻打断）、`unbounded_connection_retries`（连不上就一直等），还有 `[responses] process_mode`（边收边跑，或者收完再跑）。门面 `kcodex.Config` 加了 `Features`、`ProcessMode`，不写还是原来的默认值。
+- 配置校验：kcodex 不认识的键，默认在 stderr 警告一次，说哪层的哪个键，照常跑；加 `-strict-config` 就报错，指到文件的第几行第几列。只收几个值的键（`process_mode`、`trust_level`）写错了报错。
+- `config/config.schema.json`：从 `config.Values` 生成的 JSON Schema，编辑器能拿它补全、标出写错的键；测试守着它和代码一致，改了键用 `make snapshots` 重写。
+- 没加新的第三方依赖。旧的测试文件一个没改。
 
 ```bash
 make test
-go run ./cmd/kcodex debug config
-go run ./cmd/kcodex debug config -c model_reasoning_effort=high
+go run ./cmd/kcodex features list
+go run ./cmd/kcodex features list -disable instant_interrupt
+go run ./cmd/kcodex debug config -p deep          # 要先有 ~/.kcodex/deep.config.toml
+go run ./cmd/kcodex debug config -strict-config
 ```
 
 ## 环境
