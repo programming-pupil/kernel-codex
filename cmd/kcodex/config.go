@@ -15,24 +15,32 @@ import (
 
 // Lesson 18: exec reads its settings from layers of config files (package
 // config): the defaults built into kcodex, the system file, the user's file
-// in the kcodex home ($KCODEX_HOME, else ~/.kcodex), and the command line,
-// -c key=value. debug config shows the layers, and which one each value in
-// force comes from, as Codex's /debug-config does.
+// in the kcodex home ($KCODEX_HOME, else ~/.kcodex), the .kcodex/config.toml
+// files of the project the working directory is in, if the user trusts it,
+// and the command line, -c key=value. debug config shows the project, the
+// layers, and which one each value in force comes from, as Codex's
+// /debug-config does.
 
 // systemConfigFile is the system layer's file. The tests of this package
 // point it elsewhere: what is on the machine that runs them must not
 // change what they see.
 var systemConfigFile = config.DefaultSystemFile
 
-// loadConfig loads the layers for a command, the overrides on top.
+// loadConfig loads the layers for a command run in the working
+// directory, the overrides on top.
 func loadConfig(overrides []config.Override) (*config.Stack, config.Values, error) {
 	home, err := config.Home(os.Getenv("KCODEX_HOME"))
+	if err != nil {
+		return nil, config.Values{}, err
+	}
+	cwd, err := os.Getwd()
 	if err != nil {
 		return nil, config.Values{}, err
 	}
 	stack, err := config.Load(config.Options{
 		Home:       home,
 		SystemFile: systemConfigFile,
+		Cwd:        cwd,
 		Overrides:  overrides,
 	})
 	if err != nil {
@@ -72,8 +80,9 @@ func connectTo(baseURL string) (model.Model, error) {
 
 const debugConfigUsage = `Usage: kcodex debug config [-c key=value]...
 
-Show the config layers, lowest precedence first, and each value in force
-with the layer it comes from.
+Show the project the working directory is in and whether it is trusted,
+the config layers, lowest precedence first, and each value in force with
+the layer it comes from.
 `
 
 // runDebugConfig shows the config layers and where each value comes from.
@@ -102,8 +111,20 @@ func runDebugConfig(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// printConfig writes the layers and the values in force.
+// printConfig writes the project, the layers and the values in force.
 func printConfig(w io.Writer, s *config.Stack) {
+	p := s.Project
+	if p.Marker != "" {
+		fmt.Fprintf(w, "project root: %s (has %s)\n", p.Root, p.Marker)
+	} else {
+		fmt.Fprintf(w, "project root: %s (no marker: the working directory)\n", p.Root)
+	}
+	key := config.KeyPath([]string{"projects", p.Trust.Key, "trust_level"})
+	if p.Trust.Level != "" {
+		fmt.Fprintf(w, "trust: %s, by %s\n", p.Trust.Level, key)
+	} else {
+		fmt.Fprintf(w, "trust: not said; to trust it, %s = \"trusted\"\n", key)
+	}
 	fmt.Fprintln(w, "layers, lowest precedence first:")
 	num := map[*config.Layer]int{}
 	for i := range s.Layers {
@@ -146,6 +167,9 @@ func printConfig(w io.Writer, s *config.Stack) {
 	for _, kv := range lines {
 		l := origins[kv.key]
 		fmt.Fprintf(w, "  %-*s  # %d %s\n", width, kv.key+" = "+kv.value, num[l], l.Kind)
+	}
+	for _, warning := range s.Warnings {
+		fmt.Fprintln(w, "warning:", warning)
 	}
 }
 

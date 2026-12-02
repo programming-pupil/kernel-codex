@@ -155,14 +155,19 @@ func TestDebugConfigLongLine(t *testing.T) {
 // the layer it comes from.
 func TestDebugConfig(t *testing.T) {
 	home := configHome(t, "model_reasoning_effort = \"high\"\n[tui]\ntheme = \"dark\"\n", "")
+	workDir(t)
+	cwd, _ := os.Getwd()
+	realCwd, _ := filepath.EvalSymlinks(cwd)
 	var stdout, stderr bytes.Buffer
 	if code := run([]string{"debug", "config", "-c", "model=gpt-6.2-sol"}, &stdout, &stderr); code != 0 {
 		t.Fatalf("exit code = %d, stderr: %s", code, stderr.String())
 	}
-	// The home is its real path: on macOS, the temporary folders are
-	// under /var, a link to /private/var.
+	// The home and the key that trusts a project are real paths: on
+	// macOS, the temporary folders are under /var, a link to /private/var.
 	real, _ := filepath.EvalSymlinks(home)
-	want := `layers, lowest precedence first:
+	want := `project root: ` + cwd + ` (no marker: the working directory)
+trust: not said; to trust it, projects."` + realCwd + `".trust_level = "trusted"
+layers, lowest precedence first:
   1. defaults (built in)
   2. system   ` + filepath.Join(home, "system.toml") + ` (no file)
   3. user     ` + filepath.Join(real, "config.toml") + `
@@ -176,5 +181,46 @@ values in force:
 `
 	if got := stdout.String(); got != want {
 		t.Errorf("stdout =\n%s\nwant\n%s", got, want)
+	}
+}
+
+// project makes a git repository with this .kcodex/config.toml, and goes
+// into it; it returns the repository's real path.
+func project(t *testing.T, config string) string {
+	t.Helper()
+	workDir(t)
+	cwd, _ := os.Getwd()
+	for name, text := range map[string]string{".git/HEAD": "ref: refs/heads/main\n", ".kcodex/config.toml": config} {
+		if err := os.MkdirAll(filepath.Join(cwd, filepath.Dir(name)), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(cwd, name), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	real, _ := filepath.EvalSymlinks(cwd)
+	return real
+}
+
+// TestDebugConfigProject: a project not trusted shows its layer,
+// disabled, and why.
+func TestDebugConfigProject(t *testing.T) {
+	home := configHome(t, "", "")
+	root := project(t, "model = \"gpt-6.2-sol\"\n")
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"debug", "config"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("exit code = %d, stderr: %s", code, stderr.String())
+	}
+	realHome, _ := filepath.EvalSymlinks(home)
+	cwd, _ := os.Getwd()
+	for _, want := range []string{
+		"project root: " + cwd + " (has .git)\n",
+		"  4. project  " + filepath.Join(cwd, ".kcodex") + "\n" +
+			"     disabled: To load project config, add " + root + " as a trusted project in " + filepath.Join(realHome, "config.toml") + ".\n",
+		`  model = "gpt-6-luna"`,
+	} {
+		if !strings.Contains(stdout.String(), want) {
+			t.Errorf("stdout is missing %q:\n%s", want, stdout.String())
+		}
 	}
 }

@@ -78,6 +78,11 @@ type Layer struct {
 // Stack is the layers, lowest precedence first, disabled ones included.
 type Stack struct {
 	Layers []Layer
+	// Project is what Load found out about the project, if it was given
+	// a working directory.
+	Project ProjectInfo
+	// Warnings are what Load let pass, but the user should know.
+	Warnings []string
 }
 
 // Effective is the configuration in force: the enabled layers merged,

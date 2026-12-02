@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/pelletier/go-toml/v2"
@@ -62,13 +63,17 @@ type Options struct {
 	Home string
 	// SystemFile is the system layer's file. "": DefaultSystemFile.
 	SystemFile string
+	// Cwd is the working directory: the project layers are those of the
+	// project it is in. "": no project layers.
+	Cwd string
 	// Overrides are what the command line sets, the highest layer.
 	Overrides []Override
 }
 
 // Load reads the layers, lowest first: the defaults, the system file, the
-// user file, the command line. A file that is not there is an empty layer;
-// a file that is not TOML is an error, which says where.
+// user file, the project's files, the command line. A file that is not
+// there is an empty layer; a file that is not TOML is an error, which says
+// where, unless it is in a project the user does not trust.
 func Load(o Options) (*Stack, error) {
 	sysFile := o.SystemFile
 	if sysFile == "" {
@@ -78,12 +83,29 @@ func Load(o Options) (*Stack, error) {
 	if err != nil {
 		return nil, err
 	}
-	user, err := ReadLayer(User, filepath.Join(o.Home, FileName))
+	userFile := filepath.Join(o.Home, FileName)
+	user, err := ReadLayer(User, userFile)
 	if err != nil {
 		return nil, err
 	}
+	flags := FlagsLayer(o.Overrides)
 	s := &Stack{Layers: []Layer{DefaultsLayer(), system, user}}
-	s.Layers = append(s.Layers, FlagsLayer(o.Overrides))
+	if o.Cwd != "" {
+		// Every layer but the project's own decides what the project
+		// is and whether to trust it: the command line too.
+		outside := &Stack{Layers: append(slices.Clone(s.Layers), flags)}
+		v, err := outside.Values()
+		if err != nil {
+			return nil, err
+		}
+		project, layers, warnings, err := loadProject(o.Cwd, o.Home, userFile, v)
+		if err != nil {
+			return nil, err
+		}
+		s.Project, s.Warnings = project, warnings
+		s.Layers = append(s.Layers, layers...)
+	}
+	s.Layers = append(s.Layers, flags)
 	return s, nil
 }
 
