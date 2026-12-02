@@ -1,0 +1,277 @@
+// Package apitest is a fake Responses API: a server on a local port that
+// plays back the same scripts as modeltest. modeltest stands in for the
+// whole model behind the model.Model interface, so a test written with it
+// never runs the HTTP client, the SSE reader or the idle timeout. This
+// server stands in for the API alone: everything from the HTTP client up
+// is the real kcodex. One script, two layers: a test moves from one to
+// the other by swapping modeltest.New for apitest.New.
+//
+// Like modeltest, and like the real API, it refuses a request whose calls
+// and results do not pair up, with the same 400.
+//
+// Codex fakes the model only at this layer: its core tests mount replies
+// on a wiremock server (core/tests/common/responses.rs), and every request
+// goes through validate_request_body_invariants.
+package apitest
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/model"
+	"github.com/programming-pupil/kernel-codex/model/modeltest"
+)
+
+// NoNetwork names the environment variable that says the tests run where
+// no port may be opened: a sandbox with the network cut off. New skips
+// the test then, instead of failing it. Codex's tests skip the same way
+// (skip_if_no_network!, which reads CODEX_SANDBOX_NETWORK_DISABLED, set
+// by Codex's own sandbox on the commands it runs).
+const NoNetwork = "KCODEX_SANDBOX_NETWORK_DISABLED"
+
+// Server is the fake. Make one with New or NewFunc.
+type Server struct {
+	t      testing.TB
+	srv    *httptest.Server
+	script []modeltest.Reply                           // New
+	choose func(n int, p model.Prompt) modeltest.Reply // NewFunc
+
+	mu      sync.Mutex
+	prompts []model.Prompt
+	used    int
+}
+
+// New starts a server that answers requests with the replies, in order,
+// and stops it when the test ends. A request with no reply left gets a
+// 500 and fails the test; so does a reply never asked for. A request the
+// API would refuse uses no reply.
+func New(t testing.TB, replies ...modeltest.Reply) *Server {
+	t.Helper()
+	s := start(t, &Server{t: t, script: replies})
+	t.Cleanup(func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if left := len(s.script) - s.used; left > 0 {
+			t.Errorf("apitest: %d of %d scripted replies were never asked for", left, len(s.script))
+		}
+	})
+	return s
+}
+
+// NewFunc starts a server that works out each reply from the request; n
+// is 1 for the first request, 2 for the second, and so on.
+func NewFunc(t testing.TB, reply func(n int, p model.Prompt) modeltest.Reply) *Server {
+	t.Helper()
+	return start(t, &Server{t: t, choose: reply})
+}
+
+func start(t testing.TB, s *Server) *Server {
+	t.Helper()
+	if os.Getenv(NoNetwork) != "" {
+		t.Skipf("apitest: %s is set: no local port to listen on", NoNetwork)
+	}
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("apitest: %v (where no port may be opened, set %s=1 to skip)", err, NoNetwork)
+	}
+	s.srv = &httptest.Server{Listener: l, Config: &http.Server{Handler: s}}
+	s.srv.Start()
+	t.Cleanup(s.srv.Close)
+	return s
+}
+
+// URL is the base URL to give the client in place of the OpenAI API's,
+// up to and including /v1, as OPENAI_BASE_URL takes it.
+func (s *Server) URL() string { return s.srv.URL + "/v1" }
+
+// Prompts returns every request received so far, refused ones included,
+// oldest first, as the prompts that made them. They read like
+// modeltest's Prompts, so a test checks them the same way at either
+// layer.
+func (s *Server) Prompts() []model.Prompt {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.prompts)
+}
+
+// ServeHTTP answers POST /v1/responses; anything else is a 404.
+func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost || r.URL.Path != "/v1/responses" {
+		http.NotFound(w, r)
+		return
+	}
+	var req codexapi.ResponsesRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, &codexapi.APIError{StatusCode: http.StatusBadRequest,
+			Type: "invalid_request_error", Message: "apitest: " + err.Error()})
+		return
+	}
+	p := model.Prompt{Model: req.Model, Input: req.Input, Tools: req.Tools, Reasoning: req.Reasoning}
+	s.mu.Lock()
+	s.prompts = append(s.prompts, p)
+	n := len(s.prompts)
+	s.mu.Unlock()
+
+	if err := modeltest.PairingError(req.Input); err != nil {
+		var ae *codexapi.APIError
+		errors.As(err, &ae)
+		writeError(w, ae)
+		return
+	}
+
+	reply, ok := s.next(n, p)
+	if !ok {
+		// Codex's gated server says the same when it runs out.
+		http.Error(w, "no responses queued", http.StatusInternalServerError)
+		return
+	}
+	if reply.Err != nil {
+		var ae *codexapi.APIError
+		if errors.As(reply.Err, &ae) {
+			writeError(w, ae)
+			return
+		}
+		hangUp() // any other error: the connection drops before a reply
+	}
+
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.WriteHeader(http.StatusOK)
+	flush := func() {
+		if f, ok := w.(http.Flusher); ok {
+			f.Flush()
+		}
+	}
+	flush()
+	for _, ev := range reply.Events {
+		if _, err := w.Write(Encode(ev)); err != nil {
+			return
+		}
+		flush()
+	}
+	s.end(w, r, reply.End)
+}
+
+// next hands out the reply to request n.
+func (s *Server) next(n int, p model.Prompt) (modeltest.Reply, bool) {
+	if s.choose != nil {
+		return s.choose(n, p), true
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.used == len(s.script) {
+		s.t.Errorf("apitest: request %d has no reply: the script has %d", n, len(s.script))
+		return modeltest.Reply{}, false
+	}
+	s.used++
+	return s.script[s.used-1], true
+}
+
+// end finishes a reply after its events, the way modeltest's stream ends
+// after them: nothing more (the stream closes; without Completed it was
+// cut short), an error event, a server gone quiet, a connection dropped.
+func (s *Server) end(w http.ResponseWriter, r *http.Request, end error) {
+	var se *codexapi.StreamError
+	switch {
+	case end == nil:
+	case errors.As(end, &se):
+		_, _ = w.Write(encodeStreamError(se))
+	case errors.Is(end, codexapi.ErrIdleTimeout):
+		<-r.Context().Done() // say nothing until the client gives up
+	default:
+		hangUp()
+	}
+}
+
+// hangUp drops the connection: no reply, or no end to the one begun.
+func hangUp() { panic(http.ErrAbortHandler) }
+
+// writeError answers with an error the way the API does: the status, a
+// JSON body {"error": {...}}, and Retry-After if the error says when.
+func writeError(w http.ResponseWriter, e *codexapi.APIError) {
+	if !e.RetryAt.IsZero() {
+		secs := math.Ceil(time.Until(e.RetryAt).Seconds())
+		w.Header().Set("Retry-After", strconv.Itoa(max(0, int(secs))))
+	}
+	body, _ := json.Marshal(map[string]any{"error": map[string]any{
+		"message": e.Message, "type": e.Type, "param": nil, "code": nullIfEmpty(e.Code)}})
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(e.StatusCode)
+	_, _ = w.Write(body)
+}
+
+func nullIfEmpty(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
+}
+
+// Encode writes one event as the API sends it over SSE: its type on an
+// "event:" line, its JSON on a "data:" line, then a blank line. It writes
+// only what kcodex reads; the API sends more fields, and more kinds of
+// events, which kcodex passes over.
+func Encode(ev codexapi.Event) []byte {
+	var data map[string]any
+	switch ev := ev.(type) {
+	case codexapi.Created:
+		data = map[string]any{"type": "response.created",
+			"response": codexapi.Response{ID: ev.ResponseID, Status: "in_progress"}}
+	case codexapi.OutputItemAdded:
+		data = map[string]any{"type": "response.output_item.added", "item": ev.Item}
+	case codexapi.OutputItemDone:
+		data = map[string]any{"type": "response.output_item.done", "item": ev.Item}
+	case codexapi.OutputTextDelta:
+		data = map[string]any{"type": "response.output_text.delta", "item_id": ev.ItemID, "delta": ev.Delta}
+	case codexapi.FunctionCallArgumentsDelta:
+		data = map[string]any{"type": "response.function_call_arguments.delta", "item_id": ev.ItemID, "delta": ev.Delta}
+	case codexapi.Completed:
+		data = map[string]any{"type": "response.completed", "response": codexapi.Response{
+			ID: ev.ResponseID, Status: "completed", Usage: ev.Usage, Reasoning: ev.Reasoning,
+			InputTransformations: ev.InputTransformations, EndTurn: ev.EndTurn}}
+	default:
+		panic(fmt.Sprintf("apitest: cannot encode %T", ev))
+	}
+	return frame(data)
+}
+
+// encodeStreamError writes an error that comes inside the stream as the
+// kind of event it came in: response.failed, response.incomplete or
+// error. A time to try again goes in its headers, as Retry-After.
+func encodeStreamError(e *codexapi.StreamError) []byte {
+	body := map[string]any{"code": e.Code, "message": e.Message}
+	if !e.RetryAt.IsZero() {
+		body["headers"] = map[string]any{"retry-after": strconv.FormatFloat(time.Until(e.RetryAt).Seconds(), 'f', 3, 64)}
+	}
+	switch e.Event {
+	case "response.failed":
+		return frame(map[string]any{"type": e.Event, "response": map[string]any{"status": "failed", "error": body}})
+	case "response.incomplete":
+		return frame(map[string]any{"type": e.Event, "response": map[string]any{"status": "incomplete",
+			"incomplete_details": map[string]any{"reason": e.Code}}})
+	}
+	body["type"] = "error"
+	return frame(body)
+}
+
+func frame(data map[string]any) []byte {
+	b, err := json.Marshal(data)
+	if err != nil {
+		panic(err)
+	}
+	var out strings.Builder
+	fmt.Fprintf(&out, "event: %s\ndata: %s\n\n", data["type"], b)
+	return []byte(out.String())
+}
