@@ -1,0 +1,155 @@
+// Package features is kcodex's feature flags: the behaviors that can be
+// turned on and off by name, how far along each one is, and which are on.
+// Lesson 19 adds it.
+//
+// One list says it all: a key, a stage, a default for each feature. The
+// config turns them on and off in its [features] table, which merges
+// through the layers as any table does: a profile, a project, -c may set
+// it. Codex keeps its flags in a crate of their own, codex-features: the
+// list is FEATURES, the stages Stage (features/src/lib.rs).
+package features
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+)
+
+// Stage is how far along a feature is.
+type Stage int
+
+const (
+	// UnderDevelopment: not done, not for users. Turning one on says so.
+	UnderDevelopment Stage = iota
+	// Experimental: done enough to try, at one's own risk; it may change
+	// or go.
+	Experimental
+	// Stable: done. The flag stays, to turn the feature off if need be.
+	Stable
+	// Deprecated: still works, but should not be used anymore. Setting it
+	// says what to use instead.
+	Deprecated
+	// Removed: does nothing anymore. Its key is still taken, so that a
+	// config that sets it still loads.
+	Removed
+)
+
+func (s Stage) String() string {
+	switch s {
+	case UnderDevelopment:
+		return "under development"
+	case Experimental:
+		return "experimental"
+	case Stable:
+		return "stable"
+	case Deprecated:
+		return "deprecated"
+	case Removed:
+		return "removed"
+	}
+	return fmt.Sprintf("Stage(%d)", int(s))
+}
+
+// Spec is one feature.
+type Spec struct {
+	// Key is its name, in [features] and for -enable, -disable.
+	Key string
+	// Stage is how far along it is.
+	Stage Stage
+	// Default is whether it is on when the config does not say.
+	Default bool
+	// Doc says what it does, in one line.
+	Doc string
+	// Instead says, for a deprecated feature, what to use instead.
+	Instead string
+}
+
+// Registry is a list of features. All is kcodex's; a test may make one of
+// its own.
+type Registry []Spec
+
+// The keys of kcodex's features.
+const (
+	// InstantInterrupt: input steered into a turn stops the reply on its
+	// way, and the next request carries it at once (Lesson 14).
+	InstantInterrupt = "instant_interrupt"
+	// UnboundedConnectionRetries: a server that cannot be reached is
+	// waited for, without counting the tries (Lesson 15).
+	UnboundedConnectionRetries = "unbounded_connection_retries"
+)
+
+// All is kcodex's features. Their stages and defaults are Codex's: its
+// instant_interrupt is under development, yet on by default.
+var All = Registry{
+	{
+		Key: InstantInterrupt, Stage: UnderDevelopment, Default: true,
+		Doc: "input steered into a turn stops the reply on its way",
+	},
+	{
+		Key: UnboundedConnectionRetries, Stage: Stable, Default: true,
+		Doc: "wait for a server that cannot be reached, without counting the tries",
+	},
+}
+
+// Lookup finds the feature key.
+func (r Registry) Lookup(key string) (Spec, bool) {
+	for _, s := range r {
+		if s.Key == key {
+			return s, true
+		}
+	}
+	return Spec{}, false
+}
+
+// Set is which features are on: a key it does not have is off.
+type Set map[string]bool
+
+// Enabled reports whether the feature key is on.
+func (s Set) Enabled(key string) bool { return s[key] }
+
+// Resolve says which features are on: each at its default, unless table
+// (the [features] table of the config in force) says otherwise. A removed
+// feature stays as it is: setting it does nothing. A key the registry does
+// not have is not a feature: Resolve leaves it to the config's checks.
+// Codex's Features::from_sources and apply_map.
+func (r Registry) Resolve(table map[string]bool) Set {
+	set := Set{}
+	for _, s := range r {
+		on, ok := table[s.Key]
+		if !ok || s.Stage == Removed {
+			on = s.Default
+		}
+		set[s.Key] = on
+	}
+	return set
+}
+
+// Notices are what the user should know about table: each deprecated
+// feature it sets, and, all in one, the features under development it
+// turns on, unless quiet. A feature on by default says nothing: only the
+// ones the config turns on count. Codex says the same
+// (unstable_features_warning_event, legacy_usage_notice).
+func (r Registry) Notices(table map[string]bool, quiet bool) []string {
+	var out, dev []string
+	keys := make([]string, 0, len(table))
+	for k := range table {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		s, ok := r.Lookup(k)
+		switch {
+		case !ok:
+		case s.Stage == Deprecated:
+			out = append(out, fmt.Sprintf("[features].%s is deprecated. %s", k, s.Instead))
+		case s.Stage == UnderDevelopment && table[k]:
+			dev = append(dev, k)
+		}
+	}
+	if len(dev) > 0 && !quiet {
+		out = append(out, "under-development features enabled: "+strings.Join(dev, ", ")+
+			". They are incomplete and may behave unpredictably. To stop this warning, set "+
+			"suppress_unstable_features_warning = true in your config.toml.")
+	}
+	return out
+}

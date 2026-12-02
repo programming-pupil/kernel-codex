@@ -10,6 +10,7 @@ import (
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/config"
+	"github.com/programming-pupil/kernel-codex/features"
 	"github.com/programming-pupil/kernel-codex/model"
 )
 
@@ -23,6 +24,9 @@ import (
 //
 // Lesson 19: -p NAME picks a profile, NAME.config.toml in the kcodex home,
 // a layer on top of the user's config.toml, as codex --profile does.
+// -enable NAME and -disable NAME turn a feature on and off: they are
+// -c features.NAME=true and =false, for a name kcodex knows only, as
+// codex --enable and --disable.
 
 // systemConfigFile is the system layer's file. The tests of this package
 // point it elsewhere: what is on the machine that runs them must not
@@ -41,6 +45,27 @@ type configFlags struct {
 func (c *configFlags) add(fs *flag.FlagSet) {
 	fs.Var(&c.overrides, "c", "set a config key: -c key=value")
 	fs.Var(&c.profile, "p", "use the profile `NAME`: NAME.config.toml in the kcodex home, on top of config.toml")
+	fs.Var(featureFlag{&c.overrides, true}, "enable", "turn the feature `NAME` on: -c features.NAME=true")
+	fs.Var(featureFlag{&c.overrides, false}, "disable", "turn the feature `NAME` off: -c features.NAME=false")
+}
+
+// featureFlag is -enable NAME or -disable NAME: one more -c, among the
+// others in the order given. A name that is not a feature's is a usage
+// error, even where a key kcodex does not know is let through: one typed
+// as a flag is meant as a feature.
+type featureFlag struct {
+	to *config.Overrides
+	on bool
+}
+
+func (f featureFlag) String() string { return "" }
+
+func (f featureFlag) Set(name string) error {
+	if _, ok := features.All.Lookup(name); !ok {
+		return fmt.Errorf("unknown feature flag: %s (kcodex features list shows them)", name)
+	}
+	*f.to = append(*f.to, config.Override{Path: []string{"features", name}, Value: f.on})
+	return nil
 }
 
 // profileFlag is -p NAME. A name that cannot be a profile's is a usage
@@ -99,6 +124,9 @@ func execConfig(c configFlags, trust bool, w io.Writer) (config.Values, error) {
 	}
 	for _, warning := range stack.Warnings {
 		fmt.Fprintln(w, "kcodex: warning:", warning)
+	}
+	for _, notice := range features.All.Notices(vals.Features, vals.SuppressUnstableFeaturesWarning) {
+		fmt.Fprintln(w, "kcodex: warning:", notice)
 	}
 	for i := len(stack.Layers) - 1; i >= 0; i-- {
 		if l := stack.Layers[i]; l.Kind == config.Project && l.Disabled != "" {

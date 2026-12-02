@@ -36,7 +36,8 @@ import (
 // -trust records that the user trusts the project, as codex exec --trust.
 //
 // Lesson 19: -p NAME layers the profile NAME.config.toml on top of the
-// user's config.toml.
+// user's config.toml. -enable NAME, -disable NAME turn a feature on or off
+// for this run.
 //
 // Lesson 16: exec is one more program that embeds kcodex: it goes through
 // package kcodex alone, as any other would. Its defaults are the ones exec
@@ -45,7 +46,7 @@ import (
 // to stop. Codex's exec, too, talks to the engine the way other clients do,
 // through app-server, in its own process.
 
-const execUsage = `Usage: kcodex exec [-m model] [-e effort] [-p profile] [-c key=value]... [-trust] [-color auto|always|never] [PROMPT | -]
+const execUsage = `Usage: kcodex exec [-m model] [-e effort] [-p profile] [-c key=value]... [-enable NAME]... [-disable NAME]... [-trust] [-color auto|always|never] [PROMPT | -]
 
 Run one turn: kcodex sends the prompt, runs the tools the model calls
 (read_file, list_dir, below the working directory), and goes on until the
@@ -58,7 +59,9 @@ defaults, /etc/kcodex/config.toml, config.toml in the kcodex home
 next to it, the .kcodex/config.toml files of the project you are in, from
 its root (the folder with .git) down, then the
 command line: -c key=value (the value is TOML; -c model_reasoning_effort=high),
-and -m, -e, which win. kcodex debug config shows them all.
+and -m, -e, which win. kcodex debug config shows them all. Features are
+turned on and off in the [features] table, or with -enable, -disable;
+kcodex features list shows them.
 
 A project's files are used only if you trust it: -trust adds it to your
 config.toml as trusted, for this run and the next ones. Even then, a

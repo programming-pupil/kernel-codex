@@ -225,6 +225,12 @@ type Values struct {
 	ProjectRootMarkers []string `toml:"project_root_markers"`
 	// Projects say, per project folder, whether the user trusts it.
 	Projects map[string]ProjectConfig `toml:"projects"`
+	// Features turn features on and off, by key (package features): what
+	// is not set has its default. Lesson 19.
+	Features map[string]bool `toml:"features"`
+	// SuppressUnstableFeaturesWarning keeps exec from warning about the
+	// features under development the config turns on.
+	SuppressUnstableFeaturesWarning bool `toml:"suppress_unstable_features_warning"`
 }
 
 // ProjectConfig is what the user's config says of one project.
