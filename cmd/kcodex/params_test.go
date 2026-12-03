@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/codexapi/apitest"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
 )
 
@@ -197,5 +198,34 @@ func TestExecEffortFollowsModel(t *testing.T) {
 				t.Errorf("header is missing %q:\n%s", want, stderr)
 			}
 		})
+	}
+}
+
+// TestDebugEventsSummary: with -s, debug events asks for a summary, and
+// prints its pieces as they come, under the reasoning item: each part
+// opens with reasoning_summary_part.added and closes with
+// reasoning_summary_text.done; output_item.done brings the item whole.
+func TestDebugEventsSummary(t *testing.T) {
+	s := apitest.New(t, modeltest.Summarized([]string{"**先看问题**", "**再答**"}, modeltest.Message("final_answer", "好。")))
+	t.Setenv("OPENAI_BASE_URL", s.URL())
+	t.Setenv("OPENAI_API_KEY", "test-key")
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"debug", "events", "-s", "auto", "说好"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("exit code = %d, stderr: %s", code, stderr.String())
+	}
+	if p := s.Prompts()[0]; p.Reasoning == nil || p.Reasoning.Summary != "auto" {
+		t.Errorf("reasoning %+v, want summary auto", p.Reasoning)
+	}
+	out := stdout.String()
+	for _, want := range []string{
+		"← reasoning_summary_part.added rs_fake_",
+		", part 0\n          **先看问题**\n",
+		"← reasoning_summary_text.done rs_fake_",
+		", part 1, 6 chars",
+		"← output_item.done  reasoning             encrypted_content 0 chars, summary 2 parts  (4 deltas,",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("stdout is missing %q:\n%s", want, out)
+		}
 	}
 }

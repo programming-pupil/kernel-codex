@@ -250,6 +250,18 @@ func Encode(ev codexapi.Event) []byte {
 		data = map[string]any{"type": "response.output_text.delta", "item_id": ev.ItemID, "delta": ev.Delta}
 	case codexapi.FunctionCallArgumentsDelta:
 		data = map[string]any{"type": "response.function_call_arguments.delta", "item_id": ev.ItemID, "delta": ev.Delta}
+	case codexapi.ReasoningSummaryPartAdded: // Lesson 24
+		data = map[string]any{"type": "response.reasoning_summary_part.added", "item_id": ev.ItemID,
+			"summary_index": ev.SummaryIndex, "part": map[string]any{"type": "summary_text", "text": ""}}
+	case codexapi.ReasoningSummaryTextDelta:
+		data = map[string]any{"type": "response.reasoning_summary_text.delta", "item_id": ev.ItemID,
+			"summary_index": ev.SummaryIndex, "delta": ev.Delta}
+	case codexapi.ReasoningSummaryTextDone:
+		data = map[string]any{"type": "response.reasoning_summary_text.done", "item_id": ev.ItemID,
+			"summary_index": ev.SummaryIndex, "text": ev.Text}
+	case codexapi.ReasoningTextDelta:
+		data = map[string]any{"type": "response.reasoning_text.delta", "item_id": ev.ItemID,
+			"content_index": ev.ContentIndex, "delta": ev.Delta}
 	case codexapi.Completed:
 		data = map[string]any{"type": "response.completed", "response": codexapi.Response{
 			ID: ev.ResponseID, Status: "completed", Usage: ev.Usage, Reasoning: ev.Reasoning,

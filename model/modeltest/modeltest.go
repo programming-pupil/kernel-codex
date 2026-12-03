@@ -205,6 +205,32 @@ func Items(items ...codexapi.Item) Reply {
 	return Reply{Events: append(events, codexapi.Completed{ResponseID: id})}
 }
 
+// Summarized is a reply that reasons first, with a summary of the
+// reasoning in parts, which come as the API sends them: a reasoning item
+// opened, then for each part ReasoningSummaryPartAdded, its text in
+// pieces of a few characters, ReasoningSummaryTextDone with the whole of
+// it; then the reasoning item whole, then the items. Lesson 24.
+func Summarized(parts []string, items ...codexapi.Item) Reply {
+	id := nextID("resp")
+	rs := codexapi.Item{Type: "reasoning", ID: nextID("rs")}
+	events := []codexapi.Event{codexapi.Created{ResponseID: id}, codexapi.OutputItemAdded{Item: rs}}
+	for i, part := range parts {
+		events = append(events, codexapi.ReasoningSummaryPartAdded{ItemID: rs.ID, SummaryIndex: i})
+		for r := []rune(part); len(r) > 0; {
+			n := min(len(r), 4)
+			events = append(events, codexapi.ReasoningSummaryTextDelta{ItemID: rs.ID, SummaryIndex: i, Delta: string(r[:n])})
+			r = r[n:]
+		}
+		events = append(events, codexapi.ReasoningSummaryTextDone{ItemID: rs.ID, SummaryIndex: i, Text: part})
+		rs.Summary = append(rs.Summary, codexapi.ContentPart{Type: "summary_text", Text: part})
+	}
+	events = append(events, codexapi.OutputItemDone{Item: rs})
+	for _, it := range items {
+		events = append(events, codexapi.OutputItemDone{Item: it})
+	}
+	return Reply{Events: append(events, codexapi.Completed{ResponseID: id})}
+}
+
 // Answer is a reply with nothing but the answer.
 func Answer(text string) Reply { return Items(Message("final_answer", text)) }
 
