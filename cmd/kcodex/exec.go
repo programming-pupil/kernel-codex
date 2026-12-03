@@ -152,6 +152,7 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	ac.Model, ac.Instructions, ac.Tools = m, execInstructions, builtinToolList(root)
+	ac.AllowedModels = rules.AllowedModels // what a change of settings may pick (Lesson 23)
 	agent, err := kc.New(ac)
 	if err != nil {
 		fmt.Fprintln(stderr, "kcodex:", err)

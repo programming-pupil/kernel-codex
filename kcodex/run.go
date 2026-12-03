@@ -44,6 +44,14 @@ type Result struct {
 // Codex's exec does the same on Ctrl+C: it asks for an interrupt, then
 // reads on until the turn has stopped.
 func (s *Session) Run(ctx context.Context, prompt string, on func(Event)) (Result, error) {
+	return s.RunWith(ctx, prompt, SettingsUpdate{}, on)
+}
+
+// RunWith is Run with a change of settings, u, made as the turn starts:
+// the turn runs with it, and the turns after it too. A change that is
+// refused runs no turn: the error is ErrSettings, and the prompt goes
+// nowhere. Codex's turn/start takes settings the same way. Lesson 23.
+func (s *Session) RunWith(ctx context.Context, prompt string, u SettingsUpdate, on func(Event)) (Result, error) {
 	select {
 	case s.reader <- struct{}{}:
 	case <-ctx.Done():
@@ -58,7 +66,7 @@ func (s *Session) Run(ctx context.Context, prompt string, on func(Event)) (Resul
 	known := make(chan struct{})
 	s.setTurn("", known)
 	defer s.setTurn("", nil)
-	start, err := s.s.StartTurn(ctx, prompt)
+	start, err := s.s.StartTurnWith(ctx, prompt, u)
 	if s.afterStartTurn != nil {
 		s.afterStartTurn()
 	}

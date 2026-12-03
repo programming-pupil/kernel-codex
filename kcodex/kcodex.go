@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
@@ -71,6 +72,22 @@ type Config struct {
 	// Effort is the reasoning effort: "low", "medium", "high". "": none is
 	// sent, and the model uses its own default.
 	Effort string
+	// AllowedModels, if not nil, are the models a session may ask for:
+	// ModelName must be one, and a change of settings to any other is
+	// refused (Session.UpdateSettings, RunWith). An admin's allowed_models
+	// goes here (Lesson 20). Lesson 23.
+	AllowedModels []string
+	// Approval is the approval policy each session starts with:
+	// ApprovalUntrusted, ApprovalOnRequest, ApprovalNever. "": on-request,
+	// Codex's default. kcodex asks nobody yet: a session keeps it, for
+	// the lessons on approval. Lesson 23.
+	Approval string
+	// Cwd is each session's working directory, an absolute path. "": the
+	// working directory of the process. The commands the user types run
+	// there (package session, RunUserShellCommand); the facade runs none
+	// yet. The tools in Tools stay where they were made, an os.Root and
+	// all. Lesson 23.
+	Cwd string
 	// Instructions, if not "", is a developer message each session starts
 	// with.
 	Instructions string
@@ -188,6 +205,17 @@ func New(cfg Config) (*Agent, error) {
 	if cfg.Effort != "" {
 		reasoning = &codexapi.Reasoning{Effort: cfg.Effort}
 	}
+	approval := cfg.Approval
+	if approval == "" {
+		approval = ApprovalOnRequest
+	}
+	first := Settings{Model: cfg.ModelName, Effort: cfg.Effort, Approval: approval, Cwd: cfg.Cwd}
+	if err := first.Check(); err != nil {
+		return nil, fmt.Errorf("kcodex: Config: %w", err)
+	}
+	if err := allowed(cfg.AllowedModels)(first); err != nil {
+		return nil, fmt.Errorf("kcodex: Config.ModelName: %w", err)
+	}
 	a := &Agent{
 		cfg: session.Config{
 			Engine: engine.Config{
@@ -200,6 +228,9 @@ func New(cfg Config) (*Agent, error) {
 				Parallel:  reg.Parallel,
 			},
 			Instructions: cfg.Instructions,
+			Approval:     approval,
+			Cwd:          cfg.Cwd,
+			Check:        allowed(slices.Clone(cfg.AllowedModels)),
 		},
 		specs:      reg.Specs(),
 		maxRetries: cfg.MaxRetries,

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -24,16 +25,23 @@ import (
 //
 // Lesson 12: -x steer steers the prompts after the first into its turn,
 // once its first request is out.
+//
+// Lesson 23: an argument that starts with "/" changes a setting; -with
+// sends it with the prompt after it; -allow says which models it may pick.
 
 // runDebugQueue runs one turn per prompt, one after another, in one
 // session, then shuts it down. A prompt that starts with "!" is a command
-// the user runs, without the model. -x busy submits each
-// prompt, not command, a second time while its turn is running. -x
-// interrupt submits Interrupt once the first prompt or command has
-// started: its first request is out, or the command is running. -x steer
-// submits the first prompt with StartOrSteer, and the others after it,
-// with StartOrSteer too, once its first request is out: they go into its
-// turn.
+// the user runs, without the model; one that starts with "/" changes a
+// setting (Lesson 23): "/model gpt-5.5", "/effort low", "/effort" (none),
+// "/approval never", "/cwd DIR", "/cwd" (the process's). The changes in a
+// row go in one UpdateSettings, or, with -with, with the prompt after
+// them (StartTurnWith, StartOrSteerWith). -x busy submits each prompt,
+// not command, a second time while its turn is running. -x interrupt
+// submits Interrupt once the first prompt or command has started: its
+// first request is out, or the command is running. -x steer submits the
+// first prompt with StartOrSteer, and the others after it, with
+// StartOrSteer too, once its first request is out: they go into its turn;
+// a change among them is submitted right then, while the turn runs.
 func runDebugQueue(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("debug queue", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -42,6 +50,8 @@ func runDebugQueue(args []string, stdout, stderr io.Writer) int {
 	experiment := fs.String("x", "", "busy: submit each prompt again while its turn is running; "+
 		"interrupt: interrupt the first prompt or command once it has started; "+
 		"steer: steer the prompts after the first into its turn")
+	with := fs.Bool("with", false, "a change of settings goes with the prompt after it")
+	allow := fs.String("allow", "", "the models a change of settings may pick, comma-separated; any if empty")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -51,20 +61,28 @@ func runDebugQueue(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "kcodex: unknown experiment %q\n", *experiment)
 		return 2
 	}
-	prompts := fs.Args()
-	if len(prompts) == 0 {
+	if fs.NArg() == 0 {
 		fmt.Fprint(stderr, debugUsage)
 		return 2
 	}
-	var steerIn []string // with -x steer: what goes into the first prompt's turn
+	steps, err := queueSteps(fs.Args(), *with)
+	if err != nil {
+		fmt.Fprintln(stderr, "kcodex:", err)
+		return 2
+	}
+	var steerIn []queueStep // with -x steer: what goes into the first prompt's turn
 	if *experiment == "steer" {
-		for _, p := range prompts {
-			if strings.HasPrefix(p, "!") {
+		if steps[0].prompt == "" {
+			fmt.Fprintln(stderr, "kcodex: -x steer starts with a prompt")
+			return 2
+		}
+		for _, st := range steps {
+			if st.command != "" {
 				fmt.Fprintln(stderr, "kcodex: -x steer takes prompts, not commands")
 				return 2
 			}
 		}
-		prompts, steerIn = prompts[:1], prompts[1:]
+		steps, steerIn = steps[:1], steps[1:]
 	}
 	m, err := connect(nil)
 	if err != nil {
@@ -81,7 +99,7 @@ func runDebugQueue(args []string, stdout, stderr io.Writer) int {
 	defer cancel()
 
 	reg := builtinTools(root)
-	sess := session.Start(ctx, session.Config{
+	cfg := session.Config{
 		Engine: engine.Config{
 			Model:     m,
 			ModelName: *name,
@@ -90,8 +108,19 @@ func runDebugQueue(args []string, stdout, stderr io.Writer) int {
 			RunTool:   reg.Run,
 		},
 		Instructions: turnInstructions,
-	})
+	}
+	if *allow != "" {
+		models := strings.Split(*allow, ",")
+		cfg.Check = func(st session.Settings) error {
+			if !slices.Contains(models, st.Model) {
+				return fmt.Errorf("model %q is not allowed (-allow %s)", st.Model, *allow)
+			}
+			return nil
+		}
+	}
+	sess := session.Start(ctx, cfg)
 	q := &queuePrinter{w: stdout, since: since(time.Now()), shells: map[string]bool{}}
+	q.settings = slices.ContainsFunc(append(steps, steerIn...), queueStep.changes)
 	// The first event comes before any submission: the session is up.
 	// Codex's ThreadManager reads it first too.
 	if err := q.readUntil(ctx, sess, func(session.Event) bool { return true }); err != nil {
@@ -99,22 +128,47 @@ func runDebugQueue(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	interrupt := *experiment == "interrupt" // the first prompt or command only
-	for _, prompt := range prompts {
-		if command, ok := strings.CutPrefix(prompt, "!"); ok {
-			if err := q.runCommand(ctx, sess, strings.TrimSpace(command), interrupt); err != nil {
+	for _, step := range steps {
+		switch {
+		case step.change != nil:
+			// No turn runs: SettingsApplied is the next event.
+			if q.update(ctx, sess, *step.change) {
+				if err := q.readUntil(ctx, sess, func(ev session.Event) bool {
+					_, ok := ev.Msg.(session.SettingsApplied)
+					return ok
+				}); err != nil {
+					fmt.Fprintln(stderr, "kcodex:", err)
+					return 1
+				}
+			}
+			continue
+		case step.command != "":
+			if err := q.runCommand(ctx, sess, step.command, interrupt); err != nil {
 				fmt.Fprintln(stderr, "kcodex:", err)
 				return 1
 			}
 			interrupt = false
 			continue
 		}
+		prompt := step.prompt
 		var start session.TurnStart
-		if *experiment == "steer" {
+		switch {
+		case *experiment == "steer" && !step.with.IsZero():
+			q.submit("StartOrSteerWith %q, %s", prompt, step.with)
+			start, err = sess.StartOrSteerWith(ctx, prompt, step.with)
+		case *experiment == "steer":
 			q.submit("StartOrSteer %q", prompt)
 			start, err = sess.StartOrSteer(ctx, prompt)
-		} else {
+		case !step.with.IsZero():
+			q.submit("StartTurnWith %q, %s", prompt, step.with)
+			start, err = sess.StartTurnWith(ctx, prompt, step.with)
+		default:
 			q.submit("StartTurn %q", prompt)
 			start, err = sess.StartTurn(ctx, prompt)
+		}
+		if errors.Is(err, session.ErrSettings) {
+			q.line("←", "reply: "+err.Error())
+			continue
 		}
 		if err != nil {
 			fmt.Fprintln(stderr, "kcodex:", err)
@@ -175,6 +229,85 @@ func runDebugQueue(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
+// queueStep is one thing debug queue submits: a prompt, a command the user
+// runs, or a change of settings on its own.
+type queueStep struct {
+	prompt  string
+	command string
+	change  *session.SettingsUpdate
+	// with is the change that goes with the prompt (-with).
+	with session.SettingsUpdate
+}
+
+// changes reports whether the step changes a setting.
+func (st queueStep) changes() bool { return st.change != nil || !st.with.IsZero() }
+
+// queueSteps makes steps of debug queue's arguments. The changes of
+// settings in a row make one; with with, it goes with the prompt after
+// it, and needs one.
+func queueSteps(args []string, with bool) ([]queueStep, error) {
+	var steps []queueStep
+	var change session.SettingsUpdate
+	for _, arg := range args {
+		if strings.HasPrefix(arg, "/") {
+			if err := addSetting(&change, arg); err != nil {
+				return nil, err
+			}
+			continue
+		}
+		step := queueStep{prompt: arg}
+		if command, ok := strings.CutPrefix(arg, "!"); ok {
+			step = queueStep{command: strings.TrimSpace(command)}
+		}
+		if !change.IsZero() {
+			switch {
+			case with && step.command != "":
+				return nil, fmt.Errorf("-with: %s goes with a prompt, not a command", change)
+			case with:
+				step.with = change
+			default:
+				c := change
+				steps = append(steps, queueStep{change: &c})
+			}
+			change = session.SettingsUpdate{}
+		}
+		steps = append(steps, step)
+	}
+	if !change.IsZero() {
+		if with {
+			return nil, fmt.Errorf("-with: %s needs a prompt after it", change)
+		}
+		steps = append(steps, queueStep{change: &change})
+	}
+	return steps, nil
+}
+
+// addSetting adds a "/key value" argument to u: /model, /effort,
+// /approval, /cwd. A /effort or /cwd with no value clears it; the others
+// need one. The session checks the values.
+func addSetting(u *session.SettingsUpdate, arg string) error {
+	key, value, _ := strings.Cut(strings.TrimPrefix(arg, "/"), " ")
+	value = strings.TrimSpace(value)
+	var field **string
+	switch key {
+	case "model":
+		field = &u.Model
+	case "effort":
+		field = &u.Effort
+	case "approval":
+		field = &u.Approval
+	case "cwd":
+		field = &u.Cwd
+	default:
+		return fmt.Errorf("%q: no such setting: /model, /effort, /approval, /cwd", arg)
+	}
+	if value == "" && (key == "model" || key == "approval") {
+		return fmt.Errorf("%q: /%s needs a value", arg, key)
+	}
+	*field = session.Value(value)
+	return nil
+}
+
 // since returns how long it has been since start. Tests swap it for a
 // clock that stands still.
 var since = func(start time.Time) func() time.Duration {
@@ -187,6 +320,21 @@ type queuePrinter struct {
 	w      io.Writer
 	since  func() time.Duration
 	shells map[string]bool // the ids of the user shell commands
+	// settings: a setting changes in this session. Then each request
+	// says what it asked for, and each reply the effort the server used.
+	settings bool
+}
+
+// update submits a change of settings, and prints the answer: in force,
+// or why the change was refused. It reports whether it is in force.
+func (q *queuePrinter) update(ctx context.Context, sess *session.Session, u session.SettingsUpdate) bool {
+	q.submit("UpdateSettings %s", u)
+	if _, err := sess.UpdateSettings(ctx, u); err != nil {
+		q.line("←", "reply: "+err.Error())
+		return false
+	}
+	q.line("←", "reply: in force")
+	return true
 }
 
 // runCommand submits a user shell command, as Codex's "!" does, and reads
@@ -212,14 +360,27 @@ func (q *queuePrinter) runCommand(ctx context.Context, sess *session.Session, co
 	})
 }
 
-// steer submits each prompt with StartOrSteer, and prints the answers. It
-// returns the turns it started: a prompt that came after the turn was
-// over starts one of its own.
-func (q *queuePrinter) steer(ctx context.Context, sess *session.Session, prompts []string) []string {
+// steer submits each prompt with StartOrSteer, and prints the answers; a
+// change of settings among them, with UpdateSettings. It returns the turns
+// it started: a prompt that came after the turn was over starts one of its
+// own.
+func (q *queuePrinter) steer(ctx context.Context, sess *session.Session, steps []queueStep) []string {
 	var started []string
-	for _, prompt := range prompts {
-		q.submit("StartOrSteer %q", prompt)
-		r, err := sess.StartOrSteer(ctx, prompt)
+	for _, step := range steps {
+		if step.change != nil {
+			q.update(ctx, sess, *step.change)
+			continue
+		}
+		prompt := step.prompt
+		var r session.TurnStart
+		var err error
+		if step.with.IsZero() {
+			q.submit("StartOrSteer %q", prompt)
+			r, err = sess.StartOrSteer(ctx, prompt)
+		} else {
+			q.submit("StartOrSteerWith %q, %s", prompt, step.with)
+			r, err = sess.StartOrSteerWith(ctx, prompt, step.with)
+		}
 		if err != nil {
 			q.line("←", "StartOrSteer: "+err.Error())
 			continue
@@ -288,7 +449,25 @@ func (q *queuePrinter) describe(ev session.Event) string {
 		}
 		return "TurnComplete"
 	}
+	if te, ok := ev.Msg.(session.TurnEvent); ok && q.settings {
+		switch e := te.Event.(type) {
+		case engine.RequestSent:
+			return fmt.Sprintf("%s, asks for %s", describeMsg(ev.Msg), modelEffort(e.Model, e.Effort))
+		case engine.ReplyReceived:
+			if r := e.Reply.Reasoning; r != nil && r.Effort != "" {
+				return fmt.Sprintf("%s, the server used effort %s", describeMsg(ev.Msg), r.Effort)
+			}
+		}
+	}
 	return describeMsg(ev.Msg)
+}
+
+// modelEffort is a model and an effort in a few words.
+func modelEffort(model, effort string) string {
+	if effort == "" {
+		return model + ", no effort"
+	}
+	return model + " " + effort
 }
 
 // describeMsg says what an event says, in one line.
@@ -333,6 +512,13 @@ func describeMsg(msg session.Msg) string {
 		return fmt.Sprintf("ShellDone: exit %d, %s", m.ExitCode, plural(lines(m.Output), "line"))
 	case session.Error:
 		return fmt.Sprintf("Error: %v", m.Err)
+	case session.SettingsApplied:
+		st := m.Settings
+		cwd := st.Cwd
+		if cwd == "" {
+			cwd = "(the process's)"
+		}
+		return fmt.Sprintf("SettingsApplied: %s, approval %s, cwd %s", modelEffort(st.Model, st.Effort), st.Approval, cwd)
 	}
 	return fmt.Sprintf("%T", msg)
 }

@@ -115,10 +115,14 @@ func (cfg Config) notify(ev Event) {
 // and app-server each show in their own way.
 type Event interface{ isEvent() }
 
-// RequestSent: request N is going out with Input, the whole history.
+// RequestSent: request N is going out with Input, the whole history. Model
+// and Effort are what it asks for, Effort "" for none: the settings of
+// the turn, the same for each of its requests (Lesson 23).
 type RequestSent struct {
-	N     int
-	Input []codexapi.Item
+	N      int
+	Input  []codexapi.Item
+	Model  string
+	Effort string
 }
 
 // ReplyReceived: request N came back whole and its items are recorded.
@@ -271,7 +275,11 @@ func RunTurn(ctx context.Context, cfg Config, h History, userMessage string) (Re
 		recordPending(cfg, h) // after this round's results: they are all recorded
 		res.Requests++
 		input := h.ForPrompt()
-		cfg.notify(RequestSent{N: res.Requests, Input: input})
+		sent := RequestSent{N: res.Requests, Input: input, Model: cfg.ModelName}
+		if cfg.Reasoning != nil {
+			sent.Effort = cfg.Reasoning.Effort
+		}
+		cfg.notify(sent)
 		reply, preempted, err := sample(ctx, cfg, h, res.Requests, input)
 		if err != nil {
 			if ctx.Err() != nil {
