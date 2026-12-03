@@ -53,15 +53,25 @@ func (s *Session) Run(ctx context.Context, prompt string, on func(Event)) (Resul
 	if err := ctx.Err(); err != nil { // the select picks at random when both are ready
 		return Result{}, err
 	}
+	// The turn may be under way before StartTurn returns, the model asked,
+	// and a Steer may come then: it waits on known for the turn's id.
+	known := make(chan struct{})
+	s.setTurn("", known)
+	defer s.setTurn("", nil)
 	start, err := s.s.StartTurn(ctx, prompt)
+	if s.afterStartTurn != nil {
+		s.afterStartTurn()
+	}
+	if err == nil && start.NotStarted == "" {
+		s.setTurn(start.TurnID, nil)
+	}
+	close(known)
 	if err != nil {
 		return Result{}, err
 	}
 	if start.NotStarted != "" { // a turn the session runs for no Run: none so far
 		return Result{}, fmt.Errorf("kcodex: turn not started: %s", start.NotStarted)
 	}
-	s.setTurn(start.TurnID)
-	defer s.setTurn("")
 	defer interruptWhenDone(ctx, s.s)()
 
 	res := Result{TurnID: start.TurnID}
@@ -114,10 +124,24 @@ func interruptWhenDone(ctx context.Context, sess *session.Session) (stop func())
 // interrupt, Lessons 12 and 14). With no Run running, it returns ErrNoTurn;
 // if the turn ends before the text gets to it, an error says so, and the
 // text goes nowhere. Codex's steer_turn names the turn the same way.
+//
+// A Run starting its turn counts as running: the turn may be under way
+// before Run knows its id, and Steer waits for the id (or for ctx). Till
+// Lesson 20 it said ErrNoTurn then.
 func (s *Session) Steer(ctx context.Context, text string) error {
 	s.mu.Lock()
-	id := s.turnID
+	id, known := s.turnID, s.known
 	s.mu.Unlock()
+	if known != nil {
+		select {
+		case <-known:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		s.mu.Lock()
+		id = s.turnID
+		s.mu.Unlock()
+	}
 	if id == "" {
 		return ErrNoTurn
 	}
@@ -131,8 +155,9 @@ func (s *Session) Steer(ctx context.Context, text string) error {
 	return nil
 }
 
-func (s *Session) setTurn(id string) {
+// setTurn notes the turn Run is reading, and whether one is starting.
+func (s *Session) setTurn(id string, known chan struct{}) {
 	s.mu.Lock()
-	s.turnID = id
+	s.turnID, s.known = id, known
 	s.mu.Unlock()
 }

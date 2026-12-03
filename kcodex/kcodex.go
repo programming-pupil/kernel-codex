@@ -217,6 +217,14 @@ type Session struct {
 	reader chan struct{}
 	mu     sync.Mutex
 	turnID string // the turn Run is reading, for Steer; "" if none
+	// known is set while a Run starts its turn, and closed once Run has
+	// noted the turn's id, or knows there is none: Steer waits for it.
+	known chan struct{}
+
+	// afterStartTurn, if not nil, is called by Run once StartTurn has
+	// returned, before Run notes the turn's id. Tests only: they hold Run
+	// there (TestSteerRightAfterStartTurn).
+	afterStartTurn func()
 }
 
 // Start opens a session. It lasts until Close, or until ctx ends: then a
