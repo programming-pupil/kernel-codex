@@ -41,7 +41,8 @@
 | 19 | `course/19-profiles-features` | profile、功能开关与配置校验：一键切换整组配置，实验功能怎么开关 |
 | 20 | `course/20-admin-constraints` | 管理员约束：公司强制下发的配置，用户改不掉，多层约束叠加听谁的 |
 | 21 | `course/21-config-writeback` | 改配置写回与热加载：界面里改的设置怎么存回 config.toml，正在跑的会话怎么用上 |
-| 22 | 写作中 | 模型元数据目录：每个模型的窗口、能力、默认值从哪来 |
+| 22 | `course/22-model-catalog` | 模型元数据目录：每个模型的窗口、能力、默认值从哪来 |
+| 23 | 写作中 | 按模型定请求参数：推理强度、推理摘要、verbosity |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -70,31 +71,31 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 21 课 改配置写回与热加载
+## 本分支：第 22 课 模型元数据目录
 
 | | |
 |---|---|
-| 上一课 | `course/20-admin-constraints` |
-| 下一课 | 第 22 课 模型元数据目录（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/20-admin-constraints..course/21-config-writeback` |
+| 上一课 | `course/21-config-writeback` |
+| 下一课 | 第 23 课 按模型定请求参数（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/21-config-writeback..course/22-model-catalog` |
 
-前几课的配置都是读：用户手改文件，kcodex 启动时读。这一课反过来：程序替用户改一个设置，存回文件；再让正在跑的会话用上。
+每个模型的窗口多大、工具输出留多少、推理强度有哪几档、默认哪档、能不能看图，不写死在代码里，写在一份模型目录里。这一课把目录建起来，后面讲请求参数、截断、压缩、提示词的课都从这里读。
 
-- 在原文上改：`config.EditText`、`config.EditFile` 把 TOML 切成一条条语句，只换要改的那个值，新键放到同一张表最后一个键后面，没有这张表就加在文件末尾，内联表整行重写；别的字节一个不动，注释、空行、顺序、Windows 换行都在。改完再解析一遍，和想要的对不上就报错、文件不动。写文件先写临时文件再改名，跟着符号链接写到真文件，保留原来的权限，新文件 0600。
-- 记项目信任（`exec -trust`）改用它：上一课碰到文件里已经提到这个项目、或者项目写成内联表，只能让用户手改，现在照样记上。选了 profile 时记进 profile 文件，和 `codex exec --trust` 一样。
-- 写回前查一遍（`config.Stack.Write`）：只写用户层最上面那个文件（选了 profile 就是 profile 文件），先重读；带了版本号（`Layer.Version`，解析后的值排好键算的 sha256，只改注释不变）而文件已经变了就拒；管理员指定的 `openai_base_url`、钉死的功能开关改成另一个值，直接拒；允许列表照写，加警告；改完加载不了的不写。写进去了但被项目层、命令行、管理员的层盖住，警告说谁在生效；kcodex 不认识的键照写，提醒查拼写。
-- 新命令：`kcodex config set KEY VALUE`、`unset KEY`、`version`，`-p` 写 profile，`-expect` 带版本号；KEY 按 TOML 写，带点的部分加引号。`kcodex features enable/disable NAME` 只写 `config.toml`；打开开发中的功能顺带警告；关掉一个默认关的功能是删掉这个键。
-- 热加载：没人盯着文件，改的一方写完通知会话。`session.Session` 的配置放进 `atomic.Pointer`，每轮开始拷一份，这一轮跑完都用它；`Refresh(expected, next)` 只在 `expected` 还在用时换上，不然回 `Stale`。门面 `kcodex.Session.Refresh(load)` 先记下当前配置再读，只换功能开关，模型、推理强度、工具、指令不换；读失败或有不认识的开关就留旧的；被别人先换了就重读重试，最多 4 次。
-- 云端片段后台刷新：`config.BundleCache` 给长时间运行、反复加载配置的程序用，每 15 分钟重取一次，启动那次超时就每 5 秒重试；重取失败留旧的，新包只给之后的加载。
-- 改了一个旧测试：`config/trust_test.go` 的 `TestSaveTrustCannotAppend` 原来要求报错、文件不动，现在要求记上、原内容都在。别的旧测试文件没改。没加新的第三方依赖。
+- 新包 `models`：`Info` 是一个模型的元数据，字段名照 Codex 的 `ModelInfo`；`Catalog` 是 `{"models": [...]}`。`models/models.json` 打包进程序，由 `models/gen.go` 从 Codex v0.172 的 `models.json` 生成：同样的 14 个模型、同样的顺序，只留 `Info` 读的字段，提示词不搬。缺的字段取 Codex 的默认值（可用窗口 95%、文字加图片），不是 Go 的零值；Codex 没给默认值的字段（`slug`、`display_name`、`shell_type`、`truncation_policy` 等 9 个）缺了，整份目录不读；不认识的字段跳过。
+- 推出来的数：`ResolvedContextWindow`（窗口）、`UsableContextWindow`（窗口的 95%）、`AutoCompactThreshold`（配置值和窗口 90% 取小）。
+- 按名字找（`Catalog.Find`、`Lookup`）：slug 是名字最长前缀的那条，`gpt-6-luna-2026-11-01` 找到 `gpt-6-luna`；找不到再去掉一段命名空间，`custom/gpt-6-luna` 也行；都找不到用兜底（`Fallback`：272000 的窗口、按字节截 10000），不报错，`Origin` 记成 `Synthetic`。
+- 配置加四个键：`model_context_window`（不超过目录里的 `max_context_window`）、`model_auto_compact_token_limit`、`tool_output_token_limit`（单位照目录，按字节的 1 token 算 4 字节）、`model_catalog_json`（整个换掉打包的目录，相对路径按写它的那个文件所在的目录算，`-c` 给的按工作目录）。`config.schema.json` 跟着重新生成。
+- 门面：`kcodex.Config` 加 `Catalog`、`ModelOverrides`，`Agent.Model()` 交出查到的那条。`exec` 开头多印一行 `context window`，不认识的模型先印警告，`model_catalog_json` 读不出来就不发请求。
+- 新命令 `kcodex debug models [-json] [MODEL]`：列出生效的目录；给了 MODEL，印它找到的那条、配置怎么改了它。
+- 旧测试一行没改；`config/config.schema.json` 是生成的文件，跟着新键重新生成。没加新的第三方依赖。
 
 ```bash
 make test
-go test -run 'Edit|Write|Version|Trust|ParseKey|BundleCache' -v ./config
-go test -race -run 'Refresh' -v ./session ./kcodex
-go run ./cmd/kcodex config version
-go run ./cmd/kcodex config set model_reasoning_effort high      # 改 ~/.kcodex/config.toml，注释都在
-go run ./cmd/kcodex features disable instant_interrupt
+go test -run 'Bundled|Parse|Find|Lookup|Fallback|Overrides|ReadCatalog' -v ./models
+go test -run 'Paths|ModelKeys' -v ./config
+go run ./cmd/kcodex debug models
+go run ./cmd/kcodex debug models -c model_context_window=1000000 gpt-6-luna-2026-11-01
+CODEX_RS=<codex-rs 的路径> go generate ./models   # 照 Codex 的 models.json 重新生成
 ```
 
 ## 环境

@@ -36,6 +36,7 @@ kcodex 的测试分四层，按「什么是假的」分。越往下越真，也�
 | 单独过、一起红 | `-shuffle=on` 打乱顺序，失败时 Go 印出种子，`-shuffle=种子` 复现；多半是测试改了全局变量没改回来 |
 | 假的和真的对不上 | `kcodex debug events -raw 文件 …` 录一封真回信，放进 testdata 回放；`make live` |
 | 配置不对 | `kcodex debug config`（可以带 `-c`、`-p`）：项目根、信不信任、每一层，每个生效的值来自哪一层，没用上的项目层写着为什么；加 `-strict-config`，不认识的键报错，指到文件的行列；有管理员约束时，还列出每层约束、每条生效的约束来自哪层；`kcodex features list` 看功能开关开没开、是不是被约束钉死；`kcodex config set` 改了不生效，看它的警告：写进去了，但哪一层盖住了它 |
+| 模型的窗口、截断、推理档位不对 | `kcodex debug models 模型名`（可以带 `-c`）：找到的是目录里哪一条、来自打包的目录还是 `model_catalog_json`、配置的覆盖键怎么改了它；印出兜底警告的，就是目录里没有这个模型 |
 | 想单步看 | `dlv test ./包 -- -test.run 测试名`，断点打在 `modeltest.(*Gate).Pass`：停下时在读回信的 goroutine 上（`model.Feed`）；`goroutines -with userloc turn.go -t 8` 看这一轮的 goroutine 停在哪 |
 
 ## 环境变量
