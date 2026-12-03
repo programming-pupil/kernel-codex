@@ -119,13 +119,15 @@ type RunUserShellCommand struct {
 
 func (RunUserShellCommand) isOp() {}
 
-// submission is one entry of the submission queue: an id, and either a
-// control operation or user input. Codex's Submission is the same: its op
-// (SubmissionOp) is an Op, or TurnInput, which only core can build.
+// submission is one entry of the submission queue: an id, and a control
+// operation, user input, or a change of settings. Codex's Submission is
+// the same: its op (SubmissionOp) is an Op, or TurnInput, which only core
+// can build; a change of settings is an Op there (Op::ThreadSettings).
 type submission struct {
-	id   string
-	op   Op         // a control operation, or
-	turn *turnInput // user input
+	id       string
+	op       Op              // a control operation, or
+	turn     *turnInput      // user input, or
+	settings *settingsChange // a change of settings (Lesson 23)
 }
 
 // turnInput is user input on its way to the loop. It waits for an answer
@@ -226,17 +228,24 @@ func (s *Session) submitInput(ctx context.Context, in *turnInput) (TurnStart, er
 	if err := s.send(ctx, submission{id: s.nextID(), turn: in}); err != nil {
 		return TurnStart{}, err
 	}
-	// The loop answers at once; it never waits on anything while it
-	// decides. Codex's caller waits the same way, without a timeout.
+	return answer(s, in.reply)
+}
+
+// answer waits for the loop's answer to a submission, on reply. The loop
+// answers at once; it never waits on anything while it decides. Codex's
+// caller waits the same way, without a timeout. If the loop has stopped,
+// and never got to the submission, it returns ErrClosed.
+func answer[T any](s *Session, reply chan T) (T, error) {
 	select {
-	case r := <-in.reply:
+	case r := <-reply:
 		return r, nil
 	case <-s.done:
 		select {
-		case r := <-in.reply: // it answered, then stopped
+		case r := <-reply: // it answered, then stopped
 			return r, nil
 		default: // it stopped before getting to it
-			return TurnStart{}, ErrClosed
+			var zero T
+			return zero, ErrClosed
 		}
 	}
 }
@@ -331,6 +340,11 @@ func (s *Session) loop(ctx context.Context) {
 func (s *Session) handle(ctx context.Context, sub submission) (exit bool) {
 	if in := sub.turn; in != nil {
 		in.reply <- s.handleInput(ctx, sub.id, in)
+		return false
+	}
+	if c := sub.settings; c != nil {
+		st, err := s.updateSettings(sub.id, c.update)
+		c.reply <- settingsAnswer{settings: st, err: err}
 		return false
 	}
 	switch op := sub.op.(type) {

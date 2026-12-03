@@ -1,6 +1,7 @@
 package session
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -188,4 +189,89 @@ func (c Config) withSettings(st Settings) Config {
 	c.Engine.Reasoning = r
 	c.Approval, c.Cwd = st.Approval, st.Cwd
 	return c
+}
+
+// check is the change u to the settings of c, checked by kcodex's rules
+// and the session's (Config.Check): the settings it makes, or why it is
+// refused, wrapped in ErrSettings.
+func (c *Config) check(u SettingsUpdate) (Settings, error) {
+	st, err := c.Settings().Apply(u)
+	if err == nil && c.Check != nil {
+		err = c.Check(st)
+	}
+	if err != nil {
+		return Settings{}, fmt.Errorf("%w: %w", ErrSettings, err)
+	}
+	return st, nil
+}
+
+// Settings are the settings in force: the ones the next turn will take.
+func (s *Session) Settings() Settings { return s.cfg.Load().Settings() }
+
+// settingsChange is a change of settings on its way to the loop. It waits
+// for an answer on reply, as user input does.
+type settingsChange struct {
+	update SettingsUpdate
+	reply  chan settingsAnswer // room for the one answer
+}
+
+type settingsAnswer struct {
+	settings Settings
+	err      error
+}
+
+// UpdateSettings makes change u to the settings, for the turns that start
+// from then on, and waits for the loop's answer: all the settings in force
+// now, or why the change was refused (ErrSettings), nothing changed. A
+// turn running keeps the settings it started with.
+//
+// The change goes through the submission queue, the way user input does,
+// and the loop makes it. So it comes after the input submitted before it:
+// the turn that input starts takes the settings as they were, even if the
+// loop gets to it late. Codex's update_thread_settings submits
+// Op::ThreadSettings the same way, "the same submission queue as turn
+// starts" (protocol/src/protocol.rs).
+func (s *Session) UpdateSettings(ctx context.Context, u SettingsUpdate) (Settings, error) {
+	c := &settingsChange{update: u, reply: make(chan settingsAnswer, 1)}
+	if err := s.send(ctx, submission{id: s.nextID(), settings: c}); err != nil {
+		return Settings{}, err
+	}
+	a, err := answer(s, c.reply)
+	if err != nil {
+		return Settings{}, err
+	}
+	return a.settings, a.err
+}
+
+// updateSettings makes change u in the loop, and sends SettingsApplied,
+// with the id of the change. Refused, it sends no event: the error goes
+// back to the one who asked. Codex does the same when the change has a
+// reply channel; with none, it sends an Error event.
+func (s *Session) updateSettings(id string, u SettingsUpdate) (Settings, error) {
+	st, err := s.publish(u)
+	if err != nil {
+		return Settings{}, err
+	}
+	s.events.push(Event{ID: id, Msg: SettingsApplied{Settings: st}})
+	return st, nil
+}
+
+// publish puts in force a copy of the config, with change u made. The
+// loop is not the only one that puts a config in force: Refresh does too,
+// from a goroutine of its own (Lesson 21), and it may do so between the
+// Load and the swap. A Store would undo what Refresh put in force; the
+// swap fails instead, and the change is made again, to what Refresh put
+// there.
+func (s *Session) publish(u SettingsUpdate) (Settings, error) {
+	for {
+		cur := s.cfg.Load()
+		st, err := cur.check(u)
+		if err != nil {
+			return Settings{}, err
+		}
+		next := cur.withSettings(st)
+		if s.cfg.CompareAndSwap(cur, &next) {
+			return st, nil
+		}
+	}
 }

@@ -26,7 +26,7 @@ type Event struct {
 }
 
 // Msg is what an event says. Codex's EventMsg has 86 kinds; kcodex has
-// nine so far.
+// ten so far.
 type Msg interface{ isMsg() }
 
 // SessionConfigured is the first event of every session: it is up, and
@@ -97,6 +97,17 @@ type Error struct {
 	Err error
 }
 
+// SettingsApplied: a change of settings is in force, for the turns that
+// start from now on; Settings are all of them, not only the ones it
+// changed. Its ID is the change's. A turn running keeps the settings it
+// started with. Every client reads it, not only the one that asked: a
+// settings screen in an editor shows the model the user picked in the
+// terminal. Codex's ThreadSettingsApplied carries the whole snapshot the
+// same way. Lesson 23.
+type SettingsApplied struct {
+	Settings Settings
+}
+
 func (SessionConfigured) isMsg() {}
 func (TurnStarted) isMsg()       {}
 func (TurnEvent) isMsg()         {}
@@ -106,3 +117,4 @@ func (ShutdownComplete) isMsg()  {}
 func (ShellStarted) isMsg()      {}
 func (ShellDone) isMsg()         {}
 func (Error) isMsg()             {}
+func (SettingsApplied) isMsg()   {}
