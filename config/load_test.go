@@ -66,7 +66,8 @@ func TestLoadNoFiles(t *testing.T) {
 	if !s.Layers[1].Missing || !s.Layers[2].Missing {
 		t.Errorf("system and user layers should be missing: %+v", s.Layers)
 	}
-	if v, _ := s.Values(); v.Model != "gpt-6-luna" || v.ReasoningEffort != "medium" {
+	// No effort: the model's catalog entry has the default (Lesson 24).
+	if v, _ := s.Values(); v.Model != "gpt-6-luna" || v.ReasoningEffort != "" {
 		t.Errorf("Values() = %+v, want the defaults", v)
 	}
 }

@@ -3,7 +3,9 @@
 # adds its default here.
 
 model = "gpt-6-luna"
-model_reasoning_effort = "medium"
+# No model_reasoning_effort: each model's catalog entry has its own
+# default, and a request left to it follows the model it asks for. Codex
+# leaves it unset too (Lesson 24).
 
 # What marks a project's root (Codex's default too).
 project_root_markers = [".git"]

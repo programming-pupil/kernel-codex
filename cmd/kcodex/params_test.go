@@ -167,3 +167,35 @@ func TestDebugQueueSummaryTier(t *testing.T) {
 		t.Errorf("/verbosity: exit code %d, want 2", code)
 	}
 }
+
+// TestExecEffortFollowsModel: with no effort set anywhere, each model gets
+// its own default, and the header says which: low for gpt-6.2-sol,
+// medium for gpt-6-luna. An effort set is sent to any model.
+func TestExecEffortFollowsModel(t *testing.T) {
+	for _, tt := range []struct {
+		name   string
+		args   []string
+		effort string
+	}{
+		{"gpt-6.2-sol", []string{"-c", "model=gpt-6.2-sol"}, "low"},
+		{"gpt-6-luna", nil, "medium"},
+		{"-e", []string{"-c", "model=gpt-6.2-sol", "-e", "high"}, "high"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			configHome(t, "", "")
+			m := modeltest.New(t, modeltest.Answer("好。"))
+			useModel(t, m)
+			workDir(t)
+			code, _, stderr := execIn(t, tt.args...)
+			if code != 0 {
+				t.Fatalf("exit code = %d, stderr: %s", code, stderr)
+			}
+			if p := m.Prompts()[0]; p.Reasoning == nil || p.Reasoning.Effort != tt.effort {
+				t.Errorf("reasoning %+v, want %s", p.Reasoning, tt.effort)
+			}
+			if want := "reasoning effort: " + tt.effort + "\n"; !strings.Contains(stderr, want) {
+				t.Errorf("header is missing %q:\n%s", want, stderr)
+			}
+		})
+	}
+}

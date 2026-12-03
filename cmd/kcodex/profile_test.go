@@ -29,7 +29,7 @@ func TestExecProfile(t *testing.T) {
 		args          []string
 		model, effort string
 	}{
-		{"no -p", nil, "gpt-6.2-sol", "medium"},
+		{"no -p", nil, "gpt-6.2-sol", "low"}, // the model's default (Lesson 24)
 		{"-p", []string{"-p", "deep"}, "gpt-6.2-astra", "high"},
 		{"-e over -p", []string{"-p", "deep", "-e", "low"}, "gpt-6.2-astra", "low"},
 		{"-c over -p", []string{"-c", "model=gpt-6-luna", "-p", "deep"}, "gpt-6-luna", "high"},

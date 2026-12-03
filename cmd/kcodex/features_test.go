@@ -127,7 +127,7 @@ func TestExecAgentConfig(t *testing.T) {
 		ac.Features["instant_interrupt"] || ac.Features["unbounded_connection_retries"] {
 		t.Errorf("ProcessMode %q, Features %v", ac.ProcessMode, ac.Features)
 	}
-	if ac.ModelName != "gpt-6-luna" || ac.Effort != "medium" {
+	if ac.ModelName != "gpt-6-luna" || ac.Effort != "" { // the model's effort (Lesson 24)
 		t.Errorf("ModelName %q, Effort %q: want the defaults", ac.ModelName, ac.Effort)
 	}
 }

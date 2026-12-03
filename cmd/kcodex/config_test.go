@@ -142,7 +142,7 @@ func TestDebugConfigLongLine(t *testing.T) {
 		t.Fatalf("exit code = %d, stderr: %s", code, stderr.String())
 	}
 	for _, want := range []string{
-		"  model = \"gpt-6-luna\"               # 1 defaults\n",
+		"  model = \"gpt-6-luna\"             # 1 defaults\n",
 		"  note = \"" + long + "\"  # 4 flags\n",
 	} {
 		if !strings.Contains(stdout.String(), want) {

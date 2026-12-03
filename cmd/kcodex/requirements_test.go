@@ -137,7 +137,6 @@ func TestDebugConfigEnforced(t *testing.T) {
 	want := `values in force:
   features.instant_interrupt = false  # requirements
   model = "gpt-6-mini"                # requirements; 3 user set "gpt-6.2-sol"
-  model_reasoning_effort = "medium"   # 1 defaults
   project_root_markers = [".git"]     # 1 defaults
 requirements,`
 	if !strings.Contains(stdout.String(), want) {

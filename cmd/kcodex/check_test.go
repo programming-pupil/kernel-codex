@@ -29,8 +29,9 @@ func TestExecUnknownKey(t *testing.T) {
 	if !strings.Contains(stderr, want) {
 		t.Errorf("stderr is missing\n%s\nin\n%s", want, stderr)
 	}
-	if p := m.Prompts()[0]; p.Reasoning == nil || p.Reasoning.Effort != "medium" {
-		t.Errorf("reasoning %+v: want the default, medium", p.Reasoning)
+	// The default is the model's (Lesson 24): gpt-6.2-sol's is low.
+	if p := m.Prompts()[0]; p.Reasoning == nil || p.Reasoning.Effort != "low" {
+		t.Errorf("reasoning %+v: want the model's default, low", p.Reasoning)
 	}
 }
 
@@ -65,7 +66,7 @@ func TestDebugConfigUnknown(t *testing.T) {
 	if code := run([]string{"debug", "config"}, &stdout, &stderr); code != 0 {
 		t.Fatalf("exit code = %d, stderr: %s", code, stderr.String())
 	}
-	if !strings.Contains(stdout.String(), `  model_reasoning_efort = "high"     # 3 user`) {
+	if !strings.Contains(stdout.String(), `  model_reasoning_efort = "high"   # 3 user`) {
 		t.Errorf("stdout:\n%s", stdout.String())
 	}
 	if !strings.Contains(stderr.String(), "`model_reasoning_efort` is ignored.") {
