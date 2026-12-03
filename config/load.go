@@ -65,6 +65,10 @@ type Options struct {
 	Home string
 	// SystemFile is the system layer's file. "": DefaultSystemFile.
 	SystemFile string
+	// RequirementsFile is the admin's requirements. "": requirements.toml
+	// in the system file's folder, /etc/kcodex/requirements.toml. Lesson
+	// 20.
+	RequirementsFile string
 	// Profile is the profile picked on the command line (-p): its file,
 	// ProfileFile, is a layer on top of the user's, so it holds only what
 	// differs. "": none. Lesson 19.
@@ -86,10 +90,28 @@ type Options struct {
 // profile's: one asked for by name must be there. A file that is not TOML
 // is an error, which says where, unless it is in a project the user does
 // not trust; with o.Strict, so is a key kcodex does not read.
+//
+// Load reads the admin's requirements too, which are not layers: Enforce
+// applies them on top of the layers (Lesson 20). No requirements file:
+// nothing is required.
 func Load(o Options) (*Stack, error) {
 	sysFile := o.SystemFile
 	if sysFile == "" {
 		sysFile = DefaultSystemFile
+	}
+	reqFile := o.RequirementsFile
+	if reqFile == "" {
+		reqFile = filepath.Join(filepath.Dir(sysFile), RequirementsName)
+	}
+	// The requirements are not checked as a config file is: their keys
+	// are not a config's. Rules says what is wrong with them.
+	sysReq, err := readLayer(System, reqFile, false)
+	if err != nil {
+		return nil, err
+	}
+	req := Requirements{Layers: []Layer{sysReq}}
+	if _, err := req.Rules(); err != nil {
+		return nil, err
 	}
 	system, err := readLayer(System, sysFile, o.Strict)
 	if err != nil {
@@ -106,7 +128,7 @@ func Load(o Options) (*Stack, error) {
 			return nil, err
 		}
 	}
-	s := &Stack{Layers: []Layer{DefaultsLayer(), system, user}}
+	s := &Stack{Layers: []Layer{DefaultsLayer(), system, user}, Requirements: req}
 	if o.Profile != "" {
 		profile, err := readProfile(o.Home, o.Profile, o.Strict)
 		if err != nil {

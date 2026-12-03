@@ -90,6 +90,9 @@ type Stack struct {
 	Project ProjectInfo
 	// Warnings are what Load let pass, but the user should know.
 	Warnings []string
+	// Requirements are what the admin enforces, on top of the layers:
+	// Enforce applies them. Lesson 20.
+	Requirements Requirements
 }
 
 // Effective is the configuration in force: the enabled layers merged,

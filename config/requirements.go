@@ -1,0 +1,172 @@
+package config
+
+// Lesson 20: what an admin enforces. The config layers are defaults: a
+// higher layer changes them, and the user owns the higher ones, the
+// command line last. What the user must not change goes in another file,
+// requirements.toml, which is not a layer: the layers merge first, then
+// the requirements say what of the result stands. A key they do not name
+// is free.
+//
+// They hold a value three ways:
+//
+//   - a list of the values allowed: allowed_models. One that is not in it
+//     falls back to the first;
+//   - one value: openai_base_url. It replaces the one set;
+//   - a pin: [features], each feature named on or off.
+//
+// Each value they replace gets a warning that says what the user set,
+// where, and which requirement, from where, won. Codex's requirements are
+// the same file (ConfigRequirementsToml, config/src/config_requirements.rs),
+// with many more keys: each part of kcodex adds its own as it comes.
+
+import (
+	"errors"
+	"fmt"
+	"reflect"
+	"slices"
+	"strings"
+
+	"github.com/pelletier/go-toml/v2"
+)
+
+// RequirementsName is the name of the requirements file, next to the
+// system's config.toml: /etc/kcodex/requirements.toml. Codex's is
+// /etc/codex/requirements.toml.
+const RequirementsName = "requirements.toml"
+
+// Requirements are the admin's constraints, in layers, lowest precedence
+// first: the system's requirements.toml, then what a config server sends
+// (Lesson 20, cloud.go). They merge as config layers do: a higher layer
+// replaces a value, an array whole, and tables merge key by key. A higher
+// layer may so loosen a lower one's list: the lists are not intersected.
+type Requirements struct {
+	Layers []Layer
+}
+
+// Rules are the requirements in force.
+type Rules struct {
+	// AllowedModels are the models that may be asked for. A model set
+	// that is not one of them falls back to the first. nil: any model.
+	AllowedModels []string `toml:"allowed_models"`
+	// OpenAIBaseURL, if not "", is where requests go, whatever the
+	// layers, the flags or $OPENAI_BASE_URL say.
+	OpenAIBaseURL string `toml:"openai_base_url"`
+	// Features pin features on or off, by key.
+	Features map[string]bool `toml:"features" keys:"features"`
+}
+
+// rulesType is the type that says which keys requirements have.
+var rulesType = reflect.TypeFor[Rules]()
+
+// stack is r's layers as a Stack, to merge them and to find which one set
+// a key.
+func (r *Requirements) stack() *Stack { return &Stack{Layers: r.Layers} }
+
+// Rules reads the requirements in force. A value of the wrong type is an
+// error that says which layer set it, and so is an empty allowed_models:
+// it would allow nothing.
+func (r *Requirements) Rules() (Rules, error) {
+	var rules Rules
+	s := r.stack()
+	eff := s.Effective()
+	b, err := toml.Marshal(eff)
+	if err != nil {
+		return rules, fmt.Errorf("requirements: %w", err)
+	}
+	if err := toml.Unmarshal(b, &rules); err != nil {
+		return rules, fmt.Errorf("requirements: %w", unwrapConfig(s.blame(err)))
+	}
+	if v, ok := eff["allowed_models"]; ok && len(rules.AllowedModels) == 0 {
+		return rules, fmt.Errorf("requirements: allowed_models = %s%s: it must name a model at least", Format(v), s.from("allowed_models"))
+	}
+	return rules, nil
+}
+
+// unwrapConfig drops the "config: " blame puts first.
+func unwrapConfig(err error) error {
+	return errors.New(strings.TrimPrefix(err.Error(), "config: "))
+}
+
+// Source says which requirements layer set key: its name, "" if none did.
+func (r *Requirements) Source(key string) string {
+	if l := r.stack().Origins()[key]; l != nil {
+		return l.Name()
+	}
+	return ""
+}
+
+// Unknown lists the keys of the requirements that are not ones kcodex
+// has, each with every layer that sets it. Codex warns of them too
+// (ignored_config_warning): one is a typo, or a key of another version.
+func (r *Requirements) Unknown() []Unknown {
+	return r.stack().unknownOf(rulesType)
+}
+
+// Effective is the requirements in force, merged, as a table.
+func (r *Requirements) Effective() map[string]any { return r.stack().Effective() }
+
+// Origins says, for each requirement in force, which layer set it.
+func (r *Requirements) Origins() map[string]*Layer { return r.stack().Origins() }
+
+// Enforce is the values in force: those the layers of s set, as Values
+// reads them, with the requirements applied. It says, in warnings, each
+// value of the user's a requirement replaced. A default kcodex has built
+// in is replaced without a word: the user did not ask for it.
+func (s *Stack) Enforce() (Values, []string, error) {
+	v, err := s.Values()
+	if err != nil {
+		return v, nil, err
+	}
+	rules, err := s.Requirements.Rules()
+	if err != nil {
+		return v, nil, err
+	}
+	var warnings []string
+	origins := s.Origins()
+	// set says who set key, if the user did: "" for a default.
+	set := func(key string) string {
+		if l := origins[key]; l != nil && l.Kind != Defaults {
+			return l.Name()
+		}
+		return ""
+	}
+	why := func(key string, value any) string {
+		return fmt.Sprintf("%s = %s (requirements, %s)", key, Format(value), s.Requirements.Source(key))
+	}
+
+	if allowed := rules.AllowedModels; allowed != nil && !slices.Contains(allowed, v.Model) {
+		if by := set("model"); by != "" {
+			warnings = append(warnings, fmt.Sprintf("model = %s (%s) is not allowed by %s. Using %s.",
+				Format(v.Model), by, why("allowed_models", toAny(allowed)), Format(allowed[0])))
+		}
+		v.Model = allowed[0]
+	}
+	if url := rules.OpenAIBaseURL; url != "" {
+		if by := set("openai_base_url"); by != "" && v.OpenAIBaseURL != url {
+			warnings = append(warnings, fmt.Sprintf("openai_base_url = %s (%s) is overridden by %s.",
+				Format(v.OpenAIBaseURL), by, why("openai_base_url", url)))
+		}
+		v.OpenAIBaseURL = url
+	}
+	for _, k := range sortedKeys(rules.Features) {
+		on := rules.Features[k]
+		key := KeyPath([]string{"features", k})
+		if was, ok := v.Features[k]; ok && was != on {
+			warnings = append(warnings, fmt.Sprintf("%s = %t (%s) is overridden by %s.", key, was, set(key), why(key, on)))
+		}
+		if v.Features == nil {
+			v.Features = map[string]bool{}
+		}
+		v.Features[k] = on
+	}
+	return v, warnings, nil
+}
+
+// toAny is a []string as TOML reads an array: a []any, for Format.
+func toAny(ss []string) []any {
+	out := make([]any, len(ss))
+	for i, s := range ss {
+		out[i] = s
+	}
+	return out
+}

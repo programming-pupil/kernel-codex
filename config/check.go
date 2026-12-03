@@ -39,7 +39,12 @@ type Unknown struct {
 // every layer that sets it: the layers lowest first, the keys sorted in
 // each. A disabled layer is not in force: its keys are not listed.
 func (s *Stack) Unknown() []Unknown {
-	paths := unknownKeys(s.Effective(), valuesType, nil)
+	return s.unknownOf(valuesType)
+}
+
+// unknownOf is Unknown, with typ the type that says which keys there are.
+func (s *Stack) unknownOf(typ reflect.Type) []Unknown {
+	paths := unknownKeys(s.Effective(), typ, nil)
 	var out []Unknown
 	for i := range s.Layers {
 		l := &s.Layers[i]
