@@ -59,9 +59,17 @@ type Info struct {
 	// SupportedReasoningLevels are the efforts the model takes, lowest
 	// first.
 	SupportedReasoningLevels []ReasoningLevel `json:"supported_reasoning_levels"`
+	// MultiAgentReasoningEffort is what effort "ultra" stands for: Ultra
+	// is a mode where agents work side by side, each at this effort
+	// (ResolveEffort). Lesson 24.
+	MultiAgentReasoningEffort string `json:"multi_agent_reasoning_effort,omitempty"`
 	// SupportsReasoningSummaryParameter reports whether a request may send
 	// reasoning.summary: true unless said.
 	SupportsReasoningSummaryParameter bool `json:"supports_reasoning_summary_parameter"`
+	// SupportsReasoningEffortUpdates reports whether the model reads a
+	// configuration_update item in the input: a change of effort that
+	// leaves the cached prefix alone. False unless said. Lesson 24.
+	SupportsReasoningEffortUpdates bool `json:"supports_reasoning_effort_updates"`
 	// DefaultReasoningSummary is the summary asked for when none is set:
 	// "auto", "concise", "detailed" or "none". "": "auto".
 	DefaultReasoningSummary string `json:"default_reasoning_summary,omitempty"`
@@ -69,6 +77,9 @@ type Info struct {
 	// DefaultVerbosity is what it sends when none is set.
 	SupportVerbosity bool   `json:"support_verbosity"`
 	DefaultVerbosity string `json:"default_verbosity,omitempty"`
+	// ServiceTiers are the tiers a request for the model may ask for,
+	// besides flex, which any may. Lesson 24.
+	ServiceTiers []ServiceTier `json:"service_tiers"`
 
 	// InputModalities are what the model reads: "text", "image".
 	// Text and image unless said.
@@ -92,6 +103,15 @@ type Info struct {
 // ReasoningEffortPreset.
 type ReasoningLevel struct {
 	Effort      string `json:"effort"`
+	Description string `json:"description,omitempty"`
+}
+
+// ServiceTier is one tier a model is served in: ID is what a request's
+// service_tier says, Name and Description what a picker shows ("Fast",
+// "1.5x speed"). Codex's ModelServiceTier.
+type ServiceTier struct {
+	ID          string `json:"id"`
+	Name        string `json:"name,omitempty"`
 	Description string `json:"description,omitempty"`
 }
 

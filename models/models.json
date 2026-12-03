@@ -40,10 +40,19 @@
           "description": "Maximum reasoning with automatic task delegation"
         }
       ],
+      "multi_agent_reasoning_effort": "xhigh",
       "supports_reasoning_summary_parameter": true,
+      "supports_reasoning_effort_updates": true,
       "default_reasoning_summary": "none",
       "support_verbosity": true,
       "default_verbosity": "low",
+      "service_tiers": [
+        {
+          "id": "priority",
+          "name": "Fast",
+          "description": "2x speed, increased usage"
+        }
+      ],
       "input_modalities": [
         "text",
         "image"
@@ -92,10 +101,19 @@
           "description": "Maximum reasoning with automatic task delegation"
         }
       ],
+      "multi_agent_reasoning_effort": "xhigh",
       "supports_reasoning_summary_parameter": true,
+      "supports_reasoning_effort_updates": true,
       "default_reasoning_summary": "none",
       "support_verbosity": true,
       "default_verbosity": "low",
+      "service_tiers": [
+        {
+          "id": "priority",
+          "name": "Fast",
+          "description": "2x speed, increased usage"
+        }
+      ],
       "input_modalities": [
         "text",
         "image"
@@ -144,10 +162,19 @@
           "description": "Maximum reasoning with automatic task delegation"
         }
       ],
+      "multi_agent_reasoning_effort": "xhigh",
       "supports_reasoning_summary_parameter": true,
+      "supports_reasoning_effort_updates": true,
       "default_reasoning_summary": "none",
       "support_verbosity": true,
       "default_verbosity": "low",
+      "service_tiers": [
+        {
+          "id": "priority",
+          "name": "Fast",
+          "description": "2x speed, increased usage"
+        }
+      ],
       "input_modalities": [
         "text",
         "image"
@@ -196,10 +223,19 @@
           "description": "Maximum reasoning with automatic task delegation"
         }
       ],
+      "multi_agent_reasoning_effort": "xhigh",
       "supports_reasoning_summary_parameter": true,
+      "supports_reasoning_effort_updates": true,
       "default_reasoning_summary": "none",
       "support_verbosity": true,
       "default_verbosity": "low",
+      "service_tiers": [
+        {
+          "id": "priority",
+          "name": "Fast",
+          "description": "2x speed, increased usage"
+        }
+      ],
       "input_modalities": [
         "text",
         "image"
@@ -248,10 +284,19 @@
           "effort": "ultra"
         }
       ],
+      "multi_agent_reasoning_effort": "xhigh",
       "supports_reasoning_summary_parameter": true,
+      "supports_reasoning_effort_updates": true,
       "default_reasoning_summary": "none",
       "support_verbosity": true,
       "default_verbosity": "low",
+      "service_tiers": [
+        {
+          "description": "1.5x speed",
+          "id": "priority",
+          "name": "Fast"
+        }
+      ],
       "input_modalities": [
         "text",
         "image"
@@ -300,10 +345,18 @@
           "description": "Maximum reasoning with automatic task delegation"
         }
       ],
+      "multi_agent_reasoning_effort": null,
       "supports_reasoning_summary_parameter": true,
       "default_reasoning_summary": "none",
       "support_verbosity": true,
       "default_verbosity": "low",
+      "service_tiers": [
+        {
+          "id": "priority",
+          "name": "Fast",
+          "description": "1.5x speed"
+        }
+      ],
       "input_modalities": [
         "text",
         "image"
@@ -348,10 +401,18 @@
           "description": "Maximum reasoning depth for the hardest problems"
         }
       ],
+      "multi_agent_reasoning_effort": null,
       "supports_reasoning_summary_parameter": true,
       "default_reasoning_summary": "none",
       "support_verbosity": true,
       "default_verbosity": "low",
+      "service_tiers": [
+        {
+          "id": "priority",
+          "name": "Fast",
+          "description": "1.5x speed"
+        }
+      ],
       "input_modalities": [
         "text",
         "image"
@@ -400,10 +461,19 @@
           "description": "Maximum reasoning with automatic task delegation"
         }
       ],
+      "multi_agent_reasoning_effort": null,
       "supports_reasoning_summary_parameter": true,
+      "supports_reasoning_effort_updates": false,
       "default_reasoning_summary": "none",
       "support_verbosity": true,
       "default_verbosity": "low",
+      "service_tiers": [
+        {
+          "id": "priority",
+          "name": "Fast",
+          "description": "1.5x speed, increased usage"
+        }
+      ],
       "input_modalities": [
         "text",
         "image"
@@ -452,10 +522,19 @@
           "description": "Maximum reasoning with automatic task delegation"
         }
       ],
+      "multi_agent_reasoning_effort": null,
       "supports_reasoning_summary_parameter": true,
+      "supports_reasoning_effort_updates": false,
       "default_reasoning_summary": "none",
       "support_verbosity": true,
       "default_verbosity": "low",
+      "service_tiers": [
+        {
+          "id": "priority",
+          "name": "Fast",
+          "description": "1.5x speed, increased usage"
+        }
+      ],
       "input_modalities": [
         "text",
         "image"
@@ -500,10 +579,19 @@
           "description": "Maximum reasoning depth for the hardest problems"
         }
       ],
+      "multi_agent_reasoning_effort": null,
       "supports_reasoning_summary_parameter": true,
+      "supports_reasoning_effort_updates": false,
       "default_reasoning_summary": "none",
       "support_verbosity": true,
       "default_verbosity": "low",
+      "service_tiers": [
+        {
+          "id": "priority",
+          "name": "Fast",
+          "description": "1.5x speed, increased usage"
+        }
+      ],
       "input_modalities": [
         "text",
         "image"
@@ -556,6 +644,7 @@
       "default_reasoning_summary": "none",
       "support_verbosity": true,
       "default_verbosity": "low",
+      "service_tiers": [],
       "input_modalities": [
         "text",
         "image"
@@ -608,6 +697,7 @@
       "default_reasoning_summary": "none",
       "support_verbosity": true,
       "default_verbosity": "high",
+      "service_tiers": [],
       "input_modalities": [
         "text",
         "image"
@@ -648,10 +738,19 @@
           "description": "Extra high reasoning depth for complex problems"
         }
       ],
+      "multi_agent_reasoning_effort": null,
       "supports_reasoning_summary_parameter": true,
+      "supports_reasoning_effort_updates": false,
       "default_reasoning_summary": "none",
       "support_verbosity": true,
       "default_verbosity": "low",
+      "service_tiers": [
+        {
+          "id": "priority",
+          "name": "Fast",
+          "description": "1.5x speed, increased usage"
+        }
+      ],
       "input_modalities": [
         "text",
         "image"
@@ -696,10 +795,19 @@
           "description": "Maximum reasoning depth for the hardest problems"
         }
       ],
+      "multi_agent_reasoning_effort": null,
       "supports_reasoning_summary_parameter": true,
+      "supports_reasoning_effort_updates": false,
       "default_reasoning_summary": "none",
       "support_verbosity": true,
       "default_verbosity": "low",
+      "service_tiers": [
+        {
+          "id": "priority",
+          "name": "Fast",
+          "description": "1.5x speed, increased usage"
+        }
+      ],
       "input_modalities": [
         "text",
         "image"
