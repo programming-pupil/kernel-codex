@@ -148,12 +148,16 @@ func Load(o Options) (*Stack, error) {
 		return nil, err
 	}
 	flags := FlagsLayer(o.Overrides)
+	flagsDir := o.Cwd
+	if flagsDir == "" {
+		flagsDir = o.Home
+	}
 	if o.Strict {
 		if err := checkStrictFlags(flags); err != nil {
 			return nil, err
 		}
 	}
-	s := &Stack{Layers: []Layer{DefaultsLayer(), system}, Requirements: req, Warnings: warnings}
+	s := &Stack{Layers: []Layer{DefaultsLayer(), system}, Requirements: req, Warnings: warnings, flagsDir: flagsDir}
 	s.Layers = append(append(s.Layers, cloud...), user)
 	if o.Profile != "" {
 		profile, err := readProfile(o.Home, o.Profile, o.Strict)
@@ -310,6 +314,23 @@ type Values struct {
 	SuppressUnstableFeaturesWarning bool `toml:"suppress_unstable_features_warning"`
 	// Responses says how replies are taken up.
 	Responses ResponsesConfig `toml:"responses"`
+
+	// ModelContextWindow, if more than 0, is the model's context window,
+	// in tokens, in place of its catalog entry's; at most the entry's
+	// max_context_window. Lesson 22.
+	ModelContextWindow int64 `toml:"model_context_window"`
+	// ModelAutoCompactTokenLimit, if more than 0, is when the history is
+	// compacted, in tokens; at most 90% of the window all the same.
+	ModelAutoCompactTokenLimit int64 `toml:"model_auto_compact_token_limit"`
+	// ToolOutputTokenLimit, if more than 0, is how much of a tool's output
+	// is kept, in tokens: 4 bytes a token, for a model whose catalog entry
+	// counts bytes.
+	ToolOutputTokenLimit int64 `toml:"tool_output_token_limit"`
+	// ModelCatalogJSON, if not "", is a file with a model catalog to use in
+	// place of the one built in: all of it, none of the built-in one is
+	// left. A relative path is relative to the folder of the file that
+	// sets it (paths.go).
+	ModelCatalogJSON string `toml:"model_catalog_json" path:"file"`
 }
 
 // ResponsesConfig is the [responses] table.
@@ -338,7 +359,10 @@ func (s *Stack) Values() (Values, error) {
 	if err := toml.Unmarshal(b, &v); err != nil {
 		return v, s.blame(err)
 	}
-	return v, s.checkEnums(reflect.ValueOf(v), nil)
+	if err := s.checkEnums(reflect.ValueOf(v), nil); err != nil {
+		return v, err
+	}
+	return v, s.resolvePaths(&v)
 }
 
 // blame turns a decoding error into one that says the key, its value and

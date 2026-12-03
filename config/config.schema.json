@@ -19,6 +19,15 @@
     "model": {
       "type": "string"
     },
+    "model_auto_compact_token_limit": {
+      "type": "integer"
+    },
+    "model_catalog_json": {
+      "type": "string"
+    },
+    "model_context_window": {
+      "type": "integer"
+    },
     "model_reasoning_effort": {
       "type": "string"
     },
@@ -62,6 +71,9 @@
     },
     "suppress_unstable_features_warning": {
       "type": "boolean"
+    },
+    "tool_output_token_limit": {
+      "type": "integer"
     }
   },
   "title": "kcodex config.toml",

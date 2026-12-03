@@ -107,6 +107,9 @@ type Stack struct {
 	// Requirements are what the admin enforces, on top of the layers:
 	// Enforce applies them. Lesson 20.
 	Requirements Requirements
+	// flagsDir is the folder a path the command line sets is relative to:
+	// the working directory, or the kcodex home without one. Lesson 22.
+	flagsDir string
 }
 
 // Effective is the configuration in force: the enabled layers merged,
