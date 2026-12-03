@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/models"
 )
 
 // Lesson 23: a client changes the settings of a session while it runs:
@@ -36,18 +37,26 @@ var approvals = []string{ApprovalUntrusted, ApprovalOnRequest, ApprovalNever}
 
 // Settings are what a client may change while a session runs. Each turn
 // takes the settings in force as it starts, and keeps them to its end.
-// Codex's thread settings hold more (ThreadSettingsSnapshot): the
-// reasoning summary, the sandbox or permission profile, the service tier,
-// the personality, the collaboration mode; kcodex adds them with the
-// lessons that read them.
+// Codex's thread settings hold more (ThreadSettingsSnapshot): the sandbox
+// or permission profile, the personality, the collaboration mode; kcodex
+// adds them with the lessons that read them. Lesson 24 adds the summary
+// and the service tier.
 type Settings struct {
 	// Model is the model to ask for.
 	Model string
 	// Effort is the reasoning effort. "": none is sent, and the model
 	// uses its own default. Any other value goes to the API as it is:
 	// Codex too takes efforts it does not know (ReasoningEffort::Custom),
-	// and leaves it to the model.
+	// and leaves it to the model. With Config.Lookup, "" is the model's
+	// own default, as its catalog entry says (Lesson 24).
 	Effort string
+	// Summary is the summary of the reasoning to ask for: "auto",
+	// "concise", "detailed", "none". "": the model's default. Lesson 24.
+	Summary string
+	// ServiceTier is the tier to ask for: "priority" ("fast"), "flex",
+	// "default" for the standard one. "": none set. Requests send only
+	// what the model's catalog entry lists, and flex (Lesson 24).
+	ServiceTier string
 	// Approval is the approval policy: ApprovalUntrusted,
 	// ApprovalOnRequest, ApprovalNever.
 	Approval string
@@ -72,10 +81,12 @@ type Settings struct {
 // that sets it is refused, but for Cwd, where it means the working
 // directory of the process.
 type SettingsUpdate struct {
-	Model    *string
-	Effort   *string
-	Approval *string
-	Cwd      *string
+	Model       *string
+	Effort      *string
+	Summary     *string // Lesson 24, as ServiceTier
+	ServiceTier *string
+	Approval    *string
+	Cwd         *string
 }
 
 // Value returns a pointer to v: what a field of a SettingsUpdate holds.
@@ -85,13 +96,15 @@ func Value[T any](v T) *T { return &v }
 func (u SettingsUpdate) IsZero() bool { return u == SettingsUpdate{} }
 
 // String lists the fields u sets, in the order of Settings:
-// model=gpt-5.5 effort=. A field it leaves is not listed.
+// model=gpt-5.5 effort=. A field it leaves is not listed. ServiceTier is
+// "tier".
 func (u SettingsUpdate) String() string {
 	var b strings.Builder
 	for _, f := range []struct {
 		key string
 		v   *string
-	}{{"model", u.Model}, {"effort", u.Effort}, {"approval", u.Approval}, {"cwd", u.Cwd}} {
+	}{{"model", u.Model}, {"effort", u.Effort}, {"summary", u.Summary}, {"tier", u.ServiceTier},
+		{"approval", u.Approval}, {"cwd", u.Cwd}} {
 		if f.v != nil {
 			if b.Len() > 0 {
 				b.WriteByte(' ')
@@ -119,6 +132,12 @@ func (s Settings) Apply(u SettingsUpdate) (Settings, error) {
 	if u.Effort != nil {
 		next.Effort = *u.Effort
 	}
+	if u.Summary != nil {
+		next.Summary = *u.Summary
+	}
+	if u.ServiceTier != nil {
+		next.ServiceTier = *u.ServiceTier
+	}
 	if u.Approval != nil {
 		next.Approval = *u.Approval
 	}
@@ -145,6 +164,9 @@ func (s Settings) Check() error {
 	if s.Model == "" {
 		wrong = append(wrong, "model is empty")
 	}
+	if s.Summary != "" && !slices.Contains(models.Summaries, s.Summary) {
+		wrong = append(wrong, fmt.Sprintf("summary %q is none of %s", s.Summary, strings.Join(models.Summaries, ", ")))
+	}
 	if !slices.Contains(approvals, s.Approval) {
 		wrong = append(wrong, fmt.Sprintf("approval %q is none of %s", s.Approval, strings.Join(approvals, ", ")))
 	}
@@ -157,13 +179,13 @@ func (s Settings) Check() error {
 	return errors.New(strings.Join(wrong, "; "))
 }
 
-// Settings are the settings in c: Engine.ModelName, the effort of
-// Engine.Reasoning, Approval, Cwd. An Approval of "" is
-// ApprovalOnRequest.
+// Settings are the settings in c: Engine.ModelName, the effort and the
+// summary of Engine.Reasoning, Engine.ServiceTier, Approval, Cwd. An
+// Approval of "" is ApprovalOnRequest.
 func (c *Config) Settings() Settings {
-	st := Settings{Model: c.Engine.ModelName, Approval: c.Approval, Cwd: c.Cwd}
+	st := Settings{Model: c.Engine.ModelName, ServiceTier: c.Engine.ServiceTier, Approval: c.Approval, Cwd: c.Cwd}
 	if c.Engine.Reasoning != nil {
-		st.Effort = c.Engine.Reasoning.Effort
+		st.Effort, st.Summary = c.Engine.Reasoning.Effort, c.Engine.Reasoning.Summary
 	}
 	if st.Approval == "" {
 		st.Approval = ApprovalOnRequest
@@ -176,17 +198,18 @@ func (c *Config) Settings() Settings {
 // shares what c points to, Engine.Reasoning among them. Writing the new
 // effort into that Reasoning would change the effort of the turn
 // running, halfway. So the copy gets a Reasoning of its own: Context is
-// kept, Effort is st's; with no effort, none at all.
+// kept, Effort and Summary are st's; with neither, none at all.
 func (c Config) withSettings(st Settings) Config {
 	c.Engine.ModelName = st.Model
 	var r *codexapi.Reasoning
-	if st.Effort != "" {
-		r = &codexapi.Reasoning{Effort: st.Effort}
+	if st.Effort != "" || st.Summary != "" {
+		r = &codexapi.Reasoning{Effort: st.Effort, Summary: st.Summary}
 		if c.Engine.Reasoning != nil {
 			r.Context = c.Engine.Reasoning.Context
 		}
 	}
 	c.Engine.Reasoning = r
+	c.Engine.ServiceTier = st.ServiceTier
 	c.Approval, c.Cwd = st.Approval, st.Cwd
 	return c
 }

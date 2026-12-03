@@ -50,7 +50,7 @@ type regularTask struct{}
 func (regularTask) kind() taskKind { return kindRegular }
 
 func (regularTask) run(ctx context.Context, tc *turnContext, input string) (engine.Result, error) {
-	cfg := tc.cfg.Engine
+	cfg := tc.cfg.forRequests(tc.cfg.model()) // the turn's model decides (Lesson 24)
 	cfg.Notify = func(ev engine.Event) { tc.emit(TurnEvent{ev}) }
 	cfg.Pending = tc.pending.take
 	if tc.cfg.InstantInterrupt {

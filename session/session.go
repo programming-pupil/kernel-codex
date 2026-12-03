@@ -10,6 +10,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/history"
+	"github.com/programming-pupil/kernel-codex/models"
 )
 
 // SubmissionCapacity is how many submissions can wait in the queue. When
@@ -59,6 +60,19 @@ type Config struct {
 	// way (StepSettings::apply, core/src/session/step_settings.rs). It
 	// must be quick: the loop waits for it. Lesson 23.
 	Check func(Settings) error
+
+	// Lookup, if set, is the catalog's entry for a model (package
+	// models). Each turn looks up the model it asks for, and decides from
+	// its entry what its requests send (Params): a turn after the model
+	// changed follows the new model's entry. If not set, requests send
+	// the settings as they are, as before Lesson 24. Codex looks up the
+	// model the same way, each time the model changes
+	// (TurnContext::with_model), and builds each request from its entry.
+	Lookup func(model string) models.Info
+	// Verbosity is the verbosity to ask for: "low", "medium", "high"; "":
+	// the model's default. Not a setting: Codex too keeps model_verbosity
+	// for the life of the session (ModelClient). Lesson 24.
+	Verbosity string
 }
 
 // Session is a conversation run by a goroutine of its own, the loop. A

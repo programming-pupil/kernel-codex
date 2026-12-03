@@ -20,6 +20,10 @@ type Config struct {
 	Model     model.Model // who answers
 	ModelName string      // which model to ask for, e.g. "gpt-6-luna"
 	Reasoning *codexapi.Reasoning
+	// ServiceTier and Text go into each request as they are: what the
+	// model's catalog entry lets through (Lesson 24). "" and nil: none.
+	ServiceTier string
+	Text        *codexapi.TextControls
 
 	// Tools are the descriptions the model sees. RunTool runs one call
 	// the model makes and returns its result. It must always return one,
@@ -117,12 +121,15 @@ type Event interface{ isEvent() }
 
 // RequestSent: request N is going out with Input, the whole history. Model
 // and Effort are what it asks for, Effort "" for none: the settings of
-// the turn, the same for each of its requests (Lesson 23).
+// the turn, the same for each of its requests (Lesson 23). Summary and
+// ServiceTier too, "" for none (Lesson 24).
 type RequestSent struct {
-	N      int
-	Input  []codexapi.Item
-	Model  string
-	Effort string
+	N           int
+	Input       []codexapi.Item
+	Model       string
+	Effort      string
+	Summary     string
+	ServiceTier string
 }
 
 // ReplyReceived: request N came back whole and its items are recorded.
@@ -275,9 +282,9 @@ func RunTurn(ctx context.Context, cfg Config, h History, userMessage string) (Re
 		recordPending(cfg, h) // after this round's results: they are all recorded
 		res.Requests++
 		input := h.ForPrompt()
-		sent := RequestSent{N: res.Requests, Input: input, Model: cfg.ModelName}
+		sent := RequestSent{N: res.Requests, Input: input, Model: cfg.ModelName, ServiceTier: cfg.ServiceTier}
 		if cfg.Reasoning != nil {
-			sent.Effort = cfg.Reasoning.Effort
+			sent.Effort, sent.Summary = cfg.Reasoning.Effort, cfg.Reasoning.Summary
 		}
 		cfg.notify(sent)
 		reply, preempted, err := sample(ctx, cfg, h, res.Requests, input)
@@ -332,10 +339,12 @@ func sample(ctx context.Context, cfg Config, h History, n int, input []codexapi.
 	readCtx, stopReading := context.WithCancel(ctx)
 	defer stopReading()
 	s, err := cfg.Model.Stream(readCtx, model.Prompt{
-		Model:     cfg.ModelName,
-		Input:     input,
-		Tools:     cfg.Tools,
-		Reasoning: cfg.Reasoning,
+		Model:       cfg.ModelName,
+		Input:       input,
+		Tools:       cfg.Tools,
+		Reasoning:   cfg.Reasoning,
+		ServiceTier: cfg.ServiceTier,
+		Text:        cfg.Text,
 	})
 	if err != nil {
 		return nil, false, err
