@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"io"
 	"sort"
+	"strings"
 
+	"github.com/programming-pupil/kernel-codex/config"
 	"github.com/programming-pupil/kernel-codex/features"
 )
 
@@ -13,6 +15,9 @@ import (
 // whether it is on, with the config of the working directory: the same
 // layers exec reads, -p, -c, -enable and -disable on top. codex features
 // list prints the same three columns (cli/src/main.rs).
+//
+// Lesson 20: a feature the admin's requirements pin says so, and where
+// the requirement comes from: no flag changes it.
 
 const featuresUsage = `Usage: kcodex features list [-p profile] [-c key=value]... [-enable NAME]... [-disable NAME]... [-strict-config]
 
@@ -38,7 +43,7 @@ func runFeatures(args []string, stdout, stderr io.Writer) int {
 		}
 		return 2
 	}
-	_, vals, err := loadConfig(c, stderr)
+	stack, vals, err := loadConfig(c, stderr)
 	if err != nil {
 		fmt.Fprintln(stderr, "kcodex:", err)
 		return 1
@@ -51,8 +56,13 @@ func runFeatures(args []string, stdout, stderr io.Writer) int {
 		keyWidth = max(keyWidth, len(s.Key))
 		stageWidth = max(stageWidth, len(s.Stage.String()))
 	}
+	pins := stack.Requirements.Origins()
 	for _, s := range specs {
-		fmt.Fprintf(stdout, "%-*s  %-*s  %t\n", keyWidth, s.Key, stageWidth, s.Stage, set.Enabled(s.Key))
+		line := fmt.Sprintf("%-*s  %-*s  %-5t", keyWidth, s.Key, stageWidth, s.Stage, set.Enabled(s.Key))
+		if l := pins[config.KeyPath([]string{"features", s.Key})]; l != nil {
+			line += "  pinned by requirements, " + l.Name()
+		}
+		fmt.Fprintln(stdout, strings.TrimRight(line, " "))
 	}
 	return 0
 }

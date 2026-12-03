@@ -113,15 +113,30 @@ func (r *Requirements) Origins() map[string]*Layer { return r.stack().Origins() 
 // value of the user's a requirement replaced. A default kcodex has built
 // in is replaced without a word: the user did not ask for it.
 func (s *Stack) Enforce() (Values, []string, error) {
+	v, warnings, _, err := s.enforce()
+	return v, warnings, err
+}
+
+// Replaced says, by key, each value the requirements put in force in place
+// of what the layers say, a default's too, or of nothing: debug config
+// shows these, not the layers', as the values in force.
+func (s *Stack) Replaced() (map[string]any, error) {
+	_, _, replaced, err := s.enforce()
+	return replaced, err
+}
+
+// enforce is Enforce, and Replaced.
+func (s *Stack) enforce() (Values, []string, map[string]any, error) {
 	v, err := s.Values()
 	if err != nil {
-		return v, nil, err
+		return v, nil, nil, err
 	}
 	rules, err := s.Requirements.Rules()
 	if err != nil {
-		return v, nil, err
+		return v, nil, nil, err
 	}
 	var warnings []string
+	replaced := map[string]any{}
 	origins := s.Origins()
 	// set says who set key, if the user did: "" for a default.
 	set := func(key string) string {
@@ -140,26 +155,34 @@ func (s *Stack) Enforce() (Values, []string, error) {
 				Format(v.Model), by, why("allowed_models", toAny(allowed)), Format(allowed[0])))
 		}
 		v.Model = allowed[0]
+		replaced["model"] = v.Model
 	}
 	if url := rules.OpenAIBaseURL; url != "" {
 		if by := set("openai_base_url"); by != "" && v.OpenAIBaseURL != url {
 			warnings = append(warnings, fmt.Sprintf("openai_base_url = %s (%s) is overridden by %s.",
 				Format(v.OpenAIBaseURL), by, why("openai_base_url", url)))
 		}
+		if v.OpenAIBaseURL != url {
+			replaced["openai_base_url"] = url
+		}
 		v.OpenAIBaseURL = url
 	}
 	for _, k := range sortedKeys(rules.Features) {
 		on := rules.Features[k]
 		key := KeyPath([]string{"features", k})
-		if was, ok := v.Features[k]; ok && was != on {
+		was, ok := v.Features[k]
+		if ok && was != on {
 			warnings = append(warnings, fmt.Sprintf("%s = %t (%s) is overridden by %s.", key, was, set(key), why(key, on)))
+		}
+		if !ok || was != on {
+			replaced[key] = on
 		}
 		if v.Features == nil {
 			v.Features = map[string]bool{}
 		}
 		v.Features[k] = on
 	}
-	return v, warnings, nil
+	return v, warnings, replaced, nil
 }
 
 // toAny is a []string as TOML reads an array: a []any, for Format.

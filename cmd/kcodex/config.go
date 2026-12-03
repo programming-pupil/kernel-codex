@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"sort"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
@@ -29,6 +30,12 @@ import (
 // codex --enable and --disable. A key kcodex does not read gets a warning
 // on stderr, which says which layer sets it; -strict-config makes it an
 // error, which says where in which file.
+//
+// Lesson 20: the admin's requirements.toml, next to the system file, has
+// the last word: the commands run with the values it lets through, and
+// say on stderr each value of the user's it replaced. debug config shows
+// the requirements, and where each comes from; features list, which
+// features they pin.
 
 // systemConfigFile is the system layer's file. The tests of this package
 // point it elsewhere: what is on the machine that runs them must not
@@ -102,8 +109,9 @@ func (p *profileFlag) Set(name string) error {
 }
 
 // loadConfig loads the layers for a command run in the working
-// directory, the overrides on top. Keys kcodex does not read go to w, in
-// one warning.
+// directory, the overrides on top, and applies the requirements. Keys
+// kcodex does not read, in the config or the requirements, go to w, in one
+// warning; so does each value of the user's a requirement replaced.
 func loadConfig(c configFlags, w io.Writer) (*config.Stack, config.Values, error) {
 	home, err := config.Home(os.Getenv("KCODEX_HOME"))
 	if err != nil {
@@ -124,10 +132,13 @@ func loadConfig(c configFlags, w io.Writer) (*config.Stack, config.Values, error
 	if err != nil {
 		return nil, config.Values{}, err
 	}
-	if warning := config.UnknownWarning(stack.Unknown()); warning != "" {
+	if warning := config.UnknownWarning(append(stack.Unknown(), stack.Requirements.Unknown()...)); warning != "" {
 		fmt.Fprintln(w, "kcodex: warning:", warning)
 	}
-	vals, err := stack.Values()
+	vals, warnings, err := stack.Enforce()
+	for _, warning := range warnings {
+		fmt.Fprintln(w, "kcodex: warning:", warning)
+	}
 	return stack, vals, err
 }
 
@@ -135,16 +146,20 @@ func loadConfig(c configFlags, w io.Writer) (*config.Stack, config.Values, error
 // recorded as trusted in the user's config.toml (recordTrust). What the
 // user should know goes to w: keys a project may not set, and project
 // config left out, with how to trust the project. Codex's exec says the
-// same (exec/src/lib.rs).
-func execConfig(c configFlags, trust bool, w io.Writer) (config.Values, error) {
+// same (exec/src/lib.rs). It returns the requirements in force too.
+func execConfig(c configFlags, trust bool, w io.Writer) (config.Values, config.Rules, error) {
 	if trust {
 		if err := recordTrust(c, w); err != nil {
-			return config.Values{}, err
+			return config.Values{}, config.Rules{}, err
 		}
 	}
 	stack, vals, err := loadConfig(c, w)
 	if err != nil {
-		return vals, err
+		return vals, config.Rules{}, err
+	}
+	rules, err := stack.Requirements.Rules()
+	if err != nil {
+		return vals, rules, err
 	}
 	for _, warning := range stack.Warnings {
 		fmt.Fprintln(w, "kcodex: warning:", warning)
@@ -162,7 +177,7 @@ func execConfig(c configFlags, trust bool, w io.Writer) (config.Values, error) {
 			break // the nearest one says it for all
 		}
 	}
-	return vals, nil
+	return vals, rules, nil
 }
 
 // recordTrust is -trust: it records in the user's config.toml that the
@@ -220,9 +235,17 @@ func flagOverrides(fs *flag.FlagSet, keys map[string]string) []config.Override {
 
 // connectTo is connect for a command that read its settings from the
 // config: requests go to openai_base_url, unless $OPENAI_BASE_URL is set,
-// which wins, as it did before there was a config.
-func connectTo(baseURL string) (model.Model, error) {
-	if baseURL == "" || os.Getenv("OPENAI_BASE_URL") != "" {
+// which wins, as it did before there was a config. If the requirements fix
+// openai_base_url (fixed), nothing wins over it: $OPENAI_BASE_URL is
+// ignored, with a warning to w. An admin who fixed where requests go
+// would not have it undone by a variable.
+func connectTo(baseURL string, fixed bool, w io.Writer) (model.Model, error) {
+	env := os.Getenv("OPENAI_BASE_URL")
+	if fixed && env != "" && env != baseURL {
+		fmt.Fprintf(w, "kcodex: warning: OPENAI_BASE_URL = %s is ignored: the requirements set openai_base_url = %s.\n",
+			config.Format(env), config.Format(baseURL))
+	}
+	if !fixed && (baseURL == "" || env != "") {
 		return connect(nil)
 	}
 	key := os.Getenv("OPENAI_API_KEY")
@@ -236,7 +259,9 @@ const debugConfigUsage = `Usage: kcodex debug config [-p profile] [-c key=value]
 
 Show the project the working directory is in and whether it is trusted,
 the config layers, lowest precedence first, and each value in force with
-the layer it comes from.
+the layer it comes from. If there are requirements, then the same for
+them: their layers, and each requirement with the layer it comes from; a
+value in force they replaced says so, and what the layer had set.
 `
 
 // runDebugConfig shows the config layers and where each value comes from.
@@ -310,6 +335,24 @@ func printConfig(w io.Writer, s *config.Stack) {
 	fmt.Fprintln(w, "values in force:")
 	origins := s.Origins()
 	lines := flatten(s.Effective())
+	for i, kv := range lines {
+		l := origins[kv.key]
+		lines[i].from = fmt.Sprintf("%d %s", num[l], l.Kind)
+	}
+	// A value the requirements replaced is not the layers': it says so,
+	// and what it replaced. Their error, if any, loadConfig has told.
+	if replaced, err := s.Replaced(); err == nil {
+		for i, kv := range lines {
+			if r, ok := replaced[kv.key]; ok {
+				lines[i] = keyValue{kv.key, config.Format(r), "requirements; " + kv.from + " set " + kv.value}
+				delete(replaced, kv.key)
+			}
+		}
+		for k, r := range replaced {
+			lines = append(lines, keyValue{k, config.Format(r), "requirements"})
+		}
+		sort.Slice(lines, func(i, j int) bool { return lines[i].key < lines[j].key })
+	}
 	// The comments line up past the longest line, unless it is longer
 	// than alignUpTo (a project's path, as a key): that one gets two spaces.
 	width := 0
@@ -319,19 +362,52 @@ func printConfig(w io.Writer, s *config.Stack) {
 		}
 	}
 	for _, kv := range lines {
-		l := origins[kv.key]
-		fmt.Fprintf(w, "  %-*s  # %d %s\n", width, kv.key+" = "+kv.value, num[l], l.Kind)
+		fmt.Fprintf(w, "  %-*s  # %s\n", width, kv.key+" = "+kv.value, kv.from)
 	}
 	for _, warning := range s.Warnings {
 		fmt.Fprintln(w, "warning:", warning)
+	}
+	printRequirements(w, &s.Requirements)
+}
+
+// printRequirements writes the requirements' layers and the requirements
+// in force, each with the layer it comes from: nothing if there is no
+// requirements file. Codex's /debug-config lists them too, with their
+// sources (tui/src/debug_config.rs).
+func printRequirements(w io.Writer, r *config.Requirements) {
+	if !slices.ContainsFunc(r.Layers, func(l config.Layer) bool { return !l.Missing }) {
+		return
+	}
+	fmt.Fprintln(w, "requirements, lowest precedence first:")
+	num := map[*config.Layer]int{}
+	for i := range r.Layers {
+		l := &r.Layers[i]
+		num[l] = i + 1
+		where := l.Path
+		if l.Missing {
+			where += " (no file)"
+		}
+		fmt.Fprintf(w, "  %d. %-8s %s\n", i+1, l.Kind, where)
+	}
+	fmt.Fprintln(w, "requirements in force:")
+	origins := r.Origins()
+	lines := flatten(r.Effective())
+	width := 0
+	for _, kv := range lines {
+		width = max(width, len(kv.key)+len(kv.value)+3)
+	}
+	for _, kv := range lines {
+		l := origins[kv.key]
+		fmt.Fprintf(w, "  %-*s  # %d %s\n", width, kv.key+" = "+kv.value, num[l], l.Kind)
 	}
 }
 
 // alignUpTo is how far the comments of debug config may be pushed.
 const alignUpTo = 48
 
-// keyValue is a value of a config, its key a dotted path.
-type keyValue struct{ key, value string }
+// keyValue is a value of a config, its key a dotted path, and where it is
+// from, for debug config.
+type keyValue struct{ key, value, from string }
 
 // flatten lists the values of t that are not tables, sorted by key.
 func flatten(t map[string]any) []keyValue {
@@ -344,7 +420,7 @@ func flatten(t map[string]any) []keyValue {
 				walk(sub, p)
 				continue
 			}
-			out = append(out, keyValue{config.KeyPath(p), config.Format(v)})
+			out = append(out, keyValue{key: config.KeyPath(p), value: config.Format(v)})
 		}
 	}
 	walk(t, nil)

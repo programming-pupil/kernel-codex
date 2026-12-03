@@ -73,6 +73,12 @@ A project's files are used only if you trust it: -trust adds it to your
 config.toml as trusted, for this run and the next ones. Even then, a
 project cannot set where requests go (openai_base_url) and a few other keys.
 
+An admin's /etc/kcodex/requirements.toml has the last word: the models
+one may use (allowed_models), where requests go (openai_base_url), which
+features are on or off ([features]). A value of yours it replaces gets a
+warning; kcodex debug config shows the requirements and where each comes
+from.
+
 The prompt is the argument. Without one, or with "-", it is read from
 stdin; with one, anything piped into stdin is added below it, in a <stdin>
 block: git diff | kcodex exec "review this change".
@@ -106,7 +112,7 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	c.overrides = append(c.overrides, flagOverrides(fs, map[string]string{"m": "model", "e": "model_reasoning_effort"})...)
-	cfg, err := execConfig(c, *trust, stderr)
+	cfg, rules, err := execConfig(c, *trust, stderr)
 	if err != nil {
 		fmt.Fprintln(stderr, "kcodex:", err)
 		return 1
@@ -116,7 +122,7 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "kcodex: %v\n\n%s", err, execUsage)
 		return 2
 	}
-	m, err := connectTo(cfg.OpenAIBaseURL)
+	m, err := connectTo(cfg.OpenAIBaseURL, rules.OpenAIBaseURL != "", stderr)
 	if err != nil {
 		fmt.Fprintln(stderr, "kcodex:", err)
 		return 1
