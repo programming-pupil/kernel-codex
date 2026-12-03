@@ -3,8 +3,8 @@
 // Lesson 18 adds it.
 //
 // A layer is one source: the built-in defaults, the machine's system
-// file, the user's file, a profile's file, a project's file, the command
-// line, an admin's managed file. Each holds
+// file, an admin's config server, the user's file, a profile's file, a
+// project's file, the command line, an admin's managed file. Each holds
 // only the keys it sets. A higher layer wins key by key: tables merge,
 // any other value, an array too, replaces the one below it. Which layer
 // set each key is kept, for whoever needs to know why a value is what it
@@ -33,6 +33,10 @@ const (
 	Defaults Kind = iota
 	// System is the machine's file, for every user on it.
 	System
+	// Cloud is a config fragment a config server sent: an admin's
+	// defaults, below the user's own. Codex's EnterpriseManaged layers.
+	// Lesson 20.
+	Cloud
 	// User is the file in the kcodex home.
 	User
 	// Profile is the file of a profile picked on the command line (-p
@@ -58,6 +62,8 @@ func (k Kind) String() string {
 		return "defaults"
 	case System:
 		return "system"
+	case Cloud:
+		return "cloud"
 	case User:
 		return "user"
 	case Profile:
@@ -76,7 +82,8 @@ func (k Kind) String() string {
 type Layer struct {
 	Kind Kind
 	// Path is the file the layer was read from, or for a project layer
-	// its .kcodex folder. "" for Defaults and Flags.
+	// its .kcodex folder, or for a Cloud layer its fragment's name and
+	// id. "" for Defaults and Flags.
 	Path string
 	// Values is the layer's TOML, as a table: a value is a string, an
 	// int64, a float64, a bool, a []any, a map[string]any or one of

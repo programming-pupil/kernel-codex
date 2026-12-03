@@ -72,6 +72,9 @@ type Options struct {
 	// ManagedFile is the admin's managed config, the highest layer. "":
 	// managed_config.toml in the system file's folder. Lesson 20.
 	ManagedFile string
+	// Fetch gets the bundle of the config server the requirements name.
+	// nil: FetchBundle, which waits FetchTimeout at most. Lesson 20.
+	Fetch func(baseURL string) (*Bundle, error)
 	// Profile is the profile picked on the command line (-p): its file,
 	// ProfileFile, is a layer on top of the user's, so it holds only what
 	// differs. "": none. Lesson 19.
@@ -88,17 +91,19 @@ type Options struct {
 }
 
 // Load reads the layers, lowest first: the defaults, the system file, the
-// user file, the profile's file if one is picked, the project's files, the
-// command line, and the admin's managed file if there is one. A file that
-// is not there is an empty layer, but for the profile's: one asked for by
-// name must be there; and for the managed file, which has no layer then.
-// A file that is not TOML is an error, which says where, unless it is in a
-// project the user does not trust; with o.Strict, so is a key kcodex does
-// not read.
+// config fragments of the admin's config server if the requirements name
+// one, the user file, the profile's file if one is picked, the project's
+// files, the command line, and the admin's managed file if there is one. A
+// file that is not there is an empty layer, but for the profile's: one
+// asked for by name must be there; and for the managed file, which has no
+// layer then. A file that is not TOML is an error, which says where, unless
+// it is in a project the user does not trust; with o.Strict, so is a key
+// kcodex does not read.
 //
 // Load reads the admin's requirements too, which are not layers: Enforce
 // applies them on top of the layers (Lesson 20). No requirements file:
-// nothing is required.
+// nothing is required. If they name a config server, its requirements
+// fragments go on top of them; and if it cannot be reached, Load fails.
 func Load(o Options) (*Stack, error) {
 	sysFile := o.SystemFile
 	if sysFile == "" {
@@ -129,7 +134,8 @@ func Load(o Options) (*Stack, error) {
 		return nil, err
 	}
 	req := Requirements{Layers: []Layer{sysReq}}
-	if _, err := req.Rules(); err != nil {
+	cloud, warnings, err := loadCloud(o, &req, reqFile)
+	if err != nil {
 		return nil, err
 	}
 	system, err := readLayer(System, sysFile, o.Strict)
@@ -147,7 +153,8 @@ func Load(o Options) (*Stack, error) {
 			return nil, err
 		}
 	}
-	s := &Stack{Layers: []Layer{DefaultsLayer(), system, user}, Requirements: req}
+	s := &Stack{Layers: []Layer{DefaultsLayer(), system}, Requirements: req, Warnings: warnings}
+	s.Layers = append(append(s.Layers, cloud...), user)
 	if o.Profile != "" {
 		profile, err := readProfile(o.Home, o.Profile, o.Strict)
 		if err != nil {
@@ -170,7 +177,8 @@ func Load(o Options) (*Stack, error) {
 		if err != nil {
 			return nil, err
 		}
-		s.Project, s.Warnings = project, warnings
+		s.Project = project
+		s.Warnings = append(s.Warnings, warnings...)
 		s.Layers = append(s.Layers, layers...)
 	}
 	s.Layers = append(append(s.Layers, flags), top...)

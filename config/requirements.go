@@ -57,6 +57,9 @@ type Rules struct {
 	OpenAIBaseURL string `toml:"openai_base_url"`
 	// Features pin features on or off, by key.
 	Features map[string]bool `toml:"features" keys:"features"`
+	// ConfigServer is where the rest of the admin's config comes from
+	// (cloud.go).
+	ConfigServer ConfigServer `toml:"config_server"`
 }
 
 // rulesType is the type that says which keys requirements have.

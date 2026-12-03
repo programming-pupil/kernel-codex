@@ -77,8 +77,11 @@ An admin's /etc/kcodex/requirements.toml has the last word: the models
 one may use (allowed_models), where requests go (openai_base_url), which
 features are on or off ([features]). A value of yours it replaces gets a
 warning; kcodex debug config shows the requirements and where each comes
-from. An admin's /etc/kcodex/managed_config.toml, if there is one, is a
-layer above all the others, the command line too.
+from. It may name a config server ([config_server] base_url): kcodex
+fetches its fragments as it starts, defaults below your config.toml and
+requirements on top of the file's, and does not start if it cannot. An
+admin's /etc/kcodex/managed_config.toml, if there is one, is a layer above
+all the others, the command line too.
 
 The prompt is the argument. Without one, or with "-", it is read from
 stdin; with one, anything piped into stdin is added below it, in a <stdin>
