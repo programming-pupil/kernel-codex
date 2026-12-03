@@ -3,7 +3,6 @@ package config
 import (
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 )
 
@@ -44,19 +43,19 @@ func TestSaveTrustNewFile(t *testing.T) {
 }
 
 // TestSaveTrustCannotAppend: a file that says something of the project
-// already, or holds the projects inline, is left as it was.
+// already, or holds the projects inline, could not take the trust at its
+// end. Lesson 21 edits it in place: what it said stays.
 func TestSaveTrustCannotAppend(t *testing.T) {
-	for _, before := range []string{
-		"[projects.\"/src/app\"]\nnote = \"mine\"\n",
-		"projects = { \"/src/other\" = { trust_level = \"trusted\" } }\n",
+	for before, after := range map[string]string{
+		"[projects.\"/src/app\"]\nnote = \"mine\"\n":                      "[projects.\"/src/app\"]\nnote = \"mine\"\ntrust_level = \"trusted\"\n",
+		"projects = { \"/src/other\" = { trust_level = \"trusted\" } }\n": "projects = {\"/src/app\" = {trust_level = \"trusted\"}, \"/src/other\" = {trust_level = \"trusted\"}}\n",
 	} {
 		file := write(t, t.TempDir(), FileName, before)
-		err := SaveTrust(file, "/src/app")
-		if err == nil || !strings.Contains(err.Error(), "add it by hand") {
+		if err := SaveTrust(file, "/src/app"); err != nil {
 			t.Errorf("%q: err = %v", before, err)
 		}
-		if b, _ := os.ReadFile(file); string(b) != before {
-			t.Errorf("the file changed to %q", b)
+		if b, _ := os.ReadFile(file); string(b) != after {
+			t.Errorf("the file changed to %q, want %q", b, after)
 		}
 	}
 }

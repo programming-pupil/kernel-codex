@@ -264,6 +264,9 @@ func parseFile(file string, b []byte) (map[string]any, error) {
 		var de *toml.DecodeError
 		if errors.As(err, &de) {
 			row, col := de.Position()
+			if file == "" { // text that is no file's (Lesson 21)
+				return nil, fmt.Errorf("line %d, column %d: %s", row, col, strings.TrimPrefix(err.Error(), "toml: "))
+			}
 			return nil, fmt.Errorf("%s:%d:%d: %s", file, row, col, strings.TrimPrefix(err.Error(), "toml: "))
 		}
 		return nil, fmt.Errorf("%s: %w", file, err)
