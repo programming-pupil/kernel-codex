@@ -113,22 +113,7 @@ func (p *profileFlag) Set(name string) error {
 // kcodex does not read, in the config or the requirements, go to w, in one
 // warning; so does each value of the user's a requirement replaced.
 func loadConfig(c configFlags, w io.Writer) (*config.Stack, config.Values, error) {
-	home, err := config.Home(os.Getenv("KCODEX_HOME"))
-	if err != nil {
-		return nil, config.Values{}, err
-	}
-	cwd, err := os.Getwd()
-	if err != nil {
-		return nil, config.Values{}, err
-	}
-	stack, err := config.Load(config.Options{
-		Home:       home,
-		SystemFile: systemConfigFile,
-		Profile:    string(c.profile),
-		Cwd:        cwd,
-		Overrides:  c.overrides,
-		Strict:     c.strict,
-	})
+	stack, err := loadStack(c)
 	if err != nil {
 		return nil, config.Values{}, err
 	}
@@ -140,6 +125,27 @@ func loadConfig(c configFlags, w io.Writer) (*config.Stack, config.Values, error
 		fmt.Fprintln(w, "kcodex: warning:", warning)
 	}
 	return stack, vals, err
+}
+
+// loadStack loads the layers for a command run in the working directory,
+// the overrides on top.
+func loadStack(c configFlags) (*config.Stack, error) {
+	home, err := config.Home(os.Getenv("KCODEX_HOME"))
+	if err != nil {
+		return nil, err
+	}
+	cwd, err := os.Getwd()
+	if err != nil {
+		return nil, err
+	}
+	return config.Load(config.Options{
+		Home:       home,
+		SystemFile: systemConfigFile,
+		Profile:    string(c.profile),
+		Cwd:        cwd,
+		Overrides:  c.overrides,
+		Strict:     c.strict,
+	})
 }
 
 // execConfig loads exec's config. With trust, the project is first
@@ -185,6 +191,10 @@ func execConfig(c configFlags, trust bool, w io.Writer) (config.Values, config.R
 // to. What the files say is read without the -c that set projects: one
 // that trusts the project for this run must not keep it from being
 // recorded. codex exec --trust does the same.
+//
+// Lesson 21: with -p, in the profile's file, as codex exec --trust does
+// (exec/src/lib.rs: the loader's user_config_path), and in place: what
+// the file said of the project stays.
 func recordTrust(c configFlags, w io.Writer) error {
 	others := c
 	others.overrides = nil
@@ -204,22 +214,13 @@ func recordTrust(c configFlags, w io.Writer) error {
 		}
 		return fmt.Errorf("%s is marked as untrusted. Change its trust_level first", t.Key)
 	case "":
-		if err := config.SaveTrust(userFile(stack), t.Key); err != nil {
+		file := stack.UserLayer().Path
+		if err := config.SaveTrust(file, t.Key); err != nil {
 			return err
 		}
-		fmt.Fprintf(w, "kcodex: trusted %s, in %s\n", t.Key, userFile(stack))
+		fmt.Fprintf(w, "kcodex: trusted %s, in %s\n", t.Key, file)
 	}
 	return nil
-}
-
-// userFile is the user layer's file: config.toml, even with a profile.
-func userFile(s *config.Stack) string {
-	for _, l := range s.Layers {
-		if l.Kind == config.User {
-			return l.Path
-		}
-	}
-	return ""
 }
 
 // flagOverrides turns the flags of fs that stand for a config key, and

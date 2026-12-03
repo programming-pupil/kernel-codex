@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -196,5 +197,30 @@ func TestEditFileLinks(t *testing.T) {
 	}
 	if b, _ := os.ReadFile(loop); string(b) != "model = \"m\"\n" {
 		t.Errorf("the file is %q", b)
+	}
+}
+
+// TestParseKey: a key as TOML writes it, a part with a dot in it too.
+func TestParseKey(t *testing.T) {
+	for key, want := range map[string]string{
+		"model":                                 "[model]",
+		` features . instant_interrupt `:        "[features instant_interrupt]",
+		`projects."/src/v1.2".trust_level`:      "[projects /src/v1.2 trust_level]",
+		`projects.'C:\src\app'.trust_level`:     `[projects C:\src\app trust_level]`,
+		`projects."\u4e2d".trust_level`:         "[projects 中 trust_level]",
+		"tui.notifications.sound":               "[tui notifications sound]",
+		`"a.b"`:                                 "[a.b]",
+		"model_reasoning_effort":                "[model_reasoning_effort]",
+		"features.unbounded_connection_retries": "[features unbounded_connection_retries]",
+	} {
+		path, err := ParseKey(key)
+		if err != nil || fmt.Sprint(path) != want {
+			t.Errorf("%q: %q, %v; want %s", key, path, err, want)
+		}
+	}
+	for _, key := range []string{"", "a..b", "a.", `"a`, "'a", "a b", "a = 1", "a\nb", "[a]", "a # b"} {
+		if path, err := ParseKey(key); err == nil {
+			t.Errorf("%q: %q, no error", key, path)
+		}
 	}
 }

@@ -40,12 +40,12 @@ func ParseOverride(s string) (Override, error) {
 			return Override{}, fmt.Errorf("-c %s: %q has an empty part", s, key)
 		}
 	}
-	return Override{Path: path, Value: parseValue(raw)}, nil
+	return Override{Path: path, Value: ParseValue(raw)}, nil
 }
 
-// parseValue reads raw as a TOML value; if it is not one, it is a string,
+// ParseValue reads raw as a TOML value; if it is not one, it is a string,
 // without the quotes around it, if any.
-func parseValue(raw string) any {
+func ParseValue(raw string) any {
 	var t map[string]any
 	if err := toml.Unmarshal([]byte("v = "+raw), &t); err == nil {
 		return t["v"]

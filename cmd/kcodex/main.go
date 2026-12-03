@@ -35,7 +35,9 @@ Usage:
   kcodex debug queue PROMPT...      a session: submissions, replies, events and their ids
   kcodex debug capture              print the requests a client sends
   kcodex debug config               the config layers, and where each value comes from
+  kcodex config set KEY VALUE       change a setting in your config file, in place (unset, version too)
   kcodex features list              the feature flags: how far along each is, and whether it is on
+  kcodex features enable NAME       turn a feature on in config.toml (disable turns it off)
   kcodex version                    print the version
   kcodex help                       print this help
 `
@@ -57,6 +59,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runExec(args[1:], stdout, stderr)
 	case "debug":
 		return runDebug(args[1:], stdout, stderr)
+	case "config":
+		return runConfig(args[1:], stdout, stderr)
 	case "features":
 		return runFeatures(args[1:], stdout, stderr)
 	case "version", "--version", "-V":

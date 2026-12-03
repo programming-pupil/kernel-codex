@@ -253,6 +253,25 @@ func skipSpace(text string, p int) int {
 	return p
 }
 
+// ParseKey reads key as TOML writes a key: dotted, each part bare or
+// quoted, as in projects."/src/v1.2".trust_level. -c cuts a key at every
+// dot (ParseOverride); a command that writes the config takes any key.
+// Lesson 21.
+func ParseKey(key string) ([]string, error) {
+	bad := fmt.Errorf("%q is not a TOML key, such as model or projects.\"/src/app\".trust_level", key)
+	if strings.ContainsAny(key, "\n=") {
+		return nil, bad
+	}
+	if _, err := parseFile("", []byte(key+" = 0")); err != nil {
+		return nil, bad
+	}
+	path, end, err := scanKey(key, 0)
+	if err != nil || skipSpace(key, end) != len(key) {
+		return nil, bad
+	}
+	return path, nil
+}
+
 // scanKey reads a dotted key at p: bare, "basic" or 'literal' parts, with
 // spaces around the dots. It returns the parts and where the key ends.
 func scanKey(text string, p int) ([]string, int, error) {
