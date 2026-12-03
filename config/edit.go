@@ -595,30 +595,45 @@ func deepCopy(t map[string]any) map[string]any {
 // way (resolve_symlink_write_paths, utils/path-utils); a chain that loops
 // is replaced, as there.
 func EditFile(file string, edits ...Edit) (bool, error) {
-	target, ok := linkTarget(file)
-	var old []byte
-	var err error
-	if ok {
-		old, err = os.ReadFile(target)
-	}
-	mode := fs.FileMode(0o600)
-	switch {
-	case !ok, errors.Is(err, fs.ErrNotExist):
-	case err != nil:
-		return false, err
-	default:
-		if fi, err := os.Stat(target); err == nil {
-			mode = fi.Mode().Perm()
-		}
-	}
-	text, changed, err := editText(file, string(old), edits)
+	f, err := readToEdit(file)
 	if err != nil {
 		return false, err
 	}
-	if !changed {
-		return false, nil
+	text, changed, err := editText(file, f.text, edits)
+	if err != nil || !changed {
+		return false, err
 	}
-	return true, writeFile(target, text, mode)
+	return true, writeFile(f.target, text, f.mode)
+}
+
+// toEdit is a file as EditFile reads it: the file to write, at the end of
+// its links, what it says, and its mode.
+type toEdit struct {
+	target, text string
+	mode         fs.FileMode
+}
+
+// readToEdit reads file to edit it. A file that is not there says
+// nothing, and is to be made 0600, as one that says what only the user
+// should read.
+func readToEdit(file string) (toEdit, error) {
+	target, ok := linkTarget(file)
+	f := toEdit{target: target, mode: 0o600}
+	if !ok {
+		return f, nil
+	}
+	b, err := os.ReadFile(target)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return f, nil
+	case err != nil:
+		return f, err
+	}
+	f.text = string(b)
+	if fi, err := os.Stat(target); err == nil {
+		f.mode = fi.Mode().Perm()
+	}
+	return f, nil
 }
 
 // linkTarget follows file's links to the file at the end of them, there or
