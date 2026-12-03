@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 
+	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/engine"
 )
 
@@ -39,6 +40,7 @@ type turnContext struct {
 	history engine.History // the session's, through the turn's permit
 	emit    func(Msg)      // puts an event with the turn's id on the queue, through the permit
 	pending *pendingInput  // the input steered into the turn (Lesson 12)
+	pin     *effortPin     // the session's: the effort its requests send (Lesson 24)
 }
 
 // regularTask answers user input: one turn of the engine, whose events go
@@ -50,11 +52,29 @@ type regularTask struct{}
 func (regularTask) kind() taskKind { return kindRegular }
 
 func (regularTask) run(ctx context.Context, tc *turnContext, input string) (engine.Result, error) {
-	cfg := tc.cfg.forRequests(tc.cfg.model()) // the turn's model decides (Lesson 24)
+	m := tc.cfg.model()
+	cfg := tc.cfg.forRequests(m) // the turn's model decides (Lesson 24)
+	h := tc.history
+	if tc.cfg.Lookup != nil {
+		// A change of effort goes after the user's input: record that
+		// first, then the configuration_update, if there is one.
+		if input != "" {
+			h.Record(codexapi.UserMessage(input))
+			input = ""
+		}
+		var effort string
+		if cfg.Reasoning != nil {
+			effort = cfg.Reasoning.Effort
+		}
+		if pinned := tc.pin.forTurn(tc, m, effort); cfg.Reasoning != nil {
+			cfg.Reasoning.Effort = pinned // forRequests made this Reasoning: the turn's own
+		}
+		h = updatesView{History: h, reads: m.SupportsReasoningEffortUpdates}
+	}
 	cfg.Notify = func(ev engine.Event) { tc.emit(TurnEvent{ev}) }
 	cfg.Pending = tc.pending.take
 	if tc.cfg.InstantInterrupt {
 		cfg.Preempt = tc.pending.arrived // Lesson 14
 	}
-	return engine.RunTurn(ctx, cfg, tc.history, input)
+	return engine.RunTurn(ctx, cfg, h, input)
 }

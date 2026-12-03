@@ -41,13 +41,14 @@ func sent(m *modeltest.Model) []string {
 // TestParamsFollowTheModel: with no effort set, a turn asks for its
 // model's default effort; after the model changes, the next turn asks for
 // the new model's default, not the old one's. An effort set stays, on any
-// model.
+// model. Neither model reads configuration_update items: the effort set
+// goes into the request itself.
 func TestParamsFollowTheModel(t *testing.T) {
 	m := modeltest.New(t, modeltest.Answer("一。"), modeltest.Answer("二。"), modeltest.Answer("三。"))
 	s := Start(t.Context(), catalogConfig(m))
 	next(t, s) // SessionConfigured
 	startTurn(t, s, "第一轮")
-	if _, err := s.UpdateSettings(t.Context(), SettingsUpdate{Model: Value("gpt-6.2-sol")}); err != nil {
+	if _, err := s.UpdateSettings(t.Context(), SettingsUpdate{Model: Value("gpt-5.6-sol")}); err != nil {
 		t.Fatal(err)
 	}
 	startTurn(t, s, "第二轮")
@@ -55,7 +56,7 @@ func TestParamsFollowTheModel(t *testing.T) {
 		t.Fatal(err)
 	}
 	startTurn(t, s, "第三轮")
-	want := []string{"gpt-6-luna/medium//low/", "gpt-6.2-sol/low//low/", "gpt-6.2-sol/high//low/"}
+	want := []string{"gpt-6-luna/medium//low/", "gpt-5.6-sol/low//low/", "gpt-5.6-sol/high//low/"}
 	if got := sent(m); !slices.Equal(got, want) {
 		t.Errorf("sent %q,\nwant %q", got, want)
 	}

@@ -96,6 +96,10 @@ type Session struct {
 	// back, it closes the turn's books in the history (abortTurn).
 	active  *activeTurn
 	history history.History
+	// pin is the effort the requests send at the top level, while the
+	// effort changes through configuration_update items (Lesson 24). Only
+	// the turn running touches it.
+	pin effortPin
 }
 
 // Op is an operation a client submits, other than user input: a control
@@ -503,6 +507,7 @@ func (s *Session) turnContext(id string, p *permit) *turnContext {
 		cfg:     *s.cfg.Load(),
 		history: turnHistory{h: &s.history, p: p},
 		emit:    func(m Msg) { p.do(func() { s.events.push(Event{ID: id, Msg: m}) }) },
+		pin:     &s.pin,
 	}
 }
 
