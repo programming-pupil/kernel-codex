@@ -134,11 +134,19 @@ type submission struct {
 // on reply: Codex's SubmissionOp::TurnInput carries a reply channel the
 // same way.
 type turnInput struct {
-	mode   inputMode // start a turn, or steer the input into the running one
-	turnID string    // with steerOnly: the turn to steer into
-	task   task      // what to run: user input is a regularTask
-	text   string
-	reply  chan TurnStart // room for the one answer: the loop never waits on it
+	mode     inputMode // start a turn, or steer the input into the running one
+	turnID   string    // with steerOnly: the turn to steer into
+	task     task      // what to run: user input is a regularTask
+	text     string
+	settings SettingsUpdate   // made if the input is taken (Lesson 23)
+	reply    chan inputAnswer // room for the one answer: the loop never waits on it
+}
+
+// inputAnswer is the loop's answer to user input: what it did, or why it
+// did nothing at all (a change of settings it refused).
+type inputAnswer struct {
+	start TurnStart
+	err   error
 }
 
 // TurnStart is what the session did with user input: TurnID or NotStarted
@@ -216,6 +224,16 @@ func (s *Session) StartTurn(ctx context.Context, text string) (TurnStart, error)
 	return s.start(ctx, regularTask{}, text)
 }
 
+// StartTurnWith is StartTurn with a change of settings, u, made as the
+// turn starts: the turn runs with it, and the turns after it too, and
+// SettingsApplied, with the turn's id, comes right before TurnStarted. If
+// no turn starts, nothing changes. A change that is refused starts no
+// turn: the error says why (ErrSettings). Codex's turn/start takes
+// settings the same way (TurnInputRequest.thread_settings). Lesson 23.
+func (s *Session) StartTurnWith(ctx context.Context, text string, u SettingsUpdate) (TurnStart, error) {
+	return s.submitInput(ctx, &turnInput{mode: ifIdle, task: regularTask{}, text: text, settings: u})
+}
+
 // start submits task t with its input, to run if no turn is running, and
 // waits for the loop's answer.
 func (s *Session) start(ctx context.Context, t task, text string) (TurnStart, error) {
@@ -224,11 +242,15 @@ func (s *Session) start(ctx context.Context, t task, text string) (TurnStart, er
 
 // submitInput submits user input and waits for the loop's answer.
 func (s *Session) submitInput(ctx context.Context, in *turnInput) (TurnStart, error) {
-	in.reply = make(chan TurnStart, 1)
+	in.reply = make(chan inputAnswer, 1)
 	if err := s.send(ctx, submission{id: s.nextID(), turn: in}); err != nil {
 		return TurnStart{}, err
 	}
-	return answer(s, in.reply)
+	a, err := answer(s, in.reply)
+	if err != nil {
+		return TurnStart{}, err
+	}
+	return a.start, a.err
 }
 
 // answer waits for the loop's answer to a submission, on reply. The loop
@@ -339,7 +361,8 @@ func (s *Session) loop(ctx context.Context) {
 // to stop.
 func (s *Session) handle(ctx context.Context, sub submission) (exit bool) {
 	if in := sub.turn; in != nil {
-		in.reply <- s.handleInput(ctx, sub.id, in)
+		r, err := s.handleInput(ctx, sub.id, in)
+		in.reply <- inputAnswer{start: r, err: err}
 		return false
 	}
 	if c := sub.settings; c != nil {
@@ -367,7 +390,7 @@ func (s *Session) handle(ctx context.Context, sub submission) (exit bool) {
 // (core/src/session/handlers.rs) starts a turn the same way when none is
 // running.
 func (s *Session) runUserShellCommand(ctx context.Context, id, command string) {
-	if r := s.startTask(ctx, id, userShellTask{command: command}, ""); r.NotStarted != "" {
+	if r := s.startTask(ctx, id, userShellTask{command: command}, "", nil); r.NotStarted != "" {
 		err := fmt.Errorf("%w: %s turn %s is running", ErrNotIdle, s.active.task.kind(), s.active.id)
 		s.events.push(Event{ID: id, Msg: Error{Err: err}})
 	}
@@ -379,9 +402,18 @@ func (s *Session) runUserShellCommand(ctx context.Context, id, command string) {
 // task reports. Codex's start_task puts the task in its one slot
 // (active_turn) the same way; there each kind of task sends TurnStarted
 // itself.
-func (s *Session) startTask(ctx context.Context, id string, t task, input string) TurnStart {
+//
+// st, if not nil, are settings checked already, to put in force before
+// the turn takes its copy of the config: the turn runs with them, and so
+// do the turns after it. If the turn does not start, they are not put in
+// force. Codex's apply_started makes them the same way, before it builds
+// the turn's context (core/src/session/turn_input.rs).
+func (s *Session) startTask(ctx context.Context, id string, t task, input string, st *Settings) TurnStart {
 	if s.active != nil {
 		return TurnStart{NotStarted: NotIdle, Running: s.active.id}
+	}
+	if st != nil {
+		s.apply(id, *st)
 	}
 	taskCtx, cancel := context.WithCancel(ctx)
 	p := &permit{}

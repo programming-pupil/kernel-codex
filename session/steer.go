@@ -127,7 +127,16 @@ const (
 // start_or_steer_turn (core/src/codex_thread.rs) works the same way, and
 // app-server's turn/start calls it.
 func (s *Session) StartOrSteer(ctx context.Context, text string) (TurnStart, error) {
-	return s.submitInput(ctx, &turnInput{mode: orSteer, task: regularTask{}, text: text})
+	return s.StartOrSteerWith(ctx, text, SettingsUpdate{})
+}
+
+// StartOrSteerWith is StartOrSteer with a change of settings, u. If the
+// input starts a turn, it is as StartTurnWith. If it is steered into the
+// turn running, u is made right after, for the turns that start from then
+// on: the turn running keeps its settings, and the input reaches its
+// model. If the input goes into no turn, nothing changes. Lesson 23.
+func (s *Session) StartOrSteerWith(ctx context.Context, text string, u SettingsUpdate) (TurnStart, error) {
+	return s.submitInput(ctx, &turnInput{mode: orSteer, task: regularTask{}, text: text, settings: u})
 }
 
 // Steer submits user input for turn turnID, the one the client saw
@@ -145,12 +154,26 @@ func (s *Session) Steer(ctx context.Context, text, turnID string) (TurnStart, er
 // handleInput does what user input asks for: start a turn, or steer into
 // the one running. A turn that has taken its last look is as good as over:
 // settle waits for it first.
-func (s *Session) handleInput(ctx context.Context, id string, in *turnInput) TurnStart {
+//
+// A change of settings that comes with the input is checked first: if it
+// is refused, the input is not taken either, and the error says why. If it
+// is good, it is made only once the input is taken, by startTask or steer.
+// Codex checks it first the same way (PreparedTurnInputSettings::prepare),
+// "so rejected input leaves the thread unchanged".
+func (s *Session) handleInput(ctx context.Context, id string, in *turnInput) (TurnStart, error) {
 	s.settle()
-	if in.mode == ifIdle {
-		return s.startTask(ctx, id, in.task, in.text)
+	var st *Settings
+	if !in.settings.IsZero() {
+		checked, err := s.cfg.Load().check(in.settings)
+		if err != nil {
+			return TurnStart{}, err
+		}
+		st = &checked
 	}
-	return s.steer(ctx, id, in)
+	if in.mode == ifIdle {
+		return s.startTask(ctx, id, in.task, in.text, st), nil
+	}
+	return s.steer(ctx, id, in, st), nil
 }
 
 // steer puts the input in the running turn's buffer, and answers at once:
@@ -160,13 +183,19 @@ func (s *Session) handleInput(ctx context.Context, id string, in *turnInput) Tur
 // running, the one named, something to put in. Codex's start_or_steer
 // tries steer_input first, and starts a turn only when that says
 // NoActiveTurn.
-func (s *Session) steer(ctx context.Context, id string, in *turnInput) TurnStart {
+//
+// Settings st, if not nil, are put in force once the input is in: for the
+// turns after this one. The turn running keeps the settings it started
+// with; the input steered in reaches its model, not the new one. Codex's
+// apply_steered does the same: "The active turn keeps its existing
+// context; subsequent turns see the update."
+func (s *Session) steer(ctx context.Context, id string, in *turnInput, st *Settings) TurnStart {
 	a := s.active
 	if a == nil {
 		if in.mode == steerOnly {
 			return TurnStart{NotStarted: NoActiveTurn}
 		}
-		return s.startTask(ctx, id, in.task, in.text)
+		return s.startTask(ctx, id, in.task, in.text, st)
 	}
 	if in.mode == steerOnly && in.turnID != a.id {
 		return TurnStart{NotStarted: ExpectedTurnMismatch, Running: a.id}
@@ -179,7 +208,10 @@ func (s *Session) steer(ctx context.Context, id string, in *turnInput) TurnStart
 		// for its report. Wait for that, then this input comes to an idle
 		// session.
 		s.settle()
-		return s.steer(ctx, id, in)
+		return s.steer(ctx, id, in, st)
+	}
+	if st != nil {
+		s.apply(id, *st)
 	}
 	return TurnStart{TurnID: a.id, Steered: true}
 }

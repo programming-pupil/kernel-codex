@@ -248,30 +248,34 @@ func (s *Session) UpdateSettings(ctx context.Context, u SettingsUpdate) (Setting
 // back to the one who asked. Codex does the same when the change has a
 // reply channel; with none, it sends an Error event.
 func (s *Session) updateSettings(id string, u SettingsUpdate) (Settings, error) {
-	st, err := s.publish(u)
+	st, err := s.cfg.Load().check(u)
 	if err != nil {
 		return Settings{}, err
 	}
-	s.events.push(Event{ID: id, Msg: SettingsApplied{Settings: st}})
+	s.apply(id, st)
 	return st, nil
 }
 
-// publish puts in force a copy of the config, with change u made. The
-// loop is not the only one that puts a config in force: Refresh does too,
-// from a goroutine of its own (Lesson 21), and it may do so between the
-// Load and the swap. A Store would undo what Refresh put in force; the
-// swap fails instead, and the change is made again, to what Refresh put
-// there.
-func (s *Session) publish(u SettingsUpdate) (Settings, error) {
+// apply puts settings st in force, checked already, and sends
+// SettingsApplied with id.
+func (s *Session) apply(id string, st Settings) {
+	s.publish(st)
+	s.events.push(Event{ID: id, Msg: SettingsApplied{Settings: st}})
+}
+
+// publish puts in force a copy of the config in force, with settings st.
+// The loop is not the only one that puts a config in force: Refresh does
+// too, from a goroutine of its own (Lesson 21), and it may do so between
+// the Load and the swap. A Store would undo what Refresh put in force; the
+// swap fails instead, and st goes into what Refresh put there. Refresh
+// changes no settings: it puts in force a copy of the config it read, with
+// the settings of that config, so st is still what the loop checked.
+func (s *Session) publish(st Settings) {
 	for {
 		cur := s.cfg.Load()
-		st, err := cur.check(u)
-		if err != nil {
-			return Settings{}, err
-		}
 		next := cur.withSettings(st)
 		if s.cfg.CompareAndSwap(cur, &next) {
-			return st, nil
+			return
 		}
 	}
 }

@@ -219,3 +219,117 @@ func TestUpdateSettingsCwd(t *testing.T) {
 		t.Errorf("pwd: %d %q, want 0 %q", done.ExitCode, got, real)
 	}
 }
+
+// TestStartTurnWith: settings that come with the input are in force as
+// the turn starts: SettingsApplied, with the turn's id, right before
+// TurnStarted; the turn asks for the new model, and so does the next.
+func TestStartTurnWith(t *testing.T) {
+	m := modeltest.New(t, modeltest.Answer("一。"), modeltest.Answer("二。"))
+	s := Start(t.Context(), config(m))
+	next(t, s) // SessionConfigured
+	r, err := s.StartTurnWith(t.Context(), "第一轮", SettingsUpdate{Model: Value("gpt-5.5"), Effort: Value("low")})
+	if err != nil || r.TurnID != "1" {
+		t.Fatalf("StartTurnWith: %+v, %v", r, err)
+	}
+	got := upTo(t, s, r.TurnID)
+	if want := []string{"1 session.SettingsApplied", "1 session.TurnStarted"}; !slices.Equal(got[:2], want) {
+		t.Errorf("events: %q, want %q first", got, want)
+	}
+	startTurn(t, s, "第二轮")
+	if got, want := asked(m), []string{"gpt-5.5/low", "gpt-5.5/low"}; !slices.Equal(got, want) {
+		t.Errorf("asked for %q, want %q", got, want)
+	}
+}
+
+// TestStartTurnWithBusy: a turn runs. Changing the settings, then starting
+// a turn, changes the settings and starts no turn: the user picked a
+// model for a message that never went. StartTurnWith starts no turn and
+// changes nothing: the input and its settings go together, or not at all.
+func TestStartTurnWithBusy(t *testing.T) {
+	g := modeltest.NewGate()
+	s := Start(t.Context(), config(modeltest.New(t, modeltest.Answer("一。").Hold(0, g))))
+	next(t, s) // SessionConfigured
+	if _, err := s.StartTurn(t.Context(), "第一轮"); err != nil {
+		t.Fatal(err)
+	}
+	g.Wait(t)
+	before := s.Settings()
+
+	r, err := s.StartTurnWith(t.Context(), "用 gpt-5.5 回答", SettingsUpdate{Model: Value("gpt-5.5")})
+	if err != nil || r.NotStarted != NotIdle || r.Running != "1" {
+		t.Errorf("StartTurnWith: %+v, %v, want not idle, 1 running", r, err)
+	}
+	if s.Settings() != before {
+		t.Errorf("StartTurnWith, no turn: settings %+v, want %+v", s.Settings(), before)
+	}
+
+	// The same, in two steps.
+	if _, err := s.UpdateSettings(t.Context(), SettingsUpdate{Model: Value("gpt-5.5")}); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := s.StartTurn(t.Context(), "用 gpt-5.5 回答"); err != nil || r.NotStarted != NotIdle {
+		t.Errorf("StartTurn: %+v, %v, want not idle", r, err)
+	}
+	if got := s.Settings().Model; got != "gpt-5.5" {
+		t.Errorf("two steps: model %q, want gpt-5.5, with no turn to show for it", got)
+	}
+	got := describeAll(queued(s))
+	if slices.Contains(got, "2 session.SettingsApplied") || !slices.Contains(got, "3 session.SettingsApplied") {
+		t.Errorf("events: %q, want SettingsApplied for 3, the change alone, and none for 2", got)
+	}
+	g.Open()
+}
+
+// TestStartTurnWithRefused: a change that is refused takes the input down
+// with it: no turn, the error says why, and the input never reaches the
+// history: the next turn's model does not read it.
+func TestStartTurnWithRefused(t *testing.T) {
+	m := modeltest.New(t, modeltest.Answer("好。"))
+	s := Start(t.Context(), config(m))
+	next(t, s) // SessionConfigured
+	r, err := s.StartTurnWith(t.Context(), "删掉所有文件", SettingsUpdate{Approval: Value("sometimes")})
+	if !errors.Is(err, ErrSettings) || r != (TurnStart{}) {
+		t.Fatalf("StartTurnWith: %+v, %v, want ErrSettings", r, err)
+	}
+	if got := describeAll(queued(s)); len(got) != 0 {
+		t.Errorf("events: %q, want none", got)
+	}
+	startTurn(t, s, "在吗")
+	if got := items(m.Prompts()[0].Input); slices.ContainsFunc(got, func(it string) bool { return strings.Contains(it, "删掉") }) {
+		t.Errorf("the refused input reached the model: %q", got)
+	}
+}
+
+// TestStartOrSteerWith: input steered into a running turn reaches that
+// turn's model; the settings that came with it are for the turns after.
+// SettingsApplied carries the submission's id; the answer, the turn's.
+func TestStartOrSteerWith(t *testing.T) {
+	g := modeltest.NewGate()
+	m := modeltest.New(t,
+		modeltest.Items(modeltest.Call("c1", "lookup", `{}`)).Hold(0, g), modeltest.Answer("一。"), // the first turn: two requests
+		modeltest.Answer("二。"))
+	cfg := config(m)
+	cfg.Engine.Reasoning = &codexapi.Reasoning{Effort: "medium"}
+	s := Start(t.Context(), cfg)
+	next(t, s) // SessionConfigured
+	if _, err := s.StartTurn(t.Context(), "第一轮"); err != nil {
+		t.Fatal(err)
+	}
+	g.Wait(t)
+	r, err := s.StartOrSteerWith(t.Context(), "顺便换成 gpt-5.5", SettingsUpdate{Model: Value("gpt-5.5"), Effort: Value("high")})
+	if err != nil || r != (TurnStart{TurnID: "1", Steered: true}) {
+		t.Fatalf("StartOrSteerWith: %+v, %v, want steered into 1", r, err)
+	}
+	g.Open()
+	got := upTo(t, s, "1")
+	if !slices.Contains(got, "2 session.SettingsApplied") {
+		t.Errorf("events: %q, want SettingsApplied for 2", got)
+	}
+	startTurn(t, s, "第二轮")
+	if got, want := asked(m), []string{"gpt-6-luna/medium", "gpt-6-luna/medium", "gpt-5.5/high"}; !slices.Equal(got, want) {
+		t.Errorf("asked for %q, want %q", got, want)
+	}
+	if got := items(m.Prompts()[1].Input); !slices.ContainsFunc(got, func(it string) bool { return strings.Contains(it, "顺便换成") }) {
+		t.Errorf("the second request of turn 1: %q, want the steered input in it", got)
+	}
+}

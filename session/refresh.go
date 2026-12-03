@@ -44,7 +44,8 @@ func (s *Session) Config() *Config { return s.cfg.Load() }
 // Refresh puts next in force, if expected, a config Config returned, still
 // is: the turns that start from now on run with it. The session does not
 // look into next: what may change while a session runs is the caller's
-// to say (kcodex.Session.Refresh).
+// to say (kcodex.Session.Refresh). The settings are not among it: next
+// keeps the Settings of expected, and UpdateSettings changes them.
 func (s *Session) Refresh(expected *Config, next Config) RefreshOutcome {
 	if s.cfg.CompareAndSwap(expected, &next) {
 		return Published
