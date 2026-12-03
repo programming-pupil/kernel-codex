@@ -16,6 +16,9 @@
       },
       "type": "object"
     },
+    "hide_agent_reasoning": {
+      "type": "boolean"
+    },
     "model": {
       "type": "string"
     },
@@ -29,6 +32,23 @@
       "type": "integer"
     },
     "model_reasoning_effort": {
+      "type": "string"
+    },
+    "model_reasoning_summary": {
+      "enum": [
+        "auto",
+        "concise",
+        "detailed",
+        "none"
+      ],
+      "type": "string"
+    },
+    "model_verbosity": {
+      "enum": [
+        "low",
+        "medium",
+        "high"
+      ],
       "type": "string"
     },
     "openai_base_url": {
@@ -68,6 +88,9 @@
         }
       },
       "type": "object"
+    },
+    "service_tier": {
+      "type": "string"
     },
     "suppress_unstable_features_warning": {
       "type": "boolean"

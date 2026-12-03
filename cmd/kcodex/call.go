@@ -196,7 +196,11 @@ func describe(it codexapi.Item) string {
 		}
 		return fmt.Sprintf("%-21s %-25s %q", "message", role, preview(text, 30))
 	case "reasoning":
-		return fmt.Sprintf("%-21s encrypted_content %d chars", "reasoning", len(it.EncryptedContent))
+		s := fmt.Sprintf("%-21s encrypted_content %d chars", "reasoning", len(it.EncryptedContent))
+		if n := len(it.Summary); n > 0 { // Lesson 24
+			s += fmt.Sprintf(", summary %s", plural(n, "part"))
+		}
+		return s
 	case "function_call":
 		return fmt.Sprintf("%-21s %-9s %-34s %s", "function_call", it.Name, it.Arguments, shortID(it.CallID))
 	case "function_call_output":

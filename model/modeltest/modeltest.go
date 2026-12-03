@@ -265,6 +265,10 @@ func clonePrompt(p model.Prompt) model.Prompt {
 		r := *p.Reasoning
 		p.Reasoning = &r
 	}
+	if p.Text != nil {
+		tc := *p.Text
+		p.Text = &tc
+	}
 	return p
 }
 

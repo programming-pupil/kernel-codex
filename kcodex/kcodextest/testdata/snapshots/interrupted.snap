@@ -1,5 +1,5 @@
 ## window 1
-model fake · tools [read_file, list_dir] · reasoning -
+model fake · tools [read_file, list_dir] · reasoning summary auto
 -- request 1 --
 00 user: 讲个长故事
 -- request 2 --

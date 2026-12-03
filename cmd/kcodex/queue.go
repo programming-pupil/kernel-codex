@@ -13,6 +13,7 @@ import (
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/engine"
+	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/session"
 )
 
@@ -28,12 +29,21 @@ import (
 //
 // Lesson 23: an argument that starts with "/" changes a setting; -with
 // sends it with the prompt after it; -allow says which models it may pick.
+//
+// Lesson 24: -catalog has each turn decide what its requests send by the
+// model's entry in the built-in catalog: the default effort, the summary,
+// the tier, and configuration_update items for a change of effort. Each
+// request then says what it asks for, each reply what the server used,
+// how much of the input it found in its cache and how many tokens it
+// reasoned for. /summary and /tier
+// change the other two settings.
 
 // runDebugQueue runs one turn per prompt, one after another, in one
 // session, then shuts it down. A prompt that starts with "!" is a command
 // the user runs, without the model; one that starts with "/" changes a
 // setting (Lesson 23): "/model gpt-5.5", "/effort low", "/effort" (none),
-// "/approval never", "/cwd DIR", "/cwd" (the process's). The changes in a
+// "/approval never", "/cwd DIR", "/cwd" (the process's), "/summary auto",
+// "/summary" (none), "/tier fast", "/tier" (none). The changes in a
 // row go in one UpdateSettings, or, with -with, with the prompt after
 // them (StartTurnWith, StartOrSteerWith). -x busy submits each prompt,
 // not command, a second time while its turn is running. -x interrupt
@@ -46,7 +56,8 @@ func runDebugQueue(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("debug queue", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	name := fs.String("m", defaultModel, "model")
-	effort := fs.String("e", "medium", "reasoning effort")
+	effort := fs.String("e", "medium", "reasoning effort; with -catalog, the model's default if left out")
+	catalog := fs.Bool("catalog", false, "decide what each request sends by the model's entry in the built-in catalog")
 	experiment := fs.String("x", "", "busy: submit each prompt again while its turn is running; "+
 		"interrupt: interrupt the first prompt or command once it has started; "+
 		"steer: steer the prompts after the first into its turn")
@@ -109,6 +120,13 @@ func runDebugQueue(args []string, stdout, stderr io.Writer) int {
 		},
 		Instructions: turnInstructions,
 	}
+	if *catalog {
+		c := models.BundledCatalog()
+		cfg.Lookup = func(name string) models.Info { return c.Lookup(name, models.Bundled) }
+		if !flagSet(fs, "e") {
+			cfg.Engine.Reasoning = nil // the model's default
+		}
+	}
 	if *allow != "" {
 		models := strings.Split(*allow, ",")
 		cfg.Check = func(st session.Settings) error {
@@ -119,8 +137,8 @@ func runDebugQueue(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	sess := session.Start(ctx, cfg)
-	q := &queuePrinter{w: stdout, since: since(time.Now()), shells: map[string]bool{}}
-	q.settings = slices.ContainsFunc(append(steps, steerIn...), queueStep.changes)
+	q := &queuePrinter{w: stdout, since: since(time.Now()), shells: map[string]bool{}, catalog: *catalog}
+	q.settings = *catalog || slices.ContainsFunc(append(steps, steerIn...), queueStep.changes)
 	// The first event comes before any submission: the session is up.
 	// Codex's ThreadManager reads it first too.
 	if err := q.readUntil(ctx, sess, func(session.Event) bool { return true }); err != nil {
@@ -282,9 +300,16 @@ func queueSteps(args []string, with bool) ([]queueStep, error) {
 	return steps, nil
 }
 
+// flagSet reports whether the command line set flag name.
+func flagSet(fs *flag.FlagSet, name string) bool {
+	set := false
+	fs.Visit(func(f *flag.Flag) { set = set || f.Name == name })
+	return set
+}
+
 // addSetting adds a "/key value" argument to u: /model, /effort,
-// /approval, /cwd. A /effort or /cwd with no value clears it; the others
-// need one. The session checks the values.
+// /approval, /cwd, /summary, /tier. /model and /approval need a value;
+// the others with none clear it. The session checks the values.
 func addSetting(u *session.SettingsUpdate, arg string) error {
 	key, value, _ := strings.Cut(strings.TrimPrefix(arg, "/"), " ")
 	value = strings.TrimSpace(value)
@@ -298,8 +323,12 @@ func addSetting(u *session.SettingsUpdate, arg string) error {
 		field = &u.Approval
 	case "cwd":
 		field = &u.Cwd
+	case "summary":
+		field = &u.Summary
+	case "tier":
+		field = &u.ServiceTier
 	default:
-		return fmt.Errorf("%q: no such setting: /model, /effort, /approval, /cwd", arg)
+		return fmt.Errorf("%q: no such setting: /model, /effort, /approval, /cwd, /summary, /tier", arg)
 	}
 	if value == "" && (key == "model" || key == "approval") {
 		return fmt.Errorf("%q: /%s needs a value", arg, key)
@@ -320,9 +349,15 @@ type queuePrinter struct {
 	w      io.Writer
 	since  func() time.Duration
 	shells map[string]bool // the ids of the user shell commands
-	// settings: a setting changes in this session. Then each request
-	// says what it asked for, and each reply the effort the server used.
+	// settings: a setting changes in this session, or -catalog decides
+	// them. Then each request says what it asked for, and each reply the
+	// effort the server used.
 	settings bool
+	// catalog: -catalog. Each reply also says how many of its input
+	// tokens the server had in its cache, and how many it reasoned for:
+	// the effort it reports is the request's, which a
+	// configuration_update does not change. Lesson 24.
+	catalog bool
 }
 
 // update submits a change of settings, and prints the answer: in force,
@@ -452,11 +487,17 @@ func (q *queuePrinter) describe(ev session.Event) string {
 	if te, ok := ev.Msg.(session.TurnEvent); ok && q.settings {
 		switch e := te.Event.(type) {
 		case engine.RequestSent:
-			return fmt.Sprintf("%s, asks for %s", describeMsg(ev.Msg), modelEffort(e.Model, e.Effort))
+			return fmt.Sprintf("%s, asks for %s%s", describeMsg(ev.Msg), modelEffort(e.Model, e.Effort), summaryTier(e.Summary, e.ServiceTier))
 		case engine.ReplyReceived:
+			s := describeMsg(ev.Msg)
 			if r := e.Reply.Reasoning; r != nil && r.Effort != "" {
-				return fmt.Sprintf("%s, the server used effort %s", describeMsg(ev.Msg), r.Effort)
+				s += ", the server used effort " + r.Effort
 			}
+			if u := e.Reply.Usage; u != nil && q.catalog {
+				s += fmt.Sprintf(", cached %d of %d input tokens, %d reasoning tokens",
+					u.InputTokensDetails.CachedTokens, u.InputTokens, u.OutputTokensDetails.ReasoningTokens)
+			}
+			return s
 		}
 	}
 	return describeMsg(ev.Msg)
@@ -468,6 +509,18 @@ func modelEffort(model, effort string) string {
 		return model + ", no effort"
 	}
 	return model + " " + effort
+}
+
+// summaryTier is a summary and a tier in a few words, if there are any.
+func summaryTier(summary, tier string) string {
+	var s string
+	if summary != "" {
+		s += ", summary " + summary
+	}
+	if tier != "" {
+		s += ", tier " + tier
+	}
+	return s
 }
 
 // describeMsg says what an event says, in one line.
@@ -495,6 +548,9 @@ func describeMsg(msg session.Msg) string {
 			if it := ev.Item; it.Type == "message" && len(it.Content) > 0 {
 				return fmt.Sprintf("InputRecorded: %s %q", it.Role, clip(it.Content[0].Text, 24))
 			}
+			if it := ev.Item; it.Type == "configuration_update" {
+				return "InputRecorded: configuration_update, effort " + it.Reasoning.Effort
+			}
 			return "InputRecorded: " + ev.Item.Type
 		}
 	case session.TurnComplete:
@@ -518,7 +574,7 @@ func describeMsg(msg session.Msg) string {
 		if cwd == "" {
 			cwd = "(the process's)"
 		}
-		return fmt.Sprintf("SettingsApplied: %s, approval %s, cwd %s", modelEffort(st.Model, st.Effort), st.Approval, cwd)
+		return fmt.Sprintf("SettingsApplied: %s, approval %s, cwd %s%s", modelEffort(st.Model, st.Effort), st.Approval, cwd, summaryTier(st.Summary, st.ServiceTier))
 	}
 	return fmt.Sprintf("%T", msg)
 }

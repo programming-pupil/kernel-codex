@@ -120,7 +120,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			Type: "invalid_request_error", Message: "apitest: " + err.Error()})
 		return
 	}
-	p := model.Prompt{Model: req.Model, Input: req.Input, Tools: req.Tools, Reasoning: req.Reasoning}
+	p := model.Prompt{Model: req.Model, Input: req.Input, Tools: req.Tools, Reasoning: req.Reasoning,
+		ServiceTier: req.ServiceTier, Text: req.Text}
 	s.mu.Lock()
 	s.prompts = append(s.prompts, p)
 	n := len(s.prompts)

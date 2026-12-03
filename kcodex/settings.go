@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/session"
 )
 
@@ -46,6 +47,18 @@ func allowed(models []string) func(Settings) error {
 		return nil
 	}
 }
+
+// lookup is the session's Config.Lookup: the catalog's entry for a model,
+// overrides applied. Each turn looks up the model it asks for, and its
+// requests follow that entry (Lesson 24).
+func lookup(c models.Catalog, origin models.Origin, o models.Overrides) func(string) models.Info {
+	return func(name string) models.Info { return o.Apply(c.Lookup(name, origin)) }
+}
+
+// Model is the catalog's entry for the model in force in the session: the
+// one its next turn asks for, Config.ModelOverrides applied. It follows a
+// change of settings, where Agent.Model does not. Lesson 24.
+func (s *Session) Model() models.Info { return s.s.Model() }
 
 // Settings are the session's settings in force: the ones its next turn
 // will take.

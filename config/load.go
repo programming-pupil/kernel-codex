@@ -297,8 +297,21 @@ type Values struct {
 	// Model is the model to ask for.
 	Model string `toml:"model"`
 	// ReasoningEffort is how hard the model thinks: "low", "medium",
-	// "high".
+	// "high". Not set: the model's default (Lesson 24).
 	ReasoningEffort string `toml:"model_reasoning_effort"`
+	// ReasoningSummary asks for a summary of the reasoning: "auto",
+	// "concise", "detailed", "none". Not set: the model's default.
+	// Lesson 24.
+	ReasoningSummary string `toml:"model_reasoning_summary" enum:"auto,concise,detailed,none"`
+	// Verbosity is how much the model writes: "low", "medium", "high".
+	// Not set: the model's default. Lesson 24.
+	Verbosity string `toml:"model_verbosity" enum:"low,medium,high"`
+	// ServiceTier is the tier to ask for: "fast" (priority), "flex",
+	// "default". Lesson 24.
+	ServiceTier string `toml:"service_tier"`
+	// HideAgentReasoning keeps exec from printing the reasoning summaries.
+	// Lesson 24.
+	HideAgentReasoning bool `toml:"hide_agent_reasoning"`
 	// OpenAIBaseURL is where requests go, if $OPENAI_BASE_URL is not set.
 	OpenAIBaseURL string `toml:"openai_base_url"`
 	// ProjectRootMarkers are the names whose presence in a folder marks

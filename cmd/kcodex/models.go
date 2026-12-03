@@ -167,6 +167,8 @@ func printModel(w io.Writer, found, m models.Info, cfg config.Values) {
 		{"reasoning effort", effort(m)},
 		{"reasoning summary", fmt.Sprintf("%s (parameter: %t)", or(m.DefaultReasoningSummary, "auto"), m.SupportsReasoningSummaryParameter)},
 		{"verbosity", fmt.Sprintf("%s (parameter: %t)", or(m.DefaultVerbosity, "-"), m.SupportVerbosity)},
+		{"effort updates", fmt.Sprint(m.SupportsReasoningEffortUpdates)}, // Lesson 24
+		{"service tiers", tiers(m)},
 		{"input", strings.Join(m.InputModalities, ", ")},
 		{"shell", m.ShellType},
 		{"apply_patch", or(m.ApplyPatchToolType, "-")},
@@ -185,6 +187,15 @@ func tokens(n int64) string {
 
 func truncation(p models.TruncationPolicy) string {
 	return thousands(int(p.Limit)) + " " + p.Mode
+}
+
+// tiers are the service tiers the model lists, besides flex.
+func tiers(m models.Info) string {
+	var ids []string
+	for _, t := range m.ServiceTiers {
+		ids = append(ids, t.ID)
+	}
+	return or(strings.Join(ids, ", "), "-")
 }
 
 // effort is the model's default effort, and those it takes.

@@ -18,11 +18,15 @@ import (
 // every event the moment Recv returns it, with the time since the request
 // went out. The deltas print their text as it comes, under the item they
 // belong to. It runs no tools: it shows what the engine gets from a model.
+//
+// Lesson 24: -s asks for a summary of the reasoning; its pieces print as
+// the text's do, under the reasoning item they belong to.
 func runDebugEvents(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("debug events", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	name := fs.String("m", defaultModel, "model")
 	effort := fs.String("e", "high", "reasoning effort")
+	summary := fs.String("s", "", "reasoning summary: auto, concise, detailed; none if empty")
 	raw := fs.String("raw", "", "also save the request and the raw reply to this file")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -54,7 +58,7 @@ func runDebugEvents(args []string, stdout, stderr io.Writer) int {
 		Model:     *name,
 		Input:     []codexapi.Item{codexapi.DeveloperMessage(chatInstructions), codexapi.UserMessage(prompt)},
 		Tools:     []codexapi.Tool{readFileTool},
-		Reasoning: &codexapi.Reasoning{Effort: *effort},
+		Reasoning: &codexapi.Reasoning{Effort: *effort, Summary: *summary},
 	}
 	fmt.Fprintf(stdout, "→ prompt: %s, %d input items, tool read_file\n", p.Model, len(p.Input))
 	start := time.Now()
@@ -85,6 +89,12 @@ func runDebugEvents(args []string, stdout, stderr io.Writer) int {
 			d.add(ev.ItemID, ev.Delta, at)
 			continue
 		case codexapi.FunctionCallArgumentsDelta:
+			d.add(ev.ItemID, ev.Delta, at)
+			continue
+		case codexapi.ReasoningSummaryTextDelta:
+			d.add(ev.ItemID, ev.Delta, at)
+			continue
+		case codexapi.ReasoningTextDelta:
 			d.add(ev.ItemID, ev.Delta, at)
 			continue
 		case codexapi.Completed:
@@ -156,6 +166,10 @@ func describeEvent(ev codexapi.Event) string {
 		return fmt.Sprintf("%-17s %s", "output_item.added", describe(ev.Item))
 	case codexapi.OutputItemDone:
 		return fmt.Sprintf("%-17s %s", "output_item.done", describe(ev.Item))
+	case codexapi.ReasoningSummaryPartAdded:
+		return fmt.Sprintf("reasoning_summary_part.added %s, part %d", shortID(ev.ItemID), ev.SummaryIndex)
+	case codexapi.ReasoningSummaryTextDone:
+		return fmt.Sprintf("reasoning_summary_text.done %s, part %d, %d chars", shortID(ev.ItemID), ev.SummaryIndex, len([]rune(ev.Text)))
 	case codexapi.Completed:
 		s := fmt.Sprintf("%-17s %s", "completed", shortID(ev.ResponseID))
 		if u := ev.Usage; u != nil {

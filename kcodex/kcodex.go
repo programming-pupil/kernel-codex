@@ -69,9 +69,22 @@ type Config struct {
 	// ModelOverrides change the model's entry: its window, when to
 	// compact, how much of a tool's output to keep. Lesson 22.
 	ModelOverrides models.Overrides
-	// Effort is the reasoning effort: "low", "medium", "high". "": none is
-	// sent, and the model uses its own default.
+	// Effort is the reasoning effort: "low", "medium", "high". "": the
+	// default of the model each turn asks for, as its catalog entry says
+	// (Lesson 24).
 	Effort string
+	// Summary is the summary of the reasoning to ask for: "auto",
+	// "concise", "detailed", "none". "": the model's default, which is
+	// none for the models of the built-in catalog. Lesson 24.
+	Summary string
+	// Verbosity is how much the model writes: "low", "medium", "high".
+	// "": the model's default. Sent only to a model that takes it.
+	// Lesson 24.
+	Verbosity string
+	// ServiceTier is the tier to ask for: "priority" (or "fast"), "flex".
+	// "": none; "default": the standard one. Sent only if the model's
+	// catalog entry lists it, or it is flex. Lesson 24.
+	ServiceTier string
 	// AllowedModels, if not nil, are the models a session may ask for:
 	// ModelName must be one, and a change of settings to any other is
 	// refused (Session.UpdateSettings, RunWith). An admin's allowed_models
@@ -202,14 +215,15 @@ func New(cfg Config) (*Agent, error) {
 		return nil, fmt.Errorf("kcodex: %w", err)
 	}
 	var reasoning *codexapi.Reasoning
-	if cfg.Effort != "" {
-		reasoning = &codexapi.Reasoning{Effort: cfg.Effort}
+	if cfg.Effort != "" || cfg.Summary != "" {
+		reasoning = &codexapi.Reasoning{Effort: cfg.Effort, Summary: cfg.Summary}
 	}
 	approval := cfg.Approval
 	if approval == "" {
 		approval = ApprovalOnRequest
 	}
-	first := Settings{Model: cfg.ModelName, Effort: cfg.Effort, Approval: approval, Cwd: cfg.Cwd}
+	first := Settings{Model: cfg.ModelName, Effort: cfg.Effort, Summary: cfg.Summary, ServiceTier: cfg.ServiceTier,
+		Approval: approval, Cwd: cfg.Cwd}
 	if err := first.Check(); err != nil {
 		return nil, fmt.Errorf("kcodex: Config: %w", err)
 	}
@@ -219,18 +233,21 @@ func New(cfg Config) (*Agent, error) {
 	a := &Agent{
 		cfg: session.Config{
 			Engine: engine.Config{
-				Model:     m,
-				ModelName: cfg.ModelName,
-				Reasoning: reasoning,
-				Tools:     reg.Specs(),
-				RunTool:   reg.Run,
-				Process:   process,
-				Parallel:  reg.Parallel,
+				Model:       m,
+				ModelName:   cfg.ModelName,
+				Reasoning:   reasoning,
+				ServiceTier: cfg.ServiceTier,
+				Tools:       reg.Specs(),
+				RunTool:     reg.Run,
+				Process:     process,
+				Parallel:    reg.Parallel,
 			},
 			Instructions: cfg.Instructions,
 			Approval:     approval,
 			Cwd:          cfg.Cwd,
 			Check:        allowed(slices.Clone(cfg.AllowedModels)),
+			Lookup:       lookup(catalog, origin, cfg.ModelOverrides),
+			Verbosity:    cfg.Verbosity,
 		},
 		specs:      reg.Specs(),
 		maxRetries: cfg.MaxRetries,
@@ -259,13 +276,16 @@ func (a *Agent) admit(ctx context.Context, _ string) (release func(), err error)
 	}
 }
 
-// Model is what the Agent knows of its model: the catalog's entry for it,
-// Config.ModelOverrides applied. Its Origin is models.Synthetic when no
-// entry fits the model: then it runs with fallback metadata, which may not
-// be its own, and the user should be told (models.FallbackWarning). Codex
-// warns at the start of every turn (maybe_emit_model_warnings_for_turn);
-// the program decides when. The slices in it are the Agent's: do not
-// change them. Lesson 22.
+// Model is what the Agent knows of the model it starts each session with,
+// Config.ModelName: the catalog's entry for it, Config.ModelOverrides
+// applied. Its Origin is models.Synthetic when no entry fits the model:
+// then it runs with fallback metadata, which may not be its own, and the
+// user should be told (models.FallbackWarning). Codex warns at the start
+// of every turn (maybe_emit_model_warnings_for_turn); the program decides
+// when. The slices in it are the Agent's: do not change them. Lesson 22.
+//
+// A session may change its model as it runs (Lesson 23): its own Model
+// is the entry its next turn follows (Lesson 24).
 func (a *Agent) Model() models.Info {
 	return a.model
 }

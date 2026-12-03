@@ -25,6 +25,12 @@ type execPrinter struct {
 	color bool
 	// model is the model's catalog entry, for the header. Lesson 22.
 	model models.Info
+	// params are what the requests send by that entry: the header says
+	// the summary and the tier asked for, if any. hideReasoning keeps the
+	// summaries that come back from being printed (hide_agent_reasoning).
+	// Lesson 24.
+	params        models.Params
+	hideReasoning bool
 
 	usage codexapi.Usage
 
@@ -70,7 +76,14 @@ func (p *execPrinter) header(model, effort string, tools []codexapi.Tool, prompt
 		lines = append(lines, [2]string{"context window", fmt.Sprintf("%s tokens (%d%% of %s)",
 			thousands(int(m.UsableContextWindow())), m.EffectiveContextWindowPercent, thousands(int(m.ResolvedContextWindow())))})
 	}
-	lines = append(lines, [2]string{"reasoning effort", effort}, [2]string{"tools", strings.Join(names, ", ")})
+	lines = append(lines, [2]string{"reasoning effort", effort})
+	if s := p.params.Summary; s != "" {
+		lines = append(lines, [2]string{"reasoning summaries", s})
+	}
+	if t := p.params.ServiceTier; t != "" {
+		lines = append(lines, [2]string{"service tier", t})
+	}
+	lines = append(lines, [2]string{"tools", strings.Join(names, ", ")})
 	for _, kv := range lines {
 		fmt.Fprintf(p.w, "%s %s\n", p.style(kv[0]+":", bold), kv[1])
 	}
@@ -144,6 +157,9 @@ func retrying(ev engine.Retrying) string {
 func (p *execPrinter) item(it codexapi.Item) {
 	switch it.Type {
 	case "reasoning":
+		if p.hideReasoning {
+			return
+		}
 		for _, s := range it.Summary {
 			fmt.Fprintln(p.w, p.style(s.Text, dim, italic))
 		}

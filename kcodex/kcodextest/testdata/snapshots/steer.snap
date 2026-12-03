@@ -1,5 +1,5 @@
 ## window 1
-model fake · tools [read_file, list_dir] · reasoning -
+model fake · tools [read_file, list_dir] · reasoning summary auto
 -- request 1 --
 00 user: a.txt 里写的是几？
 -- request 2 --

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -158,11 +159,20 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "kcodex:", err)
 		return 1
 	}
-	if info := agent.Model(); info.Origin == models.Synthetic {
+	info := agent.Model()
+	if info.Origin == models.Synthetic {
 		fmt.Fprintln(stderr, "kcodex: warning:", models.FallbackWarning(info.Slug))
 	}
-	p := &execPrinter{w: stderr, color: color, model: agent.Model()}
-	p.header(cfg.Model, cfg.ReasoningEffort, agent.ToolSpecs(), prompt)
+	// What the requests send, by the model's entry (Lesson 24): the
+	// header says that, not what the config left to the model.
+	asked := models.Requested{Effort: cfg.ReasoningEffort, Summary: cfg.ReasoningSummary,
+		Verbosity: cfg.Verbosity, ServiceTier: cfg.ServiceTier}
+	for _, w := range info.Warnings(asked) {
+		fmt.Fprintln(stderr, "kcodex: warning:", w)
+	}
+	params := info.Params(asked)
+	p := &execPrinter{w: stderr, color: color, model: info, params: params, hideReasoning: cfg.HideAgentReasoning}
+	p.header(cfg.Model, cmp.Or(params.Effort, "none"), agent.ToolSpecs(), prompt)
 	// The session lasts until exec is done: Ctrl+C stops only the turn.
 	sess := agent.Start(context.Background())
 	defer func() { _ = sess.Close() }()
@@ -197,6 +207,9 @@ func agentConfig(cfg config.Values) kc.Config {
 		ModelName:      cfg.Model,
 		ModelOverrides: modelOverrides(cfg),
 		Effort:         cfg.ReasoningEffort,
+		Summary:        cfg.ReasoningSummary,
+		Verbosity:      cfg.Verbosity,
+		ServiceTier:    cfg.ServiceTier,
 		Features:       knownFeatures(cfg.Features),
 		ProcessMode:    cfg.Responses.ProcessMode,
 	}

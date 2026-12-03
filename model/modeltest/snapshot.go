@@ -96,10 +96,21 @@ func settings(p model.Prompt) string {
 	}
 	r := "-"
 	if p.Reasoning != nil {
-		r = strings.Join(slices.DeleteFunc([]string{p.Reasoning.Effort, p.Reasoning.Context},
+		var summary string
+		if p.Reasoning.Summary != "" { // Lesson 24
+			summary = "summary " + p.Reasoning.Summary
+		}
+		r = strings.Join(slices.DeleteFunc([]string{p.Reasoning.Effort, summary, p.Reasoning.Context},
 			func(s string) bool { return s == "" }), ", ")
 	}
-	return fmt.Sprintf("model %s · tools [%s] · reasoning %s", p.Model, strings.Join(names, ", "), r)
+	s := fmt.Sprintf("model %s · tools [%s] · reasoning %s", p.Model, strings.Join(names, ", "), r)
+	if p.Text != nil && p.Text.Verbosity != "" {
+		s += " · verbosity " + p.Text.Verbosity
+	}
+	if p.ServiceTier != "" {
+		s += " · tier " + p.ServiceTier
+	}
+	return s
 }
 
 func sameSettings(a, b model.Prompt) bool { return settings(a) == settings(b) }
