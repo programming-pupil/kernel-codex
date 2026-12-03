@@ -34,6 +34,10 @@ import (
 // /etc/codex/requirements.toml.
 const RequirementsName = "requirements.toml"
 
+// ManagedName is the name of the admin's managed config file, next to the
+// system's config.toml: the highest layer (Managed).
+const ManagedName = "managed_config.toml"
+
 // Requirements are the admin's constraints, in layers, lowest precedence
 // first: the system's requirements.toml, then what a config server sends
 // (Lesson 20, cloud.go). They merge as config layers do: a higher layer

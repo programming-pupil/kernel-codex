@@ -35,6 +35,9 @@ type Trust struct {
 	// Key is the projects key the level was found under; if none was,
 	// the key that would trust the project: its root's real path.
 	Key string
+	// By is the layer that said Level: nil if none did. Lesson 20: it may
+	// be the admin's managed file, which the user cannot change.
+	By *Layer
 }
 
 // denied are the keys a project's config may not set, trusted or not: a
@@ -65,7 +68,10 @@ var denied = []string{
 // from a project's own files, so that a project can neither move its root
 // nor trust itself. A layer of a project the user does not trust is read
 // all the same, and disabled, with the reason.
-func loadProject(cwd, home, userFile string, v Values, strict bool) (ProjectInfo, []Layer, []string, error) {
+//
+// origins say which layer set each key of v: what a trust level says is
+// told apart by who said it.
+func loadProject(cwd, home, userFile string, v Values, origins map[string]*Layer, strict bool) (ProjectInfo, []Layer, []string, error) {
 	cwd, err := filepath.Abs(cwd)
 	if err != nil {
 		return ProjectInfo{}, nil, nil, err
@@ -75,7 +81,14 @@ func loadProject(cwd, home, userFile string, v Values, strict bool) (ProjectInfo
 	if p.Root == "" {
 		p.Root = cwd
 	}
-	p.Trust = trustOf(v.Projects, cwd, p.Root)
+	trust := func(dir string) Trust {
+		t := trustOf(v.Projects, dir, p.Root)
+		if t.Level != "" {
+			t.By = origins[KeyPath([]string{"projects", t.Key, "trust_level"})]
+		}
+		return t
+	}
+	p.Trust = trust(cwd)
 
 	// The folders from the root down to cwd.
 	var dirs []string
@@ -98,7 +111,7 @@ func loadProject(cwd, home, userFile string, v Values, strict bool) (ProjectInfo
 		if realOr(folder) == realHome {
 			continue // the kcodex home is the user layer, not a project's
 		}
-		reason := disabledReason(trustOf(v.Projects, dir, p.Root), userFile)
+		reason := disabledReason(trust(dir), userFile)
 		l := Layer{Kind: Project, Path: folder, Values: map[string]any{}, Disabled: reason}
 		file := filepath.Join(folder, FileName)
 		b, err := os.ReadFile(file)
@@ -181,6 +194,9 @@ func disabledReason(t Trust, userFile string) string {
 	case "trusted":
 		return ""
 	case "untrusted":
+		if t.By != nil && t.By.Kind == Managed {
+			return t.Key + " is marked as untrusted by " + t.By.Name() + ", which only an admin can change."
+		}
 		return t.Key + " is marked as untrusted. To load project config, change its trust_level in your config."
 	}
 	return "To load project config, add " + t.Key + " as a trusted project in " + userFile + "."

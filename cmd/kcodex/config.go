@@ -199,6 +199,9 @@ func recordTrust(c configFlags, w io.Writer) error {
 	}
 	switch t := stack.Project.Trust; t.Level {
 	case "untrusted":
+		if t.By != nil && t.By.Kind == config.Managed {
+			return fmt.Errorf("%s is marked as untrusted by %s: only an admin can change that", t.Key, t.By.Name())
+		}
 		return fmt.Errorf("%s is marked as untrusted. Change its trust_level first", t.Key)
 	case "":
 		if err := config.SaveTrust(userFile(stack), t.Key); err != nil {
@@ -300,7 +303,11 @@ func printConfig(w io.Writer, s *config.Stack) {
 	}
 	key := config.KeyPath([]string{"projects", p.Trust.Key, "trust_level"})
 	if p.Trust.Level != "" {
-		fmt.Fprintf(w, "trust: %s, by %s\n", p.Trust.Level, key)
+		by := ""
+		if p.Trust.By != nil {
+			by = " (" + p.Trust.By.Name() + ")"
+		}
+		fmt.Fprintf(w, "trust: %s, by %s%s\n", p.Trust.Level, key, by)
 	} else {
 		fmt.Fprintf(w, "trust: not said; to trust it, %s = \"trusted\"\n", key)
 	}

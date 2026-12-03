@@ -69,6 +69,9 @@ type Options struct {
 	// in the system file's folder, /etc/kcodex/requirements.toml. Lesson
 	// 20.
 	RequirementsFile string
+	// ManagedFile is the admin's managed config, the highest layer. "":
+	// managed_config.toml in the system file's folder. Lesson 20.
+	ManagedFile string
 	// Profile is the profile picked on the command line (-p): its file,
 	// ProfileFile, is a layer on top of the user's, so it holds only what
 	// differs. "": none. Lesson 19.
@@ -86,10 +89,12 @@ type Options struct {
 
 // Load reads the layers, lowest first: the defaults, the system file, the
 // user file, the profile's file if one is picked, the project's files, the
-// command line. A file that is not there is an empty layer, but for the
-// profile's: one asked for by name must be there. A file that is not TOML
-// is an error, which says where, unless it is in a project the user does
-// not trust; with o.Strict, so is a key kcodex does not read.
+// command line, and the admin's managed file if there is one. A file that
+// is not there is an empty layer, but for the profile's: one asked for by
+// name must be there; and for the managed file, which has no layer then.
+// A file that is not TOML is an error, which says where, unless it is in a
+// project the user does not trust; with o.Strict, so is a key kcodex does
+// not read.
 //
 // Load reads the admin's requirements too, which are not layers: Enforce
 // applies them on top of the layers (Lesson 20). No requirements file:
@@ -102,6 +107,20 @@ func Load(o Options) (*Stack, error) {
 	reqFile := o.RequirementsFile
 	if reqFile == "" {
 		reqFile = filepath.Join(filepath.Dir(sysFile), RequirementsName)
+	}
+	managedFile := o.ManagedFile
+	if managedFile == "" {
+		managedFile = filepath.Join(filepath.Dir(sysFile), ManagedName)
+	}
+	managed, err := readLayer(Managed, managedFile, o.Strict)
+	if err != nil {
+		return nil, err
+	}
+	// The managed layer is on top of all the others. Codex's is there
+	// only if its file is (load_config_layers_state).
+	var top []Layer
+	if !managed.Missing {
+		top = append(top, managed)
 	}
 	// The requirements are not checked as a config file is: their keys
 	// are not a config's. Rules says what is wrong with them.
@@ -138,20 +157,23 @@ func Load(o Options) (*Stack, error) {
 	}
 	if o.Cwd != "" {
 		// Every layer but the project's own decides what the project
-		// is and whether to trust it: the command line too.
-		outside := &Stack{Layers: append(slices.Clone(s.Layers), flags)}
+		// is and whether to trust it: the command line too, and the
+		// admin's managed file, on top, as in Codex
+		// (merge_managed_config_for_discovery): an admin may trust a
+		// project, or not, for everyone.
+		outside := &Stack{Layers: append(append(slices.Clone(s.Layers), flags), top...)}
 		v, err := outside.Values()
 		if err != nil {
 			return nil, err
 		}
-		project, layers, warnings, err := loadProject(o.Cwd, o.Home, userFile, v, o.Strict)
+		project, layers, warnings, err := loadProject(o.Cwd, o.Home, userFile, v, outside.Origins(), o.Strict)
 		if err != nil {
 			return nil, err
 		}
 		s.Project, s.Warnings = project, warnings
 		s.Layers = append(s.Layers, layers...)
 	}
-	s.Layers = append(s.Layers, flags)
+	s.Layers = append(append(s.Layers, flags), top...)
 	return s, nil
 }
 

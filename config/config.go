@@ -4,7 +4,7 @@
 //
 // A layer is one source: the built-in defaults, the machine's system
 // file, the user's file, a profile's file, a project's file, the command
-// line. Each holds
+// line, an admin's managed file. Each holds
 // only the keys it sets. A higher layer wins key by key: tables merge,
 // any other value, an array too, replaces the one below it. Which layer
 // set each key is kept, for whoever needs to know why a value is what it
@@ -45,6 +45,11 @@ const (
 	// Flags are what the command line sets: -c key=value, and the flags
 	// that stand for a key (-m, -e).
 	Flags
+	// Managed is the admin's managed_config.toml, next to the system file:
+	// on top of everything, the command line too. Codex still reads its
+	// own, /etc/codex/managed_config.toml, as the layer above all, while
+	// it is phased out for requirements.toml. Lesson 20.
+	Managed
 )
 
 func (k Kind) String() string {
@@ -61,6 +66,8 @@ func (k Kind) String() string {
 		return "project"
 	case Flags:
 		return "flags"
+	case Managed:
+		return "managed"
 	}
 	return fmt.Sprintf("Kind(%d)", int(k))
 }
