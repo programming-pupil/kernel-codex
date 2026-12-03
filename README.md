@@ -42,7 +42,8 @@
 | 20 | `course/20-admin-constraints` | 管理员约束：公司强制下发的配置，用户改不掉，多层约束叠加听谁的 |
 | 21 | `course/21-config-writeback` | 改配置写回与热加载：界面里改的设置怎么存回 config.toml，正在跑的会话怎么用上 |
 | 22 | `course/22-model-catalog` | 模型元数据目录：每个模型的窗口、能力、默认值从哪来 |
-| 23 | 写作中 | 按模型定请求参数：推理强度、推理摘要、verbosity |
+| 23 | `course/23-session-settings` | 会话设置：运行中改模型、推理强度、审批、工作目录，从哪一刻起生效 |
+| 24 | 写作中 | 按模型定请求参数：推理强度、推理摘要、verbosity |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -71,31 +72,30 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 22 课 模型元数据目录
+## 本分支：第 23 课 会话设置
 
 | | |
 |---|---|
-| 上一课 | `course/21-config-writeback` |
-| 下一课 | 第 23 课 按模型定请求参数（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/21-config-writeback..course/22-model-catalog` |
+| 上一课 | `course/22-model-catalog` |
+| 下一课 | 第 24 课 按模型定请求参数（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/22-model-catalog..course/23-session-settings` |
 
-每个模型的窗口多大、工具输出留多少、推理强度有哪几档、默认哪档、能不能看图，不写死在代码里，写在一份模型目录里。这一课把目录建起来，后面讲请求参数、截断、压缩、提示词的课都从这里读。
+配置文件和命令行定的是会话开局的设置。这一课加第三条路：会话跑着的时候，客户端改这一个会话的模型、推理强度、审批策略、工作目录。改动从哪一刻起生效，是这一课的主线：正在跑的一轮不变，之后的轮次用新的；先提交的输入用改之前的；被拒的改动什么都不改。
 
-- 新包 `models`：`Info` 是一个模型的元数据，字段名照 Codex 的 `ModelInfo`；`Catalog` 是 `{"models": [...]}`。`models/models.json` 打包进程序，由 `models/gen.go` 从 Codex v0.172 的 `models.json` 生成：同样的 14 个模型、同样的顺序，只留 `Info` 读的字段，提示词不搬。缺的字段取 Codex 的默认值（可用窗口 95%、文字加图片），不是 Go 的零值；Codex 没给默认值的字段（`slug`、`display_name`、`shell_type`、`truncation_policy` 等 9 个）缺了，整份目录不读；不认识的字段跳过。
-- 推出来的数：`ResolvedContextWindow`（窗口）、`UsableContextWindow`（窗口的 95%）、`AutoCompactThreshold`（配置值和窗口 90% 取小）。
-- 按名字找（`Catalog.Find`、`Lookup`）：slug 是名字最长前缀的那条，`gpt-6-luna-2026-11-01` 找到 `gpt-6-luna`；找不到再去掉一段命名空间，`custom/gpt-6-luna` 也行；都找不到用兜底（`Fallback`：272000 的窗口、按字节截 10000），不报错，`Origin` 记成 `Synthetic`。
-- 配置加四个键：`model_context_window`（不超过目录里的 `max_context_window`）、`model_auto_compact_token_limit`、`tool_output_token_limit`（单位照目录，按字节的 1 token 算 4 字节）、`model_catalog_json`（整个换掉打包的目录，相对路径按写它的那个文件所在的目录算，`-c` 给的按工作目录）。`config.schema.json` 跟着重新生成。
-- 门面：`kcodex.Config` 加 `Catalog`、`ModelOverrides`，`Agent.Model()` 交出查到的那条。`exec` 开头多印一行 `context window`，不认识的模型先印警告，`model_catalog_json` 读不出来就不发请求。
-- 新命令 `kcodex debug models [-json] [MODEL]`：列出生效的目录；给了 MODEL，印它找到的那条、配置怎么改了它。
-- 旧测试一行没改；`config/config.schema.json` 是生成的文件，跟着新键重新生成。没加新的第三方依赖。
+- `session.Settings` 是能改的四项；`SettingsUpdate` 是稀疏的改动，字段是指针，nil 不变，`Value("")` 清空推理强度或工作目录。整个改或整个不改：有一项不合规矩（空模型、不认识的审批策略、相对路径），哪项都不改，错误里列出每一项。
+- `Session.UpdateSettings` 走提交队列，在循环里改：排在之前提交的输入后面，那一轮用改之前的设置，哪怕循环晚些才轮到它。改好发 `SettingsApplied`，带改后的整份设置；被拒只把错误回给提问的那个，不发事件。新配置用比较交换放进去，和上一课的 `Refresh` 互不吞掉对方的改动。
+- `StartTurnWith`、`StartOrSteerWith`：输入和设置放在一个提交里。先查设置，被拒输入也不收；没开成轮，设置不改；开成了，设置在这一轮拿配置之前生效；插进正在跑的一轮，那一轮照旧，设置给之后的轮。
+- 用户命令（`!`）在开轮时的工作目录里跑。审批策略先存着、跟着每轮冻结，讲审批的课来读。`RequestSent` 带上这个请求要的模型和推理强度。
+- 门面：`kcodex.Config` 加 `AllowedModels`、`Approval`、`Cwd`，`New` 按改设置的规矩查开局的设置；会话句柄加 `Settings`、`UpdateSettings`、`RunWith`。`exec` 把管理员的 `allowed_models` 交给门面。
+- `kcodex debug queue` 认 `/model`、`/effort`、`/approval`、`/cwd`：连着的几个合成一次改动，`-with` 跟着下一个提示词走，`-allow` 限定能换的模型；有改动时，每个请求印出它要的模型和推理强度。
+- 旧测试一行没改。没加新的第三方依赖。
 
 ```bash
 make test
-go test -run 'Bundled|Parse|Find|Lookup|Fallback|Overrides|ReadCatalog' -v ./models
-go test -run 'Paths|ModelKeys' -v ./config
-go run ./cmd/kcodex debug models
-go run ./cmd/kcodex debug models -c model_context_window=1000000 gpt-6-luna-2026-11-01
-CODEX_RS=<codex-rs 的路径> go generate ./models   # 照 Codex 的 models.json 重新生成
+go test -run 'Settings|Update|StartTurnWith|StartOrSteerWith' -v ./session
+go test -run 'UpdateSettings|RunWith|NewSettings' -v ./kcodex
+go run ./cmd/kcodex debug queue "第一问" "/model gpt-5.5" "/effort low" "第二问"
+go run ./cmd/kcodex debug queue -x steer -with "列出当前目录里的文件。" "/model gpt-5.5" "只要 go 开头的。"
 ```
 
 ## 环境
