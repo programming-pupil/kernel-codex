@@ -59,12 +59,55 @@ type FunctionCallArgumentsDelta struct {
 	Delta  string
 }
 
+// Lesson 24: the reasoning, as it is written. A reasoning item's summary
+// comes in parts, each in pieces: ReasoningSummaryPartAdded opens part
+// SummaryIndex, the deltas fill it, ReasoningSummaryTextDone closes it
+// with its whole text. They come only when the request asked for a
+// summary (Reasoning.Summary). Codex has the same four
+// (ResponseEvent::ReasoningSummaryPartAdded and the rest, in
+// codex-api/src/common.rs). As with the text, the reasoning item that
+// goes into the history is the one OutputItemDone brings.
+
+// ReasoningSummaryPartAdded says part SummaryIndex of the summary of
+// reasoning item ItemID has started.
+type ReasoningSummaryPartAdded struct {
+	ItemID       string
+	SummaryIndex int
+}
+
+// ReasoningSummaryTextDelta is the next piece of part SummaryIndex of the
+// summary of reasoning item ItemID.
+type ReasoningSummaryTextDelta struct {
+	ItemID       string
+	SummaryIndex int
+	Delta        string
+}
+
+// ReasoningSummaryTextDone is part SummaryIndex of the summary, whole.
+type ReasoningSummaryTextDone struct {
+	ItemID       string
+	SummaryIndex int
+	Text         string
+}
+
+// ReasoningTextDelta is the next piece of the reasoning itself, not its
+// summary: part ContentIndex of item ItemID. Few models send it.
+type ReasoningTextDelta struct {
+	ItemID       string
+	ContentIndex int
+	Delta        string
+}
+
 func (Created) isEvent()                    {}
 func (OutputItemDone) isEvent()             {}
 func (Completed) isEvent()                  {}
 func (OutputItemAdded) isEvent()            {}
 func (OutputTextDelta) isEvent()            {}
 func (FunctionCallArgumentsDelta) isEvent() {}
+func (ReasoningSummaryPartAdded) isEvent()  {}
+func (ReasoningSummaryTextDelta) isEvent()  {}
+func (ReasoningSummaryTextDone) isEvent()   {}
+func (ReasoningTextDelta) isEvent()         {}
 
 // Events cuts a whole reply into the events a stream would have carried:
 // Created, one OutputItemDone per output item in order, then Completed.

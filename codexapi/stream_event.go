@@ -33,6 +33,11 @@ type streamEvent struct {
 	Item     *Item           `json:"item"`     // response.output_item.added, .done
 	ItemID   string          `json:"item_id"`  // the deltas
 	Delta    string          `json:"delta"`
+	// SummaryIndex, ContentIndex and Text belong to the events of the
+	// reasoning (Lesson 24).
+	SummaryIndex int    `json:"summary_index"`
+	ContentIndex int    `json:"content_index"`
+	Text         string `json:"text"`
 	// An "error" event has code and message at the top; some servers nest
 	// them in "error", as response.failed does.
 	Code    string     `json:"code"`
@@ -86,6 +91,14 @@ func decodeEvent(data string) (Event, error) {
 		return OutputTextDelta{ItemID: e.ItemID, Delta: e.Delta}, nil
 	case "response.function_call_arguments.delta":
 		return FunctionCallArgumentsDelta{ItemID: e.ItemID, Delta: e.Delta}, nil
+	case "response.reasoning_summary_part.added":
+		return ReasoningSummaryPartAdded{ItemID: e.ItemID, SummaryIndex: e.SummaryIndex}, nil
+	case "response.reasoning_summary_text.delta":
+		return ReasoningSummaryTextDelta{ItemID: e.ItemID, SummaryIndex: e.SummaryIndex, Delta: e.Delta}, nil
+	case "response.reasoning_summary_text.done":
+		return ReasoningSummaryTextDone{ItemID: e.ItemID, SummaryIndex: e.SummaryIndex, Text: e.Text}, nil
+	case "response.reasoning_text.delta":
+		return ReasoningTextDelta{ItemID: e.ItemID, ContentIndex: e.ContentIndex, Delta: e.Delta}, nil
 	case "response.completed":
 		return Completed{
 			ResponseID:           r.ID,

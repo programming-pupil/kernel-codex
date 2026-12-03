@@ -9,13 +9,19 @@ import "encoding/json"
 // ResponsesRequest is the JSON body of POST /responses. The fields keep the
 // order of Codex's ResponsesApiRequest (codex-api/src/common.rs), which puts
 // the routing fields first. Lesson 1 needs four of them, lesson 2 adds tools
-// and reasoning; later lessons add the rest.
+// and reasoning, Lesson 24 the service tier and text; later lessons add the
+// rest.
 type ResponsesRequest struct {
 	// Model names the model that should answer.
 	Model string `json:"model"`
 	// Stream asks for the reply as a stream of events. Codex always sets
 	// it; lesson 1 reads the reply in one piece, so it stays false here.
 	Stream bool `json:"stream"`
+	// ServiceTier asks for a way of serving the request: "priority" is
+	// faster and costs more, "flex" slower and cheaper. "": the default.
+	// Codex sends it right after stream, among the routing fields, and
+	// only a tier the model's catalog entry lists, or flex (Lesson 24).
+	ServiceTier string `json:"service_tier,omitempty"`
 	// Input is the whole conversation, oldest first: a list of items.
 	Input []Item `json:"input"`
 	// Tools tells the model which functions the program can run for it.
@@ -29,6 +35,18 @@ type ResponsesRequest struct {
 	// conversation. The server's default is true, so the field is always
 	// sent (no omitempty), like Codex does.
 	Store bool `json:"store"`
+	// Text says how the model writes its answer: Verbosity, how much of
+	// it. Nil leaves it to the model. Codex also puts the JSON Schema of
+	// --output-schema in it, as text.format. Lesson 24.
+	Text *TextControls `json:"text,omitempty"`
+}
+
+// TextControls is the "text" request field. Codex's TextControls
+// (codex-api/src/common.rs).
+type TextControls struct {
+	// Verbosity is "low", "medium" or "high": how long the answer is,
+	// not how hard the model thinks.
+	Verbosity string `json:"verbosity,omitempty"`
 }
 
 // Item is one entry of a request's input or a response's output. Type says
@@ -38,7 +56,10 @@ type ResponsesRequest struct {
 //   - "reasoning": the model's thinking, kept as EncryptedContent;
 //   - "function_call": the model asks the program to run tool Name with
 //     Arguments, and labels the request CallID;
-//   - "function_call_output": the program's result, Output, for CallID.
+//   - "function_call_output": the program's result, Output, for CallID;
+//   - "configuration_update": a change of Reasoning effort from here on,
+//     that leaves the request's own reasoning field, and the prefix, as
+//     they were (Lesson 24).
 //
 // Output items have the same shape as input items, so a reply's items go
 // into the next request as they are.
@@ -68,6 +89,28 @@ type Item struct {
 	Arguments string `json:"arguments,omitempty"`
 	// Output belongs to "function_call_output": the tool's result as text.
 	Output string `json:"output,omitempty"`
+	// Reasoning belongs to "configuration_update": the effort the model
+	// is to use from this item on. A value, not a pointer, so that an
+	// item still prints with %q; omitzero leaves it out of other items.
+	// Lesson 24.
+	Reasoning ConfigurationReasoning `json:"reasoning,omitzero"`
+}
+
+// ConfigurationReasoning is what a configuration_update changes: the
+// effort. Codex's ConfigurationReasoning (protocol/src/models.rs).
+type ConfigurationReasoning struct {
+	Effort string `json:"effort"`
+}
+
+// ConfigurationUpdate is an item that changes the reasoning effort for
+// what comes after it in the input. The request's reasoning.effort stays
+// what it was: changing it would rewrite the instructions the server puts
+// before the input, and the cached prefix would be lost. OpenAI's prompt
+// caching guide says so, for "supported GPT-6 and later models". Codex
+// appends one after the user's input when the effort changes
+// (core/src/session/reasoning_effort.rs). Lesson 24.
+func ConfigurationUpdate(effort string) Item {
+	return Item{Type: "configuration_update", Reasoning: ConfigurationReasoning{Effort: effort}}
 }
 
 // MarshalJSON writes the fields the API requires for each kind of item,
@@ -157,7 +200,13 @@ func FunctionTool(name, description string, parameters json.RawMessage) Tool {
 // Reasoning is the "reasoning" request field. A reply carries it back,
 // saying what the model actually used.
 type Reasoning struct {
-	Effort string `json:"effort"` // "low", "medium", "high"…
+	// Effort is "low", "medium", "high"… "": left out, as Codex leaves it
+	// out when it has none; the model uses its own default.
+	Effort string `json:"effort,omitempty"`
+	// Summary asks for a summary of the reasoning: "auto", "concise" or
+	// "detailed". "": none, and the reply's reasoning items have an empty
+	// summary. Lesson 24.
+	Summary string `json:"summary,omitempty"`
 	// Context says which reasoning items of the history the model may use:
 	// "current_turn", only this turn's (those after the last user message);
 	// "all_turns", earlier turns' too. Empty leaves it to the model, and

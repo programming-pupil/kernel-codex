@@ -18,10 +18,12 @@ type Responses struct {
 // not the engine's: the Prompt says what, the Model decides how.
 func (m Responses) Stream(ctx context.Context, p Prompt) (Stream, error) {
 	reply, err := m.Client.Create(ctx, codexapi.ResponsesRequest{
-		Model:     p.Model,
-		Input:     p.Input,
-		Tools:     p.Tools,
-		Reasoning: p.Reasoning,
+		Model:       p.Model,
+		ServiceTier: p.ServiceTier,
+		Input:       p.Input,
+		Tools:       p.Tools,
+		Reasoning:   p.Reasoning,
+		Text:        p.Text,
 	})
 	if err != nil {
 		return nil, err

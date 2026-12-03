@@ -25,6 +25,10 @@ type Prompt struct {
 	Input     []codexapi.Item
 	Tools     []codexapi.Tool
 	Reasoning *codexapi.Reasoning
+	// ServiceTier and Text are what the model's catalog entry lets
+	// through of the settings: the tier, the verbosity (Lesson 24).
+	ServiceTier string
+	Text        *codexapi.TextControls
 }
 
 // Model sends a prompt and streams back the reply. An error from Stream
