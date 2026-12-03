@@ -43,7 +43,8 @@
 | 21 | `course/21-config-writeback` | 改配置写回与热加载：界面里改的设置怎么存回 config.toml，正在跑的会话怎么用上 |
 | 22 | `course/22-model-catalog` | 模型元数据目录：每个模型的窗口、能力、默认值从哪来 |
 | 23 | `course/23-session-settings` | 会话设置：运行中改模型、推理强度、审批、工作目录，从哪一刻起生效 |
-| 24 | 写作中 | 按模型定请求参数：推理强度、推理摘要、verbosity |
+| 24 | `course/24-request-params` | 按模型定请求参数：推理强度、推理摘要、verbosity |
+| 25 | 写作中 | Responses Lite：工具说明书放进 input，按模型换一种请求写法 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -72,30 +73,32 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 23 课 会话设置
+## 本分支：第 24 课 按模型定请求参数
 
 | | |
 |---|---|
-| 上一课 | `course/22-model-catalog` |
-| 下一课 | 第 24 课 按模型定请求参数（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/22-model-catalog..course/23-session-settings` |
+| 上一课 | `course/23-session-settings` |
+| 下一课 | 第 25 课 Responses Lite（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/23-session-settings..course/24-request-params` |
 
-配置文件和命令行定的是会话开局的设置。这一课加第三条路：会话跑着的时候，客户端改这一个会话的模型、推理强度、审批策略、工作目录。改动从哪一刻起生效，是这一课的主线：正在跑的一轮不变，之后的轮次用新的；先提交的输入用改之前的；被拒的改动什么都不改。
+请求里的推理强度、推理摘要、verbosity、service tier，用户可以设，也可以不设。这一课让它们听模型的：没设的取这一轮模型目录条目里的默认，别名按模型换算，模型不收的不发。会话中途改推理强度，对读 `configuration_update` 的模型不改请求顶层，改成在用户这句话后面追加一条，前面的缓存不断。
 
-- `session.Settings` 是能改的四项；`SettingsUpdate` 是稀疏的改动，字段是指针，nil 不变，`Value("")` 清空推理强度或工作目录。整个改或整个不改：有一项不合规矩（空模型、不认识的审批策略、相对路径），哪项都不改，错误里列出每一项。
-- `Session.UpdateSettings` 走提交队列，在循环里改：排在之前提交的输入后面，那一轮用改之前的设置，哪怕循环晚些才轮到它。改好发 `SettingsApplied`，带改后的整份设置；被拒只把错误回给提问的那个，不发事件。新配置用比较交换放进去，和上一课的 `Refresh` 互不吞掉对方的改动。
-- `StartTurnWith`、`StartOrSteerWith`：输入和设置放在一个提交里。先查设置，被拒输入也不收；没开成轮，设置不改；开成了，设置在这一轮拿配置之前生效；插进正在跑的一轮，那一轮照旧，设置给之后的轮。
-- 用户命令（`!`）在开轮时的工作目录里跑。审批策略先存着、跟着每轮冻结，讲审批的课来读。`RequestSent` 带上这个请求要的模型和推理强度。
-- 门面：`kcodex.Config` 加 `AllowedModels`、`Approval`、`Cwd`，`New` 按改设置的规矩查开局的设置；会话句柄加 `Settings`、`UpdateSettings`、`RunWith`。`exec` 把管理员的 `allowed_models` 交给门面。
-- `kcodex debug queue` 认 `/model`、`/effort`、`/approval`、`/cwd`：连着的几个合成一次改动，`-with` 跟着下一个提示词走，`-allow` 限定能换的模型；有改动时，每个请求印出它要的模型和推理强度。
-- 旧测试一行没改。没加新的第三方依赖。
+- `codexapi`：请求加 `service_tier`、`text`（verbosity），`reasoning` 加 `summary`；新条目 `configuration_update`；流里认推理摘要的 `part.added`、`text.delta`、`text.done` 和推理原文的 `reasoning_text.delta`。
+- `models`：条目加 `multi_agent_reasoning_effort`、`supports_reasoning_effort_updates`、`service_tiers`。`Info.Params` 算出一个请求发什么：推理强度没设取默认，`ultra` 换成多 agent 那档（没有就 `max`，再没有取最高档），`persistent` 发 `disabled`；推理摘要没设取默认（打包的目录全是 `none`，所以默认不要摘要），模型收才发；verbosity 模型收才发；service tier 只发目录列出的和 `flex`，`fast` 就是 `priority`，`default` 不发。`Warnings` 用 Codex 的原话说哪些设了却没发。
+- `session`：每一轮开始时按设置里的模型查条目、算参数，换了模型的下一轮跟着新模型走；`Session.Model` 是现在这个模型的条目。设置加推理摘要和 service tier。
+- 中途改推理强度：模型读 `configuration_update` 时，同一个模型的第一轮钉住请求顶层的推理强度，记一条作基线；以后变了才在用户输入后面再记一条，顶层照发钉住的。模型不读、推理强度 API 不认识时不钉、不记；发给不读的模型时，请求里去掉这些条目，历史里留着；连着几条只发最后一条。
+- 门面和配置：`kcodex.Config` 加 `Summary`、`Verbosity`、`ServiceTier`；读 `model_reasoning_summary`、`model_verbosity`、`service_tier`、`hide_agent_reasoning`。`config/defaults.toml` 去掉写死的 `model_reasoning_effort = "medium"`：没设就按模型取默认。`exec` 开头写真正发出去的推理强度、推理摘要、service tier，推理摘要在推理条目收完时打印。
+- 调试命令：`debug queue -catalog` 按目录定参数，显示记下的 `configuration_update`、每次回复的缓存命中和推理 token，认 `/summary`、`/tier`；`debug events -s` 要推理摘要，片段边来边打；`debug models` 多两行。
+- 测试工具：假 API 会发推理摘要（`apitest` 编四种推理事件，`modeltest.Summarized`）。
+- 旧测试：去掉 medium 默认改了 6 个测试文件里跟默认值有关的几行；`kcodextest` 的三个快照各变一行（测试的模型不在目录里，走兜底条目，兜底的推理摘要默认 `auto`）。没加新的第三方依赖。
 
 ```bash
 make test
-go test -run 'Settings|Update|StartTurnWith|StartOrSteerWith' -v ./session
-go test -run 'UpdateSettings|RunWith|NewSettings' -v ./kcodex
-go run ./cmd/kcodex debug queue "第一问" "/model gpt-5.5" "/effort low" "第二问"
-go run ./cmd/kcodex debug queue -x steer -with "列出当前目录里的文件。" "/model gpt-5.5" "只要 go 开头的。"
+go test -run 'Params|Effort|Updates|SessionModel|SettingsSummary' -v ./models ./session
+go test -run 'AgentParams|NewChecksSummary' -v ./kcodex
+go run ./cmd/kcodex debug models gpt-6.2-sol
+go run ./cmd/kcodex debug queue -catalog -m gpt-6.2-sol "第一问" "/effort high" "第二问" "第三问"
+go run ./cmd/kcodex debug events -e high -s auto "1 到 200 的整数里，有多少个既不能被 3 整除、也不能被 5 整除？只答数字。"
 ```
 
 ## 环境
