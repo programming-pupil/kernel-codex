@@ -40,7 +40,8 @@
 | 18 | `course/18-config` | 分层配置与项目信任：用户级、项目级、命令行怎么合并，陌生项目的配置能不能信 |
 | 19 | `course/19-profiles-features` | profile、功能开关与配置校验：一键切换整组配置，实验功能怎么开关 |
 | 20 | `course/20-admin-constraints` | 管理员约束：公司强制下发的配置，用户改不掉，多层约束叠加听谁的 |
-| 21 | 写作中 | 改配置写回与热加载：界面里改的设置怎么存回 config.toml，文件改了不重启就生效 |
+| 21 | `course/21-config-writeback` | 改配置写回与热加载：界面里改的设置怎么存回 config.toml，正在跑的会话怎么用上 |
+| 22 | 写作中 | 模型元数据目录：每个模型的窗口、能力、默认值从哪来 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -69,30 +70,31 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 20 课 管理员约束
+## 本分支：第 21 课 改配置写回与热加载
 
 | | |
 |---|---|
-| 上一课 | `course/19-profiles-features` |
-| 下一课 | 第 21 课 改配置写回与热加载（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/19-profiles-features..course/20-admin-constraints` |
+| 上一课 | `course/20-admin-constraints` |
+| 下一课 | 第 22 课 模型元数据目录（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/20-admin-constraints..course/21-config-writeback` |
 
-前两课的配置层都是默认值：高的一层盖掉低的，用户管着最高的几层，命令行最后说了算。这一课加管理员说了算的东西：公司要求的，用户改不掉。
+前几课的配置都是读：用户手改文件，kcodex 启动时读。这一课反过来：程序替用户改一个设置，存回文件；再让正在跑的会话用上。
 
-- `requirements.toml`：和系统层的 `config.toml` 放一起（`/etc/kcodex/requirements.toml`）。它不是一层配置：各层先合并，再拿它来管结果。它管值有三种写法：`allowed_models` 是允许列表，配的模型不在里面就退回第一个；`openai_base_url` 指定一个值，配置、命令行、`OPENAI_BASE_URL` 都改不了；`[features]` 把功能开关钉死开或关。没写的键不管。
-- 每个被换掉的值都有一条警告，说用户在哪层配了什么，被哪条约束、从哪来的换掉。约束里写了 kcodex 不认识的键，也警告。
-- `managed_config.toml`：也在 `/etc/kcodex/`，有这个文件才多一层，压在命令行之上；定项目根和项目信任之前就合进来，管理员能把一个项目标成不信任。它只定启动时的值，命令行也盖不掉；它不是约束，不拦以后在运行中改设置。
-- 配置服务器：`requirements.toml` 里写 `[config_server] base_url`，kcodex 启动时去 `base_url/kcodex/config/bundle` 取一包片段：配置片段是系统层和用户层之间的几层，约束片段叠在本机约束之上。多层约束像配置一样合并：高的一层整个换掉列表，表按键合并，不求交集。取不到（连不上、不是 200、不是 JSON、片段不是 TOML）就不启动。只有本机的 `requirements.toml` 能指定配置服务器。
-- `kcodex debug config` 多一节，列出每层约束和每条生效的约束来自哪层；生效的值按约束算，被换掉的写着原来是哪层设的什么；信任那行写着是哪层定的。`kcodex features list` 在被钉死的开关后面写着是哪层约束钉的。
-- 系统层的路径在测试里换成临时目录，测试不读不写本机的 `/etc`。没加新的第三方依赖。旧的测试文件一个没改。
-- 分支的第一个提交和约束无关，修了第 16 课门面 `Run` 的一个竞争：`StartTurn` 返回前这一轮可能已经开跑、模型已经被调到，`Run` 却还没记下轮次 id，这时 `Steer` 会回 `ErrNoTurn`，`TestSteer` 因此偶尔红。现在 `Run` 开这一轮前先挂一个 channel，记下 id 再关掉，`Steer` 见它挂着就等它关了再取 id。`kcodex/steer_test.go` 用闸门把 `Run` 停在这个空当里，每次都测得到。
+- 在原文上改：`config.EditText`、`config.EditFile` 把 TOML 切成一条条语句，只换要改的那个值，新键放到同一张表最后一个键后面，没有这张表就加在文件末尾，内联表整行重写；别的字节一个不动，注释、空行、顺序、Windows 换行都在。改完再解析一遍，和想要的对不上就报错、文件不动。写文件先写临时文件再改名，跟着符号链接写到真文件，保留原来的权限，新文件 0600。
+- 记项目信任（`exec -trust`）改用它：上一课碰到文件里已经提到这个项目、或者项目写成内联表，只能让用户手改，现在照样记上。选了 profile 时记进 profile 文件，和 `codex exec --trust` 一样。
+- 写回前查一遍（`config.Stack.Write`）：只写用户层最上面那个文件（选了 profile 就是 profile 文件），先重读；带了版本号（`Layer.Version`，解析后的值排好键算的 sha256，只改注释不变）而文件已经变了就拒；管理员指定的 `openai_base_url`、钉死的功能开关改成另一个值，直接拒；允许列表照写，加警告；改完加载不了的不写。写进去了但被项目层、命令行、管理员的层盖住，警告说谁在生效；kcodex 不认识的键照写，提醒查拼写。
+- 新命令：`kcodex config set KEY VALUE`、`unset KEY`、`version`，`-p` 写 profile，`-expect` 带版本号；KEY 按 TOML 写，带点的部分加引号。`kcodex features enable/disable NAME` 只写 `config.toml`；打开开发中的功能顺带警告；关掉一个默认关的功能是删掉这个键。
+- 热加载：没人盯着文件，改的一方写完通知会话。`session.Session` 的配置放进 `atomic.Pointer`，每轮开始拷一份，这一轮跑完都用它；`Refresh(expected, next)` 只在 `expected` 还在用时换上，不然回 `Stale`。门面 `kcodex.Session.Refresh(load)` 先记下当前配置再读，只换功能开关，模型、推理强度、工具、指令不换；读失败或有不认识的开关就留旧的；被别人先换了就重读重试，最多 4 次。
+- 云端片段后台刷新：`config.BundleCache` 给长时间运行、反复加载配置的程序用，每 15 分钟重取一次，启动那次超时就每 5 秒重试；重取失败留旧的，新包只给之后的加载。
+- 改了一个旧测试：`config/trust_test.go` 的 `TestSaveTrustCannotAppend` 原来要求报错、文件不动，现在要求记上、原内容都在。别的旧测试文件没改。没加新的第三方依赖。
 
 ```bash
 make test
-go test -run 'Requir|Managed|Cloud|ConfigServer|Pinned' -v ./config ./cmd/kcodex
-go test -race -run '^TestSteer' -v ./kcodex                   # 插话和 Run 的竞争
-go run ./cmd/kcodex debug config      # 有 /etc/kcodex/requirements.toml 时多一节约束
-go run ./cmd/kcodex features list
+go test -run 'Edit|Write|Version|Trust|ParseKey|BundleCache' -v ./config
+go test -race -run 'Refresh' -v ./session ./kcodex
+go run ./cmd/kcodex config version
+go run ./cmd/kcodex config set model_reasoning_effort high      # 改 ~/.kcodex/config.toml，注释都在
+go run ./cmd/kcodex features disable instant_interrupt
 ```
 
 ## 环境
