@@ -49,7 +49,10 @@ type Config struct {
 // reads events. Codex's Session runs submission_loop the same way; a
 // CodexThread is what a client holds.
 type Session struct {
-	cfg Config
+	// cfg is the config in force: each turn takes a copy as it starts
+	// (turnContext), and keeps it to its end. Refresh puts another in
+	// its place. Lesson 21.
+	cfg atomic.Pointer[Config]
 	ids atomic.Int64 // the last submission id handed out
 
 	sq       chan submission // the submission queue
@@ -166,12 +169,12 @@ type turnResult struct {
 // event is SessionConfigured. The session lasts until ctx ends.
 func Start(ctx context.Context, cfg Config) *Session {
 	s := &Session{
-		cfg:      cfg,
 		sq:       make(chan submission, SubmissionCapacity),
 		events:   newEventQueue(),
 		turnDone: make(chan turnResult, 1),
 		done:     make(chan struct{}),
 	}
+	s.cfg.Store(&cfg)
 	if cfg.Instructions != "" {
 		s.history.Record(codexapi.DeveloperMessage(cfg.Instructions))
 	}
@@ -389,7 +392,7 @@ func (s *Session) runTask(ctx context.Context, tc *turnContext, t task, input st
 // the buffer is closed, and the turn ends. Codex's task runs run_turns
 // again the same way (core/src/tasks/mod.rs).
 func (s *Session) admitAndRun(ctx context.Context, tc *turnContext, t task, input string) (engine.Result, error) {
-	if admit := s.cfg.Admit; admit != nil {
+	if admit := tc.cfg.Admit; admit != nil {
 		release, err := admit(ctx, tc.id)
 		if err != nil {
 			if input != "" { // a task that runs records its own input
@@ -414,11 +417,13 @@ func (s *Session) admitAndRun(ctx context.Context, tc *turnContext, t task, inpu
 }
 
 // turnContext is what the task of turn id works with. It writes the
-// history and reports through p, the turn's permit.
+// history and reports through p, the turn's permit. Its config is a copy
+// of the one in force: a Refresh while the turn runs is for the turns
+// after it (Lesson 21).
 func (s *Session) turnContext(id string, p *permit) *turnContext {
 	return &turnContext{
 		id:      id,
-		cfg:     s.cfg,
+		cfg:     *s.cfg.Load(),
 		history: turnHistory{h: &s.history, p: p},
 		emit:    func(m Msg) { p.do(func() { s.events.push(Event{ID: id, Msg: m}) }) },
 	}

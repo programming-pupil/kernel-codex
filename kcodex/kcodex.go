@@ -108,6 +108,26 @@ type Agent struct {
 	cfg   session.Config
 	specs []ToolSpec
 	room  chan struct{} // a token per turn running; nil: no limit
+	// maxRetries is Config.MaxRetries: Session.Refresh sets the retries
+	// again with it (setFeatures).
+	maxRetries int
+}
+
+// setFeatures sets what the features decide in c: the facade's two
+// (Config.Features), and the retries, which one of them decides in part.
+func (a *Agent) setFeatures(c *session.Config, on features.Set) {
+	c.InstantInterrupt = on.Enabled(features.InstantInterrupt)
+	retry := engine.Retry{Max: DefaultMaxRetries}
+	if on.Enabled(features.UnboundedConnectionRetries) {
+		retry.Offline = engine.WaitForNetwork
+	}
+	switch {
+	case a.maxRetries > 0:
+		retry.Max = a.maxRetries
+	case a.maxRetries < 0:
+		retry = engine.Retry{}
+	}
+	c.Engine.Retry = retry
 }
 
 // New checks cfg and makes an Agent of it. It sends no request.
@@ -152,16 +172,6 @@ func New(cfg Config) (*Agent, error) {
 	if cfg.Effort != "" {
 		reasoning = &codexapi.Reasoning{Effort: cfg.Effort}
 	}
-	retry := engine.Retry{Max: DefaultMaxRetries}
-	if on.Enabled(features.UnboundedConnectionRetries) {
-		retry.Offline = engine.WaitForNetwork
-	}
-	switch {
-	case cfg.MaxRetries > 0:
-		retry.Max = cfg.MaxRetries
-	case cfg.MaxRetries < 0:
-		retry = engine.Retry{}
-	}
 	a := &Agent{
 		cfg: session.Config{
 			Engine: engine.Config{
@@ -172,13 +182,13 @@ func New(cfg Config) (*Agent, error) {
 				RunTool:   reg.Run,
 				Process:   process,
 				Parallel:  reg.Parallel,
-				Retry:     retry,
 			},
-			Instructions:     cfg.Instructions,
-			InstantInterrupt: on.Enabled(features.InstantInterrupt),
+			Instructions: cfg.Instructions,
 		},
-		specs: reg.Specs(),
+		specs:      reg.Specs(),
+		maxRetries: cfg.MaxRetries,
 	}
+	a.setFeatures(&a.cfg, on)
 	if cfg.MaxTurns > 0 {
 		a.room = make(chan struct{}, cfg.MaxTurns)
 		a.cfg.Admit = a.admit
@@ -211,6 +221,7 @@ func (a *Agent) ToolSpecs() []ToolSpec {
 // turn ids. Its turns run one at a time (Run). Codex's CodexThread.
 type Session struct {
 	s *session.Session
+	a *Agent
 
 	// reader holds a token while a Run reads the session's events: one
 	// reader at a time, or two would take each other's events.
@@ -230,7 +241,7 @@ type Session struct {
 // Start opens a session. It lasts until Close, or until ctx ends: then a
 // turn still running is stopped, as Close does.
 func (a *Agent) Start(ctx context.Context) *Session {
-	return &Session{s: session.Start(ctx, a.cfg), reader: make(chan struct{}, 1)}
+	return &Session{s: session.Start(ctx, a.cfg), a: a, reader: make(chan struct{}, 1)}
 }
 
 // Close ends the session. A turn still running is stopped: it gets the
