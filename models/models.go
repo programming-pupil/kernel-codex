@@ -1,0 +1,188 @@
+// Package models is what kcodex knows of each model: how big its context
+// window is, how much of a tool's output to keep, which reasoning efforts
+// it takes and which one it uses unless told, what it accepts and which
+// tools suit it. Lesson 22 adds it.
+//
+// None of it is written into the code, model by model. It is data: a
+// catalog, one entry per model, built into kcodex (models.json, next to
+// this file). Codex keeps the same facts the same way, in its
+// codex-models-manager crate: models.json there, one ModelInfo per model
+// (protocol/src/openai_models.rs). kcodex's models.json is Codex's, cut
+// down to the fields kcodex reads (gen.go); a field later lessons read is
+// added to Info then, and models.json made again.
+//
+//go:generate go run gen.go -codex $CODEX_RS/models-manager/models.json -o models.json
+package models
+
+import (
+	"encoding/json"
+	"fmt"
+)
+
+// Info is one model's entry in the catalog. The field names in JSON are
+// Codex's. A field the catalog leaves out has Codex's default, which is
+// not always Go's zero value (UnmarshalJSON).
+type Info struct {
+	// Slug is the model's name, as requests send it: gpt-6-luna.
+	Slug string `json:"slug"`
+	// DisplayName is the name a model picker shows.
+	DisplayName string `json:"display_name"`
+	// Visibility is whether a picker lists the model: "list", "hide" or
+	// "none".
+	Visibility string `json:"visibility"`
+	// Priority orders the models in a picker, lowest first.
+	Priority int `json:"priority"`
+	// SupportedInAPI reports whether an API key may use the model, not
+	// only a ChatGPT login.
+	SupportedInAPI bool `json:"supported_in_api"`
+
+	// ContextWindow is how many tokens the model reads at most: the
+	// request and the reply together. 0: not given, MaxContextWindow
+	// then.
+	ContextWindow int64 `json:"context_window,omitempty"`
+	// MaxContextWindow is the most the config may raise ContextWindow to
+	// (model_context_window).
+	MaxContextWindow int64 `json:"max_context_window,omitempty"`
+	// AutoCompactTokenLimit is when the history is compacted, in tokens;
+	// 0: at 90% of the window (AutoCompactThreshold).
+	AutoCompactTokenLimit int64 `json:"auto_compact_token_limit,omitempty"`
+	// EffectiveContextWindowPercent is the part of the window left for
+	// the input, once room is kept for the reply: 95 unless said.
+	EffectiveContextWindowPercent int64 `json:"effective_context_window_percent"`
+
+	// TruncationPolicy is how much of a tool's output goes into the
+	// history (a later lesson truncates it).
+	TruncationPolicy TruncationPolicy `json:"truncation_policy"`
+
+	// DefaultReasoningLevel is the effort the model uses when none is set.
+	DefaultReasoningLevel string `json:"default_reasoning_level,omitempty"`
+	// SupportedReasoningLevels are the efforts the model takes, lowest
+	// first.
+	SupportedReasoningLevels []ReasoningLevel `json:"supported_reasoning_levels"`
+	// SupportsReasoningSummaryParameter reports whether a request may send
+	// reasoning.summary: true unless said.
+	SupportsReasoningSummaryParameter bool `json:"supports_reasoning_summary_parameter"`
+	// DefaultReasoningSummary is the summary asked for when none is set:
+	// "auto", "concise", "detailed" or "none". "": "auto".
+	DefaultReasoningSummary string `json:"default_reasoning_summary,omitempty"`
+	// SupportVerbosity reports whether a request may send text.verbosity;
+	// DefaultVerbosity is what it sends when none is set.
+	SupportVerbosity bool   `json:"support_verbosity"`
+	DefaultVerbosity string `json:"default_verbosity,omitempty"`
+
+	// InputModalities are what the model reads: "text", "image".
+	// Text and image unless said.
+	InputModalities []string `json:"input_modalities"`
+	// ShellType is how the model runs commands: ShellUnifiedExec, or
+	// ShellDisabled for no shell tool.
+	ShellType string `json:"shell_type"`
+	// ApplyPatchToolType is how the model edits files: "freeform", or ""
+	// for no apply_patch tool.
+	ApplyPatchToolType string `json:"apply_patch_tool_type,omitempty"`
+	// UseResponsesLite reports whether requests take the Responses API's
+	// lighter form for this model.
+	UseResponsesLite bool `json:"use_responses_lite"`
+
+	// Origin is where this entry came from. The catalog does not say it;
+	// Lookup does.
+	Origin Origin `json:"-"`
+}
+
+// ReasoningLevel is one effort a model takes. Codex's
+// ReasoningEffortPreset.
+type ReasoningLevel struct {
+	Effort      string `json:"effort"`
+	Description string `json:"description,omitempty"`
+}
+
+// TruncationPolicy is how much of a tool's output to keep: Limit bytes or
+// Limit tokens, as Mode says.
+type TruncationPolicy struct {
+	Mode  string `json:"mode"`
+	Limit int64  `json:"limit"`
+}
+
+// The modes of a TruncationPolicy.
+const (
+	Bytes  = "bytes"
+	Tokens = "tokens"
+)
+
+// The shell types. Codex reads the older names, "default", "local" and
+// "shell_command", as ShellUnifiedExec; so does kcodex.
+const (
+	ShellUnifiedExec = "unified_exec"
+	ShellDisabled    = "disabled"
+)
+
+// Origin is where a model's entry came from. Codex's ModelOrigin.
+type Origin int
+
+const (
+	// Bundled: the catalog built into kcodex.
+	Bundled Origin = iota
+	// ExplicitConfig: the catalog the config names (model_catalog_json).
+	ExplicitConfig
+	// Synthetic: no catalog knows the model; the entry is Fallback's.
+	Synthetic
+)
+
+func (o Origin) String() string {
+	switch o {
+	case Bundled:
+		return "bundled"
+	case ExplicitConfig:
+		return "model_catalog_json"
+	case Synthetic:
+		return "fallback"
+	}
+	return fmt.Sprintf("Origin(%d)", int(o))
+}
+
+// UnmarshalJSON reads an entry with Codex's defaults for what it leaves
+// out: a window 95% of which is usable, the summary parameter supported,
+// text and images read. Go would leave them 0, false and none: a window
+// with nothing usable, a model that reads nothing.
+func (m *Info) UnmarshalJSON(b []byte) error {
+	type plain Info // no UnmarshalJSON: no loop
+	p := plain{
+		EffectiveContextWindowPercent:     95,
+		SupportsReasoningSummaryParameter: true,
+		InputModalities:                   []string{"text", "image"},
+	}
+	if err := json.Unmarshal(b, &p); err != nil {
+		return err
+	}
+	switch p.ShellType {
+	case "default", "local", "shell_command":
+		p.ShellType = ShellUnifiedExec
+	}
+	*m = Info(p)
+	return nil
+}
+
+// ResolvedContextWindow is the model's window: ContextWindow, or else
+// MaxContextWindow. 0: not known.
+func (m Info) ResolvedContextWindow() int64 {
+	if m.ContextWindow > 0 {
+		return m.ContextWindow
+	}
+	return m.MaxContextWindow
+}
+
+// UsableContextWindow is the part of the window left for the input:
+// EffectiveContextWindowPercent of it. What a client shows as the window.
+func (m Info) UsableContextWindow() int64 {
+	return m.ResolvedContextWindow() * m.EffectiveContextWindowPercent / 100
+}
+
+// AutoCompactThreshold is when the history is compacted, in tokens: the
+// entry's AutoCompactTokenLimit, but 90% of the window at most; with no
+// limit, 90% of the window. 0: never. Codex's auto_compact_token_limit().
+func (m Info) AutoCompactThreshold() int64 {
+	limit := m.ResolvedContextWindow() * 9 / 10
+	if limit == 0 || (m.AutoCompactTokenLimit > 0 && m.AutoCompactTokenLimit < limit) {
+		return m.AutoCompactTokenLimit
+	}
+	return limit
+}
