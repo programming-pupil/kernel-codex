@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/programming-pupil/kernel-codex/config"
+	"github.com/programming-pupil/kernel-codex/models"
 	// Named kc here: the tests of package main have a func kcodex.
 	kc "github.com/programming-pupil/kernel-codex/kcodex"
 )
@@ -146,13 +147,20 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	context.AfterFunc(ctx, stop)
 
 	ac := agentConfig(cfg)
+	if ac.Catalog, err = modelCatalog(cfg); err != nil {
+		fmt.Fprintln(stderr, "kcodex:", err)
+		return 1
+	}
 	ac.Model, ac.Instructions, ac.Tools = m, execInstructions, builtinToolList(root)
 	agent, err := kc.New(ac)
 	if err != nil {
 		fmt.Fprintln(stderr, "kcodex:", err)
 		return 1
 	}
-	p := &execPrinter{w: stderr, color: color}
+	if info := agent.Model(); info.Origin == models.Synthetic {
+		fmt.Fprintln(stderr, "kcodex: warning:", models.FallbackWarning(info.Slug))
+	}
+	p := &execPrinter{w: stderr, color: color, model: agent.Model()}
 	p.header(cfg.Model, cfg.ReasoningEffort, agent.ToolSpecs(), prompt)
 	// The session lasts until exec is done: Ctrl+C stops only the turn.
 	sess := agent.Start(context.Background())
@@ -179,14 +187,17 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// agentConfig is what of the config goes to the facade: the model, the
-// effort, the features, when a reply's items are taken up.
+// agentConfig is what of the config goes to the facade: the model, what
+// changes its catalog entry, the effort, the features, when a reply's
+// items are taken up. The catalog model_catalog_json names is a file to
+// read: modelCatalog.
 func agentConfig(cfg config.Values) kc.Config {
 	return kc.Config{
-		ModelName:   cfg.Model,
-		Effort:      cfg.ReasoningEffort,
-		Features:    knownFeatures(cfg.Features),
-		ProcessMode: cfg.Responses.ProcessMode,
+		ModelName:      cfg.Model,
+		ModelOverrides: modelOverrides(cfg),
+		Effort:         cfg.ReasoningEffort,
+		Features:       knownFeatures(cfg.Features),
+		ProcessMode:    cfg.Responses.ProcessMode,
 	}
 }
 

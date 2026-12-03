@@ -11,6 +11,7 @@ import (
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/engine"
+	"github.com/programming-pupil/kernel-codex/models"
 )
 
 // execPrinter shows a turn to the person who ran kcodex exec, on stderr,
@@ -22,6 +23,8 @@ import (
 type execPrinter struct {
 	w     io.Writer
 	color bool
+	// model is the model's catalog entry, for the header. Lesson 22.
+	model models.Info
 
 	usage codexapi.Usage
 
@@ -52,7 +55,9 @@ func (p *execPrinter) style(s string, codes ...string) string {
 }
 
 // header says what kcodex is about to do: where, with which model and
-// tools, and the prompt it got (its first lines, if it is long).
+// tools, and the prompt it got (its first lines, if it is long). With the
+// model's catalog entry (p.model), it says its window too: the part of it
+// left for the input (Lesson 22).
 func (p *execPrinter) header(model, effort string, tools []codexapi.Tool, prompt string) {
 	wd, _ := os.Getwd()
 	var names []string
@@ -60,8 +65,13 @@ func (p *execPrinter) header(model, effort string, tools []codexapi.Tool, prompt
 		names = append(names, t.Name)
 	}
 	fmt.Fprintf(p.w, "kcodex %s\n--------\n", version)
-	for _, kv := range [][2]string{{"workdir", wd}, {"model", model}, {"reasoning effort", effort},
-		{"tools", strings.Join(names, ", ")}} {
+	lines := [][2]string{{"workdir", wd}, {"model", model}}
+	if m := p.model; m.ResolvedContextWindow() > 0 {
+		lines = append(lines, [2]string{"context window", fmt.Sprintf("%s tokens (%d%% of %s)",
+			thousands(int(m.UsableContextWindow())), m.EffectiveContextWindowPercent, thousands(int(m.ResolvedContextWindow())))})
+	}
+	lines = append(lines, [2]string{"reasoning effort", effort}, [2]string{"tools", strings.Join(names, ", ")})
+	for _, kv := range lines {
 		fmt.Fprintf(p.w, "%s %s\n", p.style(kv[0]+":", bold), kv[1])
 	}
 	fmt.Fprintf(p.w, "--------\n%s\n", p.style("user", cyan))

@@ -77,6 +77,9 @@ const debugUsage = `Usage:
   kcodex debug config [-p profile] [-c key=value]...
       the config layers, lowest precedence first, and each value in force
       with the layer it comes from
+  kcodex debug models [-json] [-p profile] [-c key=value]... [MODEL]
+      the model catalog in force, one model a line; with MODEL, the entry
+      it finds for MODEL, the config's overrides applied
 
 The key is read from OPENAI_API_KEY. Requests go to OPENAI_BASE_URL if it is
 set (everything up to and including /v1), otherwise to the OpenAI API.
@@ -108,6 +111,8 @@ func runDebug(args []string, stdout, stderr io.Writer) int {
 		return runDebugCapture(args[1:], stdout, stderr)
 	case len(args) > 0 && args[0] == "config":
 		return runDebugConfig(args[1:], stdout, stderr)
+	case len(args) > 0 && args[0] == "models":
+		return runDebugModels(args[1:], stdout, stderr)
 	}
 	fmt.Fprint(stderr, debugUsage)
 	return 2

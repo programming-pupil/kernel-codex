@@ -1,6 +1,9 @@
 package models
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+)
 
 // Find returns the entry for the model called name: the entry whose slug
 // is the longest prefix of name, so that gpt-6-luna-2026-11-01 finds
@@ -76,6 +79,13 @@ func Fallback(name string) Info {
 		ShellType:                         ShellUnifiedExec,
 		Origin:                            Synthetic,
 	}
+}
+
+// FallbackWarning is what to tell the user of a model that runs with
+// Fallback's entry, in Codex's words.
+func FallbackWarning(name string) string {
+	return fmt.Sprintf("Model metadata for `%s` not found. Defaulting to fallback metadata; "+
+		"this can degrade performance and cause issues.", name)
 }
 
 // Lookup is the entry for the model called name, out of c, whose entries

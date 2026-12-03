@@ -26,6 +26,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/features"
 	"github.com/programming-pupil/kernel-codex/model"
+	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/session"
 	"github.com/programming-pupil/kernel-codex/tools"
 )
@@ -59,6 +60,14 @@ type Config struct {
 	BaseURL string
 	// ModelName is the model to ask for, e.g. "gpt-6-luna".
 	ModelName string
+	// Catalog is the models the Agent knows: their windows, efforts,
+	// what they read (package models). nil: the catalog built into
+	// kcodex; otherwise this one, and nothing of the built-in one, as with
+	// Codex's model_catalog_json. Lesson 22.
+	Catalog *models.Catalog
+	// ModelOverrides change the model's entry: its window, when to
+	// compact, how much of a tool's output to keep. Lesson 22.
+	ModelOverrides models.Overrides
 	// Effort is the reasoning effort: "low", "medium", "high". "": none is
 	// sent, and the model uses its own default.
 	Effort string
@@ -111,6 +120,8 @@ type Agent struct {
 	// maxRetries is Config.MaxRetries: Session.Refresh sets the retries
 	// again with it (setFeatures).
 	maxRetries int
+	// model is what the Agent knows of its model (Model).
+	model models.Info
 }
 
 // setFeatures sets what the features decide in c: the facade's two
@@ -138,6 +149,11 @@ func New(cfg Config) (*Agent, error) {
 	if cfg.MaxTurns < 0 {
 		return nil, fmt.Errorf("kcodex: Config.MaxTurns is %d", cfg.MaxTurns)
 	}
+	catalog, origin := models.BundledCatalog(), models.Bundled
+	if cfg.Catalog != nil {
+		catalog, origin = *cfg.Catalog, models.ExplicitConfig
+	}
+	info := cfg.ModelOverrides.Apply(catalog.Lookup(cfg.ModelName, origin))
 	for key := range cfg.Features {
 		if _, ok := features.All.Lookup(key); !ok {
 			return nil, fmt.Errorf("kcodex: Config.Features: no feature is called %q", key)
@@ -187,6 +203,7 @@ func New(cfg Config) (*Agent, error) {
 		},
 		specs:      reg.Specs(),
 		maxRetries: cfg.MaxRetries,
+		model:      info,
 	}
 	a.setFeatures(&a.cfg, on)
 	if cfg.MaxTurns > 0 {
@@ -209,6 +226,17 @@ func (a *Agent) admit(ctx context.Context, _ string) (release func(), err error)
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
+}
+
+// Model is what the Agent knows of its model: the catalog's entry for it,
+// Config.ModelOverrides applied. Its Origin is models.Synthetic when no
+// entry fits the model: then it runs with fallback metadata, which may not
+// be its own, and the user should be told (models.FallbackWarning). Codex
+// warns at the start of every turn (maybe_emit_model_warnings_for_turn);
+// the program decides when. The slices in it are the Agent's: do not
+// change them. Lesson 22.
+func (a *Agent) Model() models.Info {
+	return a.model
 }
 
 // ToolSpecs are the descriptions of the tools, as the model sees them, in
