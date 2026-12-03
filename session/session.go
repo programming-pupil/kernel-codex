@@ -42,6 +42,23 @@ type Config struct {
 	// same; it is marked under development there, yet on by default.
 	// Lesson 14.
 	InstantInterrupt bool
+
+	// Approval and Cwd are the approval policy and the working directory
+	// the session starts with; with Engine.ModelName and the effort of
+	// Engine.Reasoning, they are its Settings, which UpdateSettings
+	// changes as it runs. "": ApprovalOnRequest, and the working
+	// directory of the process. Lesson 23.
+	Approval string
+	Cwd      string
+	// Check, if set, says whether settings may be changed to these: the
+	// admin's rules, say, the models one may use (Lesson 20). An error
+	// refuses the change, whole, and says why. It is asked for every
+	// change, besides kcodex's own rules (Settings.Check), not for the
+	// settings the session starts with: those are the program's to get
+	// right. Codex checks each change against the requirements the same
+	// way (StepSettings::apply, core/src/session/step_settings.rs). It
+	// must be quick: the loop waits for it. Lesson 23.
+	Check func(Settings) error
 }
 
 // Session is a conversation run by a goroutine of its own, the loop. A

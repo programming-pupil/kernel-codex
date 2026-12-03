@@ -1,0 +1,191 @@
+package session
+
+import (
+	"errors"
+	"fmt"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/programming-pupil/kernel-codex/codexapi"
+)
+
+// Lesson 23: a client changes the settings of a session while it runs:
+// the model, the reasoning effort, the approval policy, the working
+// directory. The config files and the command line set them when a
+// session starts (Lessons 18 to 21); this is the third way, for this
+// session alone, and for the turns it runs from then on. Codex calls them
+// thread settings (ThreadSettingsOverrides, protocol/src/protocol.rs).
+
+// The approval policies: when kcodex is to ask the user before a command
+// runs. Codex's AskForApproval has these three, and granular, which says
+// it for each kind of request. kcodex asks nobody yet: the policy is kept
+// and frozen with each turn, as Codex does, for the lessons on approval to
+// read.
+const (
+	// ApprovalUntrusted asks before any command not known to be safe.
+	ApprovalUntrusted = "untrusted"
+	// ApprovalOnRequest lets the model ask when it needs to. Codex's default.
+	ApprovalOnRequest = "on-request"
+	// ApprovalNever never asks: what fails goes back to the model.
+	ApprovalNever = "never"
+)
+
+var approvals = []string{ApprovalUntrusted, ApprovalOnRequest, ApprovalNever}
+
+// Settings are what a client may change while a session runs. Each turn
+// takes the settings in force as it starts, and keeps them to its end.
+// Codex's thread settings hold more (ThreadSettingsSnapshot): the
+// reasoning summary, the sandbox or permission profile, the service tier,
+// the personality, the collaboration mode; kcodex adds them with the
+// lessons that read them.
+type Settings struct {
+	// Model is the model to ask for.
+	Model string
+	// Effort is the reasoning effort. "": none is sent, and the model
+	// uses its own default. Any other value goes to the API as it is:
+	// Codex too takes efforts it does not know (ReasoningEffort::Custom),
+	// and leaves it to the model.
+	Effort string
+	// Approval is the approval policy: ApprovalUntrusted,
+	// ApprovalOnRequest, ApprovalNever.
+	Approval string
+	// Cwd is where commands run: an absolute path. "": the working
+	// directory of the process. A command the user types runs there
+	// (Lesson 10).
+	Cwd string
+}
+
+// SettingsUpdate changes some settings and leaves the others: a nil field
+// is left as it is. Value makes the pointer for a field.
+//
+// A client that sent all the settings, the ones it changes and the ones
+// it read earlier, would undo what another client changed in between: the
+// effort set in an editor, say, while the user picked a model in the
+// terminal. One that sends only what it changes cannot. Codex's updates
+// are sparse the same way.
+//
+// Effort can be left, cleared or set: nil, Value(""), Value("high").
+// Codex says the same with Option<Option<_>>: None, Some(None),
+// Some(Some(_)). For the other fields, "" is no value to set: an update
+// that sets it is refused, but for Cwd, where it means the working
+// directory of the process.
+type SettingsUpdate struct {
+	Model    *string
+	Effort   *string
+	Approval *string
+	Cwd      *string
+}
+
+// Value returns a pointer to v: what a field of a SettingsUpdate holds.
+func Value[T any](v T) *T { return &v }
+
+// IsZero reports whether u changes nothing.
+func (u SettingsUpdate) IsZero() bool { return u == SettingsUpdate{} }
+
+// String lists the fields u sets, in the order of Settings:
+// model=gpt-5.5 effort=. A field it leaves is not listed.
+func (u SettingsUpdate) String() string {
+	var b strings.Builder
+	for _, f := range []struct {
+		key string
+		v   *string
+	}{{"model", u.Model}, {"effort", u.Effort}, {"approval", u.Approval}, {"cwd", u.Cwd}} {
+		if f.v != nil {
+			if b.Len() > 0 {
+				b.WriteByte(' ')
+			}
+			b.WriteString(f.key + "=" + *f.v)
+		}
+	}
+	return b.String()
+}
+
+// ErrSettings is in the error of a change of settings that was refused:
+// nothing changed. The error says why. Codex's words are "invalid thread
+// settings override".
+var ErrSettings = errors.New("invalid settings")
+
+// Apply returns s with u's changes made, and changes nothing in s. If the
+// result is not good (Check), it returns the error, and s as it was: a
+// change is made whole or not at all, never one field of it and not the
+// next. A Cwd is cleaned: /a/b/../c is /a/c.
+func (s Settings) Apply(u SettingsUpdate) (Settings, error) {
+	next := s
+	if u.Model != nil {
+		next.Model = *u.Model
+	}
+	if u.Effort != nil {
+		next.Effort = *u.Effort
+	}
+	if u.Approval != nil {
+		next.Approval = *u.Approval
+	}
+	if u.Cwd != nil {
+		next.Cwd = *u.Cwd
+		if next.Cwd != "" {
+			next.Cwd = filepath.Clean(next.Cwd)
+		}
+	}
+	if err := next.Check(); err != nil {
+		return s, err
+	}
+	return next, nil
+}
+
+// Check says what is wrong with s, if anything, by kcodex's own rules: a
+// model, one of the approval policies, a cwd that is absolute, since a
+// relative one would mean something else in each place it is used. The
+// admin's rules are the session's Config.Check. Codex checks a cwd the same
+// way (AbsolutePathBuf); its app-server resolves a relative one against
+// its own working directory first.
+func (s Settings) Check() error {
+	var wrong []string
+	if s.Model == "" {
+		wrong = append(wrong, "model is empty")
+	}
+	if !slices.Contains(approvals, s.Approval) {
+		wrong = append(wrong, fmt.Sprintf("approval %q is none of %s", s.Approval, strings.Join(approvals, ", ")))
+	}
+	if s.Cwd != "" && !filepath.IsAbs(s.Cwd) {
+		wrong = append(wrong, fmt.Sprintf("cwd %q is not an absolute path", s.Cwd))
+	}
+	if len(wrong) == 0 {
+		return nil
+	}
+	return errors.New(strings.Join(wrong, "; "))
+}
+
+// Settings are the settings in c: Engine.ModelName, the effort of
+// Engine.Reasoning, Approval, Cwd. An Approval of "" is
+// ApprovalOnRequest.
+func (c *Config) Settings() Settings {
+	st := Settings{Model: c.Engine.ModelName, Approval: c.Approval, Cwd: c.Cwd}
+	if c.Engine.Reasoning != nil {
+		st.Effort = c.Engine.Reasoning.Effort
+	}
+	if st.Approval == "" {
+		st.Approval = ApprovalOnRequest
+	}
+	return st
+}
+
+// withSettings returns a copy of c, with st in it. It changes neither c
+// nor anything c points to: a turn may hold a copy of c, and that copy
+// shares what c points to, Engine.Reasoning among them. Writing the new
+// effort into that Reasoning would change the effort of the turn
+// running, halfway. So the copy gets a Reasoning of its own: Context is
+// kept, Effort is st's; with no effort, none at all.
+func (c Config) withSettings(st Settings) Config {
+	c.Engine.ModelName = st.Model
+	var r *codexapi.Reasoning
+	if st.Effort != "" {
+		r = &codexapi.Reasoning{Effort: st.Effort}
+		if c.Engine.Reasoning != nil {
+			r.Context = c.Engine.Reasoning.Context
+		}
+	}
+	c.Engine.Reasoning = r
+	c.Approval, c.Cwd = st.Approval, st.Cwd
+	return c
+}
