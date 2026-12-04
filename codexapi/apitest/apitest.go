@@ -53,7 +53,8 @@ type Server struct {
 	choose func(n int, p model.Prompt) modeltest.Reply // NewFunc
 
 	mu       sync.Mutex
-	path     string // the API's: /v1/responses, unless At says
+	path     string                  // the API's: /v1/responses, unless At says
+	valid    func(token string) bool // Accept's; nil: any token, or none
 	prompts  []model.Prompt
 	requests []Request
 	used     int
@@ -122,6 +123,17 @@ func (s *Server) At(prefix string) string {
 	return s.srv.URL + prefix
 }
 
+// Accept makes the server check the bearer token of each request: one
+// valid says no to gets the API's 401 for a wrong key, and uses no reply.
+// The 401 is the API's, word for word: code invalid_api_key, a message
+// that names the token. A token that runs out, a command that fetches a
+// new one: Lesson 27.
+func (s *Server) Accept(valid func(token string) bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.valid = valid
+}
+
 // Requests returns every request received so far, oldest first: the ones
 // at an address the API is not at too, which got a 404. Lesson 26.
 func (s *Server) Requests() []Request {
@@ -145,10 +157,17 @@ func (s *Server) Prompts() []model.Prompt {
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	s.requests = append(s.requests, Request{Path: r.URL.Path, Query: r.URL.Query(), Header: r.Header.Clone()})
-	path := s.path
+	path, valid := s.path, s.valid
 	s.mu.Unlock()
 	if r.Method != http.MethodPost || r.URL.Path != path {
 		http.NotFound(w, r)
+		return
+	}
+	if token, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); valid != nil && !valid(token) {
+		w.Header().Set("WWW-Authenticate", `Bearer realm="OpenAI API"`)
+		writeError(w, &codexapi.APIError{StatusCode: http.StatusUnauthorized, Type: "invalid_request_error",
+			Code: "invalid_api_key", Message: "Incorrect API key provided: " + token +
+				". You can find your API key at https://platform.openai.com/account/api-keys."})
 		return
 	}
 	var req codexapi.ResponsesRequest

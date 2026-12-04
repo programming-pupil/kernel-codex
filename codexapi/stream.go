@@ -49,17 +49,8 @@ func (c *Client) Stream(ctx context.Context, req ResponsesRequest) (*EventStream
 		cancel()
 	})
 
-	httpReq, err := c.newRequest(ctx, body, req)
-	if err != nil {
-		s.Close()
-		return nil, err
-	}
-
-	httpClient := c.HTTP
-	if httpClient == nil {
-		httpClient = http.DefaultClient
-	}
-	resp, err := httpClient.Do(httpReq)
+	// The clock counts the time to get a token too (Lesson 27).
+	resp, err := c.post(ctx, body, req)
 	if err != nil {
 		s.Close()
 		return nil, s.why(err)

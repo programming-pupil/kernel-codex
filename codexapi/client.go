@@ -5,6 +5,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -30,6 +31,10 @@ type Client struct {
 	// sends no Authorization: a server on this machine may want none
 	// (Lesson 26).
 	APIKey string
+	// Auth, if set, gives each request its token in place of APIKey: a
+	// token that runs out, that a command fetches, say. A 401 to it gets
+	// one more try, with the token Auth.Refresh gives. Lesson 27.
+	Auth Credentials
 	// Query is added to the address of every request: Azure's
 	// api-version, say. Lesson 26.
 	Query url.Values
@@ -46,6 +51,22 @@ type Client struct {
 	IdleTimeout time.Duration
 }
 
+// Credentials give a request its bearer token, and another when the
+// server says no to it. Lesson 27.
+type Credentials interface {
+	// Token is the token to send a request with now; "" sends no
+	// Authorization.
+	Token(ctx context.Context) (string, error)
+	// Refresh is the token to send the request again with, now that the
+	// server has rejected the token it was sent with (rejected) with a
+	// 401. ErrNoRefresh: there is no other, and the 401 stands.
+	Refresh(ctx context.Context, rejected string) (string, error)
+}
+
+// ErrNoRefresh is what Credentials that have no other token to give
+// return from Refresh.
+var ErrNoRefresh = errors.New("codexapi: no other token to try")
+
 // Create makes one call: it sends req as one HTTP POST and waits for the
 // whole reply. A status other than 200 OK comes back as an *APIError.
 func (c *Client) Create(ctx context.Context, req ResponsesRequest) (*Response, error) {
@@ -55,16 +76,7 @@ func (c *Client) Create(ctx context.Context, req ResponsesRequest) (*Response, e
 	}
 	c.trace(postLine(req), body)
 
-	httpReq, err := c.newRequest(ctx, body, req)
-	if err != nil {
-		return nil, err
-	}
-
-	httpClient := c.HTTP
-	if httpClient == nil {
-		httpClient = http.DefaultClient
-	}
-	resp, err := httpClient.Do(httpReq)
+	resp, err := c.post(ctx, body, req)
 	if err != nil {
 		return nil, err
 	}
@@ -86,10 +98,61 @@ func (c *Client) Create(ctx context.Context, req ResponsesRequest) (*Response, e
 	return &out, nil
 }
 
+// post sends body, made from req, and returns the reply, whatever its
+// status. The token is c.APIKey, or Auth's if there is Auth. A 401 to a
+// token from Auth gets one more try, with the token Auth.Refresh gives:
+// the token may have run out, or been revoked, since it was fetched. Once
+// only: a server that says no to a new token too means it, and the 401
+// stands. Codex tries once too (UnauthorizedRecovery in
+// login/src/auth/manager.rs). Lesson 27.
+func (c *Client) post(ctx context.Context, body []byte, req ResponsesRequest) (*http.Response, error) {
+	token := c.APIKey
+	if c.Auth != nil {
+		var err error
+		if token, err = c.Auth.Token(ctx); err != nil {
+			return nil, fmt.Errorf("get a token: %w", err)
+		}
+	}
+	resp, err := c.send(ctx, body, req, token)
+	if err != nil || resp.StatusCode != http.StatusUnauthorized || c.Auth == nil {
+		return resp, err
+	}
+	fresh, err := c.Auth.Refresh(ctx, token)
+	if errors.Is(err, ErrNoRefresh) {
+		return resp, nil
+	}
+	data, rerr := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if rerr != nil {
+		return nil, rerr
+	}
+	c.trace("← "+resp.Status, data)
+	if err != nil {
+		return nil, fmt.Errorf("%w; and no new token: %w", apiError(resp, data, time.Now()), err)
+	}
+	if c.Trace != nil {
+		fmt.Fprintln(c.Trace, postLine(req)+"  (again, with a new token)")
+	}
+	return c.send(ctx, body, req, fresh)
+}
+
+// send sends body, made from req, with token: one HTTP POST.
+func (c *Client) send(ctx context.Context, body []byte, req ResponsesRequest, token string) (*http.Response, error) {
+	httpReq, err := c.newRequest(ctx, body, req, token)
+	if err != nil {
+		return nil, err
+	}
+	httpClient := c.HTTP
+	if httpClient == nil {
+		httpClient = http.DefaultClient
+	}
+	return httpClient.Do(httpReq)
+}
+
 // newRequest is the POST of body, made from req, to the server's
 // /responses: the provider's query parameters on the address, its headers,
-// then the client's own. Lesson 26.
-func (c *Client) newRequest(ctx context.Context, body []byte, req ResponsesRequest) (*http.Request, error) {
+// then the client's own, token among them. Lesson 26.
+func (c *Client) newRequest(ctx context.Context, body []byte, req ResponsesRequest, token string) (*http.Request, error) {
 	u, err := url.Parse(strings.TrimRight(c.BaseURL, "/") + "/responses")
 	if err != nil {
 		return nil, err
@@ -115,8 +178,8 @@ func (c *Client) newRequest(ctx context.Context, body []byte, req ResponsesReque
 	if req.Stream {
 		httpReq.Header.Set("Accept", "text/event-stream") // as Codex sends (codex-api/src/endpoint/responses.rs)
 	}
-	if c.APIKey != "" {
-		httpReq.Header.Set("Authorization", "Bearer "+c.APIKey)
+	if token != "" {
+		httpReq.Header.Set("Authorization", "Bearer "+token)
 	}
 	setLite(httpReq, req)
 	return httpReq, nil
