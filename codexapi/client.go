@@ -7,7 +7,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -23,9 +25,19 @@ const ResponsesLiteHeader = "x-openai-internal-codex-responses-lite"
 
 // Client sends requests to one Responses API server.
 type Client struct {
-	BaseURL string       // e.g. DefaultBaseURL
-	APIKey  string       // sent as "Authorization: Bearer <key>"; never traced
-	HTTP    *http.Client // nil means http.DefaultClient
+	BaseURL string // e.g. DefaultBaseURL
+	// APIKey is sent as "Authorization: Bearer <key>"; never traced. ""
+	// sends no Authorization: a server on this machine may want none
+	// (Lesson 26).
+	APIKey string
+	// Query is added to the address of every request: Azure's
+	// api-version, say. Lesson 26.
+	Query url.Values
+	// Header is sent with every request. The headers the client sets
+	// itself (Content-Type, Accept, Authorization when there is a key,
+	// Responses Lite's) win over these. Lesson 26.
+	Header http.Header
+	HTTP   *http.Client // nil means http.DefaultClient
 	// Trace, if set, receives the request body and the raw reply, so you can
 	// see exactly what goes over the wire.
 	Trace io.Writer
@@ -43,14 +55,10 @@ func (c *Client) Create(ctx context.Context, req ResponsesRequest) (*Response, e
 	}
 	c.trace(postLine(req), body)
 
-	url := strings.TrimRight(c.BaseURL, "/") + "/responses"
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+	httpReq, err := c.newRequest(ctx, body, req)
 	if err != nil {
 		return nil, err
 	}
-	httpReq.Header.Set("Content-Type", "application/json")
-	httpReq.Header.Set("Authorization", "Bearer "+c.APIKey)
-	setLite(httpReq, req)
 
 	httpClient := c.HTTP
 	if httpClient == nil {
@@ -76,6 +84,42 @@ func (c *Client) Create(ctx context.Context, req ResponsesRequest) (*Response, e
 		return nil, fmt.Errorf("decode reply: %w", err)
 	}
 	return &out, nil
+}
+
+// newRequest is the POST of body, made from req, to the server's
+// /responses: the provider's query parameters on the address, its headers,
+// then the client's own. Lesson 26.
+func (c *Client) newRequest(ctx context.Context, body []byte, req ResponsesRequest) (*http.Request, error) {
+	u, err := url.Parse(strings.TrimRight(c.BaseURL, "/") + "/responses")
+	if err != nil {
+		return nil, err
+	}
+	if len(c.Query) > 0 {
+		q := u.Query()
+		for k, vs := range c.Query {
+			for _, v := range vs {
+				q.Add(k, v)
+			}
+		}
+		u.RawQuery = q.Encode()
+	}
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	if c.Header != nil {
+		httpReq.Header = c.Header.Clone()
+		maps.DeleteFunc(httpReq.Header, func(_ string, vs []string) bool { return len(vs) == 0 })
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	if req.Stream {
+		httpReq.Header.Set("Accept", "text/event-stream") // as Codex sends (codex-api/src/endpoint/responses.rs)
+	}
+	if c.APIKey != "" {
+		httpReq.Header.Set("Authorization", "Bearer "+c.APIKey)
+	}
+	setLite(httpReq, req)
+	return httpReq, nil
 }
 
 // setLite sets ResponsesLiteHeader on httpReq if req asks for it. Lesson 25.

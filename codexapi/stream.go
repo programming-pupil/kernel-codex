@@ -1,7 +1,6 @@
 package codexapi
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -9,7 +8,6 @@ import (
 	"io"
 	"mime"
 	"net/http"
-	"strings"
 	"sync/atomic"
 	"time"
 )
@@ -51,16 +49,11 @@ func (c *Client) Stream(ctx context.Context, req ResponsesRequest) (*EventStream
 		cancel()
 	})
 
-	url := strings.TrimRight(c.BaseURL, "/") + "/responses"
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+	httpReq, err := c.newRequest(ctx, body, req)
 	if err != nil {
 		s.Close()
 		return nil, err
 	}
-	httpReq.Header.Set("Content-Type", "application/json")
-	httpReq.Header.Set("Accept", "text/event-stream") // as Codex sends (codex-api/src/endpoint/responses.rs)
-	httpReq.Header.Set("Authorization", "Bearer "+c.APIKey)
-	setLite(httpReq, req)
 
 	httpClient := c.HTTP
 	if httpClient == nil {

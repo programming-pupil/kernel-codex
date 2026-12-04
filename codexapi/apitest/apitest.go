@@ -24,6 +24,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"slices"
 	"strconv"
@@ -51,9 +52,19 @@ type Server struct {
 	script []modeltest.Reply                           // New
 	choose func(n int, p model.Prompt) modeltest.Reply // NewFunc
 
-	mu      sync.Mutex
-	prompts []model.Prompt
-	used    int
+	mu       sync.Mutex
+	path     string // the API's: /v1/responses, unless At says
+	prompts  []model.Prompt
+	requests []Request
+	used     int
+}
+
+// Request is what a request carried besides its body: where it went, the
+// query on its address, its headers. A provider's are there (Lesson 26).
+type Request struct {
+	Path   string
+	Query  url.Values
+	Header http.Header
 }
 
 // New starts a server that answers requests with the replies, in order,
@@ -89,6 +100,7 @@ func start(t testing.TB, s *Server) *Server {
 	if err != nil {
 		t.Fatalf("apitest: %v (where no port may be opened, set %s=1 to skip)", err, NoNetwork)
 	}
+	s.path = "/v1/responses"
 	s.srv = &httptest.Server{Listener: l, Config: &http.Server{Handler: s}}
 	s.srv.Start()
 	t.Cleanup(s.srv.Close)
@@ -96,8 +108,27 @@ func start(t testing.TB, s *Server) *Server {
 }
 
 // URL is the base URL to give the client in place of the OpenAI API's,
-// up to and including /v1, as OPENAI_BASE_URL takes it.
+// up to and including /v1, as openai_base_url takes it.
 func (s *Server) URL() string { return s.srv.URL + "/v1" }
+
+// At serves the API at prefix in place of /v1: POST prefix/responses. It
+// returns the base URL to give the client: Azure's, say, ends in /openai.
+// Call it before the first request. Lesson 26.
+func (s *Server) At(prefix string) string {
+	prefix = "/" + strings.Trim(prefix, "/")
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.path = prefix + "/responses"
+	return s.srv.URL + prefix
+}
+
+// Requests returns every request received so far, oldest first: the ones
+// at an address the API is not at too, which got a 404. Lesson 26.
+func (s *Server) Requests() []Request {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.requests)
+}
 
 // Prompts returns every request received so far, refused ones included,
 // oldest first, as the prompts that made them. They read like
@@ -109,9 +140,14 @@ func (s *Server) Prompts() []model.Prompt {
 	return slices.Clone(s.prompts)
 }
 
-// ServeHTTP answers POST /v1/responses; anything else is a 404.
+// ServeHTTP answers POST /v1/responses (or where At says); anything else
+// is a 404.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost || r.URL.Path != "/v1/responses" {
+	s.mu.Lock()
+	s.requests = append(s.requests, Request{Path: r.URL.Path, Query: r.URL.Query(), Header: r.Header.Clone()})
+	path := s.path
+	s.mu.Unlock()
+	if r.Method != http.MethodPost || r.URL.Path != path {
 		http.NotFound(w, r)
 		return
 	}
