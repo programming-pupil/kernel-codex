@@ -44,7 +44,8 @@
 | 22 | `course/22-model-catalog` | 模型元数据目录：每个模型的窗口、能力、默认值从哪来 |
 | 23 | `course/23-session-settings` | 会话设置：运行中改模型、推理强度、审批、工作目录，从哪一刻起生效 |
 | 24 | `course/24-request-params` | 按模型定请求参数：推理强度、推理摘要、verbosity |
-| 25 | 写作中 | Responses Lite：工具说明书放进 input，按模型换一种请求写法 |
+| 25 | `course/25-responses-lite` | Responses Lite：工具说明书放进 input，按模型换一种请求写法 |
+| 26 | 写作中 | 多 provider：Azure、Ollama、自建网关怎么接 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -73,32 +74,28 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 24 课 按模型定请求参数
+## 本分支：第 25 课 Responses Lite
 
 | | |
 |---|---|
-| 上一课 | `course/23-session-settings` |
-| 下一课 | 第 25 课 Responses Lite（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/23-session-settings..course/24-request-params` |
+| 上一课 | `course/24-request-params` |
+| 下一课 | 第 26 课 多 provider（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/24-request-params..course/25-responses-lite` |
 
-请求里的推理强度、推理摘要、verbosity、service tier，用户可以设，也可以不设。这一课让它们听模型的：没设的取这一轮模型目录条目里的默认，别名按模型换算，模型不收的不发。会话中途改推理强度，对读 `configuration_update` 的模型不改请求顶层，改成在用户这句话后面追加一条，前面的缓存不断。
+模型目录里的 `use_responses_lite` 开着时（打包的目录里除了 gpt-5.5 都开着），请求换一种写法：工具说明书不放顶层的 `tools`，放进 input 开头一条 developer 角色的 `additional_tools` 条目，普通函数收进 `functions` 命名空间；带请求头 `x-openai-internal-codex-responses-lite: true`。带了这个请求头，服务器就按一份约定查请求：`reasoning.context` 要是 `all_turns`，`parallel_tool_calls` 要发 `false`（不发也算 true），不然回 400；不走 Lite 的模型（gpt-5.5）收到这个请求头也回 400。所以每一轮按这一轮模型的目录条目决定用哪种写法，换了模型，下一轮跟着换。
 
-- `codexapi`：请求加 `service_tier`、`text`（verbosity），`reasoning` 加 `summary`；新条目 `configuration_update`；流里认推理摘要的 `part.added`、`text.delta`、`text.done` 和推理原文的 `reasoning_text.delta`。
-- `models`：条目加 `multi_agent_reasoning_effort`、`supports_reasoning_effort_updates`、`service_tiers`。`Info.Params` 算出一个请求发什么：推理强度没设取默认，`ultra` 换成多 agent 那档（没有就 `max`，再没有取最高档），`persistent` 发 `disabled`；推理摘要没设取默认（打包的目录全是 `none`，所以默认不要摘要），模型收才发；verbosity 模型收才发；service tier 只发目录列出的和 `flex`，`fast` 就是 `priority`，`default` 不发。`Warnings` 用 Codex 的原话说哪些设了却没发。
-- `session`：每一轮开始时按设置里的模型查条目、算参数，换了模型的下一轮跟着新模型走；`Session.Model` 是现在这个模型的条目。设置加推理摘要和 service tier。
-- 中途改推理强度：模型读 `configuration_update` 时，同一个模型的第一轮钉住请求顶层的推理强度，记一条作基线；以后变了才在用户输入后面再记一条，顶层照发钉住的。模型不读、推理强度 API 不认识时不钉、不记；发给不读的模型时，请求里去掉这些条目，历史里留着；连着几条只发最后一条。
-- 门面和配置：`kcodex.Config` 加 `Summary`、`Verbosity`、`ServiceTier`；读 `model_reasoning_summary`、`model_verbosity`、`service_tier`、`hide_agent_reasoning`。`config/defaults.toml` 去掉写死的 `model_reasoning_effort = "medium"`：没设就按模型取默认。`exec` 开头写真正发出去的推理强度、推理摘要、service tier，推理摘要在推理条目收完时打印。
-- 调试命令：`debug queue -catalog` 按目录定参数，显示记下的 `configuration_update`、每次回复的缓存命中和推理 token，认 `/summary`、`/tier`；`debug events -s` 要推理摘要，片段边来边打；`debug models` 多两行。
-- 测试工具：假 API 会发推理摘要（`apitest` 编四种推理事件，`modeltest.Summarized`）。
-- 旧测试：去掉 medium 默认改了 6 个测试文件里跟默认值有关的几行；`kcodextest` 的三个快照各变一行（测试的模型不在目录里，走兜底条目，兜底的推理摘要默认 `auto`）。没加新的第三方依赖。
+- `codexapi`：条目多一种 `additional_tools`（工具存原样的 JSON，`Namespaces` 读回来），`AdditionalTools` 造这种条目；请求加 `parallel_tool_calls` 和 `ResponsesLite`（不进请求体，`Create`、`Stream` 都把它变成请求头，trace 的第一行写着）；`APIError` 加 `Param`。
+- `model`：`Prompt` 加 `ResponsesLite`。引擎照旧交出工具，`Streaming`、`Responses` 组请求时改写：工具挪进开头的条目、不发顶层 `tools`，`parallel_tool_calls` 发 `false`，`reasoning.context` 发 `all_turns`，带请求头；没有工具就不放条目。引擎传来的历史和推理设置都不动。
+- `engine`、`session`：`engine.Config` 加 `ResponsesLite`；每一轮开始时从这一轮模型的条目取 `use_responses_lite`。
+- 测试工具：假 API 收到带请求头的请求，照真服务器的约定回 400，原话、`code`、`param` 一样；收下的 Lite 请求读回成引擎写的 `Prompt`。快照的设置行多 `responses lite`。`TestLiveLite`（`make live`，2 个请求）拿真服务器对假服务器。
+- 调试命令：`debug events -lite` 用 Lite 的写法发一个请求，`-raw` 的第一行看得见请求头。
+- 旧测试没改，没加新的第三方依赖。
 
 ```bash
 make test
-go test -run 'Params|Effort|Updates|SessionModel|SettingsSummary' -v ./models ./session
-go test -run 'AgentParams|NewChecksSummary' -v ./kcodex
-go run ./cmd/kcodex debug models gpt-6.2-sol
-go run ./cmd/kcodex debug queue -catalog -m gpt-6.2-sol "第一问" "/effort high" "第二问" "第三问"
-go run ./cmd/kcodex debug events -e high -s auto "1 到 200 的整数里，有多少个既不能被 3 整除、也不能被 5 整除？只答数字。"
+go test -run 'Lite' -v ./codexapi/... ./model ./session ./cmd/kcodex
+go run ./cmd/kcodex debug events -lite -e low -raw raw.txt "go.mod 里写的 Go 版本是多少？"
+go run ./cmd/kcodex debug queue -catalog "go.mod 里写的 Go 版本是多少？" "/model gpt-5.5" "再说一遍"
 ```
 
 ## 环境
