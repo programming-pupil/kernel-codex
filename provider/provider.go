@@ -1,0 +1,189 @@
+// Package provider says where the requests of a session go, and how: the
+// address of a Responses API server, its key, the headers and the query
+// parameters it wants, how often to try again and how long to wait. A
+// provider is one such server: OpenAI's, Azure's, an Ollama on this
+// machine, a company's gateway. Lesson 26.
+//
+// The config names them in a table, [model_providers.<id>], and picks one,
+// model_provider = "<id>". A few are built in (BuiltIn); the config may
+// add others, under ids of their own (Merge). Codex's is the same table,
+// ModelProviderInfo (model-provider-info/src/lib.rs), with more fields:
+// the ones for credentials beyond a key in a variable are the next
+// lesson's; a few others come with the lessons on what they serve.
+package provider
+
+import (
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/programming-pupil/kernel-codex/codexapi"
+)
+
+// The ids of the providers built into kcodex.
+const (
+	OpenAI   = "openai"
+	Ollama   = "ollama"
+	LMStudio = "lmstudio"
+)
+
+// reserved are the ids a provider of the config may not take: kcodex's
+// built-in ones, and the built-in ones of Codex kcodex has not (Amazon
+// Bedrock, Google Cloud's Vertex AI: the next lesson). Codex reserves the
+// same six (config/src/config_toml.rs, RESERVED_MODEL_PROVIDER_IDS).
+var reserved = []string{OpenAI, Ollama, LMStudio, "amazon-bedrock", "amazon-bedrock-runtime", "gcp"}
+
+// Retries and waits, Codex's (model-provider-info/src/lib.rs).
+const (
+	// DefaultStreamMaxRetries is how many times a request goes out again
+	// when the provider does not say: stream_max_retries.
+	DefaultStreamMaxRetries = 5
+	// MaxStreamMaxRetries is as many as a provider may ask for: more is
+	// cut down to it.
+	MaxStreamMaxRetries = 100
+	// DefaultIdleTimeout is how long a reply may go without an event when
+	// the provider does not say: stream_idle_timeout_ms.
+	DefaultIdleTimeout = codexapi.DefaultIdleTimeout
+)
+
+// OpenAIKeyVar is the variable the key of a provider that requires
+// OpenAI's is read from: kcodex has no login yet (a later lesson).
+const OpenAIKeyVar = "OPENAI_API_KEY"
+
+// Info is one provider: a [model_providers.<id>] table. Only Name and
+// BaseURL are needed; any other field left zero is the default.
+type Info struct {
+	// Name is what it is called; not empty.
+	Name string `toml:"name"`
+	// BaseURL is the address of its Responses API, up to the part before
+	// /responses: "https://api.openai.com/v1".
+	BaseURL string `toml:"base_url"`
+	// EnvKey is the variable its key is in, sent as "Authorization:
+	// Bearer <key>". Codex's first choice for a key: the next lesson says
+	// why, and what else there is.
+	EnvKey string `toml:"env_key"`
+	// RequiresOpenAIAuth says it takes OpenAI's key, the one kcodex logs in
+	// with: $OPENAI_API_KEY. The built-in openai does. EnvKey, if set,
+	// comes first.
+	RequiresOpenAIAuth bool `toml:"requires_openai_auth"`
+	// WireAPI is the protocol it speaks: "responses", the only one there
+	// is. "": responses.
+	WireAPI string `toml:"wire_api"`
+	// QueryParams are added to the address of every request: Azure's
+	// api-version.
+	QueryParams map[string]string `toml:"query_params"`
+	// HTTPHeaders are sent with every request, name to value.
+	HTTPHeaders map[string]string `toml:"http_headers"`
+	// EnvHTTPHeaders are sent with every request, name to the variable
+	// that holds the value. A variable not set, or blank, sends nothing.
+	EnvHTTPHeaders map[string]string `toml:"env_http_headers"`
+	// StreamMaxRetries is how many times a request that failed for a
+	// reason that may pass goes out again. nil: DefaultStreamMaxRetries.
+	// At most MaxStreamMaxRetries.
+	StreamMaxRetries *int `toml:"stream_max_retries"`
+	// StreamIdleTimeoutMS is how long a reply may go without an event, in
+	// milliseconds, before it counts as stuck. nil: DefaultIdleTimeout.
+	StreamIdleTimeoutMS *int64 `toml:"stream_idle_timeout_ms"`
+}
+
+// BuiltIn is the providers kcodex has without a config. openai sends its
+// requests to openaiBaseURL, the config's openai_base_url, or "" for
+// codexapi.DefaultBaseURL; the variables OPENAI_ORGANIZATION and
+// OPENAI_PROJECT, if set, go along as headers, as in Codex
+// (create_openai_provider). ollama and lmstudio are servers on this
+// machine, at their default ports: they take no key, and get none.
+func BuiltIn(openaiBaseURL string) map[string]Info {
+	return map[string]Info{
+		OpenAI: {
+			Name:               "OpenAI",
+			BaseURL:            openaiBaseURL,
+			RequiresOpenAIAuth: true,
+			EnvHTTPHeaders: map[string]string{
+				"OpenAI-Organization": "OPENAI_ORGANIZATION",
+				"OpenAI-Project":      "OPENAI_PROJECT",
+			},
+		},
+		Ollama:   {Name: "gpt-oss", BaseURL: "http://localhost:11434/v1"},
+		LMStudio: {Name: "gpt-oss", BaseURL: "http://localhost:1234/v1"},
+	}
+}
+
+// Merge is the providers there are: those built in, and those of the
+// config, under their ids. A provider of the config may not take a
+// reserved id: the error names each one that does. To send openai's
+// requests elsewhere, there is openai_base_url. Each provider of the
+// config is checked (Check); the error says which.
+func Merge(builtIn, configured map[string]Info) (map[string]Info, error) {
+	var taken []string
+	for _, id := range slices.Sorted(maps.Keys(configured)) {
+		if slices.Contains(reserved, id) {
+			taken = append(taken, "`"+id+"`")
+		}
+	}
+	if taken != nil {
+		return nil, fmt.Errorf("model_providers contains reserved built-in provider IDs: %s. "+
+			"Built-in providers cannot be overridden. Rename your custom provider (for example, `openai-custom`)",
+			strings.Join(taken, ", "))
+	}
+	all := maps.Clone(builtIn)
+	for _, id := range slices.Sorted(maps.Keys(configured)) {
+		p := configured[id]
+		if err := p.Check(); err != nil {
+			return nil, fmt.Errorf("model_providers.%s: %w", id, err)
+		}
+		all[id] = p
+	}
+	return all, nil
+}
+
+// Select is the provider id names, among all. "" is openai.
+func Select(id string, all map[string]Info) (Info, error) {
+	if id == "" {
+		id = OpenAI
+	}
+	p, ok := all[id]
+	if !ok {
+		return Info{}, fmt.Errorf("model provider `%s` not found", id)
+	}
+	return p, nil
+}
+
+// Check says what is wrong with p, if anything: an empty name, a protocol
+// kcodex does not speak, a negative count, a wait of no time.
+func (p Info) Check() error {
+	switch {
+	case strings.TrimSpace(p.Name) == "":
+		return errors.New("provider name must not be empty")
+	case p.WireAPI == "chat":
+		return errors.New(`wire_api = "chat" is not supported: kcodex speaks the Responses API only. Set wire_api = "responses"`)
+	case p.WireAPI != "" && p.WireAPI != "responses":
+		return fmt.Errorf(`wire_api = %q: want "responses"`, p.WireAPI)
+	case p.StreamMaxRetries != nil && *p.StreamMaxRetries < 0:
+		return fmt.Errorf("stream_max_retries = %d: it must not be negative", *p.StreamMaxRetries)
+	case p.StreamIdleTimeoutMS != nil && *p.StreamIdleTimeoutMS <= 0:
+		return fmt.Errorf("stream_idle_timeout_ms = %d: it must be more than 0", *p.StreamIdleTimeoutMS)
+	}
+	return nil
+}
+
+// StreamRetries is how many times a request that failed for a reason that
+// may pass goes out again: stream_max_retries, cut down to
+// MaxStreamMaxRetries, or DefaultStreamMaxRetries.
+func (p Info) StreamRetries() int {
+	if p.StreamMaxRetries == nil {
+		return DefaultStreamMaxRetries
+	}
+	return min(*p.StreamMaxRetries, MaxStreamMaxRetries)
+}
+
+// IdleTimeout is how long a reply may go without an event:
+// stream_idle_timeout_ms, or DefaultIdleTimeout.
+func (p Info) IdleTimeout() time.Duration {
+	if p.StreamIdleTimeoutMS == nil {
+		return DefaultIdleTimeout
+	}
+	return time.Duration(*p.StreamIdleTimeoutMS) * time.Millisecond
+}
