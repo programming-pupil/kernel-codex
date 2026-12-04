@@ -47,7 +47,8 @@
 | 25 | `course/25-responses-lite` | Responses Lite：工具说明书放进 input，按模型换一种请求写法 |
 | 26 | `course/26-model-providers` | 多 provider：Azure、Ollama、自建网关怎么接 |
 | 27 | `course/27-provider-credentials` | provider 的凭据：环境变量、命令取令牌、网关 OAuth，云厂商（Bedrock、Vertex）怎么接 |
-| 28 | 写作中 | 本机模型：--oss 一键接 Ollama、LM Studio |
+| 28 | `course/28-local-models` | 本机模型：--oss 一键接 Ollama、LM Studio |
+| 29 | 写作中 | HTTP 层：代理、自定义证书、每次请求带的元数据头 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -76,27 +77,26 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 27 课 provider 的凭据
+## 本分支：第 28 课 本机模型
 
 | | |
 |---|---|
-| 上一课 | `course/26-model-providers` |
-| 下一课 | 第 28 课 本机模型（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/26-model-providers..course/27-provider-credentials` |
+| 上一课 | `course/27-provider-credentials` |
+| 下一课 | 第 29 课 HTTP 层（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/27-provider-credentials..course/28-local-models` |
 
-一家 provider 的令牌有三个来处，一家只能用一种：`env_key` 指的变量（没设时，`env_key_instructions` 写的话跟在报错后面，告诉用户怎么办）；`experimental_bearer_token`，直接写在配置里（Codex 不推荐，`debug config` 打成 `<redacted>`）；`[model_providers.<id>.auth]`，一条命令打印令牌，适合会过期的令牌。命令取的令牌留着用，过了 `refresh_interval_ms`（默认 5 分钟）再取；写 0 就一直用到服务器回 401。回 401 时重跑一次命令、换新令牌再发一次，只一次。几个请求同时要令牌，命令只跑一次。网关 OAuth、Amazon Bedrock、Google Vertex 只在课里讲架构，kcodex 不写，也不连。
+`kcodex exec -oss` 把这一轮交给本机的模型服务：Ollama 或 LM Studio。用哪个：先看 `-local-provider`，再看 config.toml 的 `oss_provider`，都没写就报错。用哪个模型：`-m`（或 `-c model=`）说了算，否则用该服务的默认：Ollama 的 `gpt-oss:20b`、LM Studio 的 `openai/gpt-oss-20b`；config.toml 里的 `model` 不用。开跑前先查三件事：服务在不在（连不上立刻报错，告诉你怎么启动，不重试）；Ollama 的版本够不够（0.13.4 起才有 Responses API，0.0.0 是自己编的开发版，放行）；有没有这个模型，没有就拉：Ollama 走 `/api/pull`，进度按层加起来写到 stderr；LM Studio 照 Codex 让它的命令行 `lms get --yes` 下载（它的 OpenAI 兼容接口里没有下载），再在后台载进内存。管理员的 requirements 定了别的 `model_provider` 时，`-oss` 报错，不把提示词发到本机以外。
 
-- `codexapi`：`Client.Auth`（`Credentials` 接口）给每个请求现取令牌；回 401 时把被拒的令牌交回去要一个新的，再发一次；没有别的令牌可换就返回 `ErrNoRefresh`，原样交出 401。`apitest.Accept` 让假 API 只认某些令牌，其余回 401，原话照 OpenAI。
-- `provider`：`env_key_instructions`、`experimental_bearer_token`、`auth` 三个字段，`auth` 和钥匙同时写照 Codex 的原话报错。`CommandToken`：拿着锁跑命令，同时要的只跑一次；留到刷新间隔；被拒的令牌已经换掉了就不再跑；命令失败什么都不留，下次再跑。`RunAuthCommand`：不经 shell，默认 5 秒超时，非 0 退出带上 stderr，空令牌、多行、非 UTF-8 都报错。
-- `config`：`auth.cwd` 按写它的文件所在的目录算，不写就是写 `command` 的那个文件所在的目录；`-c` 的按工作目录算，管理员的按 requirements 所在目录算。`auth` 表里写错的键照样当未知键报。
-- `exec`：选中的 provider 有 `auth` 就用命令取的令牌；命令失败，请求不发，报错带上命令的 stderr。
-- `debug config` 把 `auth.args` 打成 `<redacted>`；`debug providers` 写出令牌来自哪条命令（不打参数）、留多久、命令的超时和在哪个目录跑。
+- `oss`（新包）：`Ollama` 的 `Probe`、`Version`、`CheckVersion`、`Models`、`Pull`、`Ready`；`LMStudio` 的 `Probe`、`Models`、`LMS`（先找 `$PATH`，再找 `~/.lmstudio/bin`）、`Download`、`Load`、`Ready`。版本按语义化版本比，不按字符串。拉模型的流一行一个 JSON：出错的那一行（HTTP 照样是 200）就是失败，流断了、没见到 `success` 也是失败；一行再长也照读。`Progress` 按层累加进度，终端上原地刷新，不是终端时每过一成写一行。
+- `oss/osstest`（新包）：假的 Ollama（回包和原话照 v0.40.18）、假的 LM Studio、假的 `lms` 脚本；`PullScript` 写拉模型怎么回：被拒、流里出错、半路断开、超长的一行。测试只连这些假服务器，本机开着真的也不碰。
+- `config`：加 `oss_provider`，只认 `ollama`、`lmstudio`。
+- `exec`：加 `-oss`、`-local-provider`，开跑前查服务、版本、模型。`lms` 打印的东西写到 stderr，stdout 只留回答。
 - 旧测试没改，没加新的第三方依赖。
 
 ```bash
 make test
-go test -run 'Auth|KeyInConfig|EnvKeyInstructions|CommandToken|RunAuthCommand' -v ./codexapi/... ./provider ./config ./cmd/kcodex
-go run ./cmd/kcodex debug providers -c model_provider=gw -c model_providers.gw.name=Gateway -c model_providers.gw.base_url=http://127.0.0.1:8000/v1 -c model_providers.gw.auth.command=./print-token.sh -c model_providers.gw.auth.refresh_interval_ms=0
+go test -run 'Ollama|LMStudio|Pull|Progress|Version|OSS' -v ./oss/... ./cmd/kcodex
+go run ./cmd/kcodex exec -h
 ```
 
 ## 环境
