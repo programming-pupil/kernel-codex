@@ -45,7 +45,8 @@
 | 23 | `course/23-session-settings` | 会话设置：运行中改模型、推理强度、审批、工作目录，从哪一刻起生效 |
 | 24 | `course/24-request-params` | 按模型定请求参数：推理强度、推理摘要、verbosity |
 | 25 | `course/25-responses-lite` | Responses Lite：工具说明书放进 input，按模型换一种请求写法 |
-| 26 | 写作中 | 多 provider：Azure、Ollama、自建网关怎么接 |
+| 26 | `course/26-model-providers` | 多 provider：Azure、Ollama、自建网关怎么接 |
+| 27 | 写作中 | provider 的凭据：环境变量、命令取令牌、网关 OAuth，云厂商（Bedrock、Vertex）怎么接 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -74,28 +75,29 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 25 课 Responses Lite
+## 本分支：第 26 课 多 provider
 
 | | |
 |---|---|
-| 上一课 | `course/24-request-params` |
-| 下一课 | 第 26 课 多 provider（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/24-request-params..course/25-responses-lite` |
+| 上一课 | `course/25-responses-lite` |
+| 下一课 | 第 27 课 provider 的凭据（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/25-responses-lite..course/26-model-providers` |
 
-模型目录里的 `use_responses_lite` 开着时（打包的目录里除了 gpt-5.5 都开着），请求换一种写法：工具说明书不放顶层的 `tools`，放进 input 开头一条 developer 角色的 `additional_tools` 条目，普通函数收进 `functions` 命名空间；带请求头 `x-openai-internal-codex-responses-lite: true`。带了这个请求头，服务器就按一份约定查请求：`reasoning.context` 要是 `all_turns`，`parallel_tool_calls` 要发 `false`（不发也算 true），不然回 400；不走 Lite 的模型（gpt-5.5）收到这个请求头也回 400。所以每一轮按这一轮模型的目录条目决定用哪种写法，换了模型，下一轮跟着换。
+请求发给哪家，由一张 provider 表说了算：内置的 openai（地址是 `openai_base_url`，钥匙在 `OPENAI_API_KEY`）、ollama、lmstudio（本机，不要钥匙），加上 config.toml 里 `[model_providers.<id>]` 自己定义的；`model_provider` 选一家，没写就是 openai。一家 provider 由四样组成：地址；钥匙从哪个变量读（`env_key`），没有就不带 `Authorization`；每个请求带的请求头和查询参数；失败了重发几次（`stream_max_retries`，0 就是不重发，最多 100）、回信多久没动静算卡住（`stream_idle_timeout_ms`）。内置的名字（连 Codex 的 amazon-bedrock、amazon-bedrock-runtime、gcp）不许占，照 Codex 的原话报错；管理员的 requirements 能指定 `model_provider`，写了哪一家，那一家就整张换成管理员的。
 
-- `codexapi`：条目多一种 `additional_tools`（工具存原样的 JSON，`Namespaces` 读回来），`AdditionalTools` 造这种条目；请求加 `parallel_tool_calls` 和 `ResponsesLite`（不进请求体，`Create`、`Stream` 都把它变成请求头，trace 的第一行写着）；`APIError` 加 `Param`。
-- `model`：`Prompt` 加 `ResponsesLite`。引擎照旧交出工具，`Streaming`、`Responses` 组请求时改写：工具挪进开头的条目、不发顶层 `tools`，`parallel_tool_calls` 发 `false`，`reasoning.context` 发 `all_turns`，带请求头；没有工具就不放条目。引擎传来的历史和推理设置都不动。
-- `engine`、`session`：`engine.Config` 加 `ResponsesLite`；每一轮开始时从这一轮模型的条目取 `use_responses_lite`。
-- 测试工具：假 API 收到带请求头的请求，照真服务器的约定回 400，原话、`code`、`param` 一样；收下的 Lite 请求读回成引擎写的 `Prompt`。快照的设置行多 `responses lite`。`TestLiveLite`（`make live`，2 个请求）拿真服务器对假服务器。
-- 调试命令：`debug events -lite` 用 Lite 的写法发一个请求，`-raw` 的第一行看得见请求头。
-- 旧测试没改，没加新的第三方依赖。
+- `codexapi`：`Client` 加 `Query`、`Header`，provider 的头先放、自己的头后放；没有钥匙就不带 `Authorization`。
+- `provider`（新包）：`Info` 照 Codex 的字段；`BuiltIn`、`Merge`（占保留名报错）、`Select`；`Key`、`Header`、`URL`（值打码）、`Client`。包里不读环境变量，由调用方传进来。
+- `config`：`model_provider`、`model_providers` 两个键，项目配置不许写；requirements 能指定，整张替换，用户多写的键在 `debug config` 里标 `(dropped)`，写回时拒绝。
+- 门面：`Config.NoRetries`，失败的请求不重发，连不上服务器照旧等网络（provider 写 `stream_max_retries = 0` 时用它）。
+- `exec`：请求发给选中的 provider，重试次数、空闲时限听它的，头部多一行 `provider`；不再读 `OPENAI_BASE_URL`（设了会警告），调试命令照旧读。
+- `debug providers`：列出每一家的地址、钥匙从哪个变量读、设没设、请求头、重试、空闲时限，选中的打 `*`；钥匙、请求头和查询参数的值都不打印。
+- 改了两个旧测试文件各几行：换假模型的 `useModel` 也换掉新的 `dial`；跑子进程的 `exec` 测试原来靠 `OPENAI_BASE_URL` 指到假 API，改成写进临时的 config.toml。没加新的第三方依赖。
 
 ```bash
 make test
-go test -run 'Lite' -v ./codexapi/... ./model ./session ./cmd/kcodex
-go run ./cmd/kcodex debug events -lite -e low -raw raw.txt "go.mod 里写的 Go 版本是多少？"
-go run ./cmd/kcodex debug queue -catalog "go.mod 里写的 Go 版本是多少？" "/model gpt-5.5" "再说一遍"
+go test -run 'Provider|BuiltIn|Merge|Select|NoRetries' -v ./codexapi/... ./provider ./config ./kcodex ./cmd/kcodex
+go run ./cmd/kcodex debug providers
+go run ./cmd/kcodex debug providers -c model_provider=local -c model_providers.local.name=Local -c model_providers.local.base_url=http://127.0.0.1:8000/v1
 ```
 
 ## 环境
