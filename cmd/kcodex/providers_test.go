@@ -177,3 +177,34 @@ func TestExecProviderRetries(t *testing.T) {
 		})
 	}
 }
+
+// TestExecIgnoresOpenAIBaseURL: exec does not read $OPENAI_BASE_URL: the
+// requests go to openai_base_url, and a warning says the variable was
+// ignored. Not when it says the same address, nor when the provider is
+// not openai: then it would not have mattered. Lesson 26.
+func TestExecIgnoresOpenAIBaseURL(t *testing.T) {
+	api := apitest.New(t, modeltest.Answer("好。"), modeltest.Answer("好。"), modeltest.Answer("好。"))
+	elsewhere := apitest.New(t) // a request here fails the test
+	local := "model_provider = \"local\"\n[model_providers.local]\nname = \"Local\"\nbase_url = \"" + api.URL() + "\"\n"
+	for _, tc := range []struct {
+		name, user, env, warning string
+	}{
+		{"elsewhere", "openai_base_url = \"" + api.URL() + "\"\n", elsewhere.URL(),
+			`kcodex: warning: OPENAI_BASE_URL = "` + elsewhere.URL() + `" is ignored: exec sends to openai_base_url (` + api.URL() + `/responses); set that in config.toml.`},
+		{"the same", "openai_base_url = \"" + api.URL() + "\"\n", api.URL(), ""},
+		{"not openai", local, elsewhere.URL(), ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			code, _, stderr := execTo(t, tc.user, map[string]string{"OPENAI_BASE_URL": tc.env, "OPENAI_API_KEY": "test-key-1"})
+			if code != 0 {
+				t.Fatalf("exit %d: %s", code, stderr)
+			}
+			if got := strings.Contains(stderr, "OPENAI_BASE_URL"); got != (tc.warning != "") || !strings.Contains(stderr, tc.warning) {
+				t.Errorf("stderr:\n%s\nwant warning %q", stderr, tc.warning)
+			}
+		})
+	}
+	if n := len(api.Requests()); n != 3 {
+		t.Errorf("%d requests to openai_base_url, want 3", n)
+	}
+}

@@ -94,10 +94,15 @@ func kcodex(t *testing.T, api *fakeAPI, args ...string) *exec.Cmd {
 	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example\n\ngo 1.25\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	// exec reads where requests go from the config, not from
+	// $OPENAI_BASE_URL (Lesson 26): a home of its own says it.
+	home := t.TempDir()
+	if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte("openai_base_url = \""+api.URL+"/v1\"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	cmd := exec.Command(os.Args[0], args...)
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "KCODEX_TEST_MAIN=1", "OPENAI_API_KEY=test-key",
-		"OPENAI_BASE_URL="+api.URL+"/v1", "NO_COLOR=1")
+	cmd.Env = append(os.Environ(), "KCODEX_TEST_MAIN=1", "KCODEX_HOME="+home, "OPENAI_API_KEY=test-key", "NO_COLOR=1")
 	return cmd
 }
 

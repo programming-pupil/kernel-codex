@@ -251,27 +251,29 @@ var dial = func(p provider.Info, env provider.LookupEnv) (model.Model, error) {
 
 // selectProvider is the provider exec's requests go to, and its id:
 // model_provider, among the built-in ones and those of model_providers;
-// none is openai. openai's requests go to openai_base_url, unless
-// $OPENAI_BASE_URL is set, which wins, as it did before there was a
-// config. If the requirements fix openai_base_url (fixed), nothing wins
-// over it: $OPENAI_BASE_URL is ignored, with a warning to w. An admin who
-// fixed where requests go would not have it undone by a variable.
+// none is openai. openai's requests go to openai_base_url.
+//
+// $OPENAI_BASE_URL is not read, as Codex does not read it: where requests
+// go, and the key with them, is the config's to say, where debug config
+// shows it, not a variable left set in a shell. If it is set, and openai
+// would have gone elsewhere, a warning to w says so; if the requirements
+// fix openai_base_url (fixed), it says that, as before. Lesson 26.
 func selectProvider(cfg config.Values, fixed bool, w io.Writer) (string, provider.Info, error) {
-	base := cfg.OpenAIBaseURL
-	env := os.Getenv("OPENAI_BASE_URL")
-	if fixed && env != "" && env != base {
-		fmt.Fprintf(w, "kcodex: warning: OPENAI_BASE_URL = %s is ignored: the requirements set openai_base_url = %s.\n",
-			config.Format(env), config.Format(base))
-	}
-	if !fixed && env != "" {
-		base = env
-	}
-	all, err := provider.Merge(provider.BuiltIn(base), cfg.ModelProviders)
+	all, err := provider.Merge(provider.BuiltIn(cfg.OpenAIBaseURL), cfg.ModelProviders)
 	if err != nil {
 		return "", provider.Info{}, err
 	}
 	id := cmp.Or(cfg.ModelProvider, provider.OpenAI)
 	p, err := provider.Select(id, all)
+	if env := os.Getenv("OPENAI_BASE_URL"); err == nil && id == provider.OpenAI && env != "" && env != cfg.OpenAIBaseURL {
+		if fixed {
+			fmt.Fprintf(w, "kcodex: warning: OPENAI_BASE_URL = %s is ignored: the requirements set openai_base_url = %s.\n",
+				config.Format(env), config.Format(cfg.OpenAIBaseURL))
+		} else {
+			fmt.Fprintf(w, "kcodex: warning: OPENAI_BASE_URL = %s is ignored: exec sends to openai_base_url (%s); set that in config.toml.\n",
+				config.Format(env), p.URL())
+		}
+	}
 	return id, p, err
 }
 

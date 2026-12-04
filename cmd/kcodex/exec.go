@@ -72,7 +72,8 @@ kcodex features list shows them. A key kcodex does not read is ignored,
 with a warning; with -strict-config, it is an error.
 
 Requests go to the provider model_provider names: openai, the default, at
-openai_base_url, with the key in $OPENAI_API_KEY; ollama and lmstudio, on
+openai_base_url ($OPENAI_BASE_URL is not read), with the key in
+$OPENAI_API_KEY; ollama and lmstudio, on
 this machine, with no key; or one of yours, [model_providers.<id>] in
 config.toml: its base_url, the variable its key is in (env_key), the
 headers and query parameters it wants, how often to try again.
