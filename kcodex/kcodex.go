@@ -116,6 +116,12 @@ type Config struct {
 	// Otherwise such a server is waited for, without counting, as Codex
 	// does by default.
 	MaxRetries int
+	// NoRetries, set, sends no failed request again, whatever MaxRetries
+	// says. Unlike a negative MaxRetries, a server that cannot be reached
+	// is still waited for, if unbounded_connection_retries is on: Codex
+	// does the same with a provider's stream_max_retries = 0. MaxRetries
+	// cannot say it: its 0 is "the default". Lesson 26.
+	NoRetries bool
 	// MaxTurns is how many turns may run at once, over all the sessions of
 	// the Agent. A turn over the limit waits for room, after TurnStarted
 	// (Lesson 10); it can be interrupted while it waits. 0: no limit.
@@ -147,9 +153,10 @@ type Agent struct {
 	cfg   session.Config
 	specs []ToolSpec
 	room  chan struct{} // a token per turn running; nil: no limit
-	// maxRetries is Config.MaxRetries: Session.Refresh sets the retries
-	// again with it (setFeatures).
+	// maxRetries and noRetries are Config's: Session.Refresh sets the
+	// retries again with them (setFeatures).
 	maxRetries int
+	noRetries  bool
 	// model is what the Agent knows of its model (Model).
 	model models.Info
 }
@@ -163,6 +170,8 @@ func (a *Agent) setFeatures(c *session.Config, on features.Set) {
 		retry.Offline = engine.WaitForNetwork
 	}
 	switch {
+	case a.noRetries:
+		retry.Max = 0
 	case a.maxRetries > 0:
 		retry.Max = a.maxRetries
 	case a.maxRetries < 0:
@@ -251,6 +260,7 @@ func New(cfg Config) (*Agent, error) {
 		},
 		specs:      reg.Specs(),
 		maxRetries: cfg.MaxRetries,
+		noRetries:  cfg.NoRetries,
 		model:      info,
 	}
 	a.setFeatures(&a.cfg, on)

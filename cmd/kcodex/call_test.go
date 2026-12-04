@@ -15,15 +15,17 @@ import (
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
+	"github.com/programming-pupil/kernel-codex/provider"
 )
 
 // useModel points the debug commands at m instead of the real API for
-// the rest of the test.
+// the rest of the test; and exec, whatever its provider (Lesson 26).
 func useModel(t *testing.T, m model.Model) {
 	t.Helper()
-	saved := connect
+	saved, savedDial := connect, dial
 	connect = func(io.Writer) (model.Model, error) { return m, nil }
-	t.Cleanup(func() { connect = saved })
+	dial = func(provider.Info, provider.LookupEnv) (model.Model, error) { return m, nil }
+	t.Cleanup(func() { connect, dial = saved, savedDial })
 }
 
 // callReply is the first reply of debug call's tests, recorded from the

@@ -31,6 +31,8 @@ type execPrinter struct {
 	// Lesson 24.
 	params        models.Params
 	hideReasoning bool
+	// provider is the id of the provider the requests go to. Lesson 26.
+	provider string
 
 	usage codexapi.Usage
 
@@ -76,7 +78,7 @@ func (p *execPrinter) header(model, effort string, tools []codexapi.Tool, prompt
 		lines = append(lines, [2]string{"context window", fmt.Sprintf("%s tokens (%d%% of %s)",
 			thousands(int(m.UsableContextWindow())), m.EffectiveContextWindowPercent, thousands(int(m.ResolvedContextWindow())))})
 	}
-	lines = append(lines, [2]string{"reasoning effort", effort})
+	lines = append(lines, [2]string{"provider", p.provider}, [2]string{"reasoning effort", effort})
 	if s := p.params.Summary; s != "" {
 		lines = append(lines, [2]string{"reasoning summaries", s})
 	}

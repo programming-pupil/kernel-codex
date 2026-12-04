@@ -71,13 +71,21 @@ turned on and off in the [features] table, or with -enable, -disable;
 kcodex features list shows them. A key kcodex does not read is ignored,
 with a warning; with -strict-config, it is an error.
 
+Requests go to the provider model_provider names: openai, the default, at
+openai_base_url, with the key in $OPENAI_API_KEY; ollama and lmstudio, on
+this machine, with no key; or one of yours, [model_providers.<id>] in
+config.toml: its base_url, the variable its key is in (env_key), the
+headers and query parameters it wants, how often to try again.
+
 A project's files are used only if you trust it: -trust adds it to your
 config.toml as trusted, for this run and the next ones. Even then, a
-project cannot set where requests go (openai_base_url) and a few other keys.
+project cannot set where requests go (openai_base_url, model_provider,
+model_providers) and a few other keys.
 
 An admin's /etc/kcodex/requirements.toml has the last word: the models
-one may use (allowed_models), where requests go (openai_base_url), which
-features are on or off ([features]). A value of yours it replaces gets a
+one may use (allowed_models), where requests go (openai_base_url,
+model_provider, [model_providers.<id>], each one whole), which features
+are on or off ([features]). A value of yours it replaces gets a
 warning; kcodex debug config shows the requirements and where each comes
 from. It may name a config server ([config_server] base_url): kcodex
 fetches its fragments as it starts, defaults below your config.toml and
@@ -128,7 +136,12 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "kcodex: %v\n\n%s", err, execUsage)
 		return 2
 	}
-	m, err := connectTo(cfg.OpenAIBaseURL, rules.OpenAIBaseURL != "", stderr)
+	providerID, prov, err := selectProvider(cfg, rules.OpenAIBaseURL != "", stderr)
+	if err != nil {
+		fmt.Fprintln(stderr, "kcodex:", err)
+		return 1
+	}
+	m, err := dial(prov, os.LookupEnv)
 	if err != nil {
 		fmt.Fprintln(stderr, "kcodex:", err)
 		return 1
@@ -154,6 +167,10 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	}
 	ac.Model, ac.Instructions, ac.Tools = m, execInstructions, builtinToolList(root)
 	ac.AllowedModels = rules.AllowedModels // what a change of settings may pick (Lesson 23)
+	// How often to try again is the provider's (Lesson 26). Its 0 is no
+	// retries; the facade's 0 is its default, so 0 goes as NoRetries.
+	ac.MaxRetries = prov.StreamRetries()
+	ac.NoRetries = ac.MaxRetries == 0
 	agent, err := kc.New(ac)
 	if err != nil {
 		fmt.Fprintln(stderr, "kcodex:", err)
@@ -171,7 +188,8 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "kcodex: warning:", w)
 	}
 	params := info.Params(asked)
-	p := &execPrinter{w: stderr, color: color, model: info, params: params, hideReasoning: cfg.HideAgentReasoning}
+	p := &execPrinter{w: stderr, color: color, model: info, params: params, provider: providerID,
+		hideReasoning: cfg.HideAgentReasoning}
 	p.header(cfg.Model, cmp.Or(params.Effort, "none"), agent.ToolSpecs(), prompt)
 	// The session lasts until exec is done: Ctrl+C stops only the turn.
 	sess := agent.Start(context.Background())

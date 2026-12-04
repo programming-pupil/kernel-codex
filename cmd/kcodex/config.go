@@ -1,7 +1,7 @@
 package main
 
 import (
-	"errors"
+	"cmp"
 	"flag"
 	"fmt"
 	"io"
@@ -10,10 +10,10 @@ import (
 	"slices"
 	"sort"
 
-	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/config"
 	"github.com/programming-pupil/kernel-codex/features"
 	"github.com/programming-pupil/kernel-codex/model"
+	"github.com/programming-pupil/kernel-codex/provider"
 )
 
 // Lesson 18: exec reads its settings from layers of config files (package
@@ -238,26 +238,41 @@ func flagOverrides(fs *flag.FlagSet, keys map[string]string) []config.Override {
 	return out
 }
 
-// connectTo is connect for a command that read its settings from the
-// config: requests go to openai_base_url, unless $OPENAI_BASE_URL is set,
-// which wins, as it did before there was a config. If the requirements fix
-// openai_base_url (fixed), nothing wins over it: $OPENAI_BASE_URL is
-// ignored, with a warning to w. An admin who fixed where requests go
-// would not have it undone by a variable.
-func connectTo(baseURL string, fixed bool, w io.Writer) (model.Model, error) {
+// dial makes the model exec talks to: p's server, streamed, with p's key
+// read from env. Tests swap it for a fake model, as they swap connect
+// (useModel). Lesson 26.
+var dial = func(p provider.Info, env provider.LookupEnv) (model.Model, error) {
+	c, err := p.Client(env)
+	if err != nil {
+		return nil, err
+	}
+	return model.Streaming{Client: c}, nil
+}
+
+// selectProvider is the provider exec's requests go to, and its id:
+// model_provider, among the built-in ones and those of model_providers;
+// none is openai. openai's requests go to openai_base_url, unless
+// $OPENAI_BASE_URL is set, which wins, as it did before there was a
+// config. If the requirements fix openai_base_url (fixed), nothing wins
+// over it: $OPENAI_BASE_URL is ignored, with a warning to w. An admin who
+// fixed where requests go would not have it undone by a variable.
+func selectProvider(cfg config.Values, fixed bool, w io.Writer) (string, provider.Info, error) {
+	base := cfg.OpenAIBaseURL
 	env := os.Getenv("OPENAI_BASE_URL")
-	if fixed && env != "" && env != baseURL {
+	if fixed && env != "" && env != base {
 		fmt.Fprintf(w, "kcodex: warning: OPENAI_BASE_URL = %s is ignored: the requirements set openai_base_url = %s.\n",
-			config.Format(env), config.Format(baseURL))
+			config.Format(env), config.Format(base))
 	}
-	if !fixed && (baseURL == "" || env != "") {
-		return connect(nil)
+	if !fixed && env != "" {
+		base = env
 	}
-	key := os.Getenv("OPENAI_API_KEY")
-	if key == "" {
-		return nil, errors.New("OPENAI_API_KEY is not set")
+	all, err := provider.Merge(provider.BuiltIn(base), cfg.ModelProviders)
+	if err != nil {
+		return "", provider.Info{}, err
 	}
-	return model.Streaming{Client: &codexapi.Client{BaseURL: baseURL, APIKey: key}}, nil
+	id := cmp.Or(cfg.ModelProvider, provider.OpenAI)
+	p, err := provider.Select(id, all)
+	return id, p, err
 }
 
 const debugConfigUsage = `Usage: kcodex debug config [-p profile] [-c key=value]... [-strict-config]
