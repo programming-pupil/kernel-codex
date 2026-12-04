@@ -65,6 +65,15 @@ type Info struct {
 	// Bearer <key>". Codex's first choice for a key: the next lesson says
 	// why, and what else there is.
 	EnvKey string `toml:"env_key"`
+	// EnvKeyInstructions, if set, says how to get a key into EnvKey's
+	// variable: the error for a variable not set ends with it. Lesson 27.
+	EnvKeyInstructions string `toml:"env_key_instructions"`
+	// ExperimentalBearerToken is a key written in the config itself, sent
+	// as EnvKey's would be. For a program that writes a config of its
+	// own: a config.toml gets copied, shared and shown, and its key with
+	// it. EnvKey, if set, comes first, and a variable not set is an error
+	// still. Codex's name, and its advice (model-provider-info). Lesson 27.
+	ExperimentalBearerToken string `toml:"experimental_bearer_token"`
 	// RequiresOpenAIAuth says it takes OpenAI's key, the one kcodex logs in
 	// with: $OPENAI_API_KEY. The built-in openai does. EnvKey, if set,
 	// comes first.

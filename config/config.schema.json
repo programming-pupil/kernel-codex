@@ -50,6 +50,12 @@
           "env_key": {
             "type": "string"
           },
+          "env_key_instructions": {
+            "type": "string"
+          },
+          "experimental_bearer_token": {
+            "type": "string"
+          },
           "http_headers": {
             "additionalProperties": {
               "type": "string"

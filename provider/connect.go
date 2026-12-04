@@ -17,34 +17,42 @@ import (
 type LookupEnv func(name string) (string, bool)
 
 // KeySource says where the key of p comes from: the variable it is read
-// from, or "" for none. EnvKey comes first, then OpenAI's key. Codex goes
+// from, or "" for none. EnvKey comes first, then a key in the config
+// (ExperimentalBearerToken: no variable), then OpenAI's key. Codex goes
 // the same way (model-provider/src/auth.rs, resolve_provider_auth): a key
-// in a variable, else the login if the provider requires OpenAI's, else
-// nothing at all.
+// in a variable, a key in the config, else the login if the provider
+// requires OpenAI's, else nothing at all.
 func (p Info) KeySource() string {
 	switch {
 	case p.EnvKey != "":
 		return p.EnvKey
+	case p.ExperimentalBearerToken != "":
+		return ""
 	case p.RequiresOpenAIAuth:
 		return OpenAIKeyVar
 	}
 	return ""
 }
 
-// Key is p's key, read from its variable (KeySource); "" if it takes none.
-// A variable not set, or blank, is an error: the request would go out
-// without the key, and come back 401. Codex says the same
-// (EnvVarError).
+// Key is p's key, read from its variable (KeySource), or the one in the
+// config (ExperimentalBearerToken); "" if it takes none. A variable not
+// set, or blank, is an error: the request would go out without the key,
+// and come back 401. Codex says the same (EnvVarError), and what
+// env_key_instructions say after it (Lesson 27). It does not fall back on
+// the key in the config: the user asked for the variable's.
 func (p Info) Key(env LookupEnv) (string, error) {
 	name := p.KeySource()
 	if name == "" {
-		return "", nil
+		return p.ExperimentalBearerToken, nil
 	}
 	if v, _ := env(name); strings.TrimSpace(v) != "" {
 		return v, nil
 	}
 	if name == OpenAIKeyVar && p.EnvKey == "" {
 		return "", errors.New("OPENAI_API_KEY is not set")
+	}
+	if p.EnvKeyInstructions != "" {
+		return "", fmt.Errorf("missing environment variable: `%s`. %s", name, p.EnvKeyInstructions)
 	}
 	return "", fmt.Errorf("missing environment variable: `%s`", name)
 }

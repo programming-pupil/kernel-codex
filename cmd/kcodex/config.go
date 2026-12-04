@@ -429,9 +429,10 @@ func printRequirements(w io.Writer, r *config.Requirements) {
 }
 
 // secretKey matches the keys whose values may be secrets: a provider's
-// headers and query parameters, where a gateway may want a key. Codex
-// keeps those as RedactedString, which prints <redacted>. Lesson 26.
-var secretKey = regexp.MustCompile(`^model_providers\.[^.]+\.(http_headers|query_params)\.`)
+// headers and query parameters, where a gateway may want a key (Lesson
+// 26); its key in the config (Lesson 27). Codex keeps those as
+// RedactedString, which prints <redacted>.
+var secretKey = regexp.MustCompile(`^model_providers\.[^.]+\.((http_headers|query_params)\.|experimental_bearer_token$)`)
 
 // redact writes <redacted> for each value of lines that may be a secret.
 func redact(lines []keyValue) []keyValue {

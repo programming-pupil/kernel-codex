@@ -17,7 +17,8 @@ const debugProvidersUsage = `Usage: kcodex debug providers [-p profile] [-c key=
 
 The providers exec may send its requests to: the built-in ones and those
 of model_providers, the one model_provider picks marked *. For each, where
-its requests go, the variable its key is read from and whether it is set,
+its requests go, the variable its key is read from and whether it is set
+(or that the key is in the config),
 the headers it sends, how often it tries again and how long a reply may
 stay quiet. No key is printed, nor the value of a header or of a query
 parameter: a gateway may want a key in any of them.
@@ -78,6 +79,8 @@ func printProviders(w io.Writer, all map[string]provider.Info, selected string, 
 		key := "none"
 		if name := p.KeySource(); name != "" {
 			key = fmt.Sprintf("$%s (%s)", name, set(name))
+		} else if p.ExperimentalBearerToken != "" {
+			key = "in the config (experimental_bearer_token)" // Lesson 27
 		}
 		lines := [][2]string{{"url", p.URL()}, {"key", key}}
 		var headers []string
