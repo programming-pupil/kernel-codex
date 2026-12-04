@@ -109,8 +109,9 @@ func (l *LMStudio) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func LMS(t testing.TB, code int, stdout, stderr string) (dir string, runs func() []string) {
 	t.Helper()
 	dir = t.TempDir()
-	script := "#!/bin/sh\n" +
-		`echo "$*" >> "$(dirname "$0")/lms.log"` + "\n" +
+	log := filepath.Join(dir, "lms.log")
+	script := "#!/bin/sh\n" + // builtins only: $PATH may have this folder alone
+		`echo "$*" >> ` + quote(log) + "\n" +
 		"printf '%s' " + quote(stdout) + "\n" +
 		"printf '%s' " + quote(stderr) + " >&2\n" +
 		"exit " + strconv.Itoa(code) + "\n"
@@ -118,7 +119,7 @@ func LMS(t testing.TB, code int, stdout, stderr string) (dir string, runs func()
 		t.Fatal(err)
 	}
 	return dir, func() []string {
-		b, err := os.ReadFile(filepath.Join(dir, "lms.log"))
+		b, err := os.ReadFile(log)
 		if errors.Is(err, os.ErrNotExist) {
 			return nil
 		} else if err != nil {

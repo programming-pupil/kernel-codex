@@ -324,6 +324,9 @@ type Values struct {
 	// one's requests go, and how (package provider). An id may not be a
 	// built-in one's. A project may not set them. Lesson 26.
 	ModelProviders map[string]provider.Info `toml:"model_providers"`
+	// OSSProvider is the server on this machine exec -oss runs on when
+	// -local-provider does not say: "ollama" or "lmstudio". Lesson 28.
+	OSSProvider string `toml:"oss_provider" enum:"lmstudio,ollama"`
 	// ProjectRootMarkers are the names whose presence in a folder marks
 	// it as a project's root.
 	ProjectRootMarkers []string `toml:"project_root_markers"`

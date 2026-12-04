@@ -305,9 +305,13 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 
 // Closed is the address of a server that is not running, as a base_url
 // has it: a port that was free a moment ago and has nobody listening on
-// it now. A connection to it is refused at once.
+// it now. A connection to it is refused at once. Where no port may be
+// opened, it skips the test, as NewOllama does.
 func Closed(t testing.TB) string {
 	t.Helper()
+	if os.Getenv(apitest.NoNetwork) != "" {
+		t.Skipf("osstest: %s is set: no local port to listen on", apitest.NoNetwork)
+	}
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatalf("osstest: %v", err)

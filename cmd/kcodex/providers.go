@@ -44,7 +44,7 @@ func runDebugProviders(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "kcodex:", err)
 		return 1
 	}
-	all, err := provider.Merge(provider.BuiltIn(cfg.OpenAIBaseURL), cfg.ModelProviders)
+	all, err := provider.Merge(builtIn(cfg.OpenAIBaseURL), cfg.ModelProviders)
 	if err != nil {
 		fmt.Fprintln(stderr, "kcodex:", err)
 		return 1

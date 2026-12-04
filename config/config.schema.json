@@ -135,6 +135,13 @@
     "openai_base_url": {
       "type": "string"
     },
+    "oss_provider": {
+      "enum": [
+        "lmstudio",
+        "ollama"
+      ],
+      "type": "string"
+    },
     "project_root_markers": {
       "items": {
         "type": "string"

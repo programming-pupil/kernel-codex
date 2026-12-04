@@ -52,8 +52,10 @@ import (
 // and Ctrl+C ends Run's context, which interrupts the turn and waits for it
 // to stop. Codex's exec, too, talks to the engine the way other clients do,
 // through app-server, in its own process.
+//
+// Lesson 28: -oss runs the turn on a model server on this machine (oss.go).
 
-const execUsage = `Usage: kcodex exec [-m model] [-e effort] [-p profile] [-c key=value]... [-enable NAME]... [-disable NAME]... [-strict-config] [-trust] [-color auto|always|never] [PROMPT | -]
+const execUsage = `Usage: kcodex exec [-m model] [-e effort] [-p profile] [-c key=value]... [-enable NAME]... [-disable NAME]... [-strict-config] [-trust] [-oss [-local-provider ollama|lmstudio]] [-color auto|always|never] [PROMPT | -]
 
 Run one turn: kcodex sends the prompt, runs the tools the model calls
 (read_file, list_dir, below the working directory), and goes on until the
@@ -78,6 +80,14 @@ this machine, with no key; or one of yours, [model_providers.<id>] in
 config.toml: its base_url, the variable its key is in (env_key), the
 headers and query parameters it wants, how often to try again. kcodex
 debug providers lists them.
+
+-oss runs on a model server on this machine: Ollama, or LM Studio. Which
+one: -local-provider, else oss_provider in config.toml. Which model: -m,
+else gpt-oss, as each names it (gpt-oss:20b, openai/gpt-oss-20b); the
+model of config.toml is left aside. Before the turn, kcodex checks that
+the server runs, that an Ollama is new enough (0.13.4) and that it has
+the model; if not, Ollama pulls it, or LM Studio's lms downloads it. No
+key is sent. If the requirements set model_provider, -oss is an error.
 
 A project's files are used only if you trust it: -trust adds it to your
 config.toml as trusted, for this run and the next ones. Even then, a
@@ -118,6 +128,8 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	var c configFlags
 	c.add(fs)
 	trust := fs.Bool("trust", false, "trust this project: record it in your config.toml")
+	var local ossFlags
+	local.add(fs)
 	colorMode := fs.String("color", "auto", "color the steps: auto (on a terminal), always or never")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -128,6 +140,18 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	c.overrides = append(c.overrides, flagOverrides(fs, map[string]string{"m": "model", "e": "model_reasoning_effort"})...)
+	var ossID string // the server on this machine -oss runs on
+	switch {
+	case local.on:
+		if ossID, err = ossProvider(local.provider, c); err != nil {
+			fmt.Fprintln(stderr, "kcodex:", err)
+			return 1
+		}
+		c.overrides = append(c.overrides, ossOverrides(ossID, c)...)
+	case local.provider != "":
+		fmt.Fprintln(stderr, "kcodex: -local-provider goes with -oss")
+		return 2
+	}
 	cfg, rules, err := execConfig(c, *trust, stderr)
 	if err != nil {
 		fmt.Fprintln(stderr, "kcodex:", err)
@@ -141,6 +165,15 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	providerID, prov, err := selectProvider(cfg, rules.OpenAIBaseURL != "", stderr)
 	if err != nil {
 		fmt.Fprintln(stderr, "kcodex:", err)
+		return 1
+	}
+	if ossID != "" && providerID != ossID {
+		// The admin's model_provider won over -oss's. Codex goes on: it
+		// checks the server on this machine, and sends the turn to the
+		// admin's provider. kcodex stops: who asks for a model on this
+		// machine does not expect the prompt to leave it.
+		fmt.Fprintf(stderr, "kcodex: -oss: the requirements set model_provider = %s: the turn would not run on %s on this machine\n",
+			config.Format(providerID), ossID)
 		return 1
 	}
 	m, err := dial(prov, os.LookupEnv)
@@ -161,6 +194,18 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	context.AfterFunc(ctx, stop)
+
+	if ossID != "" {
+		stopLoad, err := ossReady(ctx, ossID, prov, cfg.Model, stderr)
+		if err != nil {
+			if ctx.Err() != nil {
+				err = errors.New("interrupted")
+			}
+			fmt.Fprintln(stderr, "kcodex: -oss:", err)
+			return 1
+		}
+		defer stopLoad()
+	}
 
 	ac := agentConfig(cfg)
 	if ac.Catalog, err = modelCatalog(cfg); err != nil {

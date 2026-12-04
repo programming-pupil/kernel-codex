@@ -259,7 +259,7 @@ var dial = func(p provider.Info, env provider.LookupEnv) (model.Model, error) {
 // would have gone elsewhere, a warning to w says so; if the requirements
 // fix openai_base_url (fixed), it says that, as before. Lesson 26.
 func selectProvider(cfg config.Values, fixed bool, w io.Writer) (string, provider.Info, error) {
-	all, err := provider.Merge(provider.BuiltIn(cfg.OpenAIBaseURL), cfg.ModelProviders)
+	all, err := provider.Merge(builtIn(cfg.OpenAIBaseURL), cfg.ModelProviders)
 	if err != nil {
 		return "", provider.Info{}, err
 	}
