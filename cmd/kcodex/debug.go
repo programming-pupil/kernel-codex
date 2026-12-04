@@ -87,9 +87,14 @@ const debugUsage = `Usage:
   kcodex debug models [-json] [-p profile] [-c key=value]... [MODEL]
       the model catalog in force, one model a line; with MODEL, the entry
       it finds for MODEL, the config's overrides applied
+  kcodex debug providers [-p profile] [-c key=value]...
+      the providers exec may send its requests to, the one model_provider
+      picks marked *: where each sends, the variable its key is read from;
+      no key, nor any header's or query parameter's value
 
-The key is read from OPENAI_API_KEY. Requests go to OPENAI_BASE_URL if it is
-set (everything up to and including /v1), otherwise to the OpenAI API.
+The debug commands that talk to the model read the key from OPENAI_API_KEY,
+and send to OPENAI_BASE_URL if it is set (everything up to and including
+/v1), otherwise to the OpenAI API. Only exec goes by model_provider.
 `
 
 // runDebug handles "kcodex debug …", tools for looking inside kcodex.
@@ -120,6 +125,8 @@ func runDebug(args []string, stdout, stderr io.Writer) int {
 		return runDebugConfig(args[1:], stdout, stderr)
 	case len(args) > 0 && args[0] == "models":
 		return runDebugModels(args[1:], stdout, stderr)
+	case len(args) > 0 && args[0] == "providers":
+		return runDebugProviders(args[1:], stdout, stderr)
 	}
 	fmt.Fprint(stderr, debugUsage)
 	return 2

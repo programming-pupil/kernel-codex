@@ -208,3 +208,54 @@ func TestExecIgnoresOpenAIBaseURL(t *testing.T) {
 		t.Errorf("%d requests to openai_base_url, want 3", n)
 	}
 }
+
+// TestDebugProviders: debug providers lists every provider, the selected
+// one marked; where it sends, whether its variables are set. Never a
+// key, nor a header's or a query parameter's value. Lesson 26.
+func TestDebugProviders(t *testing.T) {
+	configHome(t, `model_provider = "azure"
+
+[model_providers.azure]
+name = "Azure"
+base_url = "https://example.openai.azure.com/openai"
+env_key = "AZURE_OPENAI_API_KEY"
+query_params = { api-version = "2025-04-01-preview" }
+http_headers = { api-key = "test-key-3" }
+stream_max_retries = 10
+`, "")
+	t.Setenv("AZURE_OPENAI_API_KEY", "test-key-2")
+	t.Setenv("OPENAI_API_KEY", "")
+	t.Setenv("OPENAI_PROJECT", "proj-test")
+	t.Setenv("OPENAI_ORGANIZATION", "")
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"debug", "providers"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("exit %d: %s", code, &stderr)
+	}
+	out := stdout.String()
+	for _, s := range []string{
+		"* azure (Azure)\n    url:          https://example.openai.azure.com/openai/responses?api-version=<redacted>\n" +
+			"    key:          $AZURE_OPENAI_API_KEY (set)\n    header:       api-key: <redacted>\n" +
+			"    retries:      10\n    idle timeout: 5m0s\n",
+		"  ollama (gpt-oss)\n    url:          http://localhost:11434/v1/responses\n    key:          none\n",
+		"  openai (OpenAI)\n    url:          https://api.openai.com/v1/responses\n    key:          $OPENAI_API_KEY (not set)\n" +
+			"    header:       OpenAI-Organization: $OPENAI_ORGANIZATION (not set)\n    header:       OpenAI-Project: $OPENAI_PROJECT (set)\n",
+	} {
+		if !strings.Contains(out, s) {
+			t.Errorf("no %q in\n%s", s, out)
+		}
+	}
+	for _, secret := range []string{"test-key-2", "test-key-3", "2025-04-01-preview", "proj-test"} {
+		if strings.Contains(out+stderr.String(), secret) {
+			t.Errorf("%q printed:\n%s", secret, out)
+		}
+	}
+
+	// A model_provider that is not there: the list, then the error.
+	configHome(t, "model_provider = \"azure\"\n", "")
+	stdout.Reset()
+	stderr.Reset()
+	if code := run([]string{"debug", "providers"}, &stdout, &stderr); code != 1 ||
+		!strings.Contains(stdout.String(), "  openai (OpenAI)") || stderr.String() != "kcodex: model provider `azure` not found\n" {
+		t.Errorf("exit %d, stdout:\n%s\nstderr: %s", code, &stdout, &stderr)
+	}
+}

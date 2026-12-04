@@ -35,6 +35,7 @@ Usage:
   kcodex debug queue PROMPT...      a session: submissions, replies, events and their ids
   kcodex debug capture              print the requests a client sends
   kcodex debug config               the config layers, and where each value comes from
+  kcodex debug providers            where exec's requests may go, and with what key
   kcodex config set KEY VALUE       change a setting in your config file, in place (unset, version too)
   kcodex features list              the feature flags: how far along each is, and whether it is on
   kcodex features enable NAME       turn a feature on in config.toml (disable turns it off)
