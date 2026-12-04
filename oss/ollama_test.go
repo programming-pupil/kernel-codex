@@ -102,26 +102,6 @@ func TestOllamaVersionGone(t *testing.T) {
 	}
 }
 
-// TestOllamaReady: there, then new enough, in that order; a server too
-// old is stopped there.
-func TestOllamaReady(t *testing.T) {
-	ctx := context.Background()
-	fake := osstest.NewOllama(t, osstest.OllamaConfig{Version: "0.40.18", Models: []string{oss.DefaultOllamaModel}})
-	if err := oss.NewOllama(fake.URL(), nil).Ready(ctx, oss.DefaultOllamaModel); err != nil {
-		t.Fatal(err)
-	}
-	if got := fake.Requests(); !slices.Equal(got[:2], []string{"GET /v1/models", "GET /api/version"}) {
-		t.Errorf("asked %q", got)
-	}
-	old := osstest.NewOllama(t, osstest.OllamaConfig{Version: "0.12.0"})
-	if err := oss.NewOllama(old.URL(), nil).Ready(ctx, oss.DefaultOllamaModel); err == nil || !strings.Contains(err.Error(), "too old") {
-		t.Errorf("Ready on 0.12.0: %v", err)
-	}
-	if err := oss.NewOllama(osstest.Closed(t), nil).Ready(ctx, oss.DefaultOllamaModel); !errors.Is(err, oss.ErrOllamaNotRunning) {
-		t.Errorf("Ready with no server: %v", err)
-	}
-}
-
 // errText is err's message, or "" for none.
 func errText(err error) string {
 	if err == nil {

@@ -8,12 +8,14 @@
 package osstest
 
 import (
+	"cmp"
 	"encoding/json"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -32,12 +34,100 @@ type OllamaConfig struct {
 	// API. nil: 404 page not found, as an Ollama before the Responses API
 	// answers.
 	API http.Handler
+	// Pull answers POST /api/pull for a model: what it streams. nil:
+	// PullLines(GPTOSS20B...) for any model. A pull that streams
+	// "success" adds the model to Models.
+	Pull func(model string) PullScript
+}
+
+// PullScript is how the fake answers a pull.
+type PullScript struct {
+	// Status, if not 0 or 200, is the status of a pull refused before it
+	// starts, with Error as Ollama sends it: {"error": "…"}, a 500 for
+	// most.
+	Status int
+	Error  string
+	// Lines are the lines it streams, one JSON object each, flushed one
+	// by one, Delay apart.
+	Lines []string
+	Delay time.Duration
+	// Cut, if set, hangs up after the lines: the connection breaks, as
+	// when Ollama is stopped mid-pull.
+	Cut bool
+}
+
+// Layer is one blob of a model, as a pull reports it.
+type Layer struct {
+	// Digest is its sha256: "sha256:" and 64 hex digits.
+	Digest string
+	// Size is its size in bytes.
+	Size int64
+	// Have is how much of it is here already: a pull stopped before, and
+	// resumed. All of it: a layer another model shares.
+	Have int64
+}
+
+// GPTOSS20B are made-up layers the size of gpt-oss:20b's: the weights,
+// then the template, the license, the parameters. Digests and sizes are
+// not the real ones.
+var GPTOSS20B = []Layer{
+	{Digest: "sha256:b112e727c6f18875636c56a779790a590d705aec9e1c0eb5a97d51fc2a778583", Size: 13_780_154_624},
+	{Digest: "sha256:fa6710a93d78da62641e192361344be7a8c0a1c3737f139cf89f20ce1626b99c", Size: 7_240},
+	{Digest: "sha256:f60356777647e927149cbd4c0ec1314a90caba9400ad205ddc4ce47ed001c2d6", Size: 11_353},
+	{Digest: "sha256:d8ba2f9a17b3bbdeb5690efaa409b3fcb0b56296a777c7a69c78aa33bbddf182", Size: 18},
+}
+
+// PullLines are the lines Ollama v0.40.18 streams for a pull that works
+// (PullModel in server/images.go): "pulling manifest"; each layer as it
+// comes, a quarter at a time, from what is here already; then verifying,
+// writing the manifest, success. A line leaves out a 0, as Ollama's do.
+func PullLines(layers ...Layer) []string {
+	lines := []string{line(progress{Status: "pulling manifest"})}
+	for _, l := range layers {
+		steps := []int64{l.Have}
+		for q := int64(1); q <= 4; q++ {
+			if c := l.Size * q / 4; c > l.Have {
+				steps = append(steps, c)
+			}
+		}
+		for _, c := range steps {
+			lines = append(lines, line(progress{Status: "pulling " + l.Digest[7:19], Digest: l.Digest, Total: l.Size, Completed: c}))
+		}
+	}
+	for _, s := range []string{"verifying sha256 digest", "writing manifest", "success"} {
+		lines = append(lines, line(progress{Status: s}))
+	}
+	return lines
+}
+
+// progress is a line of a pull, as Ollama writes it: api.ProgressResponse,
+// its fields in its order, a 0 left out.
+type progress struct {
+	Status    string `json:"status"`
+	Digest    string `json:"digest,omitempty"`
+	Total     int64  `json:"total,omitempty"`
+	Completed int64  `json:"completed,omitempty"`
+}
+
+// PullNotFound is what Ollama streams for a model the registry does not
+// have, a name misspelled: the status, 200, is sent with the first line,
+// and the error comes after it.
+func PullNotFound() []string {
+	return []string{line(progress{Status: "pulling manifest"}),
+		line(map[string]any{"error": "pull model manifest: file does not exist"})}
+}
+
+// line is v as one line of JSON, without the newline.
+func line(v any) string {
+	b, _ := json.Marshal(v)
+	return string(b)
 }
 
 // Ollama is the fake. Make one with NewOllama.
 type Ollama struct {
-	srv *httptest.Server
-	api http.Handler
+	srv  *httptest.Server
+	api  http.Handler
+	pull func(model string) PullScript
 
 	mu       sync.Mutex
 	version  string
@@ -49,7 +139,10 @@ type Ollama struct {
 // no port may be opened (apitest.NoNetwork), it skips the test.
 func NewOllama(t testing.TB, c OllamaConfig) *Ollama {
 	t.Helper()
-	o := &Ollama{api: c.API, version: c.Version, models: slices.Clone(c.Models)}
+	o := &Ollama{api: c.API, pull: c.Pull, version: c.Version, models: slices.Clone(c.Models)}
+	if o.pull == nil {
+		o.pull = func(string) PullScript { return PullScript{Lines: PullLines(GPTOSS20B...)} }
+	}
 	o.srv = serve(t, o)
 	return o
 }
@@ -116,6 +209,8 @@ func (o *Ollama) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			data = append(data, map[string]any{"id": m, "object": "model", "created": modified.Unix(), "owned_by": "library"})
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"object": "list", "data": data})
+	case "POST /api/pull":
+		o.servePull(w, r)
 	case "POST /v1/responses":
 		if o.api == nil {
 			notFound(w)
@@ -124,6 +219,51 @@ func (o *Ollama) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		o.api.ServeHTTP(w, r)
 	default:
 		notFound(w)
+	}
+}
+
+// servePull answers a pull as its script says, as Ollama's PullHandler
+// does: an error before the stream starts is a JSON reply with its
+// status; after, a line of the stream.
+func (o *Ollama) servePull(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Model string `json:"model"`
+		Name  string `json:"name"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "missing request body"})
+		return
+	}
+	model := cmp.Or(req.Model, req.Name)
+	s := o.pull(model)
+	if s.Status != 0 && s.Status != http.StatusOK {
+		writeJSON(w, s.Status, map[string]string{"error": s.Error})
+		return
+	}
+	w.Header().Set("Content-Type", "application/x-ndjson")
+	flusher, _ := w.(http.Flusher)
+	for i, l := range s.Lines {
+		if i > 0 && s.Delay > 0 {
+			select {
+			case <-time.After(s.Delay):
+			case <-r.Context().Done(): // the client went away
+				return
+			}
+		}
+		_, _ = w.Write([]byte(l + "\n"))
+		if flusher != nil {
+			flusher.Flush()
+		}
+		if strings.Contains(l, `"status":"success"`) {
+			o.mu.Lock()
+			if !slices.Contains(o.models, model) {
+				o.models = append(o.models, model)
+			}
+			o.mu.Unlock()
+		}
+	}
+	if s.Cut {
+		panic(http.ErrAbortHandler)
 	}
 }
 

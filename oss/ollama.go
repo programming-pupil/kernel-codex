@@ -105,15 +105,6 @@ func (o *Ollama) CheckVersion(ctx context.Context) error {
 	return nil
 }
 
-// Ready gets the server ready for the session's requests: it is there,
-// and new enough. The order is Codex's (ensure_oss_provider_ready).
-func (o *Ollama) Ready(ctx context.Context, model string) error {
-	if err := o.Probe(ctx); err != nil {
-		return err
-	}
-	return o.CheckVersion(ctx)
-}
-
 // get sends GET root+path.
 func (o *Ollama) get(ctx context.Context, path string) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, o.root+path, nil)
