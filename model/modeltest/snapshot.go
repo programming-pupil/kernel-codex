@@ -110,6 +110,9 @@ func settings(p model.Prompt) string {
 	if p.ServiceTier != "" {
 		s += " · tier " + p.ServiceTier
 	}
+	if p.ResponsesLite { // Lesson 25
+		s += " · responses lite"
+	}
 	return s
 }
 
@@ -174,6 +177,20 @@ func itemText(it codexapi.Item, calls map[string]int) string {
 		return fmt.Sprintf("function_call %s %s %s", call, it.Name, it.Arguments)
 	case "function_call_output":
 		return fmt.Sprintf("function_call_output %s: %s", call, strings.TrimRight(it.Output, "\n"))
+	case "additional_tools": // Lesson 25
+		ns, err := it.Namespaces()
+		if err != nil {
+			return "additional_tools: " + string(it.Tools)
+		}
+		var groups []string
+		for _, n := range ns {
+			var names []string
+			for _, tool := range n.Tools {
+				names = append(names, tool.Name)
+			}
+			groups = append(groups, n.Name+" ["+strings.Join(names, ", ")+"]")
+		}
+		return "additional_tools: " + strings.Join(groups, " ")
 	}
 	return it.Type
 }

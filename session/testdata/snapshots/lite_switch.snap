@@ -1,0 +1,18 @@
+## window 1
+model gpt-6-luna · tools [lookup] · reasoning medium, all_turns · verbosity low · responses lite
+-- request 1 --
+00 developer: 回答只用一句话。
+01 user: 查一下 go
+-- request 2 --
+02 function_call <CALL 1> lookup {"q":"go"}
+03 function_call_output <CALL 1>: found {"q":"go"}
+
+## window 2
+model gpt-5.5 · tools [lookup] · reasoning medium · verbosity low
+-- request 3 --
+00 developer: 回答只用一句话。
+01 user: 查一下 go
+02 function_call <CALL 1> lookup {"q":"go"}
+03 function_call_output <CALL 1>: found {"q":"go"}
+04 assistant/final_answer: 找到了。
+05 user: 再说一句

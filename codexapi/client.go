@@ -114,6 +114,9 @@ type APIError struct {
 	Type       string `json:"type"`
 	Code       string `json:"code"`
 	Message    string `json:"message"`
+	// Param names the request field at fault, when the server says:
+	// "parallel_tool_calls", say. Lesson 25.
+	Param string `json:"param"`
 	// RetryAt is when the server said to try again, in a Retry-After
 	// header; zero if it did not say. Lesson 15.
 	RetryAt time.Time `json:"-"`

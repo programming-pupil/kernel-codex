@@ -4,7 +4,11 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/codexapi/apitest"
+	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
+	"github.com/programming-pupil/kernel-codex/models"
 )
 
 // TestLiteFollowsTheModel: each turn asks for Responses Lite if its
@@ -41,4 +45,28 @@ func TestLiteFollowsTheModel(t *testing.T) {
 	if p := plain.Prompts()[0]; p.ResponsesLite {
 		t.Error("Responses Lite without a catalog")
 	}
+}
+
+// TestLiteOverHTTP runs the same switch over HTTP, against the fake API,
+// which holds a Lite request to Lite's terms as the API does: a call and
+// its result on gpt-6-luna, then a turn on gpt-5.5. The snapshot shows
+// both windows' settings, Lite's with context all_turns; the fake reads
+// the tools back out of the additional_tools item, so the input shows no
+// trace of it. Lesson 25.
+func TestLiteOverHTTP(t *testing.T) {
+	api := apitest.New(t,
+		modeltest.Calls(modeltest.Call("c1", "lookup", `{"q":"go"}`)),
+		modeltest.Answer("找到了。"),
+		modeltest.Answer("换了模型。"))
+	cfg := config(model.Streaming{Client: &codexapi.Client{BaseURL: api.URL(), APIKey: "test"}})
+	c := models.BundledCatalog()
+	cfg.Lookup = func(name string) models.Info { return c.Lookup(name, models.Bundled) }
+	s := Start(t.Context(), cfg)
+	next(t, s)
+	startTurn(t, s, "查一下 go")
+	if _, err := s.UpdateSettings(t.Context(), SettingsUpdate{Model: Value("gpt-5.5")}); err != nil {
+		t.Fatal(err)
+	}
+	startTurn(t, s, "再说一句")
+	modeltest.MatchSnapshot(t, "lite_switch", api.Prompts())
 }

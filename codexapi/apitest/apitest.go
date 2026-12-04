@@ -7,7 +7,8 @@
 // the other by swapping modeltest.New for apitest.New.
 //
 // Like modeltest, and like the real API, it refuses a request whose calls
-// and results do not pair up, with the same 400.
+// and results do not pair up, with the same 400. A Responses Lite request
+// it holds to Lite's terms, as the real API does (Lesson 25).
 //
 // Codex fakes the model only at this layer: its core tests mount replies
 // on a wiremock server (core/tests/common/responses.rs), and every request
@@ -120,13 +121,19 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			Type: "invalid_request_error", Message: "apitest: " + err.Error()})
 		return
 	}
-	p := model.Prompt{Model: req.Model, Input: req.Input, Tools: req.Tools, Reasoning: req.Reasoning,
-		ServiceTier: req.ServiceTier, Text: req.Text}
+	lite := r.Header.Get(codexapi.ResponsesLiteHeader) == "true"
+	p := prompt(req, lite)
 	s.mu.Lock()
 	s.prompts = append(s.prompts, p)
 	n := len(s.prompts)
 	s.mu.Unlock()
 
+	if lite {
+		if ae := liteError(req); ae != nil {
+			writeError(w, ae)
+			return
+		}
+	}
 	if err := modeltest.PairingError(req.Input); err != nil {
 		var ae *codexapi.APIError
 		errors.As(err, &ae)
@@ -169,6 +176,44 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if pass(r.Context(), reply, len(reply.Events)) {
 		s.end(w, r, reply.End)
 	}
+}
+
+// prompt is the Prompt that made req. A Responses Lite request has its
+// tools in the additional_tools item at the head of the input: they go
+// back into Tools, the item out of the input, so that the prompt reads as
+// the engine wrote it. Reasoning stays as it was sent, Lite's context
+// all_turns included. Lesson 25.
+func prompt(req codexapi.ResponsesRequest, lite bool) model.Prompt {
+	p := model.Prompt{Model: req.Model, Input: req.Input, Tools: req.Tools, Reasoning: req.Reasoning,
+		ServiceTier: req.ServiceTier, Text: req.Text, ResponsesLite: lite}
+	if !lite || len(p.Input) == 0 || p.Input[0].Type != "additional_tools" {
+		return p
+	}
+	ns, err := p.Input[0].Namespaces()
+	if err != nil || len(ns) != 1 || ns[0].Name != codexapi.FunctionsNamespace {
+		return p // not one kcodex writes: left as it came
+	}
+	p.Tools, p.Input = ns[0].Tools, p.Input[1:]
+	return p
+}
+
+// liteError is the 400 the real API gives a request with the Responses
+// Lite header that breaks Lite's terms, nil for one that keeps them. The
+// words are the API's, and so is the order: with both wrong, the error
+// is about reasoning.context.
+func liteError(req codexapi.ResponsesRequest) *codexapi.APIError {
+	refuse := func(param, want string) *codexapi.APIError {
+		return &codexapi.APIError{StatusCode: http.StatusBadRequest, Type: "invalid_request_error",
+			Code: "unsupported_value", Param: param, Message: "X-OpenAI-Internal-Codex-Responses-Lite requires `" +
+				param + "` to be " + want + "."}
+	}
+	if req.Reasoning == nil || req.Reasoning.Context != "all_turns" {
+		return refuse("reasoning.context", "`all_turns`")
+	}
+	if req.ParallelToolCalls == nil || *req.ParallelToolCalls { // left out, the API takes true
+		return refuse("parallel_tool_calls", "false")
+	}
+	return nil
 }
 
 // next hands out the reply to request n.
@@ -219,7 +264,7 @@ func writeError(w http.ResponseWriter, e *codexapi.APIError) {
 		w.Header().Set("Retry-After", strconv.Itoa(max(0, int(secs))))
 	}
 	body, _ := json.Marshal(map[string]any{"error": map[string]any{
-		"message": e.Message, "type": e.Type, "param": nil, "code": nullIfEmpty(e.Code)}})
+		"message": e.Message, "type": e.Type, "param": nullIfEmpty(e.Param), "code": nullIfEmpty(e.Code)}})
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(e.StatusCode)
 	_, _ = w.Write(body)
