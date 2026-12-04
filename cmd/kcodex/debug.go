@@ -32,9 +32,11 @@ const debugUsage = `Usage:
       end and every request sends all of it; -c sets reasoning.context;
       -x again,current-turn,edit-output,… (or all) sends the last request
       again, changed, and compares
-  kcodex debug events [-m model] [-e effort] [-raw file] PROMPT
+  kcodex debug events [-m model] [-e effort] [-s summary] [-lite] [-raw file] PROMPT
       one request through the model interface: print each event the moment
       it arrives, the text and arguments of the deltas as they come;
+      -s asks for a summary of the reasoning; -lite sends it the Responses
+      Lite way (the tool in the input, the Lite header);
       -raw saves the request and the raw reply (server-sent events)
   kcodex debug turn [-m model] [-e effort] [-v] [-x reverse-tools] PROMPT
       one turn of the agent loop: send, run the tools the model calls, send

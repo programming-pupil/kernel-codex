@@ -21,12 +21,18 @@ import (
 //
 // Lesson 24: -s asks for a summary of the reasoning; its pieces print as
 // the text's do, under the reasoning item they belong to.
+//
+// Lesson 25: -lite sends the request the Responses Lite way, as the
+// catalog has it for most models: the tool in an additional_tools item at
+// the head of the input, parallel_tool_calls false, reasoning.context
+// all_turns, and the Lite header, which -raw shows on its first line.
 func runDebugEvents(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("debug events", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	name := fs.String("m", defaultModel, "model")
 	effort := fs.String("e", "high", "reasoning effort")
 	summary := fs.String("s", "", "reasoning summary: auto, concise, detailed; none if empty")
+	lite := fs.Bool("lite", false, "send the request the Responses Lite way")
 	raw := fs.String("raw", "", "also save the request and the raw reply to this file")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -55,12 +61,17 @@ func runDebugEvents(args []string, stdout, stderr io.Writer) int {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	p := model.Prompt{
-		Model:     *name,
-		Input:     []codexapi.Item{codexapi.DeveloperMessage(chatInstructions), codexapi.UserMessage(prompt)},
-		Tools:     []codexapi.Tool{readFileTool},
-		Reasoning: &codexapi.Reasoning{Effort: *effort, Summary: *summary},
+		Model:         *name,
+		Input:         []codexapi.Item{codexapi.DeveloperMessage(chatInstructions), codexapi.UserMessage(prompt)},
+		Tools:         []codexapi.Tool{readFileTool},
+		Reasoning:     &codexapi.Reasoning{Effort: *effort, Summary: *summary},
+		ResponsesLite: *lite,
 	}
-	fmt.Fprintf(stdout, "→ prompt: %s, %d input items, tool read_file\n", p.Model, len(p.Input))
+	way := ""
+	if *lite {
+		way = ", responses lite"
+	}
+	fmt.Fprintf(stdout, "→ prompt: %s, %d input items, tool read_file%s\n", p.Model, len(p.Input), way)
 	start := time.Now()
 	s, err := m.Stream(ctx, p)
 	if err != nil {
