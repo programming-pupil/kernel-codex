@@ -3,6 +3,7 @@ package oss_test
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -28,10 +29,12 @@ var layers = []osstest.Layer{
 type report struct {
 	events   []oss.PullEvent
 	warnings []string
+	output   strings.Builder
 }
 
 func (r *report) Pull(_ string, e oss.PullEvent) { r.events = append(r.events, e) }
 func (r *report) Warn(msg string)                { r.warnings = append(r.warnings, msg) }
+func (r *report) Output() io.Writer              { return &r.output }
 
 // TestOllamaReady: there, new enough, has the model: three questions, no
 // pull. Codex asks the same (version_check_reuses_existing_ollama_client:

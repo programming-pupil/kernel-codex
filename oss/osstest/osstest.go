@@ -3,8 +3,12 @@
 // run against it with no Ollama installed, and a real one that happens
 // to be running is never asked anything. Lesson 28.
 //
-// Codex fakes Ollama the same way, with wiremock servers in its tests
-// (ollama/src/client.rs, lib.rs).
+// It has a fake LM Studio too, and a fake lms, its command line, which
+// downloads: LM Studio's code is not public, so these answer the paths
+// kcodex asks, as its docs and Codex's tests have them, and no more.
+//
+// Codex fakes both the same way, with wiremock servers in its tests
+// (ollama/src/client.rs, lib.rs; lmstudio/src/client.rs).
 package osstest
 
 import (

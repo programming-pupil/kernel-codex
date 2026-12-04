@@ -31,10 +31,15 @@ type PullEvent struct {
 }
 
 // Report hears what Ready does as it goes: a pull's progress, and what
-// goes wrong without stopping it. Progress shows both on a terminal.
+// goes wrong without stopping it. Progress shows them on a terminal.
 type Report interface {
+	// Pull hears a line of model's pull, from Ollama.
 	Pull(model string, e PullEvent)
+	// Warn hears what went wrong without stopping Ready.
 	Warn(msg string)
+	// Output is where a command Ready runs writes: lms, as it downloads
+	// for LM Studio (Lesson 28, step 3). nil: nowhere.
+	Output() io.Writer
 }
 
 // Models are the models the server has, by name, from /api/tags.
@@ -170,6 +175,15 @@ type Progress struct {
 	tenths  int                  // tenths shown so far, off a terminal
 	shown   string               // the last progress shown, off a terminal
 	started bool
+}
+
+// Output is W, the line the cursor is on ended.
+func (p *Progress) Output() io.Writer {
+	if p.W == nil {
+		return nil
+	}
+	p.end()
+	return p.W
 }
 
 // Warn shows a warning on a line of its own.
