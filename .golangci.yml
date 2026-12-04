@@ -39,7 +39,7 @@ linters:
       # The test kits are libraries for tests only: no program links them.
       # They read the environment the way tests do (whether the sandbox
       # lets them open a port, whether to rewrite snapshots). Lesson 17.
-      - path: ^(model/modeltest|codexapi/apitest|kcodex/kcodextest)/
+      - path: ^(model/modeltest|codexapi/apitest|kcodex/kcodextest|oss/osstest)/
         linters: [forbidigo]
     # Unchecked errors from Close, Flush, fmt.Print… and the like: the
     # usual exceptions (golangci-lint v1 skipped them by default).

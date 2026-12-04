@@ -13,6 +13,7 @@ kcodex 的测试分四层，按「什么是假的」分。越往下越真，也�
 
 - `model/modeltest`：假模型。`New`、`NewFunc` 照剧本回信；`Answer`、`Calls`、`Items`、`Fail` 写剧本；`Reply.Hold` 和 `Gate` 让回信停在第几个事件前；`Snapshot`、`MatchSnapshot` 把模型收到的请求渲染成文字、和 `testdata/snapshots/*.snap` 比。
 - `codexapi/apitest`：假的 Responses API。回放和 modeltest 同一份剧本，每个请求都查配对，`Prompts()` 和 modeltest 的一样用。
+- `oss/osstest`：假的 Ollama。本机模型那几步（在不在、什么版本、有哪些模型）照 Ollama v0.40.18 的接口和原话回包，`/v1/responses` 交给 apitest；`Closed` 给一个没人听的地址。本机就算开着真的 Ollama，测试也不去连。
 - `kcodex/kcodextest`：整机测试台。起门面的一个会话，假的放在哪层由测试挑；`Run`、`Start`、`Steer`、`WaitFor`、`Snapshot`；测试失败时日志里自动带上时间线和请求快照。
 - `testing/synctest`（Go 1.25）：假时钟。泡泡里三分钟的等待不花时间、而且精确；泡泡结束时还有 goroutine 卡着，测试就失败，顺带查泄漏。只能配引擎层：卡在网络上的 goroutine 不算卡住，时钟不走。
 
