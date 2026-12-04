@@ -11,7 +11,9 @@ package config
 //
 //   - a list of the values allowed: allowed_models. One that is not in it
 //     falls back to the first;
-//   - one value: openai_base_url. It replaces the one set;
+//   - one value: openai_base_url, model_provider. It replaces the one set;
+//   - a definition: [model_providers.<id>] (Lesson 26). It replaces the
+//     user's provider of that id, whole;
 //   - a pin: [features], each feature named on or off.
 //
 // Each value they replace gets a warning that says what the user set,
@@ -22,11 +24,14 @@ package config
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
 
 	"github.com/pelletier/go-toml/v2"
+
+	"github.com/programming-pupil/kernel-codex/provider"
 )
 
 // RequirementsName is the name of the requirements file, next to the
@@ -55,6 +60,13 @@ type Rules struct {
 	// OpenAIBaseURL, if not "", is where requests go, whatever the
 	// layers, the flags or $OPENAI_BASE_URL say.
 	OpenAIBaseURL string `toml:"openai_base_url"`
+	// ModelProvider, if not "", is the provider requests go to, whatever
+	// the layers or the flags say. Lesson 26.
+	ModelProvider string `toml:"model_provider"`
+	// ModelProviders are providers the admin defines: each replaces the
+	// user's of the same id, whole. Codex's requirements do the same
+	// (config/src/model_provider_requirements.rs). Lesson 26.
+	ModelProviders map[string]provider.Info `toml:"model_providers"`
 	// Features pin features on or off, by key.
 	Features map[string]bool `toml:"features" keys:"features"`
 	// ConfigServer is where the rest of the admin's config comes from
@@ -174,6 +186,40 @@ func (s *Stack) enforce() (Values, []string, map[string]any, error) {
 		}
 		v.OpenAIBaseURL = url
 	}
+	if id := rules.ModelProvider; id != "" {
+		if by := set("model_provider"); by != "" && v.ModelProvider != id {
+			warnings = append(warnings, fmt.Sprintf("model_provider = %s (%s) is overridden by %s.",
+				Format(v.ModelProvider), by, why("model_provider", id)))
+		}
+		if v.ModelProvider != id {
+			replaced["model_provider"] = id
+		}
+		v.ModelProvider = id
+	}
+	for _, id := range sortedKeys(rules.ModelProviders) {
+		def := rules.ModelProviders[id]
+		path := []string{"model_providers", id}
+		had, ok := v.ModelProviders[id]
+		if ok && !reflect.DeepEqual(had, def) {
+			warnings = append(warnings, fmt.Sprintf("%s (%s) is replaced by the one in the requirements (%s).",
+				KeyPath(path), setUnder(origins, path), setUnder(s.Requirements.Origins(), path)))
+		}
+		// debug config shows the requirement's values, and drops the
+		// user's it did not keep.
+		required := leaves(lookupTable(s.Requirements.Effective(), path), path)
+		for k := range leaves(lookupTable(s.Effective(), path), path) {
+			if _, ok := required[k]; !ok {
+				replaced[k] = Dropped
+			}
+		}
+		for k, val := range required {
+			replaced[k] = val
+		}
+		if v.ModelProviders == nil {
+			v.ModelProviders = map[string]provider.Info{}
+		}
+		v.ModelProviders[id] = def
+	}
 	for _, k := range sortedKeys(rules.Features) {
 		on := rules.Features[k]
 		key := KeyPath([]string{"features", k})
@@ -190,6 +236,46 @@ func (s *Stack) enforce() (Values, []string, map[string]any, error) {
 		v.Features[k] = on
 	}
 	return v, warnings, replaced, nil
+}
+
+// Dropped stands, in what Replaced returns, for a value of the user's the
+// requirements leave out: a key of a provider they define whole.
+const Dropped = dropped("(dropped)")
+
+type dropped string
+
+// setUnder says which layer set a value below path, if one did that is
+// not the defaults: the first such value's, by key.
+func setUnder(origins map[string]*Layer, path []string) string {
+	prefix := KeyPath(path) + "."
+	for _, k := range sortedKeys(origins) {
+		if l := origins[k]; strings.HasPrefix(k, prefix) && l.Kind != Defaults {
+			return l.Name()
+		}
+	}
+	return ""
+}
+
+// lookupTable is the table at path in t; nil if there is none.
+func lookupTable(t map[string]any, path []string) map[string]any {
+	v, _ := lookup(t, path)
+	m, _ := v.(map[string]any)
+	return m
+}
+
+// leaves is each value of t that is not a table, by its dotted key, path
+// first.
+func leaves(t map[string]any, path []string) map[string]any {
+	out := map[string]any{}
+	for k, v := range t {
+		p := append(path[:len(path):len(path)], k)
+		if sub, ok := v.(map[string]any); ok {
+			maps.Copy(out, leaves(sub, p))
+			continue
+		}
+		out[KeyPath(p)] = v
+	}
+	return out
 }
 
 // toAny is a []string as TOML reads an array: a []any, for Format.

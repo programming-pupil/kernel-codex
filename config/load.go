@@ -12,6 +12,8 @@ import (
 	"strings"
 
 	"github.com/pelletier/go-toml/v2"
+
+	"github.com/programming-pupil/kernel-codex/provider"
 )
 
 // DefaultSystemFile is the machine's config file, for every user on it.
@@ -314,6 +316,14 @@ type Values struct {
 	HideAgentReasoning bool `toml:"hide_agent_reasoning"`
 	// OpenAIBaseURL is where requests go, if $OPENAI_BASE_URL is not set.
 	OpenAIBaseURL string `toml:"openai_base_url"`
+	// ModelProvider is the provider the requests go to, by id: one built
+	// into kcodex (openai, ollama, lmstudio) or one of ModelProviders.
+	// "": openai. A project may not set it. Lesson 26.
+	ModelProvider string `toml:"model_provider"`
+	// ModelProviders are the config's own providers, by id: where each
+	// one's requests go, and how (package provider). An id may not be a
+	// built-in one's. A project may not set them. Lesson 26.
+	ModelProviders map[string]provider.Info `toml:"model_providers"`
 	// ProjectRootMarkers are the names whose presence in a folder marks
 	// it as a project's root.
 	ProjectRootMarkers []string `toml:"project_root_markers"`

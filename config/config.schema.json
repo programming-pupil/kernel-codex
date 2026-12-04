@@ -31,6 +31,57 @@
     "model_context_window": {
       "type": "integer"
     },
+    "model_provider": {
+      "type": "string"
+    },
+    "model_providers": {
+      "additionalProperties": {
+        "additionalProperties": false,
+        "properties": {
+          "base_url": {
+            "type": "string"
+          },
+          "env_http_headers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "env_key": {
+            "type": "string"
+          },
+          "http_headers": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "name": {
+            "type": "string"
+          },
+          "query_params": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "requires_openai_auth": {
+            "type": "boolean"
+          },
+          "stream_idle_timeout_ms": {
+            "type": "integer"
+          },
+          "stream_max_retries": {
+            "type": "integer"
+          },
+          "wire_api": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "type": "object"
+    },
     "model_reasoning_effort": {
       "type": "string"
     },

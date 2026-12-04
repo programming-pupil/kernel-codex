@@ -62,6 +62,8 @@ func schemaOf(typ reflect.Type, keys string) map[string]any {
 			props[tomlName(f)] = p
 		}
 		return map[string]any{"type": "object", "properties": props, "additionalProperties": false}
+	case typ.Kind() == reflect.Pointer: // not set is the default (Lesson 26)
+		return schemaOf(typ.Elem(), keys)
 	case typ.Kind() == reflect.Map:
 		return map[string]any{"type": "object", "additionalProperties": schemaOf(typ.Elem(), "")}
 	case typ.Kind() == reflect.Slice:
@@ -70,7 +72,7 @@ func schemaOf(typ reflect.Type, keys string) map[string]any {
 		return map[string]any{"type": "string"}
 	case typ.Kind() == reflect.Bool:
 		return map[string]any{"type": "boolean"}
-	case typ.Kind() == reflect.Int64:
+	case typ.Kind() == reflect.Int64, typ.Kind() == reflect.Int:
 		return map[string]any{"type": "integer"}
 	}
 	panic("config: no schema for " + typ.String()) // a field of a new kind: add it here

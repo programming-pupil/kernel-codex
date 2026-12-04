@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"regexp"
 	"slices"
 	"sort"
 
@@ -342,7 +343,7 @@ func printConfig(w io.Writer, s *config.Stack) {
 	}
 	fmt.Fprintln(w, "values in force:")
 	origins := s.Origins()
-	lines := flatten(s.Effective())
+	lines := redact(flatten(s.Effective()))
 	for i, kv := range lines {
 		l := origins[kv.key]
 		lines[i].from = fmt.Sprintf("%d %s", num[l], l.Kind)
@@ -352,12 +353,12 @@ func printConfig(w io.Writer, s *config.Stack) {
 	if replaced, err := s.Replaced(); err == nil {
 		for i, kv := range lines {
 			if r, ok := replaced[kv.key]; ok {
-				lines[i] = keyValue{kv.key, config.Format(r), "requirements; " + kv.from + " set " + kv.value}
+				lines[i] = keyValue{kv.key, shown(kv.key, r), "requirements; " + kv.from + " set " + kv.value}
 				delete(replaced, kv.key)
 			}
 		}
 		for k, r := range replaced {
-			lines = append(lines, keyValue{k, config.Format(r), "requirements"})
+			lines = append(lines, keyValue{k, shown(k, r), "requirements"})
 		}
 		sort.Slice(lines, func(i, j int) bool { return lines[i].key < lines[j].key })
 	}
@@ -399,7 +400,7 @@ func printRequirements(w io.Writer, r *config.Requirements) {
 	}
 	fmt.Fprintln(w, "requirements in force:")
 	origins := r.Origins()
-	lines := flatten(r.Effective())
+	lines := redact(flatten(r.Effective()))
 	width := 0
 	for _, kv := range lines {
 		width = max(width, len(kv.key)+len(kv.value)+3)
@@ -408,6 +409,32 @@ func printRequirements(w io.Writer, r *config.Requirements) {
 		l := origins[kv.key]
 		fmt.Fprintf(w, "  %-*s  # %d %s\n", width, kv.key+" = "+kv.value, num[l], l.Kind)
 	}
+}
+
+// secretKey matches the keys whose values may be secrets: a provider's
+// headers and query parameters, where a gateway may want a key. Codex
+// keeps those as RedactedString, which prints <redacted>. Lesson 26.
+var secretKey = regexp.MustCompile(`^model_providers\.[^.]+\.(http_headers|query_params)\.`)
+
+// redact writes <redacted> for each value of lines that may be a secret.
+func redact(lines []keyValue) []keyValue {
+	for i, kv := range lines {
+		if secretKey.MatchString(kv.key) {
+			lines[i].value = "<redacted>"
+		}
+	}
+	return lines
+}
+
+// shown is how debug config writes v, the requirements' value at key.
+func shown(key string, v any) string {
+	switch {
+	case v == config.Dropped:
+		return "(dropped)"
+	case secretKey.MatchString(key):
+		return "<redacted>"
+	}
+	return config.Format(v)
 }
 
 // alignUpTo is how far the comments of debug config may be pushed.

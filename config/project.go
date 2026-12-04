@@ -43,9 +43,10 @@ type Trust struct {
 // denied are the keys a project's config may not set, trusted or not: a
 // project comes from someone else's repository, and must not get to say
 // where the user's key goes, or which commands run on the user's machine.
-// They are dropped, with a warning. kcodex reads openai_base_url only, so
-// far; the others are Codex's (PROJECT_LOCAL_CONFIG_DENYLIST in
-// config/src/loader/mod.rs), kept out before kcodex has them.
+// They are dropped, with a warning. kcodex reads openai_base_url,
+// model_provider and model_providers (Lesson 26), so far; the others are
+// Codex's (PROJECT_LOCAL_CONFIG_DENYLIST in config/src/loader/mod.rs),
+// kept out before kcodex has them.
 var denied = []string{
 	"openai_base_url",
 	"chatgpt_base_url",

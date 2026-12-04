@@ -141,6 +141,14 @@ func (s *Stack) Write(expected string, edits ...Edit) (Written, error) {
 		if rules.OpenAIBaseURL != "" && overlaps(e.Path, []string{"openai_base_url"}) {
 			return w, fmt.Errorf("openai_base_url is %w (%s): it cannot be changed", ErrRequired, s.Requirements.Source("openai_base_url"))
 		}
+		if rules.ModelProvider != "" && overlaps(e.Path, []string{"model_provider"}) {
+			return w, fmt.Errorf("model_provider is %w (%s): it cannot be changed", ErrRequired, s.Requirements.Source("model_provider"))
+		}
+		for _, id := range sortedKeys(rules.ModelProviders) {
+			if p := []string{"model_providers", id}; overlaps(e.Path, p) {
+				return w, fmt.Errorf("%s is %w (%s): it cannot be changed", KeyPath(p), ErrRequired, s.Requirements.Source(KeyPath(p)))
+			}
+		}
 	}
 	text, changed, err := editText(user.Path, f.text, edits)
 	if err != nil {
