@@ -46,7 +46,8 @@
 | 24 | `course/24-request-params` | 按模型定请求参数：推理强度、推理摘要、verbosity |
 | 25 | `course/25-responses-lite` | Responses Lite：工具说明书放进 input，按模型换一种请求写法 |
 | 26 | `course/26-model-providers` | 多 provider：Azure、Ollama、自建网关怎么接 |
-| 27 | 写作中 | provider 的凭据：环境变量、命令取令牌、网关 OAuth，云厂商（Bedrock、Vertex）怎么接 |
+| 27 | `course/27-provider-credentials` | provider 的凭据：环境变量、命令取令牌、网关 OAuth，云厂商（Bedrock、Vertex）怎么接 |
+| 28 | 写作中 | 本机模型：--oss 一键接 Ollama、LM Studio |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -75,29 +76,27 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 26 课 多 provider
+## 本分支：第 27 课 provider 的凭据
 
 | | |
 |---|---|
-| 上一课 | `course/25-responses-lite` |
-| 下一课 | 第 27 课 provider 的凭据（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/25-responses-lite..course/26-model-providers` |
+| 上一课 | `course/26-model-providers` |
+| 下一课 | 第 28 课 本机模型（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/26-model-providers..course/27-provider-credentials` |
 
-请求发给哪家，由一张 provider 表说了算：内置的 openai（地址是 `openai_base_url`，钥匙在 `OPENAI_API_KEY`）、ollama、lmstudio（本机，不要钥匙），加上 config.toml 里 `[model_providers.<id>]` 自己定义的；`model_provider` 选一家，没写就是 openai。一家 provider 由四样组成：地址；钥匙从哪个变量读（`env_key`），没有就不带 `Authorization`；每个请求带的请求头和查询参数；失败了重发几次（`stream_max_retries`，0 就是不重发，最多 100）、回信多久没动静算卡住（`stream_idle_timeout_ms`）。内置的名字（连 Codex 的 amazon-bedrock、amazon-bedrock-runtime、gcp）不许占，照 Codex 的原话报错；管理员的 requirements 能指定 `model_provider`，写了哪一家，那一家就整张换成管理员的。
+一家 provider 的令牌有三个来处，一家只能用一种：`env_key` 指的变量（没设时，`env_key_instructions` 写的话跟在报错后面，告诉用户怎么办）；`experimental_bearer_token`，直接写在配置里（Codex 不推荐，`debug config` 打成 `<redacted>`）；`[model_providers.<id>.auth]`，一条命令打印令牌，适合会过期的令牌。命令取的令牌留着用，过了 `refresh_interval_ms`（默认 5 分钟）再取；写 0 就一直用到服务器回 401。回 401 时重跑一次命令、换新令牌再发一次，只一次。几个请求同时要令牌，命令只跑一次。网关 OAuth、Amazon Bedrock、Google Vertex 只在课里讲架构，kcodex 不写，也不连。
 
-- `codexapi`：`Client` 加 `Query`、`Header`，provider 的头先放、自己的头后放；没有钥匙就不带 `Authorization`。
-- `provider`（新包）：`Info` 照 Codex 的字段；`BuiltIn`、`Merge`（占保留名报错）、`Select`；`Key`、`Header`、`URL`（值打码）、`Client`。包里不读环境变量，由调用方传进来。
-- `config`：`model_provider`、`model_providers` 两个键，项目配置不许写；requirements 能指定，整张替换，用户多写的键在 `debug config` 里标 `(dropped)`，写回时拒绝。
-- 门面：`Config.NoRetries`，失败的请求不重发，连不上服务器照旧等网络（provider 写 `stream_max_retries = 0` 时用它）。
-- `exec`：请求发给选中的 provider，重试次数、空闲时限听它的，头部多一行 `provider`；不再读 `OPENAI_BASE_URL`（设了会警告），调试命令照旧读。
-- `debug providers`：列出每一家的地址、钥匙从哪个变量读、设没设、请求头、重试、空闲时限，选中的打 `*`；钥匙、请求头和查询参数的值都不打印。
-- 改了两个旧测试文件各几行：换假模型的 `useModel` 也换掉新的 `dial`；跑子进程的 `exec` 测试原来靠 `OPENAI_BASE_URL` 指到假 API，改成写进临时的 config.toml。没加新的第三方依赖。
+- `codexapi`：`Client.Auth`（`Credentials` 接口）给每个请求现取令牌；回 401 时把被拒的令牌交回去要一个新的，再发一次；没有别的令牌可换就返回 `ErrNoRefresh`，原样交出 401。`apitest.Accept` 让假 API 只认某些令牌，其余回 401，原话照 OpenAI。
+- `provider`：`env_key_instructions`、`experimental_bearer_token`、`auth` 三个字段，`auth` 和钥匙同时写照 Codex 的原话报错。`CommandToken`：拿着锁跑命令，同时要的只跑一次；留到刷新间隔；被拒的令牌已经换掉了就不再跑；命令失败什么都不留，下次再跑。`RunAuthCommand`：不经 shell，默认 5 秒超时，非 0 退出带上 stderr，空令牌、多行、非 UTF-8 都报错。
+- `config`：`auth.cwd` 按写它的文件所在的目录算，不写就是写 `command` 的那个文件所在的目录；`-c` 的按工作目录算，管理员的按 requirements 所在目录算。`auth` 表里写错的键照样当未知键报。
+- `exec`：选中的 provider 有 `auth` 就用命令取的令牌；命令失败，请求不发，报错带上命令的 stderr。
+- `debug config` 把 `auth.args` 打成 `<redacted>`；`debug providers` 写出令牌来自哪条命令（不打参数）、留多久、命令的超时和在哪个目录跑。
+- 旧测试没改，没加新的第三方依赖。
 
 ```bash
 make test
-go test -run 'Provider|BuiltIn|Merge|Select|NoRetries' -v ./codexapi/... ./provider ./config ./kcodex ./cmd/kcodex
-go run ./cmd/kcodex debug providers
-go run ./cmd/kcodex debug providers -c model_provider=local -c model_providers.local.name=Local -c model_providers.local.base_url=http://127.0.0.1:8000/v1
+go test -run 'Auth|KeyInConfig|EnvKeyInstructions|CommandToken|RunAuthCommand' -v ./codexapi/... ./provider ./config ./cmd/kcodex
+go run ./cmd/kcodex debug providers -c model_provider=gw -c model_providers.gw.name=Gateway -c model_providers.gw.base_url=http://127.0.0.1:8000/v1 -c model_providers.gw.auth.command=./print-token.sh -c model_providers.gw.auth.refresh_interval_ms=0
 ```
 
 ## 环境
