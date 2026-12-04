@@ -24,6 +24,10 @@ type Config struct {
 	// model's catalog entry lets through (Lesson 24). "" and nil: none.
 	ServiceTier string
 	Text        *codexapi.TextControls
+	// ResponsesLite asks for the requests in Responses Lite's way: what
+	// the model's catalog entry says (Lesson 25). The Model does the
+	// rest; Tools stay as they are.
+	ResponsesLite bool
 
 	// Tools are the descriptions the model sees. RunTool runs one call
 	// the model makes and returns its result. It must always return one,
@@ -340,12 +344,13 @@ func sample(ctx context.Context, cfg Config, h History, n int, input []codexapi.
 	readCtx, stopReading := context.WithCancel(ctx)
 	defer stopReading()
 	s, err := cfg.Model.Stream(readCtx, model.Prompt{
-		Model:       cfg.ModelName,
-		Input:       input,
-		Tools:       cfg.Tools,
-		Reasoning:   cfg.Reasoning,
-		ServiceTier: cfg.ServiceTier,
-		Text:        cfg.Text,
+		Model:         cfg.ModelName,
+		Input:         input,
+		Tools:         cfg.Tools,
+		Reasoning:     cfg.Reasoning,
+		ServiceTier:   cfg.ServiceTier,
+		Text:          cfg.Text,
+		ResponsesLite: cfg.ResponsesLite,
 	})
 	if err != nil {
 		return nil, false, err

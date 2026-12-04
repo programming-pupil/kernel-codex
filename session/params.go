@@ -21,7 +21,8 @@ func (c *Config) requested() models.Requested {
 
 // forRequests is c.Engine as a turn's requests send it: with Lookup, the
 // effort, the summary, the verbosity and the tier worked out from the
-// entry of the model, m; without, c.Engine as it is. It changes neither c
+// entry of the model, m, and Responses Lite if the entry says so (Lesson
+// 25); without, c.Engine as it is. It changes neither c
 // nor what c points to: the Reasoning is a new one, Context kept.
 func (c *Config) forRequests(m models.Info) engine.Config {
 	cfg := c.Engine
@@ -42,6 +43,7 @@ func (c *Config) forRequests(m models.Info) engine.Config {
 		cfg.Text = &codexapi.TextControls{Verbosity: p.Verbosity}
 	}
 	cfg.ServiceTier = p.ServiceTier
+	cfg.ResponsesLite = m.UseResponsesLite
 	return cfg
 }
 
