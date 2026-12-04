@@ -37,7 +37,7 @@ func (c *Client) Stream(ctx context.Context, req ResponsesRequest) (*EventStream
 	if err != nil {
 		return nil, err
 	}
-	c.trace("→ POST /responses", body)
+	c.trace(postLine(req), body)
 
 	ctx, cancel := context.WithCancel(ctx)
 	s := &EventStream{cancel: cancel, idle: c.IdleTimeout}
@@ -60,6 +60,7 @@ func (c *Client) Stream(ctx context.Context, req ResponsesRequest) (*EventStream
 	httpReq.Header.Set("Content-Type", "application/json")
 	httpReq.Header.Set("Accept", "text/event-stream") // as Codex sends (codex-api/src/endpoint/responses.rs)
 	httpReq.Header.Set("Authorization", "Bearer "+c.APIKey)
+	setLite(httpReq, req)
 
 	httpClient := c.HTTP
 	if httpClient == nil {

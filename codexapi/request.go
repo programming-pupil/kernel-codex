@@ -9,8 +9,8 @@ import "encoding/json"
 // ResponsesRequest is the JSON body of POST /responses. The fields keep the
 // order of Codex's ResponsesApiRequest (codex-api/src/common.rs), which puts
 // the routing fields first. Lesson 1 needs four of them, lesson 2 adds tools
-// and reasoning, Lesson 24 the service tier and text; later lessons add the
-// rest.
+// and reasoning, Lesson 24 the service tier and text, Lesson 25 what
+// Responses Lite needs; later lessons add the rest.
 type ResponsesRequest struct {
 	// Model names the model that should answer.
 	Model string `json:"model"`
@@ -27,6 +27,10 @@ type ResponsesRequest struct {
 	// Tools tells the model which functions the program can run for it.
 	// The model never runs them: it asks with a "function_call" item.
 	Tools []Tool `json:"tools,omitempty"`
+	// ParallelToolCalls says whether one reply may hold several calls.
+	// Nil leaves it out, and the server takes true. Responses Lite needs
+	// false, sent (Lesson 25).
+	ParallelToolCalls *bool `json:"parallel_tool_calls,omitempty"`
 	// Reasoning sets how hard the model thinks before it answers or calls
 	// a tool. Nil leaves it to the model's default.
 	Reasoning *Reasoning `json:"reasoning,omitempty"`
@@ -39,6 +43,12 @@ type ResponsesRequest struct {
 	// it. Nil leaves it to the model. Codex also puts the JSON Schema of
 	// --output-schema in it, as text.format. Lesson 24.
 	Text *TextControls `json:"text,omitempty"`
+
+	// ResponsesLite sends the request header ResponsesLiteHeader, which
+	// is not part of the body. With it the server holds the request to
+	// Responses Lite's terms: reasoning.context "all_turns" and
+	// parallel_tool_calls false, or 400. Lesson 25.
+	ResponsesLite bool `json:"-"`
 }
 
 // TextControls is the "text" request field. Codex's TextControls
@@ -59,7 +69,9 @@ type TextControls struct {
 //   - "function_call_output": the program's result, Output, for CallID;
 //   - "configuration_update": a change of Reasoning effort from here on,
 //     that leaves the request's own reasoning field, and the prefix, as
-//     they were (Lesson 24).
+//     they were (Lesson 24);
+//   - "additional_tools": tool descriptions (Tools) given in the input
+//     instead of the request's tools field (Lesson 25).
 //
 // Output items have the same shape as input items, so a reply's items go
 // into the next request as they are.
@@ -69,6 +81,10 @@ type Item struct {
 	Status  string        `json:"status,omitempty"` // "completed", "incomplete"…
 	Role    string        `json:"role,omitempty"`   // "developer", "user" or "assistant"
 	Content []ContentPart `json:"content,omitempty"`
+	// Tools belongs to "additional_tools": the tools it gives the model,
+	// a JSON array of namespaces (see Namespaces). Raw JSON, as Codex keeps
+	// it, and so that an item still prints with %q. Lesson 25.
+	Tools json.RawMessage `json:"tools,omitempty"`
 	// Phase marks the model's messages: "commentary" for a note while it
 	// is still working (say, before calling tools), "partial_answer" for
 	// part of the answer, "final_answer" for the answer itself. The model
@@ -195,6 +211,42 @@ type Tool struct {
 // FunctionTool returns a strict function tool.
 func FunctionTool(name, description string, parameters json.RawMessage) Tool {
 	return Tool{Type: "function", Name: name, Description: description, Strict: true, Parameters: parameters}
+}
+
+// FunctionsNamespace is the namespace that holds the plain functions in an
+// additional_tools item. Its calls come back named as plain functions
+// are, without the namespace.
+const FunctionsNamespace = "functions"
+
+// Namespace is a group of tools under one name, as an additional_tools
+// item gives them. Codex's ResponsesApiNamespace
+// (tools/src/responses_api.rs).
+type Namespace struct {
+	Type        string `json:"type"` // "namespace"
+	Name        string `json:"name"`
+	Description string `json:"description"` // sent even when "", as Codex does
+	Tools       []Tool `json:"tools"`
+}
+
+// AdditionalTools is an item that gives the model tools from inside the
+// input: a developer item, its functions in the namespace "functions".
+// Responses Lite puts its tools there, at the head of the input, and
+// leaves the request's tools field out. Codex builds it the same way
+// (create_tools_json_for_responses_lite in tools/src/tool_spec.rs).
+// Lesson 25.
+func AdditionalTools(tools []Tool) (Item, error) {
+	raw, err := json.Marshal([]Namespace{{Type: "namespace", Name: FunctionsNamespace, Tools: tools}})
+	if err != nil {
+		return Item{}, err
+	}
+	return Item{Type: "additional_tools", Role: "developer", Tools: raw}, nil
+}
+
+// Namespaces reads the tools of an additional_tools item. Lesson 25.
+func (it Item) Namespaces() ([]Namespace, error) {
+	var ns []Namespace
+	err := json.Unmarshal(it.Tools, &ns)
+	return ns, err
 }
 
 // Reasoning is the "reasoning" request field. A reply carries it back,

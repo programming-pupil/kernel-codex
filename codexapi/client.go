@@ -17,6 +17,10 @@ import (
 // /v1, and the client adds the path /responses.
 const DefaultBaseURL = "https://api.openai.com/v1"
 
+// ResponsesLiteHeader is the request header that asks for Responses Lite,
+// set to "true". The name is Codex's (core/src/client.rs). Lesson 25.
+const ResponsesLiteHeader = "x-openai-internal-codex-responses-lite"
+
 // Client sends requests to one Responses API server.
 type Client struct {
 	BaseURL string       // e.g. DefaultBaseURL
@@ -37,7 +41,7 @@ func (c *Client) Create(ctx context.Context, req ResponsesRequest) (*Response, e
 	if err != nil {
 		return nil, err
 	}
-	c.trace("→ POST /responses", body)
+	c.trace(postLine(req), body)
 
 	url := strings.TrimRight(c.BaseURL, "/") + "/responses"
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
@@ -46,6 +50,7 @@ func (c *Client) Create(ctx context.Context, req ResponsesRequest) (*Response, e
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
 	httpReq.Header.Set("Authorization", "Bearer "+c.APIKey)
+	setLite(httpReq, req)
 
 	httpClient := c.HTTP
 	if httpClient == nil {
@@ -71,6 +76,22 @@ func (c *Client) Create(ctx context.Context, req ResponsesRequest) (*Response, e
 		return nil, fmt.Errorf("decode reply: %w", err)
 	}
 	return &out, nil
+}
+
+// setLite sets ResponsesLiteHeader on httpReq if req asks for it. Lesson 25.
+func setLite(httpReq *http.Request, req ResponsesRequest) {
+	if req.ResponsesLite {
+		httpReq.Header.Set(ResponsesLiteHeader, "true")
+	}
+}
+
+// postLine is the trace's line for sending req: the header Responses Lite
+// adds shows there, as it is not in the body.
+func postLine(req ResponsesRequest) string {
+	if req.ResponsesLite {
+		return "→ POST /responses  " + ResponsesLiteHeader + ": true"
+	}
+	return "→ POST /responses"
 }
 
 // trace writes a header line and a JSON body, indented when it is JSON.
