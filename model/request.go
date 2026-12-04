@@ -1,0 +1,55 @@
+package model
+
+import "github.com/programming-pupil/kernel-codex/codexapi"
+
+// request is the body p makes: what the engine wants said, written the
+// way the model takes it. It changes nothing p points to. Codex's
+// build_responses_request (core/src/client.rs) does this for both models
+// over HTTP and WebSocket.
+func request(p Prompt) (codexapi.ResponsesRequest, error) {
+	req := codexapi.ResponsesRequest{
+		Model:       p.Model,
+		ServiceTier: p.ServiceTier,
+		Input:       p.Input,
+		Tools:       p.Tools,
+		Reasoning:   p.Reasoning,
+		Text:        p.Text,
+	}
+	if !p.ResponsesLite {
+		return req, nil
+	}
+	return lite(req)
+}
+
+// lite rewrites req the way Responses Lite takes it, as Codex does when
+// the model's catalog entry says use_responses_lite (Lesson 25):
+//
+//   - the tools go into an additional_tools item at the head of the
+//     input, and the tools field is left out;
+//   - parallel_tool_calls is false, sent: left out, the server takes true;
+//   - reasoning.context is all_turns: the model reads earlier turns'
+//     reasoning too (Lesson 3);
+//   - the request header says Responses Lite, and the server holds the
+//     request to the two above: either missing is a 400.
+//
+// The input is a new slice: the history the engine passed stays as it was.
+func lite(req codexapi.ResponsesRequest) (codexapi.ResponsesRequest, error) {
+	if len(req.Tools) > 0 {
+		head, err := codexapi.AdditionalTools(req.Tools)
+		if err != nil {
+			return req, err
+		}
+		req.Input = append([]codexapi.Item{head}, req.Input...)
+		req.Tools = nil
+	}
+	no := false
+	req.ParallelToolCalls = &no
+	var r codexapi.Reasoning
+	if req.Reasoning != nil {
+		r = *req.Reasoning
+	}
+	r.Context = "all_turns"
+	req.Reasoning = &r
+	req.ResponsesLite = true
+	return req, nil
+}

@@ -21,14 +21,11 @@ type Streaming struct {
 
 // Stream sends one request with stream true.
 func (m Streaming) Stream(ctx context.Context, p Prompt) (Stream, error) {
-	s, err := m.Client.Stream(ctx, codexapi.ResponsesRequest{
-		Model:       p.Model,
-		ServiceTier: p.ServiceTier,
-		Input:       p.Input,
-		Tools:       p.Tools,
-		Reasoning:   p.Reasoning,
-		Text:        p.Text,
-	})
+	req, err := request(p)
+	if err != nil {
+		return nil, err
+	}
+	s, err := m.Client.Stream(ctx, req)
 	if err != nil {
 		// Not "return s, err": a nil *EventStream in a Stream is not a nil Stream.
 		return nil, err

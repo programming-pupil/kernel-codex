@@ -1,0 +1,99 @@
+package model_test
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/model"
+)
+
+// sent is a request as the server got it: the body, and whether it came
+// with the Responses Lite header.
+type sent struct {
+	body map[string]any
+	lite bool
+}
+
+// recorder answers every request with a 400 and keeps what it got: the
+// test is about the request, not the reply.
+func recorder(t *testing.T) (*codexapi.Client, *[]sent) {
+	t.Helper()
+	var got []sent
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		data, _ := io.ReadAll(r.Body)
+		var body map[string]any
+		if err := json.Unmarshal(data, &body); err != nil {
+			t.Errorf("body is not JSON: %v", err)
+		}
+		got = append(got, sent{body, r.Header.Get(codexapi.ResponsesLiteHeader) == "true"})
+		http.Error(w, `{"error":{"message":"recorded","type":"invalid_request_error"}}`, http.StatusBadRequest)
+	}))
+	t.Cleanup(srv.Close)
+	return &codexapi.Client{BaseURL: srv.URL + "/v1", APIKey: "test-key"}, &got
+}
+
+// TestLiteRequest sends one prompt both ways, through both real Models:
+// with ResponsesLite the tools move into the head of the input, and the
+// request carries what the server holds Lite to; the prompt the engine
+// passed is left as it was.
+func TestLiteRequest(t *testing.T) {
+	client, got := recorder(t)
+	params := json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false}`)
+	input := make([]codexapi.Item, 1, 4) // room to grow: an append in place would show
+	input[0] = codexapi.UserMessage("go.mod 里写的是哪个 Go 版本？")
+	p := model.Prompt{Model: "gpt-6-luna", Input: input, Reasoning: &codexapi.Reasoning{Effort: "low"},
+		Tools: []codexapi.Tool{codexapi.FunctionTool("read_file", "读一个文件。", params)}}
+	for _, lite := range []bool{true, false} {
+		p.ResponsesLite = lite
+		for _, m := range []model.Model{model.Streaming{Client: client}, model.Responses{Client: client}} {
+			if _, err := m.Stream(context.Background(), p); err == nil {
+				t.Fatal("no error from a 400")
+			}
+		}
+	}
+	if len(*got) != 4 {
+		t.Fatalf("%d requests, want 4", len(*got))
+	}
+	for i, s := range *got {
+		lite := i < 2
+		in := s.body["input"].([]any)
+		head := in[0].(map[string]any)
+		_, tools := s.body["tools"]
+		parallel, hasParallel := s.body["parallel_tool_calls"]
+		reasoning := s.body["reasoning"].(map[string]any)
+		if lite {
+			if !s.lite || len(in) != 2 || head["type"] != "additional_tools" || head["role"] != "developer" || tools ||
+				parallel != false || reasoning["context"] != "all_turns" || reasoning["effort"] != "low" {
+				t.Errorf("Lite request %d: header %v, body %v", i, s.lite, s.body)
+			}
+			ns := head["tools"].([]any)[0].(map[string]any)
+			if ns["name"] != "functions" || ns["tools"].([]any)[0].(map[string]any)["name"] != "read_file" {
+				t.Errorf("Lite request %d: additional_tools %v", i, head)
+			}
+		} else if s.lite || len(in) != 1 || !tools || hasParallel || reasoning["context"] != nil {
+			t.Errorf("plain request %d: header %v, body %v", i, s.lite, s.body)
+		}
+	}
+	if p.Reasoning.Context != "" || len(p.Input) != 1 || input[:2][1].Type != "" {
+		t.Errorf("the prompt changed: reasoning %+v, input %q", p.Reasoning, input[:2])
+	}
+}
+
+// TestLiteWithoutTools: a Lite request with no tools has no
+// additional_tools item, as in Codex; the rest of Lite stays.
+func TestLiteWithoutTools(t *testing.T) {
+	client, got := recorder(t)
+	p := model.Prompt{Model: "gpt-6-luna", Input: []codexapi.Item{codexapi.UserMessage("hi")}, ResponsesLite: true}
+	_, _ = model.Streaming{Client: client}.Stream(context.Background(), p)
+	s := (*got)[0]
+	in := s.body["input"].([]any)
+	if !s.lite || len(in) != 1 || s.body["parallel_tool_calls"] != false ||
+		s.body["reasoning"].(map[string]any)["context"] != "all_turns" {
+		t.Errorf("header %v, body %v", s.lite, s.body)
+	}
+}

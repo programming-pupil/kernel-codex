@@ -29,6 +29,11 @@ type Prompt struct {
 	// through of the settings: the tier, the verbosity (Lesson 24).
 	ServiceTier string
 	Text        *codexapi.TextControls
+	// ResponsesLite asks for the request in Responses Lite's way, as the
+	// model's catalog entry says (use_responses_lite). The engine hands
+	// over Tools all the same: how they travel is the Model's business
+	// (Lesson 25).
+	ResponsesLite bool
 }
 
 // Model sends a prompt and streams back the reply. An error from Stream

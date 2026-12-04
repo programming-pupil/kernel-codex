@@ -17,14 +17,11 @@ type Responses struct {
 // Stream sends one request. store false and stream false are its choice,
 // not the engine's: the Prompt says what, the Model decides how.
 func (m Responses) Stream(ctx context.Context, p Prompt) (Stream, error) {
-	reply, err := m.Client.Create(ctx, codexapi.ResponsesRequest{
-		Model:       p.Model,
-		ServiceTier: p.ServiceTier,
-		Input:       p.Input,
-		Tools:       p.Tools,
-		Reasoning:   p.Reasoning,
-		Text:        p.Text,
-	})
+	req, err := request(p)
+	if err != nil {
+		return nil, err
+	}
+	reply, err := m.Client.Create(ctx, req)
 	if err != nil {
 		return nil, err
 	}
