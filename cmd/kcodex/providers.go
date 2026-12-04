@@ -18,7 +18,8 @@ const debugProvidersUsage = `Usage: kcodex debug providers [-p profile] [-c key=
 The providers exec may send its requests to: the built-in ones and those
 of model_providers, the one model_provider picks marked *. For each, where
 its requests go, the variable its key is read from and whether it is set
-(or that the key is in the config),
+(or that the key is in the config, or which command prints it, how long
+its token is kept, and where the command runs),
 the headers it sends, how often it tries again and how long a reply may
 stay quiet. No key is printed, nor the value of a header or of a query
 parameter: a gateway may want a key in any of them.
@@ -83,6 +84,19 @@ func printProviders(w io.Writer, all map[string]provider.Info, selected string, 
 			key = "in the config (experimental_bearer_token)" // Lesson 27
 		}
 		lines := [][2]string{{"url", p.URL()}, {"key", key}}
+		if a := p.Auth; a != nil { // Lesson 27
+			from := "the output of " + a.Command
+			if len(a.Args) > 0 {
+				from += " <args redacted>"
+			}
+			kept := a.RefreshInterval().String()
+			if a.RefreshInterval() == 0 {
+				kept = "until a 401"
+			}
+			lines[1][1] = from
+			lines = append(lines, [2]string{"token kept", kept}, [2]string{"auth timeout", a.Timeout().String()},
+				[2]string{"auth cwd", cmp.Or(a.Cwd, "(where kcodex runs)")})
+		}
 		var headers []string
 		for _, name := range slices.Sorted(maps.Keys(p.HTTPHeaders)) {
 			headers = append(headers, name+": <redacted>")

@@ -98,7 +98,8 @@ func (r *Requirements) Rules() (Rules, error) {
 	if v, ok := eff["allowed_models"]; ok && len(rules.AllowedModels) == 0 {
 		return rules, fmt.Errorf("requirements: allowed_models = %s%s: it must name a model at least", Format(v), s.from("allowed_models"))
 	}
-	return rules, nil
+	// An admin's auth command runs from the requirements' folder (Lesson 27).
+	return rules, s.resolveAuthDirs(rules.ModelProviders)
 }
 
 // unwrapConfig drops the "config: " blame puts first.

@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+
+	"github.com/programming-pupil/kernel-codex/provider"
 )
 
 // resolvePaths makes the paths in v absolute, those of the fields tagged
@@ -44,6 +46,47 @@ func (s *Stack) resolvePaths(v *Values) error {
 		if dir := s.folderOf(origins[key]); dir != "" {
 			rv.Field(i).SetString(filepath.Join(dir, p))
 		}
+	}
+	return nil
+}
+
+// resolveAuthDirs makes absolute the folder each provider's auth command
+// runs in, as resolvePaths does a path: a cwd a file sets is from the
+// file's folder, one the command line sets from the working directory; ~
+// is the user's home folder. No cwd is the folder of the file that names
+// the command: Codex's default cwd is ".", resolved the same way
+// (ModelProviderAuthInfo). A command that runs from wherever kcodex was
+// started would find its script one day, and not the next. Lesson 27.
+func (s *Stack) resolveAuthDirs(providers map[string]provider.Info) error {
+	var origins map[string]*Layer
+	for id, p := range providers {
+		if p.Auth == nil {
+			continue
+		}
+		if origins == nil {
+			origins = s.Origins()
+		}
+		cwd := p.Auth.Cwd
+		from := origins[KeyPath([]string{"model_providers", id, "auth", "cwd"})]
+		if cwd == "" {
+			from = origins[KeyPath([]string{"model_providers", id, "auth", "command"})]
+		}
+		switch dir := s.folderOf(from); {
+		case cwd == "~" || strings.HasPrefix(cwd, "~/"):
+			home, err := os.UserHomeDir()
+			if err != nil {
+				return fmt.Errorf("model_providers.%s.auth.cwd = %q: %w", id, cwd, err)
+			}
+			cwd = filepath.Join(home, cwd[1:])
+		case cwd == "":
+			cwd = dir
+		case !filepath.IsAbs(cwd) && dir != "":
+			cwd = filepath.Join(dir, cwd)
+		}
+		a := *p.Auth
+		a.Cwd = cwd
+		p.Auth = &a
+		providers[id] = p
 	}
 	return nil
 }

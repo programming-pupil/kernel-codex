@@ -38,6 +38,30 @@
       "additionalProperties": {
         "additionalProperties": false,
         "properties": {
+          "auth": {
+            "additionalProperties": false,
+            "properties": {
+              "args": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "command": {
+                "type": "string"
+              },
+              "cwd": {
+                "type": "string"
+              },
+              "refresh_interval_ms": {
+                "type": "integer"
+              },
+              "timeout_ms": {
+                "type": "integer"
+              }
+            },
+            "type": "object"
+          },
           "base_url": {
             "type": "string"
           },

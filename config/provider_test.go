@@ -2,6 +2,7 @@ package config
 
 import (
 	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -129,5 +130,96 @@ env_key = "CORP_TOKEN"
 	}
 	if _, err := s.Write("", Edit{[]string{"model_providers", "azure", "stream_max_retries"}, int64(3)}); err != nil {
 		t.Errorf("write a provider the requirements do not name: %v", err)
+	}
+}
+
+// TestModelProviderAuth: a provider's [auth] table is read, field by
+// field; a key in it kcodex does not read is an unknown key, as in any
+// other table. Lesson 27.
+func TestModelProviderAuth(t *testing.T) {
+	gw := `model_provider = "gw"
+
+[model_providers.gw]
+name = "Gateway"
+base_url = "https://gw.example/v1"
+
+[model_providers.gw.auth]
+command = "/usr/local/bin/print-token"
+args = ["--audience", "kcodex"]
+timeout_ms = 2000
+refresh_interval_ms = 0
+refresh_interval = 300
+`
+	s, err := Load(adminHome(t, gw, ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, u := range s.Unknown() {
+		got = append(got, KeyPath(u.Path))
+	}
+	if strings.Join(got, " ") != "model_providers.gw.auth.refresh_interval" {
+		t.Errorf("unknown: %v", got)
+	}
+	v, err := s.Values()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := v.ModelProviders["gw"].Auth
+	if a == nil || a.Command != "/usr/local/bin/print-token" || strings.Join(a.Args, " ") != "--audience kcodex" ||
+		a.Timeout().Milliseconds() != 2000 || a.RefreshInterval() != 0 {
+		t.Errorf("auth %+v", a)
+	}
+}
+
+// TestAuthCwd: the folder an auth command runs in is from the folder of
+// the file that says it; no cwd is the folder of the file that names the
+// command; -c's is from the working directory; the admin's, from the
+// requirements' folder. Lesson 27.
+func TestAuthCwd(t *testing.T) {
+	user := `[model_providers.a]
+name = "A"
+base_url = "https://a.example/v1"
+auth = { command = "./print-token.sh" }
+
+[model_providers.b]
+name = "B"
+base_url = "https://b.example/v1"
+auth = { command = "print-token", cwd = "bin" }
+
+[model_providers.c]
+name = "C"
+base_url = "https://c.example/v1"
+auth = { command = "print-token", cwd = "/opt/gw" }
+`
+	req := `[model_providers.corp]
+name = "Corp"
+base_url = "https://corp.example/v1"
+auth = { command = "./corp-token" }
+`
+	o := adminHome(t, user, req)
+	o.Cwd = t.TempDir()
+	o.Overrides = []Override{{Path: []string{"model_providers", "a", "auth", "cwd"}, Value: "tools"}}
+	v, _ := enforce(t, o)
+	for id, want := range map[string]string{"a": filepath.Join(o.Cwd, "tools"), "b": filepath.Join(o.Home, "bin"), "c": "/opt/gw"} {
+		if got := v.ModelProviders[id].Auth.Cwd; got != want {
+			t.Errorf("%s: cwd %q, want %q", id, got, want)
+		}
+	}
+	o.Overrides = nil
+	v, _ = enforce(t, o)
+	if got := v.ModelProviders["a"].Auth.Cwd; got != o.Home {
+		t.Errorf("a with no cwd: %q, want the folder of config.toml, %q", got, o.Home)
+	}
+	s, err := Load(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules, err := s.Requirements.Rules()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := rules.ModelProviders["corp"].Auth.Cwd, filepath.Dir(o.SystemFile); got != want {
+		t.Errorf("the admin's: %q, want %q", got, want)
 	}
 }

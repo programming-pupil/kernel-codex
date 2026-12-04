@@ -385,7 +385,10 @@ func (s *Stack) Values() (Values, error) {
 	if err := s.checkEnums(reflect.ValueOf(v), nil); err != nil {
 		return v, err
 	}
-	return v, s.resolvePaths(&v)
+	if err := s.resolvePaths(&v); err != nil {
+		return v, err
+	}
+	return v, s.resolveAuthDirs(v.ModelProviders)
 }
 
 // blame turns a decoding error into one that says the key, its value and

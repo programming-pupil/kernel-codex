@@ -7,9 +7,10 @@
 // The config names them in a table, [model_providers.<id>], and picks one,
 // model_provider = "<id>". A few are built in (BuiltIn); the config may
 // add others, under ids of their own (Merge). Codex's is the same table,
-// ModelProviderInfo (model-provider-info/src/lib.rs), with more fields:
-// the ones for credentials beyond a key in a variable are the next
-// lesson's; a few others come with the lessons on what they serve.
+// ModelProviderInfo (model-provider-info/src/lib.rs), with more fields: a
+// few come with the lessons on what they serve; the gateway's OAuth and
+// the clouds' credentials (aws, project_id, location, credential_file)
+// kcodex has not.
 package provider
 
 import (
@@ -74,6 +75,11 @@ type Info struct {
 	// it. EnvKey, if set, comes first, and a variable not set is an error
 	// still. Codex's name, and its advice (model-provider-info). Lesson 27.
 	ExperimentalBearerToken string `toml:"experimental_bearer_token"`
+	// Auth, if set, is a command that prints the token to send: a token
+	// that runs out, that a credential helper fetches. It takes the place
+	// of a key: none of EnvKey, ExperimentalBearerToken and
+	// RequiresOpenAIAuth may be set with it. Lesson 27.
+	Auth *CommandAuth `toml:"auth"`
 	// RequiresOpenAIAuth says it takes OpenAI's key, the one kcodex logs in
 	// with: $OPENAI_API_KEY. The built-in openai does. EnvKey, if set,
 	// comes first.
@@ -174,6 +180,39 @@ func (p Info) Check() error {
 		return fmt.Errorf("stream_max_retries = %d: it must not be negative", *p.StreamMaxRetries)
 	case p.StreamIdleTimeoutMS != nil && *p.StreamIdleTimeoutMS <= 0:
 		return fmt.Errorf("stream_idle_timeout_ms = %d: it must be more than 0", *p.StreamIdleTimeoutMS)
+	}
+	return p.checkAuth()
+}
+
+// checkAuth says what is wrong with p's Auth: a command left empty, or a
+// key set as well. With two, which one goes out is a guess: Codex refuses
+// the same pairs, in the same words (ModelProviderInfo::validate).
+// Lesson 27.
+func (p Info) checkAuth() error {
+	a := p.Auth
+	if a == nil {
+		return nil
+	}
+	if strings.TrimSpace(a.Command) == "" {
+		return errors.New("provider auth.command must not be empty")
+	}
+	var conflicts []string
+	if p.EnvKey != "" {
+		conflicts = append(conflicts, "env_key")
+	}
+	if p.ExperimentalBearerToken != "" {
+		conflicts = append(conflicts, "experimental_bearer_token")
+	}
+	if p.RequiresOpenAIAuth {
+		conflicts = append(conflicts, "requires_openai_auth")
+	}
+	switch {
+	case conflicts != nil:
+		return fmt.Errorf("provider auth cannot be combined with %s", strings.Join(conflicts, ", "))
+	case a.TimeoutMS != nil && *a.TimeoutMS <= 0:
+		return fmt.Errorf("auth.timeout_ms = %d: it must be more than 0", *a.TimeoutMS)
+	case a.RefreshIntervalMS != nil && *a.RefreshIntervalMS < 0:
+		return fmt.Errorf("auth.refresh_interval_ms = %d: it must not be negative; 0 fetches a new token only after a 401", *a.RefreshIntervalMS)
 	}
 	return nil
 }

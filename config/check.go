@@ -111,6 +111,9 @@ func unknownKeys(t map[string]any, typ reflect.Type, path []string) [][]string {
 			}
 		case ft.Kind() == reflect.Struct:
 			out = append(out, unknownKeys(sub, ft, p)...)
+		case ft.Kind() == reflect.Pointer && ft.Elem().Kind() == reflect.Struct:
+			// A table that may be left out: a provider's auth (Lesson 27).
+			out = append(out, unknownKeys(sub, ft.Elem(), p)...)
 		case ft.Kind() == reflect.Map && ft.Elem().Kind() == reflect.Struct:
 			// projects."/src/app": any key, then the struct's.
 			for _, name := range sortedKeys(sub) {

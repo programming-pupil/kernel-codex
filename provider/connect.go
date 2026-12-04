@@ -115,8 +115,10 @@ func (p Info) URL() string {
 }
 
 // Client is a client that sends requests to p: its address, its query
-// parameters, its headers, its key, its idle timeout. The error says what
-// is missing: a key.
+// parameters, its headers, its key, its idle timeout. With an auth
+// command, the token of each request is the command's (CommandToken),
+// and the command first runs when the first request goes (Lesson 27).
+// The error says what is missing: a key.
 func (p Info) Client(env LookupEnv) (*codexapi.Client, error) {
 	key, err := p.Key(env)
 	if err != nil {
@@ -126,6 +128,10 @@ func (p Info) Client(env LookupEnv) (*codexapi.Client, error) {
 	if base == "" {
 		base = codexapi.DefaultBaseURL
 	}
-	return &codexapi.Client{BaseURL: base, APIKey: key, Query: p.Query(), Header: p.Header(env),
-		IdleTimeout: p.IdleTimeout()}, nil
+	c := &codexapi.Client{BaseURL: base, APIKey: key, Query: p.Query(), Header: p.Header(env),
+		IdleTimeout: p.IdleTimeout()}
+	if p.Auth != nil {
+		c.Auth = NewCommandToken(*p.Auth)
+	}
+	return c, nil
 }

@@ -3,6 +3,7 @@ package provider_test
 import (
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,6 +11,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/codexapi/apitest"
+	"github.com/programming-pupil/kernel-codex/model/modeltest"
 	"github.com/programming-pupil/kernel-codex/provider"
 )
 
@@ -256,5 +260,94 @@ func TestRunAuthCommand(t *testing.T) {
 	}
 	if tok := token(t, c); tok != "test-token-1" || runs() != 1 {
 		t.Errorf("after a failed run: %q, %d runs", tok, runs())
+	}
+}
+
+// TestCheckAuth: an auth command takes the place of a key, so a provider
+// with one may not have a key besides; the command is not blank, it has
+// time to run, and a token is not kept for less than no time. Codex's
+// words. Lesson 27.
+func TestCheckAuth(t *testing.T) {
+	gw := func(change func(*provider.Info)) map[string]provider.Info {
+		p := provider.Info{Name: "Gateway", BaseURL: "https://gw.example/v1",
+			Auth: &provider.CommandAuth{Command: "./print-token.sh"}}
+		change(&p)
+		return map[string]provider.Info{"gw": p}
+	}
+	if _, err := provider.Merge(provider.BuiltIn(""), gw(func(*provider.Info) {})); err != nil {
+		t.Fatalf("auth alone: %v", err)
+	}
+	for _, tc := range []struct {
+		change func(*provider.Info)
+		want   string
+	}{
+		{func(p *provider.Info) { p.EnvKey = "GW_KEY" },
+			"model_providers.gw: provider auth cannot be combined with env_key"},
+		{func(p *provider.Info) {
+			p.EnvKey, p.ExperimentalBearerToken, p.RequiresOpenAIAuth = "GW_KEY", "test-token-1", true
+		}, "model_providers.gw: provider auth cannot be combined with env_key, experimental_bearer_token, requires_openai_auth"},
+		{func(p *provider.Info) { p.Auth.Command = "  " }, "model_providers.gw: provider auth.command must not be empty"},
+		{func(p *provider.Info) { p.Auth.TimeoutMS = ms(0) }, "model_providers.gw: auth.timeout_ms = 0: it must be more than 0"},
+		{func(p *provider.Info) { p.Auth.RefreshIntervalMS = ms(-1) },
+			"model_providers.gw: auth.refresh_interval_ms = -1: it must not be negative; 0 fetches a new token only after a 401"},
+	} {
+		if _, err := provider.Merge(provider.BuiltIn(""), gw(tc.change)); err == nil || err.Error() != tc.want {
+			t.Errorf("got %v, want %s", err, tc.want)
+		}
+	}
+	if _, err := provider.Merge(provider.BuiltIn(""), gw(func(p *provider.Info) { p.Auth.RefreshIntervalMS = ms(0) })); err != nil {
+		t.Errorf("refresh_interval_ms = 0: %v", err)
+	}
+}
+
+// TestAuthDefaults: Codex's defaults, 5 seconds to run and a token kept 5
+// minutes. Lesson 27.
+func TestAuthDefaults(t *testing.T) {
+	var a provider.CommandAuth
+	if a.Timeout() != 5*time.Second || a.RefreshInterval() != 5*time.Minute {
+		t.Errorf("defaults: %v, %v", a.Timeout(), a.RefreshInterval())
+	}
+	a = provider.CommandAuth{TimeoutMS: ms(30_000), RefreshIntervalMS: ms(0)}
+	if a.Timeout() != 30*time.Second || a.RefreshInterval() != 0 {
+		t.Errorf("set: %v, %v", a.Timeout(), a.RefreshInterval())
+	}
+}
+
+// TestClientCommandAuth: a client made from a provider with an auth
+// command sends the command's token; the server says no to the first,
+// and the request goes again with the next; the next request keeps it.
+// Lesson 27.
+func TestClientCommandAuth(t *testing.T) {
+	s := apitest.New(t, modeltest.Answer("one"), modeltest.Answer("two"))
+	s.Accept(func(tok string) bool { return tok == "test-token-2" })
+	a, runs := printToken(t, "")
+	p := provider.Info{Name: "Gateway", BaseURL: s.URL(), Auth: &a}
+	c, err := p.Client(env(nil))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runs() != 0 {
+		t.Fatal("the command ran before a request went")
+	}
+	for range 2 {
+		st, err := c.Stream(context.Background(), codexapi.ResponsesRequest{Model: "m",
+			Input: []codexapi.Item{codexapi.UserMessage("hi")}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for {
+			if _, err := st.Recv(); errors.Is(err, io.EOF) {
+				break
+			} else if err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	var sent []string
+	for _, r := range s.Requests() {
+		sent = append(sent, r.Header.Get("Authorization"))
+	}
+	if strings.Join(sent, ", ") != "Bearer test-token-1, Bearer test-token-2, Bearer test-token-2" || runs() != 2 {
+		t.Errorf("sent %v, %d runs", sent, runs())
 	}
 }
