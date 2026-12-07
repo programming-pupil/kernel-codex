@@ -48,7 +48,8 @@
 | 26 | `course/26-model-providers` | 多 provider：Azure、Ollama、自建网关怎么接 |
 | 27 | `course/27-provider-credentials` | provider 的凭据：环境变量、命令取令牌、网关 OAuth，云厂商（Bedrock、Vertex）怎么接 |
 | 28 | `course/28-local-models` | 本机模型：--oss 一键接 Ollama、LM Studio |
-| 29 | 写作中 | HTTP 层：代理、自定义证书、每次请求带的元数据头 |
+| 29 | `course/29-http-layer` | HTTP 层：代理、自定义证书，所有出站请求走同一个客户端 |
+| 30 | 写作中 | 每次请求带的元数据：谁在问、哪个会话哪一轮、粘性路由 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -77,26 +78,28 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 28 课 本机模型
+## 本分支：第 29 课 HTTP 层
 
 | | |
 |---|---|
-| 上一课 | `course/27-provider-credentials` |
-| 下一课 | 第 29 课 HTTP 层（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/27-provider-credentials..course/28-local-models` |
+| 上一课 | `course/28-local-models` |
+| 下一课 | 第 30 课 每次请求带的元数据（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/28-local-models..course/29-http-layer` |
 
-`kcodex exec -oss` 把这一轮交给本机的模型服务：Ollama 或 LM Studio。用哪个：先看 `-local-provider`，再看 config.toml 的 `oss_provider`，都没写就报错。用哪个模型：`-m`（或 `-c model=`）说了算，否则用该服务的默认：Ollama 的 `gpt-oss:20b`、LM Studio 的 `openai/gpt-oss-20b`；config.toml 里的 `model` 不用。开跑前先查三件事：服务在不在（连不上立刻报错，告诉你怎么启动，不重试）；Ollama 的版本够不够（0.13.4 起才有 Responses API，0.0.0 是自己编的开发版，放行）；有没有这个模型，没有就拉：Ollama 走 `/api/pull`，进度按层加起来写到 stderr；LM Studio 照 Codex 让它的命令行 `lms get --yes` 下载（它的 OpenAI 兼容接口里没有下载），再在后台载进内存。管理员的 requirements 定了别的 `model_provider` 时，`-oss` 报错，不把提示词发到本机以外。
+kcodex 往外发的请求都从新包 `httpclient` 拿客户端：模型请求、云端配置、`-oss` 查本机服务、`debug` 命令。代理照 Codex 的变量规矩选：去 https 地址先看 `HTTPS_PROXY`，去 http 地址先看 `HTTP_PROXY`，没有就 `ALL_PROXY`；`NO_PROXY` 认名字（连子域）、IP、网段、`*`；大写先于小写，空白当没设；本机地址（`localhost`、`127.0.0.0/8`、`::1`）总是直连，这条照 Go。代理地址写错，开跑前就报错，说是哪个变量。公司的代理要拆开 HTTPS 时，把它的 CA 写进一个 PEM 文件，交给 `KCODEX_CA_CERTIFICATE`，加在系统的证书上；`SSL_CERT_FILE` 照 OpenSSL、curl 的意思，换掉系统的证书，kcodex 自己读，在哪个系统上都一样。证书文件坏了不启动；服务器的证书不认时不重试，报错说信的是哪些、该设哪个变量。代理连不上算断网，等网络回来。模型请求不跟重定向，报跳到哪。
 
-- `oss`（新包）：`Ollama` 的 `Probe`、`Version`、`CheckVersion`、`Models`、`Pull`、`Ready`；`LMStudio` 的 `Probe`、`Models`、`LMS`（先找 `$PATH`，再找 `~/.lmstudio/bin`）、`Download`、`Load`、`Ready`。版本按语义化版本比，不按字符串。拉模型的流一行一个 JSON：出错的那一行（HTTP 照样是 200）就是失败，流断了、没见到 `success` 也是失败；一行再长也照读。`Progress` 按层累加进度，终端上原地刷新，不是终端时每过一成写一行。
-- `oss/osstest`（新包）：假的 Ollama（回包和原话照 v0.40.18）、假的 LM Studio、假的 `lms` 脚本；`PullScript` 写拉模型怎么回：被拒、流里出错、半路断开、超长的一行。测试只连这些假服务器，本机开着真的也不碰。
-- `config`：加 `oss_provider`，只认 `ollama`、`lmstudio`。
-- `exec`：加 `-oss`、`-local-provider`，开跑前查服务、版本、模型。`lms` 打印的东西写到 stderr，stdout 只留回答。
+- `httpclient`（新包）：`ProxyFromEnv`、`Proxy.Route`（走哪个代理、为什么）、`Redact`（遮代理的密码）；`TrustFromEnv`（PEM 里的 `TRUSTED CERTIFICATE` 只取证书，CRL、私钥跳过）、`Untrusted`；`New`、`Factory.Client(Options)`：同一个 `Factory` 的客户端共用一个 Transport，连接复用。包里不读进程的环境变量，由调用方给。
+- `httpclient/proxytest`（新包）：本机端口上的假代理，记下每个 CONNECT 和请求（带密钥的头遮掉），能要代理密码，能拆 HTTPS；现造 CA、签证书、起本机的 TLS 服务器。测试只连本机。
+- `model`：证书不认算 Fatal；经代理拨号失败（`proxyconnect`）算断网，代理回 407 不算。
+- `codexapi`：模型请求不跟重定向，不管调用方给的是哪个客户端；没有错误码的报错不再多一个空格。
+- `kcodex`：`Config.HTTPClient`，库不读环境变量，要这套规矩就用 `httpclient.New` 建了传进来。
+- `cmd/kcodex`：新命令 `kcodex debug http [URL]...`：设了哪些代理变量、信哪些证书、每个地址走哪条路，什么都不发。
 - 旧测试没改，没加新的第三方依赖。
 
 ```bash
 make test
-go test -run 'Ollama|LMStudio|Pull|Progress|Version|OSS' -v ./oss/... ./cmd/kcodex
-go run ./cmd/kcodex exec -h
+go test -run 'Proxy|Trust|Factory|Untrusted|Redirect|Classify' -v ./httpclient/... ./model ./codexapi ./cmd/kcodex
+HTTPS_PROXY=http://proxy.corp.example:3128 NO_PROXY=.corp.example go run ./cmd/kcodex debug http
 ```
 
 ## 环境
