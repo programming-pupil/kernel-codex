@@ -105,6 +105,16 @@ func TestCreateErrorNotJSON(t *testing.T) {
 	}
 }
 
+// TestAPIErrorNeitherCodeNorType: a body that is not the API's, a proxy's
+// or a server's own page, says no kind: the status is followed by the
+// colon, with no space before it. Lesson 29.
+func TestAPIErrorNeitherCodeNorType(t *testing.T) {
+	got := newAPIError(404, []byte("404 page not found\n")).Error()
+	if want := "HTTP 404: 404 page not found"; got != want {
+		t.Errorf("Error() = %q, want %q", got, want)
+	}
+}
+
 // TestAPIErrorWithoutCode: a 400 about the input comes with "code": null;
 // the message then names the type instead.
 func TestAPIErrorWithoutCode(t *testing.T) {

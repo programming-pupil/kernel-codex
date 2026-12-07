@@ -231,7 +231,12 @@ type APIError struct {
 
 func (e *APIError) Error() string {
 	// Some errors come with "code": null; the type still says what kind.
-	return fmt.Sprintf("HTTP %d %s: %s", e.StatusCode, cmp.Or(e.Code, e.Type), e.Message)
+	// A body that is not the API's says neither: then the status stands
+	// alone, "HTTP 404: 404 page not found". Lesson 29.
+	if kind := cmp.Or(e.Code, e.Type); kind != "" {
+		return fmt.Sprintf("HTTP %d %s: %s", e.StatusCode, kind, e.Message)
+	}
+	return fmt.Sprintf("HTTP %d: %s", e.StatusCode, e.Message)
 }
 
 // apiError makes the error for a reply other than 200 OK, received at
