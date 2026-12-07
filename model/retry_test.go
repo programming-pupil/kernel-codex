@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -105,5 +106,21 @@ func TestClassifyNetwork(t *testing.T) {
 		if got := Classify(err).Retry; got != tt.want {
 			t.Errorf("Classify(%v) = %v, want %v", err, got, tt.want)
 		}
+	}
+}
+
+// TestClassifyUntrusted: a server whose certificate is not one trusted
+// is Fatal: asked again, it shows the same certificate. Lesson 29.
+func TestClassifyUntrusted(t *testing.T) {
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	srv.Config.ErrorLog = log.New(io.Discard, "", 0)
+	defer srv.Close()
+	resp, err := http.DefaultClient.Post(srv.URL+"/v1/responses", "application/json", nil)
+	if err == nil {
+		resp.Body.Close()
+		t.Fatal("httptest's certificate was trusted")
+	}
+	if got := Classify(err); got != (Verdict{}) {
+		t.Errorf("Classify(%v) = %+v, want Fatal", err, got)
 	}
 }

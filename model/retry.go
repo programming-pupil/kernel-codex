@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/httpclient"
 )
 
 // Lesson 15: a request that failed is one of three kinds. Sending it again
@@ -21,7 +22,8 @@ const (
 	// same way. The request is wrong (400), or the key (401, 403), or the
 	// model (404); no quota is left, a spend limit is reached; the
 	// conversation is too long for the model; the reply did end, only not
-	// whole (response.incomplete); or the turn was stopped.
+	// whole (response.incomplete); the server's certificate is not one
+	// trusted; or the turn was stopped.
 	Fatal Retry = iota
 	// Again: the trouble may pass. A stream that broke off or went quiet,
 	// a server error (5xx), a connection that dropped, a rate limit, an
@@ -67,6 +69,12 @@ func Classify(err error) Verdict {
 	var se *codexapi.StreamError
 	if errors.As(err, &se) {
 		return classifyStream(se)
+	}
+	if httpclient.Untrusted(err) {
+		// The server's certificate was refused: asked again, it shows the
+		// same one. Lesson 29. Codex counts it a connection that failed
+		// (reqwest's is_connect), and waits for the network without end.
+		return Verdict{}
 	}
 	if unreachable(err) {
 		return Verdict{Retry: Offline}
