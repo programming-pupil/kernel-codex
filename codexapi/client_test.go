@@ -126,3 +126,27 @@ func TestAPIErrorWithoutCode(t *testing.T) {
 		t.Errorf("Error() = %q, want %q", got, want)
 	}
 }
+
+// TestRedirectNotFollowed: a request for the model follows no redirect,
+// whichever client sends it; the error says where it pointed. Lesson 29.
+func TestRedirectNotFollowed(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/responses" {
+			t.Errorf("followed the redirect to %s", r.URL.Path)
+		}
+		http.Redirect(w, r, "/login", http.StatusTemporaryRedirect)
+	}))
+	defer srv.Close()
+	for _, hc := range []*http.Client{nil, {}} {
+		c := &Client{BaseURL: srv.URL + "/v1", APIKey: "test-key", HTTP: hc}
+		_, err := c.Create(context.Background(), testRequest())
+		var apiErr *APIError
+		want := "HTTP 307: redirected to " + srv.URL + "/login, not followed"
+		if !errors.As(err, &apiErr) || err.Error() != want {
+			t.Errorf("err = %v, want %s", err, want)
+		}
+		if _, err := c.Stream(context.Background(), testRequest()); err == nil || err.Error() != want {
+			t.Errorf("Stream: err = %v, want %s", err, want)
+		}
+	}
+}

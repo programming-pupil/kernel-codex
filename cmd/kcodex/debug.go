@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/httpclient"
 	"github.com/programming-pupil/kernel-codex/model"
 )
 
@@ -91,6 +92,11 @@ const debugUsage = `Usage:
       the providers exec may send its requests to, the one model_provider
       picks marked *: where each sends, the variable its key is read from;
       no key, nor any header's or query parameter's value
+  kcodex debug http [-p profile] [-c key=value]... [URL]...
+      how requests go out: the proxy variables set, the certificates a
+      server's must chain to, and for each URL (else each provider's
+      address) the proxy a request goes through, or direct, and why;
+      nothing is sent
 
 The debug commands that talk to the model read the key from OPENAI_API_KEY,
 and send to OPENAI_BASE_URL if it is set (everything up to and including
@@ -127,6 +133,8 @@ func runDebug(args []string, stdout, stderr io.Writer) int {
 		return runDebugModels(args[1:], stdout, stderr)
 	case len(args) > 0 && args[0] == "providers":
 		return runDebugProviders(args[1:], stdout, stderr)
+	case len(args) > 0 && args[0] == "http":
+		return runDebugHTTP(args[1:], stdout, stderr)
 	}
 	fmt.Fprint(stderr, debugUsage)
 	return 2
@@ -202,7 +210,8 @@ func complete(ctx context.Context, m model.Model, p model.Prompt) (*codexapi.Res
 	return model.Collect(s)
 }
 
-// clientFromEnv builds a client from OPENAI_API_KEY and OPENAI_BASE_URL.
+// clientFromEnv builds a client from OPENAI_API_KEY and OPENAI_BASE_URL,
+// on a client from httpClients (Lesson 29).
 func clientFromEnv() (*codexapi.Client, error) {
 	key := os.Getenv("OPENAI_API_KEY")
 	if key == "" {
@@ -212,5 +221,9 @@ func clientFromEnv() (*codexapi.Client, error) {
 	if baseURL == "" {
 		baseURL = codexapi.DefaultBaseURL
 	}
-	return &codexapi.Client{BaseURL: baseURL, APIKey: key}, nil
+	f, err := httpClients(os.LookupEnv)
+	if err != nil {
+		return nil, err
+	}
+	return &codexapi.Client{BaseURL: baseURL, APIKey: key, HTTP: f.Client(httpclient.Options{})}, nil
 }

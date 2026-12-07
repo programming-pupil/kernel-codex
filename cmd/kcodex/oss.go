@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/programming-pupil/kernel-codex/config"
+	"github.com/programming-pupil/kernel-codex/httpclient"
 	"github.com/programming-pupil/kernel-codex/oss"
 	"github.com/programming-pupil/kernel-codex/provider"
 )
@@ -102,11 +103,18 @@ func ossOverrides(id string, c configFlags) config.Overrides {
 func ossReady(ctx context.Context, id string, p provider.Info, model string, w io.Writer) (stop func(), err error) {
 	report := &oss.Progress{W: w, Terminal: isTerminal(w)}
 	defer report.Output() // a pull cut short leaves its line open, on a terminal: end it before exec says why
+	// The checks go out as every request does: through the proxy, if
+	// one is set and the server is not on this machine. Lesson 29.
+	f, err := httpClients(os.LookupEnv)
+	if err != nil {
+		return func() {}, err
+	}
+	hc := f.Client(httpclient.Options{ConnectTimeout: oss.ConnectTimeout})
 	switch id {
 	case provider.Ollama:
-		return func() {}, oss.NewOllama(p.BaseURL, nil).Ready(ctx, model, report)
+		return func() {}, oss.NewOllama(p.BaseURL, hc).Ready(ctx, model, report)
 	case provider.LMStudio:
-		lms := oss.NewLMStudio(p.BaseURL, nil)
+		lms := oss.NewLMStudio(p.BaseURL, hc)
 		lms.Home, _ = os.UserHomeDir()
 		if err := lms.Ready(ctx, model, report); err != nil {
 			return func() {}, err

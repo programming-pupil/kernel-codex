@@ -146,7 +146,15 @@ func (c *Client) send(ctx context.Context, body []byte, req ResponsesRequest, to
 	if httpClient == nil {
 		httpClient = http.DefaultClient
 	}
-	return httpClient.Do(httpReq)
+	// A request for the model follows no redirect, whichever client sends
+	// it. The API sends none: one says the address is wrong (http for
+	// https, a gateway's sign-in page), and followed, a 307 would send
+	// the prompt on where nobody said to, a 302 would fetch a page that
+	// is not a reply. Codex follows them (reqwest's default), unless the
+	// request carries an account routing header. Lesson 29.
+	noFollow := *httpClient
+	noFollow.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	return noFollow.Do(httpReq)
 }
 
 // newRequest is the POST of body, made from req, to the server's
@@ -241,10 +249,16 @@ func (e *APIError) Error() string {
 
 // apiError makes the error for a reply other than 200 OK, received at
 // received, its body read: what the body says, and when the Retry-After
-// header says to try again (Lesson 15).
+// header says to try again (Lesson 15); for a redirect, where it pointed
+// (Lesson 29).
 func apiError(resp *http.Response, body []byte, received time.Time) *APIError {
 	e := newAPIError(resp.StatusCode, body)
 	e.RetryAt, _ = ParseRetryAfter(resp.Header.Get("Retry-After"), received)
+	if loc, err := resp.Location(); err == nil && resp.StatusCode/100 == 3 {
+		// A redirect, not followed (send): where it pointed is what to
+		// know, not its page.
+		e.Message = "redirected to " + loc.String() + ", not followed"
+	}
 	return e
 }
 

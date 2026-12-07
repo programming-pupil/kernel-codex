@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 	"time"
 
@@ -122,5 +123,40 @@ func TestClassifyUntrusted(t *testing.T) {
 	}
 	if got := Classify(err); got != (Verdict{}) {
 		t.Errorf("Classify(%v) = %+v, want Fatal", err, got)
+	}
+}
+
+// TestClassifyProxy: through a proxy that does not answer, the server
+// cannot be reached: Offline, as without one. A proxy that answers 407
+// was reached: Again. Lesson 29.
+func TestClassifyProxy(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	down := ln.Addr().String()
+	ln.Close() // nothing listens there now
+	auth := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "", http.StatusProxyAuthRequired)
+	}))
+	defer auth.Close()
+
+	for _, tt := range []struct {
+		proxy string
+		want  Retry
+	}{
+		{"http://" + down, Offline},
+		{auth.URL, Again},
+	} {
+		proxy, _ := url.Parse(tt.proxy)
+		c := &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(proxy)}}
+		resp, err := c.Post("https://api.example.test/v1/responses", "application/json", nil)
+		if err == nil {
+			resp.Body.Close()
+			t.Fatalf("through %s: no error", tt.proxy)
+		}
+		if got := Classify(err).Retry; got != tt.want {
+			t.Errorf("Classify(%v) = %v, want %v", err, got, tt.want)
+		}
 	}
 }

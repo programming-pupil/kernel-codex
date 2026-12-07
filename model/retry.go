@@ -149,7 +149,18 @@ func asAdvised(at time.Time) Verdict {
 // at the address. A connection that broke later is not that: the server
 // was there. Codex tells the two apart the same way
 // (TransportError::Connection, from the HTTP client's is_connect).
+//
+// Through a proxy, the dial is to the proxy: Go wraps its error in one
+// whose Op is "proxyconnect". A proxy that cannot be reached is the
+// network down too (Lesson 29); one that answered, if only to say no
+// (407: no password), is not.
 func unreachable(err error) bool {
 	var op *net.OpError
-	return errors.As(err, &op) && op.Op == "dial"
+	for errors.As(err, &op) {
+		if op.Op == "dial" {
+			return true
+		}
+		err = op.Err
+	}
+	return false
 }

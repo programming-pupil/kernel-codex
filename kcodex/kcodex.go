@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 	"sync"
 
@@ -59,6 +60,12 @@ type Config struct {
 	APIKey string
 	// BaseURL is where requests go. "": codexapi.DefaultBaseURL.
 	BaseURL string
+	// HTTPClient sends the requests to BaseURL. nil: http.DefaultClient,
+	// which goes by Go's proxy variables (no ALL_PROXY; read once) and
+	// trusts the system's certificates. For kcodex's rules, the
+	// program makes one with httpclient.New from the variables it
+	// chooses: kcodex reads none. Lesson 29.
+	HTTPClient *http.Client
 	// ModelName is the model to ask for, e.g. "gpt-6-luna".
 	ModelName string
 	// Catalog is the models the Agent knows: their windows, efforts,
@@ -217,7 +224,7 @@ func New(cfg Config) (*Agent, error) {
 		if base == "" {
 			base = codexapi.DefaultBaseURL
 		}
-		m = model.Streaming{Client: &codexapi.Client{BaseURL: base, APIKey: cfg.APIKey}}
+		m = model.Streaming{Client: &codexapi.Client{BaseURL: base, APIKey: cfg.APIKey, HTTP: cfg.HTTPClient}}
 	}
 	reg, err := tools.NewRegistry(cfg.Tools...)
 	if err != nil {

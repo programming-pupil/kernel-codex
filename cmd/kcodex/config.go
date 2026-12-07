@@ -12,6 +12,7 @@ import (
 
 	"github.com/programming-pupil/kernel-codex/config"
 	"github.com/programming-pupil/kernel-codex/features"
+	"github.com/programming-pupil/kernel-codex/httpclient"
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/provider"
 )
@@ -146,6 +147,7 @@ func loadStack(c configFlags) (*config.Stack, error) {
 		Cwd:        cwd,
 		Overrides:  c.overrides,
 		Strict:     c.strict,
+		Fetch:      fetchBundle, // Lesson 29
 	})
 }
 
@@ -239,13 +241,21 @@ func flagOverrides(fs *flag.FlagSet, keys map[string]string) []config.Override {
 }
 
 // dial makes the model exec talks to: p's server, streamed, with p's key
-// read from env. Tests swap it for a fake model, as they swap connect
-// (useModel). Lesson 26.
+// read from env (Lesson 26), on a client from httpClients: the proxy and
+// the certificates env says (Lesson 29). Tests swap it for a fake model,
+// as they swap connect (useModel).
 var dial = func(p provider.Info, env provider.LookupEnv) (model.Model, error) {
 	c, err := p.Client(env)
 	if err != nil {
 		return nil, err
 	}
+	f, err := httpClients(env)
+	if err != nil {
+		return nil, err
+	}
+	// No timeout: a reply streams for minutes. The stream's idle timeout
+	// (Lesson 15) is what gives up on one gone quiet.
+	c.HTTP = f.Client(httpclient.Options{})
 	return model.Streaming{Client: c}, nil
 }
 

@@ -125,16 +125,24 @@ func (ca *CA) Leaf(host string) (*tls.Certificate, error) {
 	return c, nil
 }
 
-// Server starts a TLS server on 127.0.0.1 whose certificate the CA signs,
-// and stops it when the test ends.
+// Server starts a TLS server on 127.0.0.1 whose certificate the CA
+// signs, for whatever name the client asks for (api.openai.com, say, by
+// way of a proxy), and stops it when the test ends.
 func (ca *CA) Server(t testing.TB, h http.Handler) *httptest.Server {
 	t.Helper()
-	cert, err := ca.Leaf("127.0.0.1")
+	ip, err := ca.Leaf("127.0.0.1")
 	if err != nil {
 		t.Fatal(err)
 	}
 	srv := httptest.NewUnstartedServer(h)
-	srv.TLS = &tls.Config{Certificates: []tls.Certificate{*cert}}
+	srv.TLS = &tls.Config{
+		// For a client that names no host, as for an IP address: had
+		// the server none, httptest would put its own.
+		Certificates: []tls.Certificate{*ip},
+		GetCertificate: func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+			return ca.Leaf(hello.ServerName)
+		},
+	}
 	// A client that refuses the certificate is what tests try; the
 	// server need not log each.
 	srv.Config.ErrorLog = log.New(io.Discard, "", 0)

@@ -1,9 +1,11 @@
 package kcodex
 
 import (
+	"net/http"
 	"testing"
 
 	"github.com/programming-pupil/kernel-codex/features"
+	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
 )
 
@@ -22,5 +24,18 @@ func TestNoRetries(t *testing.T) {
 		if r := a.cfg.Engine.Retry; r.Max != 0 || (r.Offline != nil) != tc.offline {
 			t.Errorf("features %v: Max %d, Offline set %v; want 0, %v", tc.features, r.Max, r.Offline != nil, tc.offline)
 		}
+	}
+}
+
+// TestHTTPClient: the requests to BaseURL go out on Config.HTTPClient, a
+// client from httpclient, say. Lesson 29.
+func TestHTTPClient(t *testing.T) {
+	hc := &http.Client{}
+	a, err := New(Config{APIKey: "test-key", ModelName: "m", HTTPClient: hc})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s, ok := a.cfg.Engine.Model.(model.Streaming); !ok || s.Client.HTTP != hc {
+		t.Errorf("Model = %#v, want the Responses API on Config.HTTPClient", a.cfg.Engine.Model)
 	}
 }
