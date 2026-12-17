@@ -13,6 +13,7 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 
+	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/provider"
 )
 
@@ -357,6 +358,11 @@ type Values struct {
 	// left. A relative path is relative to the folder of the file that
 	// sets it (paths.go).
 	ModelCatalogJSON string `toml:"model_catalog_json" path:"file"`
+	// ResponsesAPIMetadata is the user's own metadata: it goes with each
+	// request, in the turn's metadata, for whoever reads the requests on
+	// the way or at the server; the model never sees it. A project may
+	// not set it (denied). Values checks it (model.CheckExtra). Lesson 30.
+	ResponsesAPIMetadata map[string]string `toml:"responses_api_metadata"`
 }
 
 // ResponsesConfig is the [responses] table.
@@ -391,7 +397,25 @@ func (s *Stack) Values() (Values, error) {
 	if err := s.resolvePaths(&v); err != nil {
 		return v, err
 	}
+	if err := s.checkMetadata(v.ResponsesAPIMetadata); err != nil {
+		return v, err
+	}
 	return v, s.resolveAuthDirs(v.ModelProviders)
+}
+
+// checkMetadata checks responses_api_metadata (model.CheckExtra), and
+// says which layer set the entry at fault. Lesson 30.
+func (s *Stack) checkMetadata(extra map[string]string) error {
+	err := model.CheckExtra(extra)
+	var xe *model.ExtraError
+	if !errors.As(err, &xe) {
+		return err
+	}
+	if xe.Key == "" {
+		return fmt.Errorf("config: responses_api_metadata: %s", xe.Problem)
+	}
+	key := KeyPath([]string{"responses_api_metadata", xe.Key})
+	return fmt.Errorf("config: %s = %s%s: %s", key, Format(extra[xe.Key]), s.from(key), xe.Problem)
 }
 
 // blame turns a decoding error into one that says the key, its value and

@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"slices"
 	"sync"
@@ -149,6 +150,11 @@ type Config struct {
 	// session's id and the turn's. "": none. A program keeps it in a file
 	// of its own, as kcodex does with config.InstallationID. Lesson 30.
 	InstallationID string
+	// Metadata is the program's own, sent with each request, in the
+	// turn's metadata (model.Metadata.Extra), never to the model: at most
+	// 16 entries, the keys short and not kcodex's own (model.CheckExtra).
+	// kcodex's is responses_api_metadata in config.toml. Lesson 30.
+	Metadata map[string]string
 }
 
 // Agent is what sessions share: the model, the tools, the instructions,
@@ -211,6 +217,9 @@ func New(cfg Config) (*Agent, error) {
 			return nil, fmt.Errorf("kcodex: Config.Features: no feature is called %q", key)
 		}
 	}
+	if err := model.CheckExtra(cfg.Metadata); err != nil {
+		return nil, fmt.Errorf("kcodex: Config.Metadata: %w", err)
+	}
 	on := features.All.Resolve(cfg.Features)
 	process := engine.Streaming
 	switch cfg.ProcessMode {
@@ -272,6 +281,7 @@ func New(cfg Config) (*Agent, error) {
 			Lookup:         lookup(catalog, origin, cfg.ModelOverrides),
 			Verbosity:      cfg.Verbosity,
 			InstallationID: cfg.InstallationID,
+			Metadata:       maps.Clone(cfg.Metadata),
 		},
 		specs:      reg.Specs(),
 		maxRetries: cfg.MaxRetries,

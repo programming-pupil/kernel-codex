@@ -11,6 +11,7 @@ package kcodextest
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -252,8 +253,17 @@ func sentMetas(s *apitest.Server) []*model.Metadata {
 			out = append(out, nil)
 			continue
 		}
-		out = append(out, &model.Metadata{InstallationID: cm[codexapi.InstallationIDKey],
-			SessionID: cm["session_id"], ThreadID: cm["thread_id"], TurnID: cm["turn_id"]})
+		m := &model.Metadata{InstallationID: cm[codexapi.InstallationIDKey],
+			SessionID: cm["session_id"], ThreadID: cm["thread_id"], TurnID: cm["turn_id"]}
+		var turn map[string]string // the turn's metadata: kcodex's keys, then the program's own
+		_ = json.Unmarshal([]byte(cm[codexapi.TurnMetadataHeader]), &turn)
+		for _, k := range []string{"installation_id", "session_id", "thread_id", "turn_id", "request_kind"} {
+			delete(turn, k)
+		}
+		if len(turn) > 0 {
+			m.Extra = turn
+		}
+		out = append(out, m)
 	}
 	return out
 }

@@ -105,3 +105,43 @@ func TestExecInstallationID(t *testing.T) {
 		t.Errorf("two runs, one session id %q", a)
 	}
 }
+
+// TestExecMetadata: responses_api_metadata in config.toml goes with each
+// request, in the turn's metadata; a key kcodex sends itself stops exec
+// before any request, saying where it was set. Lesson 30.
+func TestExecMetadata(t *testing.T) {
+	if os.Getenv(apitest.NoNetwork) != "" {
+		t.Skip("no port may be opened here")
+	}
+	api := apitest.New(t, modeltest.Answer("好。"))
+	httpEnv(t, nil)
+	t.Setenv("OPENAI_BASE_URL", "")
+	t.Setenv("OPENAI_API_KEY", "test-key-1")
+	workDir(t)
+	base := `openai_base_url = "` + api.URL() + `"` + "\n[responses_api_metadata]\n"
+	configHome(t, base+`team = "kernel"`+"\n", "")
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"exec", "说好"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("exit %d, stderr: %s", code, &stderr)
+	}
+	turn := api.Requests()[0].ClientMetadata[codexapi.TurnMetadataHeader]
+	if !strings.HasSuffix(turn, `"request_kind":"turn","team":"kernel"}`) {
+		t.Errorf("turn metadata %s", turn)
+	}
+
+	home := configHome(t, base+`team = "kernel"`+"\n"+`turn_id = "7"`+"\n", "")
+	stdout.Reset()
+	stderr.Reset()
+	code := run([]string{"exec", "说好"}, &stdout, &stderr)
+	real, err := filepath.EvalSymlinks(home) // KCODEX_HOME is taken at its real path
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `kcodex: config: responses_api_metadata.turn_id = "7" (user ` + filepath.Join(real, "config.toml") + `): kcodex sends this key itself`
+	if code != 1 || !strings.Contains(stderr.String(), want) {
+		t.Errorf("exit %d, stderr: %s\nwant %s", code, &stderr, want)
+	}
+	if n := len(api.Requests()); n != 1 {
+		t.Errorf("%d requests, want 1", n)
+	}
+}

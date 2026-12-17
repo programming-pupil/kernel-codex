@@ -93,5 +93,6 @@ func (tc *turnContext) metadata() *model.Metadata {
 		SessionID:      tc.sessionID,
 		ThreadID:       tc.sessionID,
 		TurnID:         tc.id,
+		Extra:          tc.cfg.Metadata,
 	}
 }

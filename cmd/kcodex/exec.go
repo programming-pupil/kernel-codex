@@ -281,6 +281,7 @@ func agentConfig(cfg config.Values) kc.Config {
 		ServiceTier:    cfg.ServiceTier,
 		Features:       knownFeatures(cfg.Features),
 		ProcessMode:    cfg.Responses.ProcessMode,
+		Metadata:       cfg.ResponsesAPIMetadata,
 	}
 }
 

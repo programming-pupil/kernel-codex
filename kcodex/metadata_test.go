@@ -1,6 +1,8 @@
 package kcodex_test
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
@@ -73,5 +75,33 @@ func TestRequestMetadata(t *testing.T) {
 				names[name] = true
 			}
 		})
+	}
+}
+
+// TestProgramMetadata: the program's own metadata goes with every
+// request, in the turn's metadata, never to the model; New refuses what
+// it may not hold. Lesson 30.
+func TestProgramMetadata(t *testing.T) {
+	for _, l := range kcodextest.Layers {
+		t.Run(l.String(), func(t *testing.T) {
+			own := map[string]string{"team": "kernel", "env": "dev"}
+			h := kcodextest.NewWith(t, kcodextest.Options{Layer: l, Config: kcodex.Config{Metadata: own}},
+				modeltest.Answer("好。"))
+			own["env"] = "changed after New" // New took a copy
+			if _, err := h.Run("说好"); err != nil {
+				t.Fatal(err)
+			}
+			if m := h.Metas()[0]; m.Extra["team"] != "kernel" || m.Extra["env"] != "dev" || len(m.Extra) != 2 {
+				t.Errorf("sent %v", m.Extra)
+			}
+			if p := h.Prompts()[0]; strings.Contains(fmt.Sprint(p.Input), "kernel") {
+				t.Error("the model was told the metadata")
+			}
+		})
+	}
+	_, err := kcodex.New(kcodex.Config{Model: modeltest.New(t), ModelName: "gpt-6-luna",
+		Metadata: map[string]string{"turn_id": "7"}})
+	if want := `kcodex: Config.Metadata: "turn_id": kcodex sends this key itself`; err == nil || err.Error() != want {
+		t.Errorf("err = %v, want %s", err, want)
 	}
 }

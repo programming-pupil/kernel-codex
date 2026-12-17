@@ -177,6 +177,12 @@
       },
       "type": "object"
     },
+    "responses_api_metadata": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "type": "object"
+    },
     "service_tier": {
       "type": "string"
     },

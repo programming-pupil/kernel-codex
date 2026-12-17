@@ -19,6 +19,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"slices"
 	"sync"
@@ -150,6 +151,7 @@ func cloneMeta(md *model.Metadata) *model.Metadata {
 		return nil
 	}
 	c := *md
+	c.Extra = maps.Clone(md.Extra)
 	return &c
 }
 

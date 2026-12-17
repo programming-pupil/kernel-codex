@@ -82,6 +82,9 @@ type Config struct {
 	// (model.Metadata). Lesson 30.
 	ID             string
 	InstallationID string
+	// Metadata is the program's own (model.Metadata.Extra): each request
+	// carries it too. Lesson 30.
+	Metadata map[string]string
 }
 
 // Session is a conversation run by a goroutine of its own, the loop. A
