@@ -38,6 +38,10 @@ type Prompt struct {
 	// goes with the request, for the server; the model never sees it. A
 	// fake model may ignore it. Lesson 30.
 	Meta *Metadata
+	// TurnState, if not nil, is the turn's sticky routing
+	// (codexapi.TurnState): the same for every request of a turn. Lesson
+	// 30.
+	TurnState *codexapi.TurnState
 }
 
 // Model sends a prompt and streams back the reply. An error from Stream

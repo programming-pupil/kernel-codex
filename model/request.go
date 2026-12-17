@@ -19,6 +19,7 @@ func request(p Prompt) (codexapi.ResponsesRequest, error) {
 		req.ClientMetadata = p.Meta.ClientMetadata()
 		req.Header = p.Meta.Header()
 	}
+	req.TurnState = p.TurnState
 	if !p.ResponsesLite {
 		return req, nil
 	}

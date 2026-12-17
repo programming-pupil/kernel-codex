@@ -67,6 +67,7 @@ func (c *Client) Stream(ctx context.Context, req ResponsesRequest) (*EventStream
 		c.trace("← "+resp.Status, data)
 		return nil, apiError(resp, data, received)
 	}
+	req.TurnState.take(resp) // Lesson 30
 
 	mediaType, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
 	switch mediaType {

@@ -90,6 +90,11 @@ type Config struct {
 	// which session, which turn (model.Prompt.Meta). The engine does not
 	// read it. Lesson 30.
 	Meta *model.Metadata
+
+	// turnState is the turn's sticky routing: RunTurn makes one, and each
+	// of its requests carries it, the retries and the one after input came
+	// in included (model.Prompt.TurnState). Lesson 30.
+	turnState *codexapi.TurnState
 }
 
 // ProcessMode says when a turn takes up the items of a reply. Codex has
@@ -251,7 +256,10 @@ type Result struct {
 //
 // The history is the only thing passed from one round to the next: each
 // request is built from it afresh, and whatever the next request needs has
-// to be recorded there.
+// to be recorded there. Besides, for the server and not the model, all the
+// requests of a turn carry one sticky routing state, made as RunTurn
+// starts: a token the server gave the turn goes back with each request
+// after it, and the next turn starts without one (Lesson 30).
 //
 // There is no cap on the rounds: a real task may take dozens of tools, and
 // a cap would cut it off halfway. The caller stops a turn through ctx, with
@@ -280,6 +288,7 @@ type Result struct {
 // requests. Codex records the same two results (core/src/tools/
 // parallel.rs).
 func RunTurn(ctx context.Context, cfg Config, h History, userMessage string) (Result, error) {
+	cfg.turnState = &codexapi.TurnState{} // a turn of its own: no token yet (Lesson 30)
 	if userMessage != "" {
 		h.Record(codexapi.UserMessage(userMessage)) // a user message starts a turn
 	}
@@ -357,6 +366,7 @@ func sample(ctx context.Context, cfg Config, h History, n int, input []codexapi.
 		Text:          cfg.Text,
 		ResponsesLite: cfg.ResponsesLite,
 		Meta:          cfg.Meta,
+		TurnState:     cfg.turnState,
 	})
 	if err != nil {
 		return nil, false, err

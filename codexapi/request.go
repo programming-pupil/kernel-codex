@@ -62,6 +62,10 @@ type ResponsesRequest struct {
 	// (Lesson 30). It wins over the provider's (Client.Header), as in
 	// Codex, where the request's own headers go after the provider's.
 	Header http.Header `json:"-"`
+	// TurnState, if not nil, is the turn's sticky routing: its token, if
+	// it has one, goes in TurnStateHeader; the token of a 200 OK reply is
+	// kept in it, if it has none yet. Lesson 30.
+	TurnState *TurnState `json:"-"`
 }
 
 // TextControls is the "text" request field. Codex's TextControls

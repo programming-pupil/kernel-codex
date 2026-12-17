@@ -98,6 +98,7 @@ func (c *Client) Create(ctx context.Context, req ResponsesRequest) (*Response, e
 	if resp.StatusCode != http.StatusOK {
 		return nil, apiError(resp, data, received)
 	}
+	req.TurnState.take(resp) // Lesson 30
 	var out Response
 	if err := json.Unmarshal(data, &out); err != nil {
 		return nil, fmt.Errorf("decode reply: %w", err)
@@ -201,6 +202,11 @@ func (c *Client) newRequest(ctx context.Context, body []byte, req ResponsesReque
 	}
 	if c.RequestID != nil {
 		httpReq.Header.Set(ClientRequestIDHeader, c.RequestID())
+	}
+	if req.TurnState != nil {
+		if token := req.TurnState.Token(); token != "" {
+			httpReq.Header.Set(TurnStateHeader, token) // back where the turn began (Lesson 30)
+		}
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
 	if req.Stream {

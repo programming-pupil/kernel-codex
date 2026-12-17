@@ -217,6 +217,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		hangUp() // any other error: the connection drops before a reply
 	}
 
+	for k, vs := range reply.Header { // Lesson 30
+		w.Header()[k] = vs
+	}
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.WriteHeader(http.StatusOK)
 	flush := func() {

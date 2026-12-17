@@ -78,6 +78,7 @@ type Harness struct {
 	timeout time.Duration
 	prompts func() []model.Prompt
 	metas   func() []*model.Metadata
+	tokens  func() []string
 	began   time.Time
 
 	mu      sync.Mutex
@@ -123,10 +124,10 @@ func NewWith(t testing.TB, o Options, script ...modeltest.Reply) *Harness {
 	case HTTP:
 		s := apitest.New(t, script...)
 		cfg.Model, cfg.APIKey, cfg.BaseURL, h.prompts = nil, "test", s.URL(), s.Prompts
-		h.API, h.metas = s, func() []*model.Metadata { return sentMetas(s) }
+		h.API, h.metas, h.tokens = s, func() []*model.Metadata { return sentMetas(s) }, func() []string { return sentTokens(s) }
 	default:
 		m := modeltest.New(t, script...)
-		cfg.Model, h.prompts, h.metas = m, m.Prompts, m.Metas
+		cfg.Model, h.prompts, h.metas, h.tokens = m, m.Prompts, m.Metas, m.TurnStates
 	}
 	if cfg.ModelName == "" {
 		cfg.ModelName = "fake"
@@ -242,6 +243,20 @@ func (h *Harness) Prompts() []model.Prompt { return h.prompts() }
 // Meta each prompt had at the Engine layer, read back from each request's
 // client_metadata at the HTTP layer. Lesson 30.
 func (h *Harness) Metas() []*model.Metadata { return h.metas() }
+
+// TurnStates is the sticky routing token each request carried, in the
+// order of Prompts: "" for none. Lesson 30.
+func (h *Harness) TurnStates() []string { return h.tokens() }
+
+// sentTokens reads the sticky routing token of each request s got from
+// its headers.
+func sentTokens(s *apitest.Server) []string {
+	var out []string
+	for _, r := range s.Requests() {
+		out = append(out, r.Header.Get(codexapi.TurnStateHeader))
+	}
+	return out
+}
 
 // sentMetas reads the Meta of each request s got back from its
 // client_metadata: nil for a request that had none.
