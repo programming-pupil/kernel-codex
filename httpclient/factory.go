@@ -25,6 +25,7 @@ type Factory struct {
 	proxy *Proxy
 	trust *Trust
 	base  *http.Transport
+	id    Identity // Lesson 30
 }
 
 // New reads the proxy and the certificates to trust from env, and makes
@@ -62,6 +63,15 @@ type Options struct {
 	ConnectTimeout time.Duration
 }
 
+// WithIdentity is a Factory like f, whose clients put id's headers on
+// each request: originator and User-Agent. It shares f's Transport, and
+// so its connections. Lesson 30.
+func (f *Factory) WithIdentity(id Identity) *Factory {
+	g := *f
+	g.id = id
+	return &g
+}
+
 // Client makes a client.
 func (f *Factory) Client(o Options) *http.Client {
 	t := f.base
@@ -69,7 +79,11 @@ func (f *Factory) Client(o Options) *http.Client {
 		t = t.Clone()
 		t.DialContext = (&net.Dialer{Timeout: o.ConnectTimeout, KeepAlive: 30 * time.Second}).DialContext
 	}
-	return &http.Client{Transport: hinted{t, f.trust}, Timeout: o.Timeout}
+	var rt http.RoundTripper = hinted{t, f.trust}
+	if f.id != (Identity{}) {
+		rt = identified{hinted{t, f.trust}, f.id}
+	}
+	return &http.Client{Transport: rt, Timeout: o.Timeout}
 }
 
 // Route is where a request to u goes, and why: see Proxy.Route.

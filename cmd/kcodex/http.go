@@ -21,9 +21,28 @@ import (
 
 // httpClients is where the program's HTTP clients come from: httpclient,
 // with the variables in env. Each call reads them afresh, as Codex reads
-// its CA file each time it builds a client.
+// its CA file each time it builds a client. Every request says it is
+// kcodex's (Lesson 30).
 func httpClients(env provider.LookupEnv) (*httpclient.Factory, error) {
-	return httpclient.New(httpclient.LookupEnv(env))
+	f, err := httpclient.New(httpclient.LookupEnv(env))
+	if err != nil {
+		return nil, err
+	}
+	return f.WithIdentity(identity(env)), nil
+}
+
+// originator is the name kcodex's requests give for the program: its
+// own. Codex's are codex_cli_rs, and codex_exec for codex exec; a server
+// reads them to tell Codex's requests from others'. Lesson 30.
+const originator = "kcodex"
+
+// identity is who kcodex's requests say sends them: kcodex, this
+// version, on this system, in the terminal env says. Lesson 30.
+func identity(env provider.LookupEnv) httpclient.Identity {
+	return httpclient.Identity{
+		Originator: originator,
+		UserAgent:  httpclient.UserAgent(originator, version, httpclient.LookupEnv(env)),
+	}
 }
 
 // fetchBundle gets the bundle of the config server at baseURL, on a
