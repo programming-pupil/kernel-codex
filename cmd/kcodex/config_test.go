@@ -11,18 +11,30 @@ import (
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
 )
 
+// testHome is the kcodex home of the tests that make none of their own:
+// a temporary directory, with the config.toml of testdata/kcodex-home, an
+// empty one. kcodex writes in its home (an installation id, lesson 30),
+// and the source tree is not the place for it. TestMain removes it.
+var testHome string
+
 // The tests of this package never read the config of whoever runs them:
-// the kcodex home is testdata/kcodex-home, with an empty config.toml, and
-// the system file is one that is not there. init runs before any test.
-// It runs too when the test binary plays kcodex (TestMain), in a process a
-// test started, elsewhere: that process keeps the home it was given.
+// the kcodex home is testHome, and the system file is one that is not
+// there. init runs before any test. It runs too when the test binary
+// plays kcodex (TestMain), in a process a test started, elsewhere: that
+// process keeps the home it was given.
 func init() {
 	if os.Getenv("KCODEX_TEST_MAIN") != "1" {
-		home, err := filepath.Abs(filepath.Join("testdata", "kcodex-home"))
+		config, err := os.ReadFile(filepath.Join("testdata", "kcodex-home", "config.toml"))
 		if err != nil {
 			panic(err)
 		}
-		if err := os.Setenv("KCODEX_HOME", home); err != nil {
+		if testHome, err = os.MkdirTemp("", "kcodex-home-"); err != nil {
+			panic(err)
+		}
+		if err := os.WriteFile(filepath.Join(testHome, "config.toml"), config, 0o644); err != nil {
+			panic(err)
+		}
+		if err := os.Setenv("KCODEX_HOME", testHome); err != nil {
 			panic(err)
 		}
 	}

@@ -29,7 +29,9 @@ func TestMain(m *testing.M) {
 		stdin = os.Stdin
 		main() // exits
 	}
-	os.Exit(m.Run())
+	code := m.Run()
+	_ = os.RemoveAll(testHome)
+	os.Exit(code)
 }
 
 // fakeAPI is a local server that answers the Responses API: the n-th
