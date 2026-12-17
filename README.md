@@ -49,7 +49,8 @@
 | 27 | `course/27-provider-credentials` | provider 的凭据：环境变量、命令取令牌、网关 OAuth，云厂商（Bedrock、Vertex）怎么接 |
 | 28 | `course/28-local-models` | 本机模型：--oss 一键接 Ollama、LM Studio |
 | 29 | `course/29-http-layer` | HTTP 层：代理、自定义证书，所有出站请求走同一个客户端 |
-| 30 | 写作中 | 每次请求带的元数据：谁在问、哪个会话哪一轮、粘性路由 |
+| 30 | `course/30-request-metadata` | 每次请求带的元数据：谁在问、哪个会话哪一轮、粘性路由 |
+| 31 | 写作中 | 协议适配器：只有 Chat Completions 的服务怎么接，丢掉的能力怎么告诉引擎 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -78,28 +79,30 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 29 课 HTTP 层
+## 本分支：第 30 课 每次请求带的元数据
 
 | | |
 |---|---|
-| 上一课 | `course/28-local-models` |
-| 下一课 | 第 30 课 每次请求带的元数据（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/28-local-models..course/29-http-layer` |
+| 上一课 | `course/29-http-layer` |
+| 下一课 | 第 31 课 协议适配器（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/29-http-layer..course/30-request-metadata` |
 
-kcodex 往外发的请求都从新包 `httpclient` 拿客户端：模型请求、云端配置、`-oss` 查本机服务、`debug` 命令。代理照 Codex 的变量规矩选：去 https 地址先看 `HTTPS_PROXY`，去 http 地址先看 `HTTP_PROXY`，没有就 `ALL_PROXY`；`NO_PROXY` 认名字（连子域）、IP、网段、`*`；大写先于小写，空白当没设；本机地址（`localhost`、`127.0.0.0/8`、`::1`）总是直连，这条照 Go。代理地址写错，开跑前就报错，说是哪个变量。公司的代理要拆开 HTTPS 时，把它的 CA 写进一个 PEM 文件，交给 `KCODEX_CA_CERTIFICATE`，加在系统的证书上；`SSL_CERT_FILE` 照 OpenSSL、curl 的意思，换掉系统的证书，kcodex 自己读，在哪个系统上都一样。证书文件坏了不启动；服务器的证书不认时不重试，报错说信的是哪些、该设哪个变量。代理连不上算断网，等网络回来。模型请求不跟重定向，报跳到哪。
+kcodex 发出的每个请求都说清谁在问。请求头 `originator: kcodex` 和 `User-Agent: kcodex/版本 (系统 版本; 架构) 终端`，格式照 Codex，名字是 kcodex 自己的，不冒充 Codex；终端名来自环境变量，不合规矩的字符换成 `_`，换行进不了请求头。每个请求还带上哪个安装、哪个会话、哪一轮：安装 id 存在 kcodex 家目录的 `installation_id` 里，第一次用时写，加锁，几个进程同时启动也只有一个；会话 id 是 UUIDv7，线程 id 就是它；轮次 id 是提交号。这些放在请求头（`session-id`、`thread-id`、`x-codex-turn-metadata`）和请求体的 `client_metadata` 里，名字照 Codex，服务器认的是这些名字。`x-client-request-id` 每个 HTTP 请求一个新的，照 API 文档（Codex 填的是线程 id）。`config.toml` 的 `[responses_api_metadata]` 是用户自己加的，规矩照 Codex（最多 16 条，键短，不能用 kcodex 自己的键），值的长度按发出去的样子算，整段一定在 8096 字节以内；项目的配置不许设。粘性路由：一轮里服务器回了 `x-codex-turn-state`，这一轮之后的请求都带回去，只认第一个，下一轮重新开始。
 
-- `httpclient`（新包）：`ProxyFromEnv`、`Proxy.Route`（走哪个代理、为什么）、`Redact`（遮代理的密码）；`TrustFromEnv`（PEM 里的 `TRUSTED CERTIFICATE` 只取证书，CRL、私钥跳过）、`Untrusted`；`New`、`Factory.Client(Options)`：同一个 `Factory` 的客户端共用一个 Transport，连接复用。包里不读进程的环境变量，由调用方给。
-- `httpclient/proxytest`（新包）：本机端口上的假代理，记下每个 CONNECT 和请求（带密钥的头遮掉），能要代理密码，能拆 HTTPS；现造 CA、签证书、起本机的 TLS 服务器。测试只连本机。
-- `model`：证书不认算 Fatal；经代理拨号失败（`proxyconnect`）算断网，代理回 407 不算。
-- `codexapi`：模型请求不跟重定向，不管调用方给的是哪个客户端；没有错误码的报错不再多一个空格。
-- `kcodex`：`Config.HTTPClient`，库不读环境变量，要这套规矩就用 `httpclient.New` 建了传进来。
-- `cmd/kcodex`：新命令 `kcodex debug http [URL]...`：设了哪些代理变量、信哪些证书、每个地址走哪条路，什么都不发。
-- 旧测试没改，没加新的第三方依赖。
+- `httpclient`：`Identity`、`UserAgent`、`Factory.WithIdentity`：这个 Factory 建的客户端，每个请求都带上 originator 和 User-Agent，调用方自己设了的不换。
+- `ids`（新包）：UUIDv4、UUIDv7，手写，不加依赖。
+- `config`：`InstallationID`（加锁读写 `installation_id`）；`Values.ResponsesAPIMetadata`，错了说是哪条、哪一层设的。
+- `model`：`Metadata`（轮次元数据的 JSON、`client_metadata`、请求头）、`CheckExtra`；`Prompt.Meta`、`Prompt.TurnState`。
+- `codexapi`：请求自己的头盖过 provider 的同名头；`Client.RequestID`；`TurnState`。
+- `engine`：每个 `RunTurn` 一个 `TurnState`，重试的、插话后重发的都带它。
+- `session`、`kcodex`：`Session.ID`；`Config.InstallationID`、`Config.Metadata`（New 也查）。
+- `model/modeltest`、`codexapi/apitest`：元数据和粘性路由的令牌单独记（`Metas`、`TurnStates`），`Prompts` 不带，旧快照不变；`Reply.Header`。
+- `cmd/kcodex`：exec 读写安装 id，拿不到就不启动；所有出站请求带 originator 和 User-Agent。
+- package main 的测试家目录换成临时目录（单独一个提交：exec 要往家目录里写安装 id）；旧测试没改，没加新的第三方依赖。
 
 ```bash
 make test
-go test -run 'Proxy|Trust|Factory|Untrusted|Redirect|Classify' -v ./httpclient/... ./model ./codexapi ./cmd/kcodex
-HTTPS_PROXY=http://proxy.corp.example:3128 NO_PROXY=.corp.example go run ./cmd/kcodex debug http
+go test -run 'Identity|UserAgent|InstallationID|Metadata|RequestID|CheckExtra|TurnState' -v ./httpclient ./config ./model ./codexapi ./kcodex ./cmd/kcodex
 ```
 
 ## 环境
