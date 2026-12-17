@@ -49,6 +49,13 @@ type Client struct {
 	// IdleTimeout is how long Stream waits for the next event before it
 	// gives up on the reply; 0 means DefaultIdleTimeout.
 	IdleTimeout time.Duration
+	// RequestID, if set, names each HTTP request the client sends, a new
+	// name each time, a request sent again included, in
+	// ClientRequestIDHeader. OpenAI logs it: a request that timed out, or
+	// never got an answer, can be found by it. The API reference says to
+	// make it unique per request; Codex sends the thread's id there
+	// instead. Lesson 30.
+	RequestID func() string
 }
 
 // Credentials give a request its bearer token, and another when the
@@ -159,7 +166,8 @@ func (c *Client) send(ctx context.Context, body []byte, req ResponsesRequest, to
 
 // newRequest is the POST of body, made from req, to the server's
 // /responses: the provider's query parameters on the address, its headers,
-// then the client's own, token among them. Lesson 26.
+// the request's own (Lesson 30), then the client's own, token among them.
+// Lesson 26.
 func (c *Client) newRequest(ctx context.Context, body []byte, req ResponsesRequest, token string) (*http.Request, error) {
 	u, err := url.Parse(strings.TrimRight(c.BaseURL, "/") + "/responses")
 	if err != nil {
@@ -181,6 +189,18 @@ func (c *Client) newRequest(ctx context.Context, body []byte, req ResponsesReque
 	if c.Header != nil {
 		httpReq.Header = c.Header.Clone()
 		maps.DeleteFunc(httpReq.Header, func(_ string, vs []string) bool { return len(vs) == 0 })
+	}
+	for k, vs := range req.Header { // this request's own: over the provider's (Lesson 30)
+		if len(vs) == 0 {
+			continue
+		}
+		httpReq.Header.Del(k)
+		for _, v := range vs {
+			httpReq.Header.Add(k, v)
+		}
+	}
+	if c.RequestID != nil {
+		httpReq.Header.Set(ClientRequestIDHeader, c.RequestID())
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
 	if req.Stream {

@@ -69,10 +69,14 @@ type Harness struct {
 	Session *kcodex.Session
 	// Dir is the directory the tools work in.
 	Dir string
+	// API is the fake API at the HTTP layer, nil at the Engine layer: what
+	// each request carried besides its prompt, headers and all.
+	API *apitest.Server
 
 	t       testing.TB
 	timeout time.Duration
 	prompts func() []model.Prompt
+	metas   func() []*model.Metadata
 	began   time.Time
 
 	mu      sync.Mutex
@@ -118,9 +122,10 @@ func NewWith(t testing.TB, o Options, script ...modeltest.Reply) *Harness {
 	case HTTP:
 		s := apitest.New(t, script...)
 		cfg.Model, cfg.APIKey, cfg.BaseURL, h.prompts = nil, "test", s.URL(), s.Prompts
+		h.API, h.metas = s, func() []*model.Metadata { return sentMetas(s) }
 	default:
 		m := modeltest.New(t, script...)
-		cfg.Model, h.prompts = m, m.Prompts
+		cfg.Model, h.prompts, h.metas = m, m.Prompts, m.Metas
 	}
 	if cfg.ModelName == "" {
 		cfg.ModelName = "fake"
@@ -231,6 +236,27 @@ func (h *Harness) Steer(text string) error {
 
 // Prompts are the requests the model got, oldest first, at either layer.
 func (h *Harness) Prompts() []model.Prompt { return h.prompts() }
+
+// Metas is who asked, request by request, in the order of Prompts: the
+// Meta each prompt had at the Engine layer, read back from each request's
+// client_metadata at the HTTP layer. Lesson 30.
+func (h *Harness) Metas() []*model.Metadata { return h.metas() }
+
+// sentMetas reads the Meta of each request s got back from its
+// client_metadata: nil for a request that had none.
+func sentMetas(s *apitest.Server) []*model.Metadata {
+	var out []*model.Metadata
+	for _, r := range s.Requests() {
+		cm := r.ClientMetadata
+		if cm == nil {
+			out = append(out, nil)
+			continue
+		}
+		out = append(out, &model.Metadata{InstallationID: cm[codexapi.InstallationIDKey],
+			SessionID: cm["session_id"], ThreadID: cm["thread_id"], TurnID: cm["turn_id"]})
+	}
+	return out
+}
 
 // Snapshot checks the requests the model got against the snapshot name
 // in the test's testdata/snapshots (modeltest.MatchSnapshot).

@@ -4,7 +4,10 @@
 // the reply.
 package codexapi
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"net/http"
+)
 
 // ResponsesRequest is the JSON body of POST /responses. The fields keep the
 // order of Codex's ResponsesApiRequest (codex-api/src/common.rs), which puts
@@ -44,11 +47,21 @@ type ResponsesRequest struct {
 	// --output-schema in it, as text.format. Lesson 24.
 	Text *TextControls `json:"text,omitempty"`
 
+	// ClientMetadata is who asks: the installation, the session, the
+	// turn, as strings by key. The server keeps it with the request; the
+	// model never sees it. Codex sends it with every request, to every
+	// provider, last in the body. Lesson 30.
+	ClientMetadata map[string]string `json:"client_metadata,omitempty"`
+
 	// ResponsesLite sends the request header ResponsesLiteHeader, which
 	// is not part of the body. With it the server holds the request to
 	// Responses Lite's terms: reasoning.context "all_turns" and
 	// parallel_tool_calls false, or 400. Lesson 25.
 	ResponsesLite bool `json:"-"`
+	// Header is sent with this request only: which session, which turn
+	// (Lesson 30). It wins over the provider's (Client.Header), as in
+	// Codex, where the request's own headers go after the provider's.
+	Header http.Header `json:"-"`
 }
 
 // TextControls is the "text" request field. Codex's TextControls

@@ -85,6 +85,11 @@ type Config struct {
 	// that may pass (model.Classify): wait, then send it again, built
 	// afresh from the history. The zero value never retries. Lesson 15.
 	Retry Retry
+
+	// Meta, if not nil, goes with each request of the turn: who asks,
+	// which session, which turn (model.Prompt.Meta). The engine does not
+	// read it. Lesson 30.
+	Meta *model.Metadata
 }
 
 // ProcessMode says when a turn takes up the items of a reply. Codex has
@@ -351,6 +356,7 @@ func sample(ctx context.Context, cfg Config, h History, n int, input []codexapi.
 		ServiceTier:   cfg.ServiceTier,
 		Text:          cfg.Text,
 		ResponsesLite: cfg.ResponsesLite,
+		Meta:          cfg.Meta,
 	})
 	if err != nil {
 		return nil, false, err

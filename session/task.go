@@ -5,6 +5,7 @@ import (
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/engine"
+	"github.com/programming-pupil/kernel-codex/model"
 )
 
 // Lesson 10: a turn is a task. The session knows no kind of work by name:
@@ -35,12 +36,13 @@ const kindRegular taskKind = "regular"
 // config, the history, and a way to report. Codex's TurnContext carries
 // much more: the model, the sandbox, the working directory, ...
 type turnContext struct {
-	id      string // the turn's id: the submission that started it
-	cfg     Config
-	history engine.History // the session's, through the turn's permit
-	emit    func(Msg)      // puts an event with the turn's id on the queue, through the permit
-	pending *pendingInput  // the input steered into the turn (Lesson 12)
-	pin     *effortPin     // the session's: the effort its requests send (Lesson 24)
+	id        string // the turn's id: the submission that started it
+	sessionID string // the session's (Lesson 30)
+	cfg       Config
+	history   engine.History // the session's, through the turn's permit
+	emit      func(Msg)      // puts an event with the turn's id on the queue, through the permit
+	pending   *pendingInput  // the input steered into the turn (Lesson 12)
+	pin       *effortPin     // the session's: the effort its requests send (Lesson 24)
 }
 
 // regularTask answers user input: one turn of the engine, whose events go
@@ -71,10 +73,25 @@ func (regularTask) run(ctx context.Context, tc *turnContext, input string) (engi
 		}
 		h = updatesView{History: h, reads: m.SupportsReasoningEffortUpdates}
 	}
+	cfg.Meta = tc.metadata()
 	cfg.Notify = func(ev engine.Event) { tc.emit(TurnEvent{ev}) }
 	cfg.Pending = tc.pending.take
 	if tc.cfg.InstantInterrupt {
 		cfg.Preempt = tc.pending.arrived // Lesson 14
 	}
 	return engine.RunTurn(ctx, cfg, h, input)
+}
+
+// metadata is what each request of the turn says of who asks: this
+// installation, this session, this turn. A session of kcodex is one
+// conversation: its id is the thread's too, as a root thread's is in
+// Codex ("session_id is equal to the root thread's ID",
+// core/src/session/session.rs). Lesson 30.
+func (tc *turnContext) metadata() *model.Metadata {
+	return &model.Metadata{
+		InstallationID: tc.cfg.InstallationID,
+		SessionID:      tc.sessionID,
+		ThreadID:       tc.sessionID,
+		TurnID:         tc.id,
+	}
 }

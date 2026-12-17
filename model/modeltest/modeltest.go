@@ -55,7 +55,8 @@ type Model struct {
 
 	mu      sync.Mutex
 	prompts []model.Prompt
-	used    int // replies of the script handed out
+	metas   []*model.Metadata // each prompt's Meta (Lesson 30)
+	used    int               // replies of the script handed out
 }
 
 // New returns a fake that answers prompts with the replies, in order. A
@@ -89,6 +90,7 @@ func (m *Model) Stream(ctx context.Context, p model.Prompt) (model.Stream, error
 	}
 	m.mu.Lock()
 	m.prompts = append(m.prompts, clonePrompt(p))
+	m.metas = append(m.metas, cloneMeta(p.Meta))
 	n := len(m.prompts)
 	m.mu.Unlock()
 
@@ -119,7 +121,8 @@ func (m *Model) Stream(ctx context.Context, p model.Prompt) (model.Stream, error
 }
 
 // Prompts returns a copy of every prompt received so far, refused ones
-// included, oldest first.
+// included, oldest first: what the model reads, so without Meta, which
+// the model never sees, and which differs from run to run. Metas has it.
 func (m *Model) Prompts() []model.Prompt {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -128,6 +131,26 @@ func (m *Model) Prompts() []model.Prompt {
 		out[i] = clonePrompt(p)
 	}
 	return out
+}
+
+// Metas returns a copy of the Meta of every prompt received so far, in
+// the order of Prompts: nil for a prompt that had none. Lesson 30.
+func (m *Model) Metas() []*model.Metadata {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := make([]*model.Metadata, len(m.metas))
+	for i, md := range m.metas {
+		out[i] = cloneMeta(md)
+	}
+	return out
+}
+
+func cloneMeta(md *model.Metadata) *model.Metadata {
+	if md == nil {
+		return nil
+	}
+	c := *md
+	return &c
 }
 
 type stream struct {
@@ -295,6 +318,7 @@ func clonePrompt(p model.Prompt) model.Prompt {
 		tc := *p.Text
 		p.Text = &tc
 	}
+	p.Meta = nil // the server's, not the model's (Metas)
 	return p
 }
 

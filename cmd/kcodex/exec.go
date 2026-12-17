@@ -208,6 +208,10 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	}
 
 	ac := agentConfig(cfg)
+	if ac.InstallationID, err = installationID(); err != nil {
+		fmt.Fprintln(stderr, "kcodex:", err)
+		return 1
+	}
 	if ac.Catalog, err = modelCatalog(cfg); err != nil {
 		fmt.Fprintln(stderr, "kcodex:", err)
 		return 1

@@ -66,6 +66,10 @@ type Request struct {
 	Path   string
 	Query  url.Values
 	Header http.Header
+	// ClientMetadata is the body's client_metadata: who asks, which
+	// session, which turn. Not in Prompts: the model never sees it, as
+	// it never sees the headers. Lesson 30.
+	ClientMetadata map[string]string
 }
 
 // New starts a server that answers requests with the replies, in order,
@@ -157,6 +161,7 @@ func (s *Server) Prompts() []model.Prompt {
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	s.requests = append(s.requests, Request{Path: r.URL.Path, Query: r.URL.Query(), Header: r.Header.Clone()})
+	at := len(s.requests) - 1
 	path, valid := s.path, s.valid
 	s.mu.Unlock()
 	if r.Method != http.MethodPost || r.URL.Path != path {
@@ -179,6 +184,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	lite := r.Header.Get(codexapi.ResponsesLiteHeader) == "true"
 	p := prompt(req, lite)
 	s.mu.Lock()
+	s.requests[at].ClientMetadata = req.ClientMetadata
 	s.prompts = append(s.prompts, p)
 	n := len(s.prompts)
 	s.mu.Unlock()

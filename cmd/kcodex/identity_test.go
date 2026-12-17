@@ -6,14 +6,17 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"runtime"
 	"strings"
 	"sync"
 	"testing"
 
+	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/codexapi/apitest"
 	"github.com/programming-pupil/kernel-codex/config"
 	"github.com/programming-pupil/kernel-codex/httpclient"
+	"github.com/programming-pupil/kernel-codex/ids"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
 )
 
@@ -54,5 +57,51 @@ func TestExecIdentity(t *testing.T) {
 			!strings.HasPrefix(ua, head) || !strings.HasSuffix(ua, tail) {
 			t.Errorf("%s: originator %q, User-Agent %q", name, o, ua)
 		}
+	}
+}
+
+// TestExecInstallationID: the first exec writes an installation id into
+// the kcodex home, readable by all, writable by its owner; every request
+// carries it, and the next exec, in the same home, sends the same.
+// Lesson 30.
+func TestExecInstallationID(t *testing.T) {
+	if os.Getenv(apitest.NoNetwork) != "" {
+		t.Skip("no port may be opened here")
+	}
+	api := apitest.New(t, modeltest.Answer("一。"), modeltest.Answer("二。"))
+	httpEnv(t, nil)
+	home := configHome(t, `openai_base_url = "`+api.URL()+`"`, "")
+	t.Setenv("OPENAI_BASE_URL", "")
+	t.Setenv("OPENAI_API_KEY", "test-key-1")
+	workDir(t)
+	for _, prompt := range []string{"说一", "说二"} {
+		var stdout, stderr bytes.Buffer
+		if code := run([]string{"exec", prompt}, &stdout, &stderr); code != 0 {
+			t.Fatalf("exit %d, stderr: %s", code, &stderr)
+		}
+	}
+	path := filepath.Join(home, config.InstallationIDFile)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := strings.TrimSpace(string(data))
+	if !ids.Valid(id) {
+		t.Fatalf("installation id %q", id)
+	}
+	if fi, err := os.Stat(path); err != nil || fi.Mode().Perm() != 0o644 {
+		t.Errorf("installation id file: %v %v, want -rw-r--r--", fi.Mode(), err)
+	}
+	reqs := api.Requests()
+	if len(reqs) != 2 {
+		t.Fatalf("%d requests, want 2", len(reqs))
+	}
+	for i, r := range reqs {
+		if got := r.ClientMetadata[codexapi.InstallationIDKey]; got != id {
+			t.Errorf("request %d: installation id %q, want %q", i+1, got, id)
+		}
+	}
+	if a, b := reqs[0].ClientMetadata["session_id"], reqs[1].ClientMetadata["session_id"]; a == b {
+		t.Errorf("two runs, one session id %q", a)
 	}
 }

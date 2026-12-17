@@ -34,6 +34,10 @@ type Prompt struct {
 	// over Tools all the same: how they travel is the Model's business
 	// (Lesson 25).
 	ResponsesLite bool
+	// Meta, if not nil, says who asks: which session, which turn. It
+	// goes with the request, for the server; the model never sees it. A
+	// fake model may ignore it. Lesson 30.
+	Meta *Metadata
 }
 
 // Model sends a prompt and streams back the reply. An error from Stream

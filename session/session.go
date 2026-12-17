@@ -10,6 +10,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/history"
+	"github.com/programming-pupil/kernel-codex/ids"
 	"github.com/programming-pupil/kernel-codex/models"
 )
 
@@ -73,6 +74,14 @@ type Config struct {
 	// the model's default. Not a setting: Codex too keeps model_verbosity
 	// for the life of the session (ModelClient). Lesson 24.
 	Verbosity string
+
+	// ID, if not "", is the session's id; "": a new one, a UUID that
+	// begins with the time (ids.NewV7), as Codex names its threads.
+	// InstallationID is the installation's (config.InstallationID), ""
+	// for none. Each request of a turn carries both, with the turn's id
+	// (model.Metadata). Lesson 30.
+	ID             string
+	InstallationID string
 }
 
 // Session is a conversation run by a goroutine of its own, the loop. A
@@ -80,6 +89,7 @@ type Config struct {
 // reads events. Codex's Session runs submission_loop the same way; a
 // CodexThread is what a client holds.
 type Session struct {
+	id string // Lesson 30
 	// cfg is the config in force: each turn takes a copy as it starts
 	// (turnContext), and keeps it to its end. Refresh puts another in
 	// its place. Lesson 21.
@@ -218,6 +228,10 @@ func Start(ctx context.Context, cfg Config) *Session {
 		events:   newEventQueue(),
 		turnDone: make(chan turnResult, 1),
 		done:     make(chan struct{}),
+		id:       cfg.ID,
+	}
+	if s.id == "" {
+		s.id = ids.NewV7()
 	}
 	s.cfg.Store(&cfg)
 	if cfg.Instructions != "" {
@@ -231,6 +245,10 @@ func Start(ctx context.Context, cfg Config) *Session {
 	go s.loop(ctx)
 	return s
 }
+
+// ID is the session's id: Config.ID, or the one Start made. It stays for
+// the life of the session, whatever Refresh puts in force. Lesson 30.
+func (s *Session) ID() string { return s.id }
 
 // StartTurn submits user input and waits for the loop's answer: the turn
 // it started, or why it started none. It does not wait for the turn: the
@@ -503,11 +521,12 @@ func (s *Session) admitAndRun(ctx context.Context, tc *turnContext, t task, inpu
 // after it (Lesson 21).
 func (s *Session) turnContext(id string, p *permit) *turnContext {
 	return &turnContext{
-		id:      id,
-		cfg:     *s.cfg.Load(),
-		history: turnHistory{h: &s.history, p: p},
-		emit:    func(m Msg) { p.do(func() { s.events.push(Event{ID: id, Msg: m}) }) },
-		pin:     &s.pin,
+		id:        id,
+		sessionID: s.id,
+		cfg:       *s.cfg.Load(),
+		history:   turnHistory{h: &s.history, p: p},
+		emit:      func(m Msg) { p.do(func() { s.events.push(Event{ID: id, Msg: m}) }) },
+		pin:       &s.pin,
 	}
 }
 

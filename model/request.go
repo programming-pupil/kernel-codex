@@ -15,6 +15,10 @@ func request(p Prompt) (codexapi.ResponsesRequest, error) {
 		Reasoning:   p.Reasoning,
 		Text:        p.Text,
 	}
+	if p.Meta != nil { // Lesson 30
+		req.ClientMetadata = p.Meta.ClientMetadata()
+		req.Header = p.Meta.Header()
+	}
 	if !p.ResponsesLite {
 		return req, nil
 	}

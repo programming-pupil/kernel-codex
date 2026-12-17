@@ -27,6 +27,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/features"
+	"github.com/programming-pupil/kernel-codex/ids"
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/session"
@@ -143,6 +144,11 @@ type Config struct {
 	// ProcessStreaming, or ProcessAfterCompleteResponse. "": streaming.
 	// Lesson 19.
 	ProcessMode string
+	// InstallationID names this installation of the program, the same for
+	// all its sessions, run after run: each request carries it, with the
+	// session's id and the turn's. "": none. A program keeps it in a file
+	// of its own, as kcodex does with config.InstallationID. Lesson 30.
+	InstallationID string
 }
 
 // Agent is what sessions share: the model, the tools, the instructions,
@@ -224,7 +230,8 @@ func New(cfg Config) (*Agent, error) {
 		if base == "" {
 			base = codexapi.DefaultBaseURL
 		}
-		m = model.Streaming{Client: &codexapi.Client{BaseURL: base, APIKey: cfg.APIKey, HTTP: cfg.HTTPClient}}
+		m = model.Streaming{Client: &codexapi.Client{BaseURL: base, APIKey: cfg.APIKey, HTTP: cfg.HTTPClient,
+			RequestID: ids.NewV7}} // Lesson 30
 	}
 	reg, err := tools.NewRegistry(cfg.Tools...)
 	if err != nil {
@@ -258,12 +265,13 @@ func New(cfg Config) (*Agent, error) {
 				Process:     process,
 				Parallel:    reg.Parallel,
 			},
-			Instructions: cfg.Instructions,
-			Approval:     approval,
-			Cwd:          cfg.Cwd,
-			Check:        allowed(slices.Clone(cfg.AllowedModels)),
-			Lookup:       lookup(catalog, origin, cfg.ModelOverrides),
-			Verbosity:    cfg.Verbosity,
+			Instructions:   cfg.Instructions,
+			Approval:       approval,
+			Cwd:            cfg.Cwd,
+			Check:          allowed(slices.Clone(cfg.AllowedModels)),
+			Lookup:         lookup(catalog, origin, cfg.ModelOverrides),
+			Verbosity:      cfg.Verbosity,
+			InstallationID: cfg.InstallationID,
 		},
 		specs:      reg.Specs(),
 		maxRetries: cfg.MaxRetries,
@@ -339,6 +347,10 @@ type Session struct {
 func (a *Agent) Start(ctx context.Context) *Session {
 	return &Session{s: session.Start(ctx, a.cfg), a: a, reader: make(chan struct{}, 1)}
 }
+
+// ID is the session's id: a UUID that begins with the time it started.
+// Each of its requests carries it. Lesson 30.
+func (s *Session) ID() string { return s.s.ID() }
 
 // Close ends the session. A turn still running is stopped: it gets the
 // session's 100ms to stop on its own (Lesson 11). Close waits for the

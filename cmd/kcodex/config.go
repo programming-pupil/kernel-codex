@@ -13,6 +13,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/config"
 	"github.com/programming-pupil/kernel-codex/features"
 	"github.com/programming-pupil/kernel-codex/httpclient"
+	"github.com/programming-pupil/kernel-codex/ids"
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/provider"
 )
@@ -256,7 +257,19 @@ var dial = func(p provider.Info, env provider.LookupEnv) (model.Model, error) {
 	// No timeout: a reply streams for minutes. The stream's idle timeout
 	// (Lesson 15) is what gives up on one gone quiet.
 	c.HTTP = f.Client(httpclient.Options{})
+	c.RequestID = ids.NewV7 // a name for each request, to find it by (Lesson 30)
 	return model.Streaming{Client: c}, nil
+}
+
+// installationID is the id of this installation of kcodex, in the kcodex
+// home: made the first time, the same after. Codex does not start if it
+// cannot read or write its own; nor does exec. Lesson 30.
+func installationID() (string, error) {
+	home, err := config.Home(os.Getenv("KCODEX_HOME"))
+	if err != nil {
+		return "", err
+	}
+	return config.InstallationID(home)
 }
 
 // selectProvider is the provider exec's requests go to, and its id:
