@@ -77,13 +77,13 @@ var ErrNoRefresh = errors.New("codexapi: no other token to try")
 // Create makes one call: it sends req as one HTTP POST and waits for the
 // whole reply. A status other than 200 OK comes back as an *APIError.
 func (c *Client) Create(ctx context.Context, req ResponsesRequest) (*Response, error) {
-	body, err := json.Marshal(req)
+	out, err := req.outgoing()
 	if err != nil {
 		return nil, err
 	}
-	c.trace(postLine(req), body)
+	c.trace(out.line(), out.body)
 
-	resp, err := c.post(ctx, body, req)
+	resp, err := c.post(ctx, out)
 	if err != nil {
 		return nil, err
 	}
@@ -99,21 +99,45 @@ func (c *Client) Create(ctx context.Context, req ResponsesRequest) (*Response, e
 		return nil, apiError(resp, data, received)
 	}
 	req.TurnState.take(resp) // Lesson 30
-	var out Response
-	if err := json.Unmarshal(data, &out); err != nil {
+	var reply Response
+	if err := json.Unmarshal(data, &reply); err != nil {
 		return nil, fmt.Errorf("decode reply: %w", err)
 	}
-	return &out, nil
+	return &reply, nil
 }
 
-// post sends body, made from req, and returns the reply, whatever its
+// Lesson 31: one client, two APIs. A request to Responses and one to Chat
+// Completions differ in where they go and in their body; how they go is
+// the same: the provider's address, query, headers and key, the token
+// tried again after a 401, the request's own headers, the turn's sticky
+// routing, no redirect followed. So the client sends an outgoing, made
+// from either kind of request, and knows no more of it than this.
+
+// outgoing is one request as it goes over HTTP.
+type outgoing struct {
+	path      string // after the base URL: "/responses", "/chat/completions"
+	body      []byte
+	stream    bool        // the reply is to stream: Accept text/event-stream
+	lite      bool        // Responses Lite's header (Lesson 25)
+	header    http.Header // this request's own headers (Lesson 30)
+	turnState *TurnState  // Lesson 30
+}
+
+// outgoing is req as it goes over HTTP: POST /responses, its body JSON.
+func (req ResponsesRequest) outgoing() (outgoing, error) {
+	body, err := json.Marshal(req)
+	return outgoing{path: "/responses", body: body, stream: req.Stream, lite: req.ResponsesLite,
+		header: req.Header, turnState: req.TurnState}, err
+}
+
+// post sends out and returns the reply, whatever its
 // status. The token is c.APIKey, or Auth's if there is Auth. A 401 to a
 // token from Auth gets one more try, with the token Auth.Refresh gives:
 // the token may have run out, or been revoked, since it was fetched. Once
 // only: a server that says no to a new token too means it, and the 401
 // stands. Codex tries once too (UnauthorizedRecovery in
 // login/src/auth/manager.rs). Lesson 27.
-func (c *Client) post(ctx context.Context, body []byte, req ResponsesRequest) (*http.Response, error) {
+func (c *Client) post(ctx context.Context, out outgoing) (*http.Response, error) {
 	token := c.APIKey
 	if c.Auth != nil {
 		var err error
@@ -121,7 +145,7 @@ func (c *Client) post(ctx context.Context, body []byte, req ResponsesRequest) (*
 			return nil, fmt.Errorf("get a token: %w", err)
 		}
 	}
-	resp, err := c.send(ctx, body, req, token)
+	resp, err := c.send(ctx, out, token)
 	if err != nil || resp.StatusCode != http.StatusUnauthorized || c.Auth == nil {
 		return resp, err
 	}
@@ -139,14 +163,14 @@ func (c *Client) post(ctx context.Context, body []byte, req ResponsesRequest) (*
 		return nil, fmt.Errorf("%w; and no new token: %w", apiError(resp, data, time.Now()), err)
 	}
 	if c.Trace != nil {
-		fmt.Fprintln(c.Trace, postLine(req)+"  (again, with a new token)")
+		fmt.Fprintln(c.Trace, out.line()+"  (again, with a new token)")
 	}
-	return c.send(ctx, body, req, fresh)
+	return c.send(ctx, out, fresh)
 }
 
-// send sends body, made from req, with token: one HTTP POST.
-func (c *Client) send(ctx context.Context, body []byte, req ResponsesRequest, token string) (*http.Response, error) {
-	httpReq, err := c.newRequest(ctx, body, req, token)
+// send sends out with token: one HTTP POST.
+func (c *Client) send(ctx context.Context, out outgoing, token string) (*http.Response, error) {
+	httpReq, err := c.newRequest(ctx, out, token)
 	if err != nil {
 		return nil, err
 	}
@@ -165,12 +189,11 @@ func (c *Client) send(ctx context.Context, body []byte, req ResponsesRequest, to
 	return noFollow.Do(httpReq)
 }
 
-// newRequest is the POST of body, made from req, to the server's
-// /responses: the provider's query parameters on the address, its headers,
-// the request's own (Lesson 30), then the client's own, token among them.
-// Lesson 26.
-func (c *Client) newRequest(ctx context.Context, body []byte, req ResponsesRequest, token string) (*http.Request, error) {
-	u, err := url.Parse(strings.TrimRight(c.BaseURL, "/") + "/responses")
+// newRequest is the POST of out to the server's out.path: the provider's
+// query parameters on the address, its headers, the request's own (Lesson
+// 30), then the client's own, token among them. Lesson 26.
+func (c *Client) newRequest(ctx context.Context, out outgoing, token string) (*http.Request, error) {
+	u, err := url.Parse(strings.TrimRight(c.BaseURL, "/") + out.path)
 	if err != nil {
 		return nil, err
 	}
@@ -183,7 +206,7 @@ func (c *Client) newRequest(ctx context.Context, body []byte, req ResponsesReque
 		}
 		u.RawQuery = q.Encode()
 	}
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), bytes.NewReader(body))
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), bytes.NewReader(out.body))
 	if err != nil {
 		return nil, err
 	}
@@ -191,7 +214,7 @@ func (c *Client) newRequest(ctx context.Context, body []byte, req ResponsesReque
 		httpReq.Header = c.Header.Clone()
 		maps.DeleteFunc(httpReq.Header, func(_ string, vs []string) bool { return len(vs) == 0 })
 	}
-	for k, vs := range req.Header { // this request's own: over the provider's (Lesson 30)
+	for k, vs := range out.header { // this request's own: over the provider's (Lesson 30)
 		if len(vs) == 0 {
 			continue
 		}
@@ -203,36 +226,31 @@ func (c *Client) newRequest(ctx context.Context, body []byte, req ResponsesReque
 	if c.RequestID != nil {
 		httpReq.Header.Set(ClientRequestIDHeader, c.RequestID())
 	}
-	if req.TurnState != nil {
-		if token := req.TurnState.Token(); token != "" {
+	if out.turnState != nil {
+		if token := out.turnState.Token(); token != "" {
 			httpReq.Header.Set(TurnStateHeader, token) // back where the turn began (Lesson 30)
 		}
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
-	if req.Stream {
+	if out.stream {
 		httpReq.Header.Set("Accept", "text/event-stream") // as Codex sends (codex-api/src/endpoint/responses.rs)
 	}
 	if token != "" {
 		httpReq.Header.Set("Authorization", "Bearer "+token)
 	}
-	setLite(httpReq, req)
+	if out.lite {
+		httpReq.Header.Set(ResponsesLiteHeader, "true") // Lesson 25
+	}
 	return httpReq, nil
 }
 
-// setLite sets ResponsesLiteHeader on httpReq if req asks for it. Lesson 25.
-func setLite(httpReq *http.Request, req ResponsesRequest) {
-	if req.ResponsesLite {
-		httpReq.Header.Set(ResponsesLiteHeader, "true")
-	}
-}
-
-// postLine is the trace's line for sending req: the header Responses Lite
+// line is the trace's line for sending out: the header Responses Lite
 // adds shows there, as it is not in the body.
-func postLine(req ResponsesRequest) string {
-	if req.ResponsesLite {
-		return "→ POST /responses  " + ResponsesLiteHeader + ": true"
+func (out outgoing) line() string {
+	if out.lite {
+		return "→ POST " + out.path + "  " + ResponsesLiteHeader + ": true"
 	}
-	return "→ POST /responses"
+	return "→ POST " + out.path
 }
 
 // trace writes a header line and a JSON body, indented when it is JSON.

@@ -31,14 +31,58 @@ var ErrIdleTimeout = errors.New("idle timeout waiting for SSE")
 // only clock is the idle timeout between two events (c.IdleTimeout).
 func (c *Client) Stream(ctx context.Context, req ResponsesRequest) (*EventStream, error) {
 	req.Stream = true
-	body, err := json.Marshal(req)
+	out, err := req.outgoing()
 	if err != nil {
 		return nil, err
 	}
-	c.trace(postLine(req), body)
+	return c.stream(ctx, out, responsesDecoder{})
+}
+
+// A decoder turns what a server streams into the events the engine
+// reads. Responses sends one event for each the engine reads, or none
+// (responsesDecoder); Chat Completions sends chunks that a decoder has to
+// put together first (Lesson 31). Each reply gets a decoder of its own.
+type decoder interface {
+	// next is what the data of one server-sent event says: no event, one,
+	// or several.
+	next(data string) ([]Event, error)
+	// end is what the reply says once its events run out: nothing, for a
+	// reply cut short; the events still held back, for a reply that was
+	// done.
+	end() []Event
+	// whole is what a whole reply says, for a server that ignored stream
+	// true and sent the reply in one JSON body.
+	whole(data []byte) ([]Event, error)
+}
+
+// responsesDecoder reads the Responses API's events.
+type responsesDecoder struct{}
+
+func (responsesDecoder) next(data string) ([]Event, error) {
+	ev, err := decodeEvent(data)
+	if ev == nil {
+		return nil, err // a kind the engine does not need, or an error
+	}
+	return []Event{ev}, nil
+}
+
+func (responsesDecoder) end() []Event { return nil }
+
+func (responsesDecoder) whole(data []byte) ([]Event, error) {
+	var reply Response
+	if err := json.Unmarshal(data, &reply); err != nil {
+		return nil, fmt.Errorf("decode reply: %w", err)
+	}
+	return reply.Events(), nil
+}
+
+// stream sends out, which asks for a streamed reply, and reads the reply
+// with dec.
+func (c *Client) stream(ctx context.Context, out outgoing, dec decoder) (*EventStream, error) {
+	c.trace(out.line(), out.body)
 
 	ctx, cancel := context.WithCancel(ctx)
-	s := &EventStream{cancel: cancel, idle: c.IdleTimeout}
+	s := &EventStream{cancel: cancel, idle: c.IdleTimeout, dec: dec}
 	if s.idle <= 0 {
 		s.idle = DefaultIdleTimeout
 	}
@@ -50,7 +94,7 @@ func (c *Client) Stream(ctx context.Context, req ResponsesRequest) (*EventStream
 	})
 
 	// The clock counts the time to get a token too (Lesson 27).
-	resp, err := c.post(ctx, body, req)
+	resp, err := c.post(ctx, out)
 	if err != nil {
 		s.Close()
 		return nil, s.why(err)
@@ -67,7 +111,7 @@ func (c *Client) Stream(ctx context.Context, req ResponsesRequest) (*EventStream
 		c.trace("← "+resp.Status, data)
 		return nil, apiError(resp, data, received)
 	}
-	req.TurnState.take(resp) // Lesson 30
+	out.turnState.take(resp) // Lesson 30
 
 	mediaType, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
 	switch mediaType {
@@ -81,7 +125,7 @@ func (c *Client) Stream(ctx context.Context, req ResponsesRequest) (*EventStream
 		return s, nil
 	case "application/json":
 		// The server ignored stream true and sent the whole reply. Read it
-		// and hand it out as events, as Responses does.
+		// and hand it out as events.
 		defer resp.Body.Close()
 		defer s.stop()
 		data, err := io.ReadAll(resp.Body)
@@ -89,11 +133,10 @@ func (c *Client) Stream(ctx context.Context, req ResponsesRequest) (*EventStream
 			return nil, s.why(err)
 		}
 		c.trace("← "+resp.Status, data)
-		var out Response
-		if err := json.Unmarshal(data, &out); err != nil {
-			return nil, fmt.Errorf("decode reply: %w", err)
+		if s.events, err = dec.whole(data); err != nil {
+			return nil, err
 		}
-		s.events = out.Events()
+		s.done = true // nothing more to read
 		return s, nil
 	}
 	s.Close()
@@ -106,7 +149,8 @@ func (c *Client) Stream(ctx context.Context, req ResponsesRequest) (*EventStream
 type EventStream struct {
 	body   io.ReadCloser
 	sse    *SSEReader
-	events []Event // a whole JSON reply, already cut into events
+	dec    decoder
+	events []Event // decoded, not handed out yet
 
 	idle     time.Duration
 	timer    *time.Timer
@@ -121,37 +165,34 @@ type EventStream struct {
 // telling the two apart is the reader's job (model.Collect). Other errors:
 // ErrIdleTimeout, a *StreamError, or the connection's.
 func (s *EventStream) Recv() (Event, error) {
-	if s.done {
-		return nil, io.EOF
-	}
-	if s.sse == nil { // a whole JSON reply
-		if len(s.events) == 0 {
+	for {
+		if len(s.events) > 0 {
+			ev := s.events[0]
+			s.events = s.events[1:]
+			if _, ok := ev.(Completed); ok {
+				s.done, s.events = true, nil // the reply is whole: read no further
+			}
+			return ev, nil
+		}
+		if s.done || s.sse == nil {
 			s.done = true
 			return nil, io.EOF
 		}
-		ev := s.events[0]
-		s.events = s.events[1:]
-		return ev, nil
-	}
-	for {
 		sse, err := s.sse.Next()
+		if errors.Is(err, io.EOF) && !s.timedOut.Load() {
+			s.done = true
+			s.events = s.dec.end() // what the decoder held back, if the reply was done
+			continue
+		}
 		if err != nil {
 			s.done = true
 			return nil, s.why(err)
 		}
 		s.timer.Reset(s.idle) // an event came: the clock starts over
-		ev, err := decodeEvent(sse.Data)
-		if err != nil {
-			s.done = true
+		if s.events, err = s.dec.next(sse.Data); err != nil {
+			s.done, s.events = true, nil
 			return nil, err
 		}
-		if ev == nil {
-			continue // a kind the engine does not need
-		}
-		if _, ok := ev.(Completed); ok {
-			s.done = true // the reply is whole: read no further
-		}
-		return ev, nil
 	}
 }
 
