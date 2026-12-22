@@ -121,8 +121,21 @@ func classifyStatus(e *codexapi.APIError) Verdict {
 		return asAdvised(e.RetryAt)
 	case e.StatusCode >= 500 || e.StatusCode == 408:
 		return Verdict{Retry: Again, At: e.RetryAt}
+	case websocketCodes[e.Code]:
+		return Verdict{Retry: Again, At: e.RetryAt}
 	}
 	return Verdict{} // 400, 401, 403, 404…: the request, the key or the model is wrong
+}
+
+// websocketCodes are the errors of a request over a WebSocket that a new
+// connection gets past: the connection's time is up (an hour), or it does
+// not remember the reply the request carried on from. Sent again, the
+// request goes on a new connection, its input whole (WebSocket.Stream).
+// Codex retries both (ApiError::Retryable, codex-api/src/endpoint/
+// responses_websocket.rs). Lesson 32.
+var websocketCodes = map[string]bool{
+	"websocket_connection_limit_reached": true,
+	"previous_response_not_found":        true,
 }
 
 // classifyStream sorts an error that came inside the stream, after 200 OK.
