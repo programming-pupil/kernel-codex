@@ -1,0 +1,154 @@
+package model_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/codexapi/apitest"
+	"github.com/programming-pupil/kernel-codex/model"
+	"github.com/programming-pupil/kernel-codex/model/modeltest"
+)
+
+// reasoned is a reasoning item as a Chat Completions server gives it: the
+// reasoning as text.
+func reasoned(text string) codexapi.Item {
+	return codexapi.Item{Type: "reasoning", ID: "rs_" + text,
+		Content: []codexapi.ContentPart{{Type: "reasoning_text", Text: text}}}
+}
+
+// TestChatRequest: the history as messages. The items of one reply, its
+// reasoning, its note, its two calls, are one assistant message; the
+// outputs are tool messages; the developer's message is a system one.
+// The tools are nested in "function", the effort is at the top, and the
+// session's ids go in the headers, not the body.
+func TestChatRequest(t *testing.T) {
+	c, got := recorder(t)
+	meta := &model.Metadata{SessionID: "s-1", ThreadID: "s-1", TurnID: "1"}
+	p := model.Prompt{
+		Model: "m",
+		Input: []codexapi.Item{
+			codexapi.DeveloperMessage("规矩"),
+			codexapi.UserMessage("读 a 和 b"),
+			reasoned("先读两个"),
+			modeltest.Message("commentary", "我来读。"),
+			modeltest.Call("call_a", "read_file", `{"path":"a"}`),
+			modeltest.Call("call_b", "read_file", `{"path":"b"}`),
+			codexapi.FunctionCallOutput("call_a", "A"),
+			codexapi.FunctionCallOutput("call_b", "B"),
+			reasoned("都读了"),
+			modeltest.Message("final_answer", "A 和 B"),
+			codexapi.UserMessage("谢谢"),
+		},
+		Tools:     []codexapi.Tool{codexapi.FunctionTool("read_file", "读文件", json.RawMessage(`{"type":"object"}`))},
+		Reasoning: &codexapi.Reasoning{Effort: "high"},
+		Text:      &codexapi.TextControls{Verbosity: "low"},
+		Meta:      meta,
+	}
+	if _, err := (model.Chat{Client: c}).Stream(context.Background(), p); err == nil {
+		t.Fatal("the recorder answers 400: want an error")
+	}
+	body := (*got)[0].body
+	msgs, _ := json.Marshal(body["messages"])
+	want := `[{"content":"规矩","role":"system"},{"content":"读 a 和 b","role":"user"},` +
+		`{"content":"我来读。","reasoning_content":"先读两个","role":"assistant","tool_calls":[` +
+		`{"function":{"arguments":"{\"path\":\"a\"}","name":"read_file"},"id":"call_a","type":"function"},` +
+		`{"function":{"arguments":"{\"path\":\"b\"}","name":"read_file"},"id":"call_b","type":"function"}]},` +
+		`{"content":"A","role":"tool","tool_call_id":"call_a"},{"content":"B","role":"tool","tool_call_id":"call_b"},` +
+		`{"content":"A 和 B","reasoning_content":"都读了","role":"assistant"},{"content":"谢谢","role":"user"}]`
+	if string(msgs) != want {
+		t.Errorf("messages:\n got %s\nwant %s", msgs, want)
+	}
+	tools, _ := json.Marshal(body["tools"])
+	if want := `[{"function":{"description":"读文件","name":"read_file","parameters":{"type":"object"},"strict":true},"type":"function"}]`; string(tools) != want {
+		t.Errorf("tools:\n got %s\nwant %s", tools, want)
+	}
+	if body["reasoning_effort"] != "high" || body["verbosity"] != "low" || body["reasoning"] != nil {
+		t.Errorf("reasoning_effort %v, verbosity %v, reasoning %v", body["reasoning_effort"], body["verbosity"], body["reasoning"])
+	}
+	if _, ok := body["client_metadata"]; ok {
+		t.Error("client_metadata is in the body")
+	}
+	if _, ok := body["metadata"]; ok {
+		t.Error("metadata is in the body")
+	}
+}
+
+// TestChatRefuses: what Chat cannot send over Chat Completions is an error,
+// Unsupported, before anything is sent; never left out with the rest
+// sent. Sending it again cannot help.
+func TestChatRefuses(t *testing.T) {
+	user := []codexapi.Item{codexapi.UserMessage("hi")}
+	for _, tt := range []struct {
+		name string
+		p    model.Prompt
+		what string
+	}{
+		{"Responses Lite", model.Prompt{Input: user, ResponsesLite: true}, "Responses Lite"},
+		{"a summary", model.Prompt{Input: user, Reasoning: &codexapi.Reasoning{Summary: "auto"}}, "reasoning.summary"},
+		{"reasoning.context", model.Prompt{Input: user, Reasoning: &codexapi.Reasoning{Context: "all_turns"}}, "reasoning.context"},
+		{"a custom tool", model.Prompt{Input: user, Tools: []codexapi.Tool{{Type: "custom", Name: "apply_patch"}}}, `type "custom"`},
+		{"configuration_update", model.Prompt{Input: append(user, codexapi.ConfigurationUpdate("high"))}, `"configuration_update"`},
+		{"encrypted reasoning", model.Prompt{Input: append(user, codexapi.Item{Type: "reasoning", EncryptedContent: "gAAA"})}, "encrypted_content"},
+		{"an image", model.Prompt{Input: []codexapi.Item{{Type: "message", Role: "user",
+			Content: []codexapi.ContentPart{{Type: "input_image"}}}}}, `"input_image"`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			c, got := recorder(t)
+			_, err := model.Chat{Client: c}.Stream(context.Background(), tt.p)
+			var un *model.Unsupported
+			if !errors.As(err, &un) || !strings.Contains(err.Error(), tt.what) {
+				t.Errorf("error %v, want Unsupported about %s", err, tt.what)
+			}
+			if len(*got) != 0 {
+				t.Errorf("%d requests went out", len(*got))
+			}
+			if v := model.Classify(err); v.Retry != model.Fatal {
+				t.Errorf("Classify: %v, want fatal", v.Retry)
+			}
+		})
+	}
+}
+
+// TestChatLoop: a call and its answer, through a server that speaks Chat
+// Completions and holds requests to DeepSeek's rule: the reasoning of the
+// first reply comes back with its assistant message, the call is paired
+// with its output, and the reply is read back into the same items.
+func TestChatLoop(t *testing.T) {
+	srv := apitest.New(t,
+		modeltest.Items(reasoned("要读 a"), modeltest.Call("call_a", "read_file", `{"path":"a"}`)),
+		modeltest.Items(reasoned("读到了"), modeltest.Message("", "a 里是 A")))
+	srv.Chat()
+	srv.WantReasoningBack()
+	m := model.Chat{Client: &codexapi.Client{BaseURL: srv.URL(), APIKey: "test"}}
+	tools := []codexapi.Tool{codexapi.FunctionTool("read_file", "读文件", json.RawMessage(`{"type":"object"}`))}
+	input := []codexapi.Item{codexapi.UserMessage("a 里是什么")}
+
+	var answer string
+	for range 2 {
+		s, err := m.Stream(context.Background(), model.Prompt{Model: "m", Input: input, Tools: tools})
+		if err != nil {
+			t.Fatal(err)
+		}
+		reply, err := model.Collect(s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		input = append(input, reply.Output...)
+		for _, call := range reply.FunctionCalls() {
+			input = append(input, codexapi.FunctionCallOutput(call.CallID, "A"))
+		}
+		answer = reply.FinalAnswer()
+	}
+	if answer != "a 里是 A" {
+		t.Errorf("answer %q", answer)
+	}
+	second := srv.ChatRequests()[1].Messages
+	if len(second) != 3 || second[1].ReasoningContent != "要读 a" || second[1].ToolCalls[0].ID != "call_a" ||
+		second[2].Role != "tool" || second[2].ToolCallID != "call_a" {
+		t.Errorf("second request's messages: %+v", second)
+	}
+}

@@ -1,0 +1,203 @@
+package model
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"github.com/programming-pupil/kernel-codex/codexapi"
+)
+
+// Chat is the model behind a server that speaks Chat Completions only
+// (POST /chat/completions), not the Responses API. The engine hands it
+// the same Prompt; Chat writes the history as messages, and reads the
+// reply back into the same events, so nothing that uses a Model changes.
+// Lesson 31.
+//
+// Codex had the same until February 2026 (wire_api = "chat"), then took
+// it out: it held back new features. kcodex keeps it, an extension of its
+// own: some services still speak nothing else. What it cannot send that
+// way, Chat refuses with *Unsupported; it never leaves it out and sends
+// the rest, as Codex did.
+type Chat struct {
+	Client *codexapi.Client
+}
+
+// Stream sends one request to /chat/completions, streamed.
+func (m Chat) Stream(ctx context.Context, p Prompt) (Stream, error) {
+	req, err := chatRequest(p)
+	if err != nil {
+		return nil, err
+	}
+	s, err := m.Client.ChatStream(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+// Unsupported is a Prompt asking for what Chat does not send over Chat
+// Completions: What names it. Some of it the API has no place for: a
+// summary of the reasoning, Responses Lite, a Responses server's
+// encrypted reasoning. Some of it OpenAI's Chat Completions has, and not
+// every server that speaks it does, and kcodex writes none of it yet: a
+// custom tool, an image. Sending the rest would leave it out with nobody
+// told: a tool the model never sees, a summary that never comes. Sending
+// it again cannot help (Classify: Fatal).
+type Unsupported struct {
+	What string
+}
+
+func (e *Unsupported) Error() string {
+	return "cannot send over Chat Completions: " + e.What
+}
+
+// chatRequest is the body p makes, as Chat Completions takes it:
+//
+//   - the developer's messages are "system" messages: "developer" is
+//     OpenAI's newer name, which not every server knows;
+//   - what the model wrote in one reply, its reasoning, its text, its
+//     calls, is one assistant message: the reasoning as text in
+//     reasoning_content, the calls in tool_calls;
+//   - a call's output is a "tool" message;
+//   - the tools are functions, nested in "function";
+//   - the effort goes at the top, reasoning_effort;
+//   - Meta goes in the headers only: Chat Completions' metadata field is
+//     not client_metadata, and a server may refuse what it does not know.
+//
+// It changes nothing p points to.
+func chatRequest(p Prompt) (codexapi.ChatRequest, error) {
+	req := codexapi.ChatRequest{Model: p.Model, ServiceTier: p.ServiceTier, TurnState: p.TurnState}
+	switch {
+	case p.ResponsesLite:
+		return req, &Unsupported{"a Responses Lite request"}
+	case p.Reasoning != nil && p.Reasoning.Summary != "":
+		return req, &Unsupported{"a summary of the reasoning (reasoning.summary)"}
+	case p.Reasoning != nil && p.Reasoning.Context != "":
+		return req, &Unsupported{"which turns' reasoning the model reads (reasoning.context)"}
+	}
+	if p.Reasoning != nil {
+		req.ReasoningEffort = p.Reasoning.Effort
+	}
+	if p.Text != nil {
+		req.Verbosity = p.Text.Verbosity
+	}
+	if p.Meta != nil { // Lesson 30
+		req.Header = p.Meta.Header()
+	}
+	for _, t := range p.Tools {
+		if t.Type != "function" {
+			return req, &Unsupported{fmt.Sprintf("a tool of type %q (%s)", t.Type, t.Name)}
+		}
+		req.Tools = append(req.Tools, codexapi.ChatTool{Type: "function", Function: codexapi.ChatFunction{
+			Name: t.Name, Description: t.Description, Parameters: t.Parameters, Strict: t.Strict}})
+	}
+	var err error
+	req.Messages, err = messages(p.Input)
+	return req, err
+}
+
+// messages is the history as Chat Completions' messages. The items one
+// reply of the model made, its reasoning, its message, its calls, become
+// one assistant message, as the reply came; a second message of the
+// model's starts a new one.
+func messages(input []codexapi.Item) ([]codexapi.ChatMessage, error) {
+	var out []codexapi.ChatMessage
+	var reply *codexapi.ChatMessage // the assistant message being made
+	flush := func() {
+		if reply != nil {
+			out = append(out, *reply)
+			reply = nil
+		}
+	}
+	for _, it := range input {
+		switch {
+		case it.Type == "message" && it.Role == "assistant":
+			text, err := plainText(it)
+			if err != nil {
+				return nil, err
+			}
+			if reply != nil && (reply.Content != nil || reply.ToolCalls != nil) {
+				flush()
+			}
+			if reply == nil {
+				reply = &codexapi.ChatMessage{Role: "assistant"}
+			}
+			reply.Content = &text // its phase has nowhere to go: Chat has none
+		case it.Type == "message":
+			text, err := plainText(it)
+			if err != nil {
+				return nil, err
+			}
+			role := it.Role
+			switch role {
+			case "developer", "system":
+				role = "system"
+			case "user":
+			default:
+				return nil, &Unsupported{fmt.Sprintf("a message from %q", it.Role)}
+			}
+			flush()
+			out = append(out, codexapi.ChatMessage{Role: role, Content: &text})
+		case it.Type == "reasoning":
+			text, err := reasoningText(it)
+			if err != nil {
+				return nil, err
+			}
+			if reply != nil && (reply.Content != nil || reply.ToolCalls != nil) {
+				flush() // reasoning comes first in a reply: this is the next one's
+			}
+			if reply == nil {
+				reply = &codexapi.ChatMessage{Role: "assistant"}
+			}
+			reply.ReasoningContent += text
+		case it.Type == "function_call":
+			if reply == nil {
+				reply = &codexapi.ChatMessage{Role: "assistant"}
+			}
+			reply.ToolCalls = append(reply.ToolCalls, codexapi.ChatToolCall{ID: it.CallID, Type: "function",
+				Function: codexapi.ChatFunctionCall{Name: it.Name, Arguments: it.Arguments}})
+		case it.Type == "function_call_output":
+			flush()
+			output := it.Output
+			out = append(out, codexapi.ChatMessage{Role: "tool", ToolCallID: it.CallID, Content: &output})
+		default:
+			// configuration_update, additional_tools (Lesson 25), and any
+			// kind to come.
+			return nil, &Unsupported{fmt.Sprintf("an item of type %q", it.Type)}
+		}
+	}
+	flush()
+	return out, nil
+}
+
+// plainText is the text of message it: its parts joined. A part that is
+// not text, an image say, is refused: kcodex sends none yet.
+func plainText(it codexapi.Item) (string, error) {
+	var b strings.Builder
+	for _, c := range it.Content {
+		switch c.Type {
+		case "input_text", "output_text":
+			b.WriteString(c.Text)
+		default:
+			return "", &Unsupported{fmt.Sprintf("a message part of type %q", c.Type)}
+		}
+	}
+	return b.String(), nil
+}
+
+// reasoningText is the reasoning of it as text: what a Chat Completions
+// server sent (reasoning_text parts). A reasoning item a Responses server
+// made, its thinking encrypted, has no text to send.
+func reasoningText(it codexapi.Item) (string, error) {
+	var b strings.Builder
+	for _, c := range it.Content {
+		if c.Type == "reasoning_text" {
+			b.WriteString(c.Text)
+		}
+	}
+	if b.Len() == 0 && (it.EncryptedContent != "" || len(it.Summary) > 0) {
+		return "", &Unsupported{"reasoning a Responses server made (encrypted_content)"}
+	}
+	return b.String(), nil
+}

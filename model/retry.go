@@ -70,6 +70,13 @@ func Classify(err error) Verdict {
 	if errors.As(err, &se) {
 		return classifyStream(se)
 	}
+	var un *Unsupported
+	if errors.As(err, &un) {
+		// The request asks for what Chat cannot send over Chat
+		// Completions: it never went out, and would not go out next time
+		// either. Lesson 31.
+		return Verdict{}
+	}
 	if httpclient.Untrusted(err) {
 		// The server's certificate was refused: asked again, it shows the
 		// same one. Lesson 29. Codex counts it a connection that failed

@@ -8,7 +8,9 @@
 //
 // Like modeltest, and like the real API, it refuses a request whose calls
 // and results do not pair up, with the same 400. A Responses Lite request
-// it holds to Lite's terms, as the real API does (Lesson 25).
+// it holds to Lite's terms, as the real API does (Lesson 25). It can
+// speak Chat Completions instead, the same scripts in chunks (Chat,
+// Lesson 31).
 //
 // Codex fakes the model only at this layer: its core tests mount replies
 // on a wiremock server (core/tests/common/responses.rs), and every request
@@ -54,6 +56,9 @@ type Server struct {
 
 	mu       sync.Mutex
 	path     string                  // the API's: /v1/responses, unless At says
+	chat     bool                    // speaks Chat Completions (Lesson 31)
+	sent     []string                // the reasoning sent so far, Chat's way
+	wantBack bool                    // WantReasoningBack
 	valid    func(token string) bool // Accept's; nil: any token, or none
 	prompts  []model.Prompt
 	requests []Request
@@ -70,6 +75,9 @@ type Request struct {
 	// session, which turn. Not in Prompts: the model never sees it, as
 	// it never sees the headers. Lesson 30.
 	ClientMetadata map[string]string
+	// Chat is the body of a request to Chat Completions, as it came; nil
+	// for one to Responses. Lesson 31.
+	Chat *codexapi.ChatRequest
 }
 
 // New starts a server that answers requests with the replies, in order,
@@ -123,8 +131,16 @@ func (s *Server) At(prefix string) string {
 	prefix = "/" + strings.Trim(prefix, "/")
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.path = prefix + "/responses"
+	s.path = prefix + s.endpoint()
 	return s.srv.URL + prefix
+}
+
+// endpoint is the path the API is at, after the base URL.
+func (s *Server) endpoint() string {
+	if s.chat {
+		return "/chat/completions"
+	}
+	return "/responses"
 }
 
 // Accept makes the server check the bearer token of each request: one
@@ -162,7 +178,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	s.requests = append(s.requests, Request{Path: r.URL.Path, Query: r.URL.Query(), Header: r.Header.Clone()})
 	at := len(s.requests) - 1
-	path, valid := s.path, s.valid
+	path, valid, chat := s.path, s.valid, s.chat
 	s.mu.Unlock()
 	if r.Method != http.MethodPost || r.URL.Path != path {
 		http.NotFound(w, r)
@@ -173,6 +189,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, &codexapi.APIError{StatusCode: http.StatusUnauthorized, Type: "invalid_request_error",
 			Code: "invalid_api_key", Message: "Incorrect API key provided: " + token +
 				". You can find your API key at https://platform.openai.com/account/api-keys."})
+		return
+	}
+	if chat {
+		s.serveChat(w, r, at) // Lesson 31
 		return
 	}
 	var req codexapi.ResponsesRequest
