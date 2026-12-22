@@ -96,14 +96,19 @@ func (p Info) Query() url.Values {
 }
 
 // URL is where p's requests go: the base URL (codexapi.DefaultBaseURL if
-// p has none), /responses, the query parameters. Each value of these is
-// written <redacted>: a gateway may put a key there.
+// p has none), /responses or, for Chat Completions, /chat/completions
+// (Lesson 31), the query parameters. Each value of these is written
+// <redacted>: a gateway may put a key there.
 func (p Info) URL() string {
 	base := p.BaseURL
 	if base == "" {
 		base = codexapi.DefaultBaseURL
 	}
-	u := strings.TrimRight(base, "/") + "/responses"
+	path := "/responses"
+	if p.Chat() {
+		path = "/chat/completions"
+	}
+	u := strings.TrimRight(base, "/") + path
 	var q []string
 	for _, k := range slices.Sorted(maps.Keys(p.QueryParams)) {
 		q = append(q, url.QueryEscape(k)+"=<redacted>")
@@ -135,3 +140,7 @@ func (p Info) Client(env LookupEnv) (*codexapi.Client, error) {
 	}
 	return c, nil
 }
+
+// Chat reports whether p speaks Chat Completions (wire_api = "chat"):
+// its model is model.Chat, not the Responses API's. Lesson 31.
+func (p Info) Chat() bool { return p.WireAPI == "chat" }

@@ -84,8 +84,9 @@ type Info struct {
 	// with: $OPENAI_API_KEY. The built-in openai does. EnvKey, if set,
 	// comes first.
 	RequiresOpenAIAuth bool `toml:"requires_openai_auth"`
-	// WireAPI is the protocol it speaks: "responses", the only one there
-	// is. "": responses.
+	// WireAPI is the protocol it speaks: "responses", the Responses API;
+	// or "chat", Chat Completions, for a server that speaks nothing else
+	// (Lesson 31). "": responses.
 	WireAPI string `toml:"wire_api"`
 	// QueryParams are added to the address of every request: Azure's
 	// api-version.
