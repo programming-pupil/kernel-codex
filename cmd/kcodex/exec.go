@@ -55,6 +55,12 @@ import (
 // through app-server, in its own process.
 //
 // Lesson 28: -oss runs the turn on a model server on this machine (oss.go).
+//
+// Lesson 33: with "-", and a terminal for stdin, the user types the prompt
+// once exec has started: meanwhile, the session gets the model ready
+// (kcodex.Config.Prewarm), so the answer starts sooner. A prompt in the
+// arguments or piped in is there at once: a warmup would only hold the
+// turn up, and exec sends none.
 
 const execUsage = `Usage: kcodex exec [-m model] [-e effort] [-p profile] [-c key=value]... [-enable NAME]... [-disable NAME]... [-strict-config] [-trust] [-oss [-local-provider ollama|lmstudio]] [-color auto|always|never] [PROMPT | -]
 
@@ -108,7 +114,9 @@ all the others, the command line too.
 
 The prompt is the argument. Without one, or with "-", it is read from
 stdin; with one, anything piped into stdin is added below it, in a <stdin>
-block: git diff | kcodex exec "review this change".
+block: git diff | kcodex exec "review this change". With "-" at a
+terminal, type the prompt and end it with Ctrl+D: meanwhile, kcodex gets
+the model ready, so the answer starts sooner.
 
 Exit status: 0 the turn ended, its answer (if any) on stdout; 1 it
 failed or was interrupted (Ctrl+C); 2 the command line or prompt was wrong.
@@ -158,10 +166,15 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "kcodex:", err)
 		return 1
 	}
-	prompt, err := readPrompt(strings.Join(fs.Args(), " "), stdin, stderr)
-	if err != nil {
-		fmt.Fprintf(stderr, "kcodex: %v\n\n%s", err, execUsage)
-		return 2
+	arg := strings.Join(fs.Args(), " ")
+	// typed: the user types the prompt now, at the terminal (Lesson 33).
+	typed := arg == "-" && isTerminal(stdin)
+	var prompt string
+	if !typed {
+		if prompt, err = readPrompt(arg, stdin, stderr); err != nil {
+			fmt.Fprintf(stderr, "kcodex: %v\n\n%s", err, execUsage)
+			return 2
+		}
 	}
 	providerID, prov, err := selectProvider(cfg, rules.OpenAIBaseURL != "", stderr)
 	if err != nil {
@@ -226,6 +239,9 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	// retries; the facade's 0 is its default, so 0 goes as NoRetries.
 	ac.MaxRetries = prov.StreamRetries()
 	ac.NoRetries = ac.MaxRetries == 0
+	// While the user types, the session gets the model ready; the turn
+	// waits for it as long as for a handshake (Lesson 33).
+	ac.Prewarm, ac.PrewarmWait = typed, prov.ConnectTimeout()
 	agent, err := kc.New(ac)
 	if err != nil {
 		fmt.Fprintln(stderr, "kcodex:", err)
@@ -250,10 +266,20 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	params := info.Params(asked)
 	p := &execPrinter{w: stderr, color: color, model: info, params: params, provider: providerID,
 		hideReasoning: cfg.HideAgentReasoning}
-	p.header(cfg.Model, cmp.Or(params.Effort, "none"), agent.ToolSpecs(), prompt)
 	// The session lasts until exec is done: Ctrl+C stops only the turn.
 	sess := agent.Start(context.Background())
 	defer func() { _ = sess.Close() }()
+	if typed {
+		if prompt, err = readTyped(ctx, stdin); err != nil {
+			if ctx.Err() != nil {
+				fmt.Fprintln(stderr, "kcodex: interrupted")
+				return 1
+			}
+			fmt.Fprintf(stderr, "kcodex: %v\n\n%s", err, execUsage)
+			return 2
+		}
+	}
+	p.header(cfg.Model, cmp.Or(params.Effort, "none"), agent.ToolSpecs(), prompt)
 	res, err := sess.Run(ctx, prompt, p.print)
 	if err != nil {
 		if errors.Is(err, kc.ErrInterrupted) || errors.Is(err, context.Canceled) {
@@ -274,6 +300,27 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stdout, res.LastMessage)
 	}
 	return 0
+}
+
+// readTyped reads the prompt the user types at the terminal, in, as
+// readPrompt reads it for "-". Ctrl+C, which ends ctx, stops the wait: the
+// read itself cannot be stopped, and is left to end with exec.
+func readTyped(ctx context.Context, in io.Reader) (string, error) {
+	type read struct {
+		prompt string
+		err    error
+	}
+	got := make(chan read, 1)
+	go func() {
+		prompt, err := readStdin(in)
+		got <- read{prompt, err}
+	}()
+	select {
+	case r := <-got:
+		return r.prompt, r.err
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
 }
 
 // agentConfig is what of the config goes to the facade: the model, what

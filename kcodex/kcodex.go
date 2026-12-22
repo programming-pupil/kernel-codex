@@ -25,6 +25,7 @@ import (
 	"net/http"
 	"slices"
 	"sync"
+	"time"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/engine"
@@ -158,6 +159,19 @@ type Config struct {
 	// 16 entries, the keys short and not kcodex's own (model.CheckExtra).
 	// kcodex's is responses_api_metadata in config.toml. Lesson 30.
 	Metadata map[string]string
+	// Prewarm, set, has each session get its model ready as it starts
+	// (Session.Prewarm): over a WebSocket, the connection opened and the
+	// first request sent ahead, with generate false, while the user is
+	// still typing. Set it in a program where a person types the first
+	// turn; a program that sends it right away gains nothing, and its
+	// first turn waits for the warmup to end. Codex warms every thread up
+	// as it starts. Lesson 33.
+	Prewarm bool
+	// PrewarmWait is how long a turn waits for a warmup on its way,
+	// counted from the warmup's start: past it, the warmup is stopped and
+	// the turn goes on without. 0: 15 seconds, Codex's default for a
+	// provider's websocket_connect_timeout_ms, which it waits for. Lesson 33.
+	PrewarmWait time.Duration
 }
 
 // Agent is what sessions share: the model, the tools, the instructions,
@@ -184,6 +198,8 @@ type Agent struct {
 	// newModel, if set, makes the model of each session the Agent
 	// starts: a WebSocket, which is one session's (Lesson 32).
 	newModel func() model.Model
+	// prewarm is Config.Prewarm: Start warms each session up (Lesson 33).
+	prewarm bool
 }
 
 // setFeatures sets what the features decide in c: the facade's two
@@ -299,12 +315,14 @@ func New(cfg Config) (*Agent, error) {
 			Verbosity:      cfg.Verbosity,
 			InstallationID: cfg.InstallationID,
 			Metadata:       maps.Clone(cfg.Metadata),
+			PrewarmWait:    cfg.PrewarmWait,
 		},
 		specs:      reg.Specs(),
 		maxRetries: cfg.MaxRetries,
 		noRetries:  cfg.NoRetries,
 		model:      info,
 		newModel:   newModel,
+		prewarm:    cfg.Prewarm,
 	}
 	a.setFeatures(&a.cfg, on)
 	if cfg.MaxTurns > 0 {
@@ -383,7 +401,28 @@ func (a *Agent) Start(ctx context.Context) *Session {
 		cfg.Engine.Model = m
 		closer, _ = m.(io.Closer)
 	}
-	return &Session{s: session.Start(ctx, cfg), a: a, reader: make(chan struct{}, 1), model: closer}
+	s := &Session{s: session.Start(ctx, cfg), a: a, reader: make(chan struct{}, 1), model: closer}
+	if a.prewarm {
+		_ = s.Prewarm(ctx) // the session has just started: it takes it
+	}
+	return s
+}
+
+// Prewarm gets the session's model ready for the next turn, while the
+// user is still typing: over a WebSocket, the connection is opened, or
+// opened again if the server has closed it since, and the next turn's
+// request sent ahead, with generate false and without the user's words.
+// The next turn carries on from it, and sends what is new. A model that
+// is no WebSocket fetches its token, if it has a provider's command for
+// one. Call it as a session starts (Config.Prewarm does) and when it has
+// been idle a while; a turn running, a warmup on its way, it does nothing.
+// It does not wait: the next turn waits for the warmup, for
+// Config.PrewarmWait at most. A warmup that fails is not reported: the
+// turn does what it would have done without. Prewarm returns an error
+// only if the session is closed. Codex's CodexThread::prewarm. Lesson 33.
+func (s *Session) Prewarm(ctx context.Context) error {
+	_, err := s.s.Submit(ctx, session.Prewarm{}) // ErrClosed: session's own
+	return err
 }
 
 // ID is the session's id: a UUID that begins with the time it started.
