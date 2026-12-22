@@ -43,6 +43,7 @@ type turnContext struct {
 	emit      func(Msg)      // puts an event with the turn's id on the queue, through the permit
 	pending   *pendingInput  // the input steered into the turn (Lesson 12)
 	pin       *effortPin     // the session's: the effort its requests send (Lesson 24)
+	warm      *warmup        // the warmup a regular turn waits for, if any (Lesson 33)
 }
 
 // regularTask answers user input: one turn of the engine, whose events go
@@ -54,6 +55,19 @@ type regularTask struct{}
 func (regularTask) kind() taskKind { return kindRegular }
 
 func (regularTask) run(ctx context.Context, tc *turnContext, input string) (engine.Result, error) {
+	if w := tc.warm; w != nil {
+		// The first request goes over what the warmup gets ready: wait for
+		// it, as long as Config.PrewarmWait allows. Stopped meanwhile, the
+		// turn sends nothing; the user's input goes into the history all
+		// the same, as Codex records it (Lesson 33).
+		tc.warm = nil
+		if err := w.wait(ctx, tc.cfg.prewarmWait()); err != nil {
+			if input != "" {
+				tc.history.Record(codexapi.UserMessage(input))
+			}
+			return engine.Result{}, err
+		}
+	}
 	m := tc.cfg.model()
 	cfg := tc.cfg.forRequests(m) // the turn's model decides (Lesson 24)
 	h := tc.history

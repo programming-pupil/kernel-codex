@@ -1,0 +1,150 @@
+package session
+
+import (
+	"context"
+	"slices"
+	"time"
+
+	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/engine"
+	"github.com/programming-pupil/kernel-codex/model"
+	"github.com/programming-pupil/kernel-codex/models"
+)
+
+// Lesson 33: while the user is still typing, the session gets the model
+// ready for the turn to come (engine.Prewarm): the next turn's request,
+// but for the user's words. The warmup runs on its own; the next regular
+// turn takes it over, and waits for it to end before its first request,
+// so that request goes over the connection the warmup made ready. Codex
+// schedules its warmup as a session starts, and a host may schedule one
+// for an idle thread (schedule_startup_prewarm in
+// core/src/session/startup_prewarm.rs, CodexThread::prewarm).
+
+// Prewarm gets the model ready for the next turn, if the session is idle
+// and its model can (model.Prewarmer). Submit it as a session starts, and
+// whenever the session has been idle a while, before the user is likely
+// to say something: a connection the server has closed since is opened
+// again, and the history sent ahead. A turn running, a warmup on its way:
+// it does nothing. It reports nothing either: a warmup that fails changes
+// nothing, the next turn does what it would have done without.
+type Prewarm struct{}
+
+func (Prewarm) isOp() {}
+
+// DefaultPrewarmWait is how long a turn waits for a warmup on its way,
+// counted from the warmup's start, when Config.PrewarmWait is 0: Codex
+// waits for its provider's websocket_connect_timeout_ms, 15 seconds by
+// default.
+const DefaultPrewarmWait = codexapi.DefaultConnectTimeout
+
+// warmup is one warmup on its way, or done, until a regular turn takes it
+// over. Only the loop touches the field that holds it.
+type warmup struct {
+	started time.Time
+	cancel  context.CancelFunc
+	done    chan struct{} // closed once the warmup has ended
+}
+
+// prewarm starts a warmup, if the session is idle and none is on its way.
+// It builds the warmup as the next turn would build its first request,
+// from the config in force and the history as it is now.
+func (s *Session) prewarm(ctx context.Context) {
+	if s.active != nil {
+		return // the turn's own requests keep the connection warm
+	}
+	if w := s.warm; w != nil {
+		select {
+		case <-w.done: // over: whatever it got ready, the model keeps
+		default:
+			return // on its way: the next turn takes it
+		}
+	}
+	s.warm = nil
+	cfg := s.cfg.Load()
+	if _, ok := cfg.Engine.Model.(model.Prewarmer); !ok {
+		return
+	}
+	m := cfg.model()
+	ecfg := cfg.forRequests(m)
+	var h engine.History = snapshot(s.history.ForPrompt()) // the loop's to read now: no turn runs
+	if cfg.Lookup != nil {
+		if r := ecfg.Reasoning; r != nil {
+			r.Effort = s.pin.forWarmup(m, r.Effort) // forRequests made it: the warmup's own
+		}
+		h = updatesView{History: h, reads: m.SupportsReasoningEffortUpdates}
+	}
+	ecfg.Meta = &model.Metadata{InstallationID: cfg.InstallationID, SessionID: s.id, ThreadID: s.id,
+		Kind: model.KindPrewarm, Extra: cfg.Metadata}
+	wctx, cancel := context.WithCancel(ctx)
+	w := &warmup{started: time.Now(), cancel: cancel, done: make(chan struct{})}
+	s.warm = w
+	go func() {
+		defer close(w.done)
+		defer cancel()
+		_ = engine.Prewarm(wctx, ecfg, h) // failed: the turn goes on without
+	}()
+}
+
+// wait waits for w to end, for no longer than d from its start: past that,
+// it stops the warmup, and the turn goes on without it. If ctx ends first,
+// the turn was stopped while it waited: wait stops the warmup and returns
+// ctx's error. Codex's SessionStartupPrewarmHandle::resolve.
+func (w *warmup) wait(ctx context.Context, d time.Duration) error {
+	select {
+	case <-w.done:
+		return nil
+	default:
+	}
+	t := time.NewTimer(time.Until(w.started.Add(d)))
+	defer t.Stop()
+	select {
+	case <-w.done:
+		return nil
+	case <-t.C:
+		w.cancel()
+		return nil
+	case <-ctx.Done():
+		w.cancel()
+		return ctx.Err()
+	}
+}
+
+// stop stops w and waits for it to end: once it returns, the warmup has
+// left the model alone. Codex's abort on shutdown awaits the task too.
+func (w *warmup) stop() {
+	w.cancel()
+	<-w.done
+}
+
+// prewarmWait is c.PrewarmWait, or its default.
+func (c *Config) prewarmWait() time.Duration {
+	if c.PrewarmWait > 0 {
+		return c.PrewarmWait
+	}
+	return DefaultPrewarmWait
+}
+
+// forWarmup is the effort a warmup sends at the top level, for model m:
+// the effort pinned for m, or, if none is, effort, which it pins. The
+// warmup is the conversation's first request on m: the turn after it
+// sends what it sent, and a change made meanwhile goes as a
+// configuration_update item, so that it can carry on from the warmup.
+// Codex's warmup sets the baseline the same way (reasoning_effort_for_request
+// in startup_prewarm.rs). A warmup records nothing in the history.
+func (p *effortPin) forWarmup(m models.Info, effort string) string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !m.SupportsReasoningEffortUpdates || !slices.Contains(knownEfforts, effort) {
+		return effort
+	}
+	if p.model != m.Slug {
+		p.model, p.effort = m.Slug, effort
+	}
+	return p.effort
+}
+
+// snapshot is the history as it was when the warmup was built: only read.
+type snapshot []codexapi.Item
+
+func (h snapshot) Record(...codexapi.Item)    { panic("session: a warmup records nothing") }
+func (h snapshot) ForPrompt() []codexapi.Item { return slices.Clone([]codexapi.Item(h)) }

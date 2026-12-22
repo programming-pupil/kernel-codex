@@ -345,6 +345,38 @@ func RunTurn(ctx context.Context, cfg Config, h History, userMessage string) (Re
 	}
 }
 
+// prompt is the request of a turn of cfg that carries input. A warmup is
+// built the same way (Prewarm), so that the request after it can carry on
+// from it.
+func (cfg Config) prompt(input []codexapi.Item) model.Prompt {
+	return model.Prompt{
+		Model:         cfg.ModelName,
+		Input:         input,
+		Tools:         cfg.Tools,
+		Reasoning:     cfg.Reasoning,
+		ServiceTier:   cfg.ServiceTier,
+		Text:          cfg.Text,
+		ResponsesLite: cfg.ResponsesLite,
+		Meta:          cfg.Meta,
+		TurnState:     cfg.turnState,
+	}
+}
+
+// Prewarm has cfg.Model get ready for the next turn, if it can
+// (model.Prewarmer): it hands over the request the turn would send first,
+// but for the user's message: the history h, the tools, the settings.
+// It returns once the model is ready, or gave up; a model that cannot get
+// ready ahead returns nil at once. Codex builds its warmup from a turn's
+// context the same way, with the same build_prompt as a turn's request
+// (core/src/session/startup_prewarm.rs). Lesson 33.
+func Prewarm(ctx context.Context, cfg Config, h History) error {
+	w, ok := cfg.Model.(model.Prewarmer)
+	if !ok {
+		return nil
+	}
+	return w.Prewarm(ctx, cfg.prompt(h.ForPrompt()))
+}
+
 // Lesson 13: the calls of a reply go through a pipeline. A goroutine of
 // its own reads the stream (model.Feed); each call runs in a goroutine of
 // its own; the turn's goroutine waits for all of them in one select, and is
@@ -361,17 +393,7 @@ func sample(ctx context.Context, cfg Config, h History, n int, input []codexapi.
 	// (Lesson 14): reading stops, the calls go on.
 	readCtx, stopReading := context.WithCancel(ctx)
 	defer stopReading()
-	s, err := cfg.Model.Stream(readCtx, model.Prompt{
-		Model:         cfg.ModelName,
-		Input:         input,
-		Tools:         cfg.Tools,
-		Reasoning:     cfg.Reasoning,
-		ServiceTier:   cfg.ServiceTier,
-		Text:          cfg.Text,
-		ResponsesLite: cfg.ResponsesLite,
-		Meta:          cfg.Meta,
-		TurnState:     cfg.turnState,
-	})
+	s, err := cfg.Model.Stream(readCtx, cfg.prompt(input))
 	if err != nil {
 		return nil, false, err
 	}

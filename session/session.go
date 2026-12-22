@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strconv"
 	"sync/atomic"
+	"time"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/engine"
@@ -85,6 +86,11 @@ type Config struct {
 	// Metadata is the program's own (model.Metadata.Extra): each request
 	// carries it too. Lesson 30.
 	Metadata map[string]string
+
+	// PrewarmWait is how long a regular turn waits for a warmup on its
+	// way (Prewarm), counted from the warmup's start; past that the turn
+	// goes on without it. 0: DefaultPrewarmWait. Lesson 33.
+	PrewarmWait time.Duration
 }
 
 // Session is a conversation run by a goroutine of its own, the loop. A
@@ -111,8 +117,11 @@ type Session struct {
 	history history.History
 	// pin is the effort the requests send at the top level, while the
 	// effort changes through configuration_update items (Lesson 24). Only
-	// the turn running touches it.
+	// the turn running touches it, and a warmup, when none runs.
 	pin effortPin
+	// warm is the warmup on its way, or done, that the next regular turn
+	// takes over (Lesson 33). Only the loop touches it.
+	warm *warmup
 }
 
 // Op is an operation a client submits, other than user input: a control
@@ -419,6 +428,8 @@ func (s *Session) handle(ctx context.Context, sub submission) (exit bool) {
 		}
 	case RunUserShellCommand:
 		s.runUserShellCommand(ctx, sub.id, op.Command)
+	case Prewarm:
+		s.prewarm(ctx) // Lesson 33
 	}
 	return false
 }
@@ -461,6 +472,9 @@ func (s *Session) startTask(ctx context.Context, id string, t task, input string
 	s.events.push(Event{ID: id, Msg: TurnStarted{}})
 	tc := s.turnContext(id, p)
 	tc.pending = pending
+	if t.kind() == kindRegular {
+		tc.warm, s.warm = s.warm, nil // the warmup is the turn's to wait for (Lesson 33)
+	}
 	go s.runTask(taskCtx, tc, t, input)
 	return TurnStart{TurnID: id}
 }
@@ -561,6 +575,10 @@ func (s *Session) finishTurn(r turnResult) {
 func (s *Session) shutdown(id string) {
 	if s.active != nil {
 		s.abortTurn(Interrupted)
+	}
+	if s.warm != nil {
+		s.warm.stop() // Lesson 33
+		s.warm = nil
 	}
 	s.events.push(Event{ID: id, Msg: ShutdownComplete{}})
 	s.events.close()
