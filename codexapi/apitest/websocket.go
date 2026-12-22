@@ -29,6 +29,7 @@ type websockets struct {
 	refuse *codexapi.APIError // RefuseWebsocket's; nil: handshakes are taken
 	limit  int                // MaxMessageBytes'
 	n      int                // handshakes taken so far
+	warm   int                // warmups answered so far (Lesson 33)
 	open   map[*websocket.Conn]bool
 }
 
@@ -160,15 +161,17 @@ func (c *wsConn) answer(ctx context.Context, data []byte) bool {
 	var msg struct {
 		Type string `json:"type"`
 		codexapi.ResponsesRequest
+		Generate *bool `json:"generate"` // Lesson 33
 	}
 	if err := json.Unmarshal(data, &msg); err != nil || msg.Type != "response.create" {
 		return c.fail(&codexapi.APIError{StatusCode: http.StatusBadRequest, Type: "invalid_request_error",
 			Message: "apitest: not a response.create: " + string(data)})
 	}
 	req := msg.ResponsesRequest
+	warmup := msg.Generate != nil && !*msg.Generate
 	rec := Request{Path: c.r.URL.Path, Query: c.r.URL.Query(), Header: c.r.Header.Clone(),
 		ClientMetadata: req.ClientMetadata, Websocket: c.n,
-		PreviousResponseID: req.PreviousResponseID, Input: req.Input}
+		PreviousResponseID: req.PreviousResponseID, Input: req.Input, Warmup: warmup}
 	last := c.last
 	c.last = nil // a request that fails leaves nothing to carry on from
 	if id := req.PreviousResponseID; id != "" {
@@ -181,6 +184,9 @@ func (c *wsConn) answer(ctx context.Context, data []byte) bool {
 		req.Input = append(slices.Clone(last.input), req.Input...)
 	}
 	lite := req.ClientMetadata[codexapi.LiteMetadataKey] == "true"
+	if warmup {
+		return c.warmup(rec, req, lite)
+	}
 	p := prompt(req, lite)
 	pn := c.s.record(rec, &p)
 	if lite {
@@ -242,6 +248,37 @@ func (c *wsConn) answer(ctx context.Context, data []byte) bool {
 		<-ctx.Done() // say nothing until the client gives up
 	}
 	return false
+}
+
+// warmup answers a response.create with "generate": false, as the API
+// does: the request is checked like any, then response.created and
+// response.completed, with an id of the server's own and no output. The
+// connection remembers it: the next request may carry on from it, with
+// only what came after its input. It takes no reply of the script.
+// Lesson 33.
+func (c *wsConn) warmup(rec Request, req codexapi.ResponsesRequest, lite bool) bool {
+	c.s.record(rec, nil)
+	if lite {
+		if ae := liteError(req); ae != nil {
+			return c.fail(ae)
+		}
+	}
+	if err := modeltest.PairingError(req.Input); err != nil {
+		var ae *codexapi.APIError
+		errors.As(err, &ae)
+		return c.fail(ae)
+	}
+	c.s.mu.Lock()
+	c.s.ws.warm++
+	id := "resp_warm_" + strconv.Itoa(c.s.ws.warm)
+	c.s.mu.Unlock()
+	for _, ev := range []codexapi.Event{codexapi.Created{ResponseID: id}, codexapi.Completed{ResponseID: id}} {
+		if !c.send(eventData(ev)) {
+			return false
+		}
+	}
+	c.last = &remembered{id: id, input: req.Input}
+	return true
 }
 
 // fail sends e as the API does over a WebSocket: an error event with the

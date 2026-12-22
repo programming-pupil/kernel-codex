@@ -74,6 +74,13 @@ type ResponsesRequest struct {
 	// it has one, goes in TurnStateHeader; the token of a 200 OK reply is
 	// kept in it, if it has none yet. Lesson 30.
 	TurnState *TurnState `json:"-"`
+	// Warmup asks for no reply: the server takes the request in, gets
+	// what it needs ready, and answers with an id and nothing else, which
+	// the next request can carry on from (PreviousResponseID). Over a
+	// WebSocket only, where it goes as "generate": false; over HTTP it is
+	// refused (ErrWarmupOverHTTP). Codex sends it at the start of a
+	// session (prewarm_websocket). Lesson 33.
+	Warmup bool `json:"-"`
 }
 
 // TextControls is the "text" request field. Codex's TextControls

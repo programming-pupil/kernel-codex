@@ -91,6 +91,10 @@ type Request struct {
 	Handshake          bool
 	PreviousResponseID string
 	Input              []codexapi.Item
+	// Warmup marks a response.create with "generate": false (Lesson 33):
+	// the server answers it itself, with an id and no output, and it
+	// takes no reply of the script; it is not among Prompts either.
+	Warmup bool
 }
 
 // New starts a server that answers requests with the replies, in order,

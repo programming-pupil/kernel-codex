@@ -65,6 +65,12 @@ var (
 // reply, or that is closed.
 var ErrSocketInUse = errors.New("codexapi: websocket is busy or closed")
 
+// ErrWarmupOverHTTP is a warmup (ResponsesRequest.Warmup) sent over HTTP:
+// the API documents "generate": false for its WebSocket only, and Codex
+// sends it there only. Over HTTP it would come back with a reply, and cost
+// one. Lesson 33.
+var ErrWarmupOverHTTP = errors.New("codexapi: a warmup goes over a WebSocket only")
+
 // MessageTooLargeError is a request longer than the server takes in one
 // message: the handshake's MaxMessageBytesHeader said so, or the server
 // closed the connection with 1009 before it answered. Over HTTP the same
@@ -372,8 +378,8 @@ func (s *Socket) ended(err error, gotText bool) error {
 
 // createMessage is req as it goes over a WebSocket: {"type":
 // "response.create"} and the fields of the body a POST would carry, in the
-// same order, stream true. Codex's ResponsesWsRequest
-// (codex-api/src/common.rs).
+// same order, stream true; a warmup adds "generate": false (Lesson 33).
+// Codex's ResponsesWsRequest (codex-api/src/common.rs).
 func (req ResponsesRequest) createMessage() ([]byte, error) {
 	req.Stream = true
 	md := maps.Clone(req.ClientMetadata)
@@ -392,10 +398,15 @@ func (req ResponsesRequest) createMessage() ([]byte, error) {
 		md[LiteMetadataKey] = "true"
 	}
 	req.ClientMetadata = md
+	var generate *bool
+	if req.Warmup {
+		generate = new(bool) // false: no reply, only an id to carry on from
+	}
 	return json.Marshal(struct {
 		Type string `json:"type"`
 		ResponsesRequest
-	}{"response.create", req})
+		Generate *bool `json:"generate,omitempty"`
+	}{"response.create", req, generate})
 }
 
 // wsDecoder reads the events of a reply over a WebSocket: the Responses

@@ -128,6 +128,9 @@ type outgoing struct {
 
 // outgoing is req as it goes over HTTP: POST /responses, its body JSON.
 func (req ResponsesRequest) outgoing() (outgoing, error) {
+	if req.Warmup {
+		return outgoing{}, ErrWarmupOverHTTP
+	}
 	body, err := json.Marshal(req)
 	return outgoing{path: "/responses", body: body, stream: req.Stream, lite: req.ResponsesLite,
 		header: req.Header, turnState: req.TurnState}, err
