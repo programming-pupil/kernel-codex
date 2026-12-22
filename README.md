@@ -51,7 +51,8 @@
 | 29 | `course/29-http-layer` | HTTP 层：代理、自定义证书，所有出站请求走同一个客户端 |
 | 30 | `course/30-request-metadata` | 每次请求带的元数据：谁在问、哪个会话哪一轮、粘性路由 |
 | 31 | `course/31-chat-adapter` | 协议适配器：只有 Chat Completions 的服务怎么接，丢掉的能力怎么告诉引擎 |
-| 32 | 写作中 | WebSocket 传输：一条长连接连续发请求，只发新增的部分 |
+| 32 | `course/32-websocket` | WebSocket 传输：一条长连接连续发请求，只发新增的部分 |
+| 33 | 写作中 | 预热：启动和空闲时先把模型会话连好，第一句话更快 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -80,27 +81,27 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 31 课 协议适配器
+## 本分支：第 32 课 WebSocket 传输
 
 | | |
 |---|---|
-| 上一课 | `course/30-request-metadata` |
-| 下一课 | 第 32 课 WebSocket 传输（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/30-request-metadata..course/31-chat-adapter` |
+| 上一课 | `course/31-chat-adapter` |
+| 下一课 | 第 33 课 预热（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/31-chat-adapter..course/32-websocket` |
 
-provider 写 `wire_api = "chat"`，kcodex 就走 Chat Completions。这是 kcodex 自己的扩展：Codex 2026 年 2 月删了这条路，可只讲 Chat Completions 的服务还有，做了 `/responses` 的也常常只做了一部分。引擎和会话不变，照旧给 Prompt、收 Responses 的事件；模型层多一个适配器。同一个客户端发，地址、钥匙、请求头、代理、证书、重试都一样。Chat 的流按调用的 `index` 拼回 Responses 的事件（没有 `index` 按 `id`），等到 `finish_reason` 才收尾；没等到就断了的当流断了，照规矩重试；没名字的调用报错。历史翻成 messages：`developer` 写成 `system`，一封回信一条 `assistant`，推理放 `reasoning_content`，每一轮都带回去（DeepSeek 的思考模式带工具时要求带回）。翻不过去的（推理摘要、Responses Lite、`configuration_update`、加密推理、不是函数的工具、图片）报 `model.Unsupported`，什么都不发，不重试。每种接口一张能力上限，查模型目录时和条目取交集，会话一开始就不去要接口装不下的；用户明说要摘要的，exec 开头警告一行。
+provider 写 `supports_websockets = true`，kcodex 就和 Codex 一样，用一条 WebSocket 连着发 Responses 请求：握手一次，一个会话的请求都走这条连接；能接着上一次的，带上 `previous_response_id`，只发新增的条目。能接着发要四条都满足：上一个回信完整收到、有 id；还在同一条连接上；除了 input 和 `client_metadata`，请求别的部分一样（照 Codex 的做法：换了模型、工具、推理强度就发全量）；这次的 input 以「上一次的 input + 上一次回信的条目」开头，一项一项都一样。有一条不满足就发全量。错误事件换成 HTTP 的错误照常分类；连接到时（`websocket_connection_limit_reached`）、服务器不记得上一次（`previous_response_not_found`）当可重试，换新连接发全量。WebSocket 不行就退回 HTTP，这个会话以后都走 HTTP：握手被拒、又不是 401、403、408、429、5xx 的，当这个服务没有 WebSocket，立刻退；消息超过握手给的上限，退；一个请求的重试用完，退，重试次数清零、照样等服务器给的时间，exec 印一行黄字。内置的 openai provider 只在发往 OpenAI 自己的地址时走 WebSocket；`wire_api = "chat"` 不能配 WebSocket。
 
-- `codexapi`：发送只认一个 `outgoing`（路径、包体、头），读流交给 decoder，两种接口共用一个客户端；`ChatRequest`、`Client.ChatStream`、`chatDecoder`（缓存命中也认 DeepSeek 的 `prompt_cache_hit_tokens`；`length`、`content_filter` 算没写完，不重试）。
-- `codexapi/apitest`：`Server.Chat` 扮只讲 Chat Completions 的服务器，同一份剧本按 chunk 发，收到的 messages 还原成 Prompt；`WantReasoningBack` 照 DeepSeek 的规矩，没带回推理回 400。
-- `model`：`Chat`（又一个 Model）、`Unsupported`；`Capabilities`、`Limit`、`Warnings`。
-- `kcodex`：查模型目录时先过接口的能力上限；`kcodextest` 多一层 Chat（不在 `Layers` 里，旧测试不跑）。
-- `provider`：`Info.Chat`，地址显示 `/chat/completions`；检查放开 `"chat"`。
-- `cmd/kcodex`：讲 Chat 的 provider 接 `model.Chat`，开头印能力上限的警告。
-- 放开 `wire_api = "chat"` 单独一个提交，改了 2 个旧测试用例各 1 行（原来查的正是「chat 被拒」，改成查不认识的 `grpc`）；没加新的第三方依赖。
+- `websocket`（新包）：最小的 RFC 6455 客户端，不加依赖。握手交给 `net/http`（同一个客户端，代理、证书照旧；101 之后的 Body 就是连接），清掉客户端的 `Timeout`，不跟重定向，`Sec-WebSocket-Accept` 要对得上；帧、掩码、ping 回 pong、关闭码、超过 1 MiB 拆帧、拼帧、UTF-8、消息上限（默认 64 MiB，超了关闭码 1009）；不做压缩扩展。`Accept` 是给测试用的服务器端。
+- `codexapi`：`Client.Connect`（GET 到 POST 的地址，头和 POST 一样，加 `OpenAI-Beta`；401 换令牌再连一次；握手超时默认 15 秒）；`Socket.Stream` 发 `response.create`，事件照 HTTP 的流解，错误事件换成 `APIError`；只有完整收到回信，连接才能再用。`UpgradeError`、`MessageTooLargeError`。
+- `codexapi/apitest`：假服务器也接 WebSocket，连接里记着上一个回信，不认识的 id 回 `previous_response_not_found`；能拒握手、限消息大小、关连接。
+- `model`：`WebSocket`（又一个 Model）留一条连接、判断能不能接着发，握手被拒、消息太大就退回 HTTP；`FallBacker`；两个 WebSocket 的错误码可重试。
+- `engine`：一个请求的重试用完，模型能退就退回 HTTP（`FellBack` 事件），次数清零再发一次。
+- `provider`：`supports_websockets`、`websocket_connect_timeout_ms`；`cmd/kcodex`：照它拨 `model.WebSocket`，exec 结束时关连接；`kcodex` 库：发往 OpenAI 自己的地址时每个会话一条 WebSocket。
+- 旧测试没改（配置的 schema 快照多了两个键），没加新的第三方依赖。
 
 ```bash
 make test
-go test -run 'Chat|Capabilities|DialChat' -v ./codexapi ./model ./provider ./kcodex ./cmd/kcodex
+go test -run 'Websocket|WebSocket|Frame|Dial|Mask|FallBack|Fallback' -v ./websocket ./codexapi ./codexapi/apitest ./model ./engine ./provider ./kcodex ./cmd/kcodex
 ```
 
 ## 环境
