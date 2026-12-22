@@ -211,7 +211,6 @@ func New(cfg Config) (*Agent, error) {
 	if cfg.Catalog != nil {
 		catalog, origin = *cfg.Catalog, models.ExplicitConfig
 	}
-	info := cfg.ModelOverrides.Apply(catalog.Lookup(cfg.ModelName, origin))
 	for key := range cfg.Features {
 		if _, ok := features.All.Lookup(key); !ok {
 			return nil, fmt.Errorf("kcodex: Config.Features: no feature is called %q", key)
@@ -242,6 +241,10 @@ func New(cfg Config) (*Agent, error) {
 		m = model.Streaming{Client: &codexapi.Client{BaseURL: base, APIKey: cfg.APIKey, HTTP: cfg.HTTPClient,
 			RequestID: ids.NewV7}} // Lesson 30
 	}
+	// What the model's API cannot carry, the session never asks for: the
+	// entry says the model does not take it (Lesson 31).
+	look := lookup(catalog, origin, cfg.ModelOverrides, model.CapabilitiesOf(m))
+	info := look(cfg.ModelName)
 	reg, err := tools.NewRegistry(cfg.Tools...)
 	if err != nil {
 		return nil, fmt.Errorf("kcodex: %w", err)
@@ -278,7 +281,7 @@ func New(cfg Config) (*Agent, error) {
 			Approval:       approval,
 			Cwd:            cfg.Cwd,
 			Check:          allowed(slices.Clone(cfg.AllowedModels)),
-			Lookup:         lookup(catalog, origin, cfg.ModelOverrides),
+			Lookup:         look,
 			Verbosity:      cfg.Verbosity,
 			InstallationID: cfg.InstallationID,
 			Metadata:       maps.Clone(cfg.Metadata),

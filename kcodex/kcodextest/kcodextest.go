@@ -13,6 +13,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,6 +23,7 @@ import (
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/codexapi/apitest"
+	"github.com/programming-pupil/kernel-codex/ids"
 	"github.com/programming-pupil/kernel-codex/kcodex"
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
@@ -37,14 +39,22 @@ const (
 	// HTTP: apitest stands in for the API, on a local port. The HTTP
 	// client, the SSE reader and the idle timeout are kcodex's own.
 	HTTP
+	// Chat: apitest stands in for a server that speaks Chat Completions
+	// only, and the model is model.Chat. Not in Layers: a test that reads
+	// what only Responses carries (a summary, a phase) does not hold
+	// there. Lesson 31.
+	Chat
 )
 
 // Layers are both, to run a test at each: for _, l := range Layers.
 var Layers = []Layer{Engine, HTTP}
 
 func (l Layer) String() string {
-	if l == HTTP {
+	switch l {
+	case HTTP:
 		return "http"
+	case Chat:
+		return "chat"
 	}
 	return "engine"
 }
@@ -125,6 +135,12 @@ func NewWith(t testing.TB, o Options, script ...modeltest.Reply) *Harness {
 		s := apitest.New(t, script...)
 		cfg.Model, cfg.APIKey, cfg.BaseURL, h.prompts = nil, "test", s.URL(), s.Prompts
 		h.API, h.metas, h.tokens = s, func() []*model.Metadata { return sentMetas(s) }, func() []string { return sentTokens(s) }
+	case Chat:
+		s := apitest.New(t, script...)
+		s.Chat()
+		cfg.Model = model.Chat{Client: &codexapi.Client{BaseURL: s.URL(), APIKey: "test", RequestID: ids.NewV7}}
+		h.API, h.prompts = s, s.Prompts
+		h.metas, h.tokens = func() []*model.Metadata { return sentMetas(s) }, func() []string { return sentTokens(s) }
 	default:
 		m := modeltest.New(t, script...)
 		cfg.Model, h.prompts, h.metas, h.tokens = m, m.Prompts, m.Metas, m.TurnStates
@@ -264,6 +280,9 @@ func sentMetas(s *apitest.Server) []*model.Metadata {
 	var out []*model.Metadata
 	for _, r := range s.Requests() {
 		cm := r.ClientMetadata
+		if cm == nil && r.Chat != nil {
+			cm = headerMetadata(r.Header) // Lesson 31
+		}
 		if cm == nil {
 			out = append(out, nil)
 			continue
@@ -281,6 +300,19 @@ func sentMetas(s *apitest.Server) []*model.Metadata {
 		out = append(out, m)
 	}
 	return out
+}
+
+// headerMetadata is the client_metadata a Chat Completions request would
+// have carried, read back from its headers: Chat sends the metadata in
+// the headers only. nil if they have none.
+func headerMetadata(h http.Header) map[string]string {
+	raw := h.Get(codexapi.TurnMetadataHeader)
+	var turn map[string]string
+	if raw == "" || json.Unmarshal([]byte(raw), &turn) != nil {
+		return nil
+	}
+	return map[string]string{codexapi.InstallationIDKey: turn["installation_id"], "session_id": turn["session_id"],
+		"thread_id": turn["thread_id"], "turn_id": turn["turn_id"], codexapi.TurnMetadataHeader: raw}
 }
 
 // Snapshot checks the requests the model got against the snapshot name

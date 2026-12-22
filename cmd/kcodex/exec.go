@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/programming-pupil/kernel-codex/config"
+	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/models"
 	// Named kc here: the tests of package main have a func kcodex.
 	kc "github.com/programming-pupil/kernel-codex/kcodex"
@@ -236,6 +237,11 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	asked := models.Requested{Effort: cfg.ReasoningEffort, Summary: cfg.ReasoningSummary,
 		Verbosity: cfg.Verbosity, ServiceTier: cfg.ServiceTier}
 	for _, w := range info.Warnings(asked) {
+		fmt.Fprintln(stderr, "kcodex: warning:", w)
+	}
+	// What the model's API does not carry: the requests leave it out,
+	// and the user hears so once (Lesson 31).
+	for _, w := range model.CapabilitiesOf(m).Warnings(asked) {
 		fmt.Fprintln(stderr, "kcodex: warning:", w)
 	}
 	params := info.Params(asked)

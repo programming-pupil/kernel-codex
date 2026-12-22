@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/session"
 )
@@ -49,10 +50,11 @@ func allowed(models []string) func(Settings) error {
 }
 
 // lookup is the session's Config.Lookup: the catalog's entry for a model,
-// overrides applied. Each turn looks up the model it asks for, and its
-// requests follow that entry (Lesson 24).
-func lookup(c models.Catalog, origin models.Origin, o models.Overrides) func(string) models.Info {
-	return func(name string) models.Info { return o.Apply(c.Lookup(name, origin)) }
+// overrides applied, as far as caps, what the Model's API carries, allows
+// (Lesson 31). Each turn looks up the model it asks for, and its requests
+// follow that entry (Lesson 24).
+func lookup(c models.Catalog, origin models.Origin, o models.Overrides, caps model.Capabilities) func(string) models.Info {
+	return func(name string) models.Info { return caps.Limit(o.Apply(c.Lookup(name, origin))) }
 }
 
 // Model is the catalog's entry for the model in force in the session: the

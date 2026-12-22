@@ -1,0 +1,74 @@
+package model
+
+import (
+	"fmt"
+
+	"github.com/programming-pupil/kernel-codex/models"
+)
+
+// Lesson 31: what a Model cannot carry, the engine must know before it
+// asks. A Model that refuses (Unsupported) keeps nothing from being lost
+// on the way, but the turn fails; better the session never asks. So a
+// Model says what it can carry, and the session asks for no more: the
+// model's catalog entry says what the model takes, the Model's
+// capabilities what its API carries, and a request gets what both allow.
+// Codex has the same upper bound on each provider (ProviderCapabilities
+// in model-provider/src/capabilities.rs): its reasoning summaries, web
+// search, image generation and remote compaction.
+
+// Capabilities are the features of the Responses API that a Model's API
+// carries, of those the session uses. The lessons that use more add them.
+type Capabilities struct {
+	// API names the API, for the user's warnings.
+	API string
+	// ReasoningSummaries: a request may ask for a summary of the
+	// reasoning (reasoning.summary). Lesson 24.
+	ReasoningSummaries bool
+	// ResponsesLite: a request may go in Responses Lite's way. Lesson 25.
+	ResponsesLite bool
+	// EffortUpdates: a change of effort may go as a configuration_update
+	// item, the request's own effort kept. Lesson 24.
+	EffortUpdates bool
+}
+
+// AllCapabilities are the Responses API's: all of them.
+var AllCapabilities = Capabilities{API: "Responses", ReasoningSummaries: true, ResponsesLite: true, EffortUpdates: true}
+
+// Capable is a Model that says what its API carries.
+type Capable interface {
+	Capabilities() Capabilities
+}
+
+// CapabilitiesOf is what m's API carries: m's own say, or, for a Model
+// that does not say (Responses, Streaming, a fake), AllCapabilities.
+func CapabilitiesOf(m Model) Capabilities {
+	if c, ok := m.(Capable); ok {
+		return c.Capabilities()
+	}
+	return AllCapabilities
+}
+
+// Capabilities: Chat Completions has none of them. Lesson 31.
+func (Chat) Capabilities() Capabilities { return Capabilities{API: "Chat Completions"} }
+
+// Limit is info as far as c allows: what the catalog says the model
+// takes and c does not carry is turned off. The session follows the
+// entry it gets, so it never asks for it: no summary in the request,
+// tools in the tools field and not Responses Lite's item, a change of
+// effort in the request's effort and not in an item.
+func (c Capabilities) Limit(info models.Info) models.Info {
+	info.SupportsReasoningSummaryParameter = info.SupportsReasoningSummaryParameter && c.ReasoningSummaries
+	info.UseResponsesLite = info.UseResponsesLite && c.ResponsesLite
+	info.SupportsReasoningEffortUpdates = info.SupportsReasoningEffortUpdates && c.EffortUpdates
+	return info
+}
+
+// Warnings say what of r, the settings the user set, the requests leave
+// out because c does not carry it: a summary of the reasoning. The rest
+// changes how a request is written, not what the user gets.
+func (c Capabilities) Warnings(r models.Requested) []string {
+	if !c.ReasoningSummaries && r.Summary != "" && r.Summary != models.SummaryNone {
+		return []string{fmt.Sprintf("model_reasoning_summary = %q is ignored: the %s API has no summaries of the reasoning", r.Summary, c.API)}
+	}
+	return nil
+}
