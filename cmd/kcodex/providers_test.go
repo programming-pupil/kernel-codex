@@ -147,7 +147,7 @@ func TestExecProviderErrors(t *testing.T) {
 		{"not defined", "model_provider = \"azure\"\n", "kcodex: model provider `azure` not found\n"},
 		{"built in", "[model_providers.openai]\nname = \"Mine\"\nbase_url = \"" + mine.URL() + "\"\nstream_max_retries = 0\n",
 			"kcodex: model_providers contains reserved built-in provider IDs: `openai`."},
-		{"chat", strings.Replace(azure, "name =", "wire_api = \"chat\"\nname =", 1), "kcodex: model_providers.azure: wire_api = \"chat\" is not supported"},
+		{"wire", strings.Replace(azure, "name =", "wire_api = \"grpc\"\nname =", 1), "kcodex: model_providers.azure: wire_api = \"grpc\": want \"responses\" or \"chat\""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			code, _, stderr := execTo(t, tc.user, map[string]string{"OPENAI_API_KEY": "test-key-1"})

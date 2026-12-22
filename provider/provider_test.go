@@ -67,7 +67,7 @@ func TestMerge(t *testing.T) {
 			"model_providers contains reserved built-in provider IDs: `ollama`, `openai`. Built-in providers cannot be overridden. Rename your custom provider (for example, `openai-custom`)"},
 		{"Codex's", map[string]provider.Info{"gcp": {Name: "Vertex"}}, "reserved built-in provider IDs: `gcp`."},
 		{"no name", map[string]provider.Info{"corp": {BaseURL: "http://x"}}, "model_providers.corp: provider name must not be empty"},
-		{"chat", map[string]provider.Info{"corp": {Name: "Corp", WireAPI: "chat"}}, `model_providers.corp: wire_api = "chat" is not supported`},
+		{"wire", map[string]provider.Info{"corp": {Name: "Corp", WireAPI: "grpc"}}, `model_providers.corp: wire_api = "grpc": want "responses" or "chat"`},
 		{"negative", map[string]provider.Info{"corp": {Name: "Corp", StreamMaxRetries: ptr(-1)}}, "stream_max_retries = -1"},
 		{"no wait", map[string]provider.Info{"corp": {Name: "Corp", StreamIdleTimeoutMS: ptr[int64](0)}}, "stream_idle_timeout_ms = 0"},
 	} {

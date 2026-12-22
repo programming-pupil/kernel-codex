@@ -168,15 +168,14 @@ func Select(id string, all map[string]Info) (Info, error) {
 }
 
 // Check says what is wrong with p, if anything: an empty name, a protocol
-// kcodex does not speak, a negative count, a wait of no time.
+// kcodex does not speak, a negative count, a wait of no time. Chat
+// Completions it speaks, where Codex now refuses it (Lesson 31).
 func (p Info) Check() error {
 	switch {
 	case strings.TrimSpace(p.Name) == "":
 		return errors.New("provider name must not be empty")
-	case p.WireAPI == "chat":
-		return errors.New(`wire_api = "chat" is not supported: kcodex speaks the Responses API only. Set wire_api = "responses"`)
-	case p.WireAPI != "" && p.WireAPI != "responses":
-		return fmt.Errorf(`wire_api = %q: want "responses"`, p.WireAPI)
+	case p.WireAPI != "" && p.WireAPI != "responses" && !p.Chat():
+		return fmt.Errorf(`wire_api = %q: want "responses" or "chat"`, p.WireAPI)
 	case p.StreamMaxRetries != nil && *p.StreamMaxRetries < 0:
 		return fmt.Errorf("stream_max_retries = %d: it must not be negative", *p.StreamMaxRetries)
 	case p.StreamIdleTimeoutMS != nil && *p.StreamIdleTimeoutMS <= 0:
