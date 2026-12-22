@@ -52,7 +52,8 @@
 | 30 | `course/30-request-metadata` | 每次请求带的元数据：谁在问、哪个会话哪一轮、粘性路由 |
 | 31 | `course/31-chat-adapter` | 协议适配器：只有 Chat Completions 的服务怎么接，丢掉的能力怎么告诉引擎 |
 | 32 | `course/32-websocket` | WebSocket 传输：一条长连接连续发请求，只发新增的部分 |
-| 33 | 写作中 | 预热：启动和空闲时先把模型会话连好，第一句话更快 |
+| 33 | `course/33-prewarm` | 预热：启动和空闲时先把模型会话连好，第一句话更快 |
+| 34 | 写作中 | 模型列表刷新：从服务端拉模型、缓存与过期 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -81,27 +82,27 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 32 课 WebSocket 传输
+## 本分支：第 33 课 预热
 
 | | |
 |---|---|
-| 上一课 | `course/31-chat-adapter` |
-| 下一课 | 第 33 课 预热（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/31-chat-adapter..course/32-websocket` |
+| 上一课 | `course/32-websocket` |
+| 下一课 | 第 34 课 模型列表刷新（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/32-websocket..course/33-prewarm` |
 
-provider 写 `supports_websockets = true`，kcodex 就和 Codex 一样，用一条 WebSocket 连着发 Responses 请求：握手一次，一个会话的请求都走这条连接；能接着上一次的，带上 `previous_response_id`，只发新增的条目。能接着发要四条都满足：上一个回信完整收到、有 id；还在同一条连接上；除了 input 和 `client_metadata`，请求别的部分一样（照 Codex 的做法：换了模型、工具、推理强度就发全量）；这次的 input 以「上一次的 input + 上一次回信的条目」开头，一项一项都一样。有一条不满足就发全量。错误事件换成 HTTP 的错误照常分类；连接到时（`websocket_connection_limit_reached`）、服务器不记得上一次（`previous_response_not_found`）当可重试，换新连接发全量。WebSocket 不行就退回 HTTP，这个会话以后都走 HTTP：握手被拒、又不是 401、403、408、429、5xx 的，当这个服务没有 WebSocket，立刻退；消息超过握手给的上限，退；一个请求的重试用完，退，重试次数清零、照样等服务器给的时间，exec 印一行黄字。内置的 openai provider 只在发往 OpenAI 自己的地址时走 WebSocket；`wire_api = "chat"` 不能配 WebSocket。
+用户还在打字时，会话先把模型准备好：WebSocket 先握手，再发一个带 `"generate": false` 的 `response.create`，把下一轮的请求（只差用户这句话）先送过去。服务器不出回信，只回一个 id；用户按回车后，第一个请求带着这个 id，只发用户的话。和 Codex 一样，预热在后台跑，下一轮接手：等它做完再发第一个请求，最多等握手的超时（默认 15 秒，从预热开始算），过了就停掉预热、照常发；被打断也停掉，用户的话照样记进历史。预热失败什么也不报，这一轮当没预热过。连接还开着、上一次回信完整的，已经是热的，不再发。走 HTTP 的模型只先把令牌取好。预热要定下推理强度：之后换强度，按上一课的规矩用 `configuration_update` 接着发。
 
-- `websocket`（新包）：最小的 RFC 6455 客户端，不加依赖。握手交给 `net/http`（同一个客户端，代理、证书照旧；101 之后的 Body 就是连接），清掉客户端的 `Timeout`，不跟重定向，`Sec-WebSocket-Accept` 要对得上；帧、掩码、ping 回 pong、关闭码、超过 1 MiB 拆帧、拼帧、UTF-8、消息上限（默认 64 MiB，超了关闭码 1009）；不做压缩扩展。`Accept` 是给测试用的服务器端。
-- `codexapi`：`Client.Connect`（GET 到 POST 的地址，头和 POST 一样，加 `OpenAI-Beta`；401 换令牌再连一次；握手超时默认 15 秒）；`Socket.Stream` 发 `response.create`，事件照 HTTP 的流解，错误事件换成 `APIError`；只有完整收到回信，连接才能再用。`UpgradeError`、`MessageTooLargeError`。
-- `codexapi/apitest`：假服务器也接 WebSocket，连接里记着上一个回信，不认识的 id 回 `previous_response_not_found`；能拒握手、限消息大小、关连接。
-- `model`：`WebSocket`（又一个 Model）留一条连接、判断能不能接着发，握手被拒、消息太大就退回 HTTP；`FallBacker`；两个 WebSocket 的错误码可重试。
-- `engine`：一个请求的重试用完，模型能退就退回 HTTP（`FellBack` 事件），次数清零再发一次。
-- `provider`：`supports_websockets`、`websocket_connect_timeout_ms`；`cmd/kcodex`：照它拨 `model.WebSocket`，exec 结束时关连接；`kcodex` 库：发往 OpenAI 自己的地址时每个会话一条 WebSocket。
-- 旧测试没改（配置的 schema 快照多了两个键），没加新的第三方依赖。
+- `codexapi`：`ResponsesRequest.Warmup`，WebSocket 上发成 `"generate": false`，走 HTTP 报 `ErrWarmupOverHTTP`；假服务器认它：给 id、不出回信、不占脚本里的回复。
+- `model`：`Prewarmer`；`WebSocket.Prewarm` 先连、发预热、留着连接，握手被拒或太大照样退回 HTTP；`Prewarmed`；`Streaming`、`Chat` 只预取令牌。
+- `engine`：`Prewarm` 照第一个请求的样子拼预热。
+- `session`：`Prewarm` 操作（空闲才做）；下一轮等它，最多 `Config.PrewarmWait`；关会话时停掉；请求元数据的种类记 `prewarm`。
+- `kcodex` 库：`Config.Prewarm`（默认关：程序发第一轮发得快，预热只会多一趟来回）、`Config.PrewarmWait`、`Session.Prewarm`。
+- `cmd/kcodex`：`kcodex exec -` 在终端里打提示词时先预热，等多久取提供方的 `websocket_connect_timeout_ms`；提示词在参数里或从管道来的，不预热。
+- 旧测试没改，没加新的第三方依赖。
 
 ```bash
 make test
-go test -run 'Websocket|WebSocket|Frame|Dial|Mask|FallBack|Fallback' -v ./websocket ./codexapi ./codexapi/apitest ./model ./engine ./provider ./kcodex ./cmd/kcodex
+go test -run 'Prewarm|Warmup|Typed' -v ./codexapi/... ./model ./session ./kcodex ./cmd/kcodex
 ```
 
 ## 环境
