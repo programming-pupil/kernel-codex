@@ -43,6 +43,7 @@ const (
 // Close codes (RFC 6455, section 7.4.1).
 const (
 	CloseNormal        = 1000 // done
+	CloseGoingAway     = 1001 // the server is going down, or the connection's time is up
 	CloseProtocol      = 1002 // the other side broke the protocol
 	CloseInvalidData   = 1007 // a text message that is not UTF-8
 	CloseMessageTooBig = 1009 // a message larger than the receiver takes

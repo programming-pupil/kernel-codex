@@ -1,6 +1,7 @@
 package codexapi
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -121,7 +122,11 @@ func (c *Client) stream(ctx context.Context, out outgoing, dec decoder) (*EventS
 			fmt.Fprintf(c.Trace, "← %s\n", resp.Status)
 			r = io.TeeReader(r, c.Trace) // the events, as they come
 		}
-		s.sse = NewSSEReader(r)
+		sse := NewSSEReader(r)
+		s.read = func() (string, error) {
+			ev, err := sse.Next()
+			return ev.Data, err
+		}
 		return s, nil
 	case "application/json":
 		// The server ignored stream true and sent the whole reply. Read it
@@ -147,16 +152,26 @@ func (c *Client) stream(ctx context.Context, out outgoing, dec decoder) (*EventS
 // as Recv asks for them, so each one reaches the engine the moment it
 // arrives; it holds no goroutine and no buffer of events.
 type EventStream struct {
-	body   io.ReadCloser
-	sse    *SSEReader
+	body io.ReadCloser
+	// read is the data of the next event: of a server-sent event, or of a
+	// WebSocket message (Lesson 32); io.EOF where the reply ends. nil:
+	// nothing to read, the events are all in hand.
+	read   func() (string, error)
 	dec    decoder
 	events []Event // decoded, not handed out yet
 
 	idle     time.Duration
 	timer    *time.Timer
 	timedOut atomic.Bool
+	idleErr  error // what a reply gone quiet fails with: ErrIdleTimeout, or the WebSocket's
 	cancel   context.CancelFunc
 	done     bool
+
+	// finish, if set, is told once how the reply ended: whole (Completed
+	// handed out) or not. A reply over a WebSocket gives the connection
+	// back for the next request, or drops it (Lesson 32).
+	finish   func(whole bool)
+	finished bool
 }
 
 // Recv returns the next event. After the last one it returns io.EOF:
@@ -171,14 +186,15 @@ func (s *EventStream) Recv() (Event, error) {
 			s.events = s.events[1:]
 			if _, ok := ev.(Completed); ok {
 				s.done, s.events = true, nil // the reply is whole: read no further
+				s.end(true)
 			}
 			return ev, nil
 		}
-		if s.done || s.sse == nil {
+		if s.done || s.read == nil {
 			s.done = true
 			return nil, io.EOF
 		}
-		sse, err := s.sse.Next()
+		data, err := s.read()
 		if errors.Is(err, io.EOF) && !s.timedOut.Load() {
 			s.done = true
 			s.events = s.dec.end() // what the decoder held back, if the reply was done
@@ -189,7 +205,7 @@ func (s *EventStream) Recv() (Event, error) {
 			return nil, s.why(err)
 		}
 		s.timer.Reset(s.idle) // an event came: the clock starts over
-		if s.events, err = s.dec.next(sse.Data); err != nil {
+		if s.events, err = s.dec.next(data); err != nil {
 			s.done, s.events = true, nil
 			return nil, err
 		}
@@ -199,6 +215,7 @@ func (s *EventStream) Recv() (Event, error) {
 // Close lets go of the reply, read to the end or not.
 func (s *EventStream) Close() error {
 	s.done = true
+	s.end(false)
 	s.stop()
 	if s.body != nil {
 		return s.body.Close()
@@ -212,11 +229,19 @@ func (s *EventStream) stop() {
 	s.cancel()
 }
 
+// end tells finish, once, how the reply ended.
+func (s *EventStream) end(whole bool) {
+	if s.finish != nil && !s.finished {
+		s.finished = true
+		s.finish(whole)
+	}
+}
+
 // why turns the error of a read that the idle timer cut off into
-// ErrIdleTimeout.
+// ErrIdleTimeout, or the WebSocket's (idleErr).
 func (s *EventStream) why(err error) error {
 	if s.timedOut.Load() {
-		return ErrIdleTimeout
+		return cmp.Or(s.idleErr, ErrIdleTimeout)
 	}
 	return err
 }

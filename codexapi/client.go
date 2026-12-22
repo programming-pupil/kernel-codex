@@ -56,6 +56,9 @@ type Client struct {
 	// make it unique per request; Codex sends the thread's id there
 	// instead. Lesson 30.
 	RequestID func() string
+	// ConnectTimeout is how long a WebSocket's handshake may take
+	// (Connect); 0 means DefaultConnectTimeout. Lesson 32.
+	ConnectTimeout time.Duration
 }
 
 // Credentials give a request its bearer token, and another when the
@@ -193,7 +196,34 @@ func (c *Client) send(ctx context.Context, out outgoing, token string) (*http.Re
 // query parameters on the address, its headers, the request's own (Lesson
 // 30), then the client's own, token among them. Lesson 26.
 func (c *Client) newRequest(ctx context.Context, out outgoing, token string) (*http.Request, error) {
-	u, err := url.Parse(strings.TrimRight(c.BaseURL, "/") + out.path)
+	u, err := c.address(out.path)
+	if err != nil {
+		return nil, err
+	}
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), bytes.NewReader(out.body))
+	if err != nil {
+		return nil, err
+	}
+	httpReq.Header = c.header(out.header, token)
+	if out.turnState != nil {
+		if token := out.turnState.Token(); token != "" {
+			httpReq.Header.Set(TurnStateHeader, token) // back where the turn began (Lesson 30)
+		}
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	if out.stream {
+		httpReq.Header.Set("Accept", "text/event-stream") // as Codex sends (codex-api/src/endpoint/responses.rs)
+	}
+	if out.lite {
+		httpReq.Header.Set(ResponsesLiteHeader, "true") // Lesson 25
+	}
+	return httpReq, nil
+}
+
+// address is the server's path, the provider's query parameters on it
+// (Lesson 26).
+func (c *Client) address(path string) (*url.URL, error) {
+	u, err := url.Parse(strings.TrimRight(c.BaseURL, "/") + path)
 	if err != nil {
 		return nil, err
 	}
@@ -206,42 +236,35 @@ func (c *Client) newRequest(ctx context.Context, out outgoing, token string) (*h
 		}
 		u.RawQuery = q.Encode()
 	}
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), bytes.NewReader(out.body))
-	if err != nil {
-		return nil, err
-	}
+	return u, nil
+}
+
+// header is what every request to the server carries, a POST or a
+// WebSocket's handshake (Lesson 32): the provider's headers (Lesson 26),
+// the request's own over them (own, Lesson 30), the request's name
+// (Lesson 30), the token.
+func (c *Client) header(own http.Header, token string) http.Header {
+	h := http.Header{}
 	if c.Header != nil {
-		httpReq.Header = c.Header.Clone()
-		maps.DeleteFunc(httpReq.Header, func(_ string, vs []string) bool { return len(vs) == 0 })
+		h = c.Header.Clone()
+		maps.DeleteFunc(h, func(_ string, vs []string) bool { return len(vs) == 0 })
 	}
-	for k, vs := range out.header { // this request's own: over the provider's (Lesson 30)
+	for k, vs := range own { // this request's own: over the provider's (Lesson 30)
 		if len(vs) == 0 {
 			continue
 		}
-		httpReq.Header.Del(k)
+		h.Del(k)
 		for _, v := range vs {
-			httpReq.Header.Add(k, v)
+			h.Add(k, v)
 		}
 	}
 	if c.RequestID != nil {
-		httpReq.Header.Set(ClientRequestIDHeader, c.RequestID())
-	}
-	if out.turnState != nil {
-		if token := out.turnState.Token(); token != "" {
-			httpReq.Header.Set(TurnStateHeader, token) // back where the turn began (Lesson 30)
-		}
-	}
-	httpReq.Header.Set("Content-Type", "application/json")
-	if out.stream {
-		httpReq.Header.Set("Accept", "text/event-stream") // as Codex sends (codex-api/src/endpoint/responses.rs)
+		h.Set(ClientRequestIDHeader, c.RequestID())
 	}
 	if token != "" {
-		httpReq.Header.Set("Authorization", "Bearer "+token)
+		h.Set("Authorization", "Bearer "+token)
 	}
-	if out.lite {
-		httpReq.Header.Set(ResponsesLiteHeader, "true") // Lesson 25
-	}
-	return httpReq, nil
+	return h
 }
 
 // line is the trace's line for sending out: the header Responses Lite

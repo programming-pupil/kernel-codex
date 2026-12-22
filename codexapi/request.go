@@ -25,6 +25,14 @@ type ResponsesRequest struct {
 	// Codex sends it right after stream, among the routing fields, and
 	// only a tier the model's catalog entry lists, or flex (Lesson 24).
 	ServiceTier string `json:"service_tier,omitempty"`
+	// PreviousResponseID names the reply this request carries on from:
+	// Input then holds only what came after it, and the server puts the
+	// two together. Over HTTP kcodex sends store false and never sets it:
+	// the server keeps no reply to carry on from. Over a WebSocket the
+	// server keeps the last reply in the connection's memory (Lesson 32).
+	// Codex puts it here, among the routing fields
+	// (ResponseCreateWsRequest in codex-api/src/common.rs).
+	PreviousResponseID string `json:"previous_response_id,omitempty"`
 	// Input is the whole conversation, oldest first: a list of items.
 	Input []Item `json:"input"`
 	// Tools tells the model which functions the program can run for it.

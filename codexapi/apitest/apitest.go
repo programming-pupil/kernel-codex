@@ -63,6 +63,8 @@ type Server struct {
 	prompts  []model.Prompt
 	requests []Request
 	used     int
+
+	ws websockets // Lesson 32
 }
 
 // Request is what a request carried besides its body: where it went, the
@@ -78,6 +80,17 @@ type Request struct {
 	// Chat is the body of a request to Chat Completions, as it came; nil
 	// for one to Responses. Lesson 31.
 	Chat *codexapi.ChatRequest
+
+	// Lesson 32. Websocket numbers the WebSocket a request came over,
+	// from 1; 0 for a POST. Handshake marks the handshake's GET itself;
+	// a response.create that came over the connection has its Path,
+	// Query and Header. PreviousResponseID is the reply a request
+	// carried on from, and Input what it carried: only what is new, when
+	// it carried on. Prompts has the whole input, put back together.
+	Websocket          int
+	Handshake          bool
+	PreviousResponseID string
+	Input              []codexapi.Item
 }
 
 // New starts a server that answers requests with the replies, in order,
@@ -172,15 +185,17 @@ func (s *Server) Prompts() []model.Prompt {
 	return slices.Clone(s.prompts)
 }
 
-// ServeHTTP answers POST /v1/responses (or where At says); anything else
-// is a 404.
+// ServeHTTP answers POST /v1/responses (or where At says), and a
+// WebSocket's handshake at the same address (Lesson 32); anything else is
+// a 404.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	s.requests = append(s.requests, Request{Path: r.URL.Path, Query: r.URL.Query(), Header: r.Header.Clone()})
 	at := len(s.requests) - 1
 	path, valid, chat := s.path, s.valid, s.chat
 	s.mu.Unlock()
-	if r.Method != http.MethodPost || r.URL.Path != path {
+	upgrade := r.Method == http.MethodGet && strings.EqualFold(r.Header.Get("Upgrade"), "websocket") && !chat
+	if (r.Method != http.MethodPost && !upgrade) || r.URL.Path != path {
 		http.NotFound(w, r)
 		return
 	}
@@ -189,6 +204,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, &codexapi.APIError{StatusCode: http.StatusUnauthorized, Type: "invalid_request_error",
 			Code: "invalid_api_key", Message: "Incorrect API key provided: " + token +
 				". You can find your API key at https://platform.openai.com/account/api-keys."})
+		return
+	}
+	if upgrade {
+		s.serveWebsocket(w, r, at) // Lesson 32
 		return
 	}
 	if chat {
@@ -205,6 +224,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p := prompt(req, lite)
 	s.mu.Lock()
 	s.requests[at].ClientMetadata = req.ClientMetadata
+	s.requests[at].Input = req.Input
 	s.prompts = append(s.prompts, p)
 	n := len(s.prompts)
 	s.mu.Unlock()
@@ -366,6 +386,12 @@ func nullIfEmpty(s string) any {
 // only what kcodex reads; the API sends more fields, and more kinds of
 // events, which kcodex passes over.
 func Encode(ev codexapi.Event) []byte {
+	return frame(eventData(ev))
+}
+
+// eventData is the JSON of one event, as the API sends it over SSE and
+// over a WebSocket (Lesson 32).
+func eventData(ev codexapi.Event) map[string]any {
 	var data map[string]any
 	switch ev := ev.(type) {
 	case codexapi.Created:
@@ -398,26 +424,31 @@ func Encode(ev codexapi.Event) []byte {
 	default:
 		panic(fmt.Sprintf("apitest: cannot encode %T", ev))
 	}
-	return frame(data)
+	return data
 }
 
 // encodeStreamError writes an error that comes inside the stream as the
 // kind of event it came in: response.failed, response.incomplete or
 // error. A time to try again goes in its headers, as Retry-After.
 func encodeStreamError(e *codexapi.StreamError) []byte {
+	return frame(streamErrorData(e))
+}
+
+// streamErrorData is the JSON of the event encodeStreamError writes.
+func streamErrorData(e *codexapi.StreamError) map[string]any {
 	body := map[string]any{"code": e.Code, "message": e.Message}
 	if !e.RetryAt.IsZero() {
 		body["headers"] = map[string]any{"retry-after": strconv.FormatFloat(time.Until(e.RetryAt).Seconds(), 'f', 3, 64)}
 	}
 	switch e.Event {
 	case "response.failed":
-		return frame(map[string]any{"type": e.Event, "response": map[string]any{"status": "failed", "error": body}})
+		return map[string]any{"type": e.Event, "response": map[string]any{"status": "failed", "error": body}}
 	case "response.incomplete":
-		return frame(map[string]any{"type": e.Event, "response": map[string]any{"status": "incomplete",
-			"incomplete_details": map[string]any{"reason": e.Code}}})
+		return map[string]any{"type": e.Event, "response": map[string]any{"status": "incomplete",
+			"incomplete_details": map[string]any{"reason": e.Code}}}
 	}
 	body["type"] = "error"
-	return frame(body)
+	return body
 }
 
 func frame(data map[string]any) []byte {
