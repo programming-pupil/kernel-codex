@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"net/http"
 	"slices"
@@ -52,8 +53,10 @@ const (
 // and APIKey unless Model is set; any other field left zero means Codex's
 // default.
 type Config struct {
-	// Model is who answers. nil: the Responses API at BaseURL, with APIKey.
-	// A test sets a fake (model/modeltest).
+	// Model is who answers. nil: the Responses API at BaseURL, with APIKey;
+	// at OpenAI's own address (BaseURL ""), over a WebSocket, one for each
+	// session, HTTP kept for when it fails (Lesson 32). A test sets a fake
+	// (model/modeltest).
 	Model Model
 	// APIKey is the key for the Responses API. kcodex reads no environment
 	// variable: the program decides where its key comes from, and may have
@@ -178,6 +181,9 @@ type Agent struct {
 	noRetries  bool
 	// model is what the Agent knows of its model (Model).
 	model models.Info
+	// newModel, if set, makes the model of each session the Agent
+	// starts: a WebSocket, which is one session's (Lesson 32).
+	newModel func() model.Model
 }
 
 // setFeatures sets what the features decide in c: the facade's two
@@ -230,6 +236,7 @@ func New(cfg Config) (*Agent, error) {
 			ProcessStreaming, ProcessAfterCompleteResponse)
 	}
 	m := cfg.Model
+	var newModel func() model.Model // Lesson 32
 	if m == nil {
 		if cfg.APIKey == "" {
 			return nil, errors.New("kcodex: Config.APIKey is empty, and Config.Model is nil")
@@ -238,8 +245,15 @@ func New(cfg Config) (*Agent, error) {
 		if base == "" {
 			base = codexapi.DefaultBaseURL
 		}
-		m = model.Streaming{Client: &codexapi.Client{BaseURL: base, APIKey: cfg.APIKey, HTTP: cfg.HTTPClient,
-			RequestID: ids.NewV7}} // Lesson 30
+		client := &codexapi.Client{BaseURL: base, APIKey: cfg.APIKey, HTTP: cfg.HTTPClient,
+			RequestID: ids.NewV7} // Lesson 30
+		m = model.Streaming{Client: client}
+		if cfg.BaseURL == "" {
+			// OpenAI's own API: over a WebSocket, as the built-in openai
+			// provider, one per session, HTTP kept for when it fails
+			// (Lesson 32).
+			newModel = func() model.Model { return &model.WebSocket{Client: client, HTTP: m} }
+		}
 	}
 	// What the model's API cannot carry, the session never asks for: the
 	// entry says the model does not take it (Lesson 31).
@@ -290,6 +304,7 @@ func New(cfg Config) (*Agent, error) {
 		maxRetries: cfg.MaxRetries,
 		noRetries:  cfg.NoRetries,
 		model:      info,
+		newModel:   newModel,
 	}
 	a.setFeatures(&a.cfg, on)
 	if cfg.MaxTurns > 0 {
@@ -339,6 +354,9 @@ func (a *Agent) ToolSpecs() []ToolSpec {
 type Session struct {
 	s *session.Session
 	a *Agent
+	// model, if not nil, is the session's own model, closed with it: a
+	// WebSocket (Lesson 32).
+	model io.Closer
 
 	// reader holds a token while a Run reads the session's events: one
 	// reader at a time, or two would take each other's events.
@@ -358,7 +376,14 @@ type Session struct {
 // Start opens a session. It lasts until Close, or until ctx ends: then a
 // turn still running is stopped, as Close does.
 func (a *Agent) Start(ctx context.Context) *Session {
-	return &Session{s: session.Start(ctx, a.cfg), a: a, reader: make(chan struct{}, 1)}
+	cfg := a.cfg
+	var closer io.Closer
+	if a.newModel != nil {
+		m := a.newModel()
+		cfg.Engine.Model = m
+		closer, _ = m.(io.Closer)
+	}
+	return &Session{s: session.Start(ctx, cfg), a: a, reader: make(chan struct{}, 1), model: closer}
 }
 
 // ID is the session's id: a UUID that begins with the time it started.
@@ -370,5 +395,9 @@ func (s *Session) ID() string { return s.s.ID() }
 // session's goroutine to stop; closing it again does nothing. Codex's
 // shutdown_and_wait.
 func (s *Session) Close() error {
-	return s.s.ShutdownAndWait(context.Background())
+	err := s.s.ShutdownAndWait(context.Background())
+	if s.model != nil {
+		_ = s.model.Close() // its WebSocket (Lesson 32)
+	}
+	return err
 }

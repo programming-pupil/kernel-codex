@@ -104,6 +104,12 @@
           "stream_max_retries": {
             "type": "integer"
           },
+          "supports_websockets": {
+            "type": "boolean"
+          },
+          "websocket_connect_timeout_ms": {
+            "type": "integer"
+          },
           "wire_api": {
             "type": "string"
           }

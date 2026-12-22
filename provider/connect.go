@@ -134,7 +134,7 @@ func (p Info) Client(env LookupEnv) (*codexapi.Client, error) {
 		base = codexapi.DefaultBaseURL
 	}
 	c := &codexapi.Client{BaseURL: base, APIKey: key, Query: p.Query(), Header: p.Header(env),
-		IdleTimeout: p.IdleTimeout()}
+		IdleTimeout: p.IdleTimeout(), ConnectTimeout: p.ConnectTimeout()}
 	if p.Auth != nil {
 		c.Auth = NewCommandToken(*p.Auth)
 	}

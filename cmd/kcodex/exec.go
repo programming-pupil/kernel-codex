@@ -182,6 +182,9 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "kcodex:", err)
 		return 1
 	}
+	if c, ok := m.(io.Closer); ok {
+		defer c.Close() // the WebSocket, with a close frame (Lesson 32)
+	}
 	root, err := os.OpenRoot(".") // the tools work below the working directory
 	if err != nil {
 		fmt.Fprintln(stderr, "kcodex:", err)

@@ -48,6 +48,10 @@ const (
 	// DefaultIdleTimeout is how long a reply may go without an event when
 	// the provider does not say: stream_idle_timeout_ms.
 	DefaultIdleTimeout = codexapi.DefaultIdleTimeout
+	// DefaultConnectTimeout is how long a WebSocket's handshake may take
+	// when the provider does not say: websocket_connect_timeout_ms.
+	// Lesson 32.
+	DefaultConnectTimeout = codexapi.DefaultConnectTimeout
 )
 
 // OpenAIKeyVar is the variable the key of a provider that requires
@@ -103,6 +107,15 @@ type Info struct {
 	// StreamIdleTimeoutMS is how long a reply may go without an event, in
 	// milliseconds, before it counts as stuck. nil: DefaultIdleTimeout.
 	StreamIdleTimeoutMS *int64 `toml:"stream_idle_timeout_ms"`
+	// SupportsWebsockets says it serves the Responses API over a
+	// WebSocket too, at the address of POST /responses: a session keeps
+	// one connection open, and a request that only adds to the last one
+	// carries only what is new (Lesson 32). The built-in openai does, at
+	// OpenAI's own address. Not with wire_api = "chat".
+	SupportsWebsockets bool `toml:"supports_websockets"`
+	// WebsocketConnectTimeoutMS is how long a WebSocket's handshake may
+	// take, in milliseconds. nil: DefaultConnectTimeout.
+	WebsocketConnectTimeoutMS *int64 `toml:"websocket_connect_timeout_ms"`
 }
 
 // BuiltIn is the providers kcodex has without a config. openai sends its
@@ -111,12 +124,19 @@ type Info struct {
 // OPENAI_PROJECT, if set, go along as headers, as in Codex
 // (create_openai_provider). ollama and lmstudio are servers on this
 // machine, at their default ports: they take no key, and get none.
+//
+// openai speaks WebSocket at OpenAI's own address only (Lesson 32).
+// Codex's does at any openai_base_url; but there is often a gateway
+// there, or a relay, that has none, and a session would find out at its
+// first request. A provider of the config says it with
+// supports_websockets.
 func BuiltIn(openaiBaseURL string) map[string]Info {
 	return map[string]Info{
 		OpenAI: {
 			Name:               "OpenAI",
 			BaseURL:            openaiBaseURL,
 			RequiresOpenAIAuth: true,
+			SupportsWebsockets: openaiBaseURL == "",
 			EnvHTTPHeaders: map[string]string{
 				"OpenAI-Organization": "OPENAI_ORGANIZATION",
 				"OpenAI-Project":      "OPENAI_PROJECT",
@@ -180,6 +200,11 @@ func (p Info) Check() error {
 		return fmt.Errorf("stream_max_retries = %d: it must not be negative", *p.StreamMaxRetries)
 	case p.StreamIdleTimeoutMS != nil && *p.StreamIdleTimeoutMS <= 0:
 		return fmt.Errorf("stream_idle_timeout_ms = %d: it must be more than 0", *p.StreamIdleTimeoutMS)
+	case p.WebsocketConnectTimeoutMS != nil && *p.WebsocketConnectTimeoutMS <= 0:
+		return fmt.Errorf("websocket_connect_timeout_ms = %d: it must be more than 0", *p.WebsocketConnectTimeoutMS)
+	case p.Chat() && p.SupportsWebsockets:
+		// Chat Completions has no WebSocket: the setting would do nothing.
+		return errors.New(`wire_api = "chat" cannot be combined with supports_websockets`)
 	}
 	return p.checkAuth()
 }
@@ -225,6 +250,15 @@ func (p Info) StreamRetries() int {
 		return DefaultStreamMaxRetries
 	}
 	return min(*p.StreamMaxRetries, MaxStreamMaxRetries)
+}
+
+// ConnectTimeout is how long a WebSocket's handshake may take:
+// websocket_connect_timeout_ms, or DefaultConnectTimeout. Lesson 32.
+func (p Info) ConnectTimeout() time.Duration {
+	if p.WebsocketConnectTimeoutMS == nil {
+		return DefaultConnectTimeout
+	}
+	return time.Duration(*p.WebsocketConnectTimeoutMS) * time.Millisecond
 }
 
 // IdleTimeout is how long a reply may go without an event:

@@ -244,8 +244,10 @@ func flagOverrides(fs *flag.FlagSet, keys map[string]string) []config.Override {
 // dial makes the model exec talks to: p's server, streamed, with p's key
 // read from env (Lesson 26), on a client from httpClients: the proxy and
 // the certificates env says (Lesson 29); over Chat Completions if p
-// speaks nothing else (Lesson 31). Tests swap it for a fake model,
-// as they swap connect (useModel).
+// speaks nothing else (Lesson 31); over a WebSocket if p has one, HTTP
+// kept for when it fails (Lesson 32). exec runs one session: the
+// WebSocket is its own. Tests swap it for a fake model, as they swap
+// connect (useModel).
 var dial = func(p provider.Info, env provider.LookupEnv) (model.Model, error) {
 	c, err := p.Client(env)
 	if err != nil {
@@ -263,6 +265,9 @@ var dial = func(p provider.Info, env provider.LookupEnv) (model.Model, error) {
 		// A server that speaks Chat Completions only: the same client,
 		// another API (Lesson 31).
 		return model.Chat{Client: c}, nil
+	}
+	if p.SupportsWebsockets {
+		return &model.WebSocket{Client: c, HTTP: model.Streaming{Client: c}}, nil
 	}
 	return model.Streaming{Client: c}, nil
 }
