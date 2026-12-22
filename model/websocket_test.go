@@ -2,7 +2,9 @@ package model_test
 
 import (
 	"context"
+	"net/http"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -195,5 +197,60 @@ func TestClassifyWebsocket(t *testing.T) {
 		if got := model.Classify(tc.err).Retry; got != tc.want {
 			t.Errorf("%s: %v, want %v", tc.name, got, tc.want)
 		}
+	}
+}
+
+// wsWithHTTP is a WebSocket that falls back on Streaming, to the same
+// fake.
+func wsWithHTTP(t *testing.T, s *apitest.Server) *model.WebSocket {
+	m := wsModel(t, s)
+	m.HTTP = model.Streaming{Client: m.Client}
+	return m
+}
+
+// posts counts the POSTs the fake got.
+func posts(s *apitest.Server) int {
+	n := 0
+	for _, r := range s.Requests() {
+		if !r.Handshake && r.Websocket == 0 {
+			n++
+		}
+	}
+	return n
+}
+
+// A server that has no WebSocket: the request goes over HTTP at once, and
+// all after it too, with no handshake more. One that refuses the key
+// over both: the error, as over HTTP.
+func TestWebSocketFallsBackWhenRefused(t *testing.T) {
+	s := apitest.New(t, modeltest.Answer("one"), modeltest.Answer("two"))
+	s.RefuseWebsocket(&codexapi.APIError{StatusCode: http.StatusNotFound, Message: "Not Found"})
+	m := wsWithHTTP(t, s)
+	p := model.Prompt{Model: "m", Input: []codexapi.Item{codexapi.UserMessage("hi")}}
+	send(t, m, p)
+	send(t, m, p)
+	if handshakes := len(s.Requests()) - posts(s); posts(s) != 2 || handshakes != 1 {
+		t.Fatalf("%d POSTs, %d handshakes: want 2 and 1", posts(s), handshakes)
+	}
+	if m.FallBack() {
+		t.Fatal("FallBack says it fell back now: it had already")
+	}
+
+	s2 := apitest.New(t)
+	s2.RefuseWebsocket(&codexapi.APIError{StatusCode: http.StatusUnauthorized, Code: "invalid_api_key", Message: "no"})
+	if _, err := wsWithHTTP(t, s2).Stream(context.Background(), p); err == nil || posts(s2) != 0 {
+		t.Fatalf("err %v, %d POSTs", err, posts(s2))
+	}
+}
+
+// A request longer than the server takes in a message goes over HTTP,
+// which has no such limit.
+func TestWebSocketFallsBackWhenTooLarge(t *testing.T) {
+	s := apitest.New(t, modeltest.Answer("one"))
+	s.MaxMessageBytes(100)
+	m := wsWithHTTP(t, s)
+	send(t, m, model.Prompt{Model: "m", Input: []codexapi.Item{codexapi.UserMessage(strings.Repeat("长", 100))}})
+	if posts(s) != 1 {
+		t.Fatalf("%d POSTs, want 1", posts(s))
 	}
 }

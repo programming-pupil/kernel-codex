@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"sync"
+	"sync/atomic"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 )
@@ -29,9 +31,13 @@ import (
 // when it is done (cached_websocket_session).
 type WebSocket struct {
 	Client *codexapi.Client
+	// HTTP, if set, is what requests go over once the WebSocket is given
+	// up (FallBack): Streaming, to the same server. Not set, it never is.
+	HTTP Model
 
-	mu   sync.Mutex
-	kept *wsConn // the connection kept for the next request; nil: none
+	fellBack atomic.Bool
+	mu       sync.Mutex
+	kept     *wsConn // the connection kept for the next request; nil: none
 }
 
 // wsConn is one connection and what went over it last.
@@ -49,7 +55,14 @@ type wsConn struct {
 // Stream sends one request over the connection kept, or over a new one:
 // the whole input, or, when the request only adds to the last one sent
 // on that connection, only what is new.
+//
+// A server that has no WebSocket, a request longer than the server takes
+// in a message: the request goes over HTTP, and so do all after it
+// (FallBack).
 func (m *WebSocket) Stream(ctx context.Context, p Prompt) (Stream, error) {
+	if m.fellBack.Load() {
+		return m.HTTP.Stream(ctx, p)
+	}
 	req, err := request(p)
 	if err != nil {
 		return nil, err
@@ -62,6 +75,10 @@ func (m *WebSocket) Stream(ctx context.Context, p Prompt) (Stream, error) {
 		}
 		sock, err := m.Client.Connect(ctx, header)
 		if err != nil {
+			if noWebsocket(err) && m.HTTP != nil {
+				m.FallBack()
+				return m.HTTP.Stream(ctx, p)
+			}
 			return nil, err
 		}
 		c = &wsConn{sock: sock}
@@ -71,6 +88,12 @@ func (m *WebSocket) Stream(ctx context.Context, p Prompt) (Stream, error) {
 		send.PreviousResponseID, send.Input = c.reply, rest
 	}
 	s, err := c.sock.Stream(ctx, send)
+	var tooLarge *codexapi.MessageTooLargeError
+	if errors.As(err, &tooLarge) && m.HTTP != nil {
+		m.FallBack()
+		_ = c.sock.Close()
+		return m.HTTP.Stream(ctx, p) // over HTTP a body has no such limit
+	}
 	if err != nil {
 		if c.sock.Usable() {
 			m.keep(c) // nothing went out: it serves the next request as it was
@@ -81,6 +104,39 @@ func (m *WebSocket) Stream(ctx context.Context, p Prompt) (Stream, error) {
 	}
 	c.last, c.reply, c.added = req, "", nil
 	return &wsStream{s: s, c: c, m: m}, nil
+}
+
+// FallBack gives up the WebSocket for the rest of the session: from now
+// on every request goes over HTTP. It reports whether it did so now:
+// false if it had already, or if there is no HTTP to go over. The engine
+// calls it when a request's retries are used up (model.FallBacker).
+// Codex's force_http_fallback: the session's disable_websockets, which
+// stays set.
+func (m *WebSocket) FallBack() bool {
+	if m.HTTP == nil || !m.fellBack.CompareAndSwap(false, true) {
+		return false
+	}
+	_ = m.Close()
+	return true
+}
+
+// noWebsocket reports whether err, a handshake's, says the server has no
+// WebSocket there: it refused the handshake with a status that says
+// nothing of the key (401, 403), of the rate (429) or of the server being
+// down (408, 5xx). Those are what a POST would get too; the others (426,
+// 404, 405…) a POST may not. Codex falls back at once on a 426 only, and
+// tries any other status again, five times, before it does.
+func noWebsocket(err error) bool {
+	var ue *codexapi.UpgradeError
+	if !errors.As(err, &ue) {
+		return false
+	}
+	switch st := ue.API.StatusCode; {
+	case st == http.StatusUnauthorized, st == http.StatusForbidden,
+		st == http.StatusRequestTimeout, st == http.StatusTooManyRequests, st >= 500:
+		return false
+	}
+	return true
 }
 
 // take takes the connection kept, if it is still open.
@@ -174,6 +230,10 @@ type wsStream struct {
 
 func (w *wsStream) Recv() (codexapi.Event, error) {
 	ev, err := w.s.Recv()
+	var tooLarge *codexapi.MessageTooLargeError
+	if errors.As(err, &tooLarge) {
+		w.m.FallBack() // the server closed with 1009: the request goes again over HTTP
+	}
 	switch ev := ev.(type) {
 	case codexapi.OutputItemDone:
 		w.c.added = append(w.c.added, ev.Item)

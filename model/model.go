@@ -51,6 +51,13 @@ type Model interface {
 	Stream(ctx context.Context, p Prompt) (Stream, error)
 }
 
+// FallBacker is a Model that has another way to send a request, for when
+// its own keeps failing: a WebSocket has HTTP (Lesson 32). FallBack gives
+// up its own way for good, and reports whether it did so now.
+type FallBacker interface {
+	FallBack() bool
+}
+
 // Stream is one reply, an event at a time.
 type Stream interface {
 	// Recv returns the next event. After the last one it returns io.EOF.

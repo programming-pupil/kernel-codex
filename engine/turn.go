@@ -312,11 +312,15 @@ func RunTurn(ctx context.Context, cfg Config, h History, userMessage string) (Re
 				return res, err
 			}
 			ev, at, ok := t.next(cfg.Retry, err)
-			if !ok {
+			if ok {
+				ev.N = res.Requests
+				cfg.notify(ev)
+			} else if at, ok = fallBack(cfg, err); ok { // Lesson 32
+				cfg.notify(FellBack{N: res.Requests, Err: err})
+				t = tries{} // the other way, its tries from zero
+			} else {
 				return res, err
 			}
-			ev.N = res.Requests
-			cfg.notify(ev)
 			switch waitUntil(ctx, cfg.Preempt, at) {
 			case stopped:
 				return res, ctx.Err()

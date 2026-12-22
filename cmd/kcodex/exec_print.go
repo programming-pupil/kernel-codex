@@ -141,6 +141,8 @@ func (p *execPrinter) print(ev engine.Event) {
 		p.lines(ev.Output, 3, dim)
 	case engine.Retrying: // Lesson 15
 		fmt.Fprintln(p.w, p.style(retrying(ev), yellow))
+	case engine.FellBack: // Lesson 32
+		fmt.Fprintln(p.w, p.style(fmt.Sprintf("falling back from WebSocket to HTTP: %v", ev.Err), yellow))
 	}
 }
 

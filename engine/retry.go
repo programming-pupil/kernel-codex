@@ -74,8 +74,19 @@ type RetryPreempted struct {
 	N int
 }
 
+// FellBack: request N failed with Err, for a reason that may pass, and its
+// retries are used up; the Model had another way to send it, and gave up
+// its own for good: a WebSocket, HTTP. The request goes again the other
+// way, its tries from zero. Codex warns "Falling back from WebSockets to
+// HTTPS transport." Lesson 32.
+type FellBack struct {
+	N   int
+	Err error
+}
+
 func (Retrying) isEvent()       {}
 func (RetryPreempted) isEvent() {}
+func (FellBack) isEvent()       {}
 
 // tries counts the tries of a turn's current request.
 type tries struct {
@@ -107,6 +118,26 @@ func (t *tries) next(cfg Retry, err error) (Retrying, time.Time, bool) {
 		at = now.Add(wait(t.again))
 	}
 	return Retrying{Err: err, Try: t.again, Max: cfg.Max, Wait: max(at.Sub(now), 0)}, at, true
+}
+
+// fallBack gives up the Model's own way of sending for the other, if it
+// has one (model.FallBacker), now that a request failed with err for a
+// reason that may pass, and its retries are used up. It returns when to
+// send the request again: when the server said, if it did; at once if it
+// did not. Codex does the same for a WebSocket's request
+// (handle_response_stream_error in core/src/responses_retry.rs), and also
+// waits for the server's word: changing transport must not bypass it.
+// Lesson 32.
+func fallBack(cfg Config, err error) (time.Time, bool) {
+	fb, ok := cfg.Model.(model.FallBacker)
+	if !ok {
+		return time.Time{}, false
+	}
+	v := model.Classify(err)
+	if v.Retry == model.Fatal || !fb.FallBack() {
+		return time.Time{}, false
+	}
+	return v.At, true
 }
 
 // waited says how a wait to retry ended.
