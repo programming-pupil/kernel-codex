@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"path/filepath"
 	"slices"
 
 	"github.com/programming-pupil/kernel-codex/rollout"
@@ -48,54 +49,132 @@ func (x *Index) Find(id string) (string, error) {
 // Latest is what rollout.Latest is, from the index: the file of the
 // session written to last that last ran in cwd, if cwd is not "", and
 // asked provider, if provider is not "". The rows are tried newest first,
-// as the index has them, each read up to date with its file first: where
-// a session ran last is what its file says now. The first that fits is
-// it; the files of the rows after it are not read. A row whose file is
-// gone is dropped. Only if no row fits is the folder searched, every file
-// read as without an index, and the one found indexed. Codex's exec resume
-// --last the same: "A usable SQLite candidate is authoritative. Scanning
-// is reserved for a complete miss" (exec/src/lib.rs).
+// as the index has them. A row is taken as its file is now if the file
+// has the size and the time it had when the row was read from it: git's
+// index tells a file it need not read again the same way. Else what was
+// written since is read first (fresh). The first row that fits is it,
+// once its file's first line says it is the session's. Only if none fits
+// is the folder searched, as rollout.Latest does, but for the files the
+// index has read as they are now (scan). Codex's exec resume --last the
+// same: "A usable SQLite candidate is authoritative. Scanning is reserved
+// for a complete miss" (exec/src/lib.rs).
 func (x *Index) Latest(cwd, provider string) (string, error) {
 	rows, err := x.Rows()
-	if err == nil {
-		slices.SortStableFunc(rows, func(a, b Row) int {
-			return b.UpdatedAt.Compare(a.UpdatedAt) // newest first
-		})
-		for _, r := range rows {
-			if provider != "" && r.ModelProvider != provider {
-				continue // the first line says the provider: no need to read on
-			}
-			r, ok := x.check(r)
-			if ok && (cwd == "" || r.Cwd == cwd) {
-				return r.RolloutPath, nil
-			}
+	if err != nil {
+		rows = nil // none to go by: the files alone
+	}
+	slices.SortStableFunc(rows, func(a, b Row) int {
+		return b.UpdatedAt.Compare(a.UpdatedAt) // newest first
+	})
+	for i, r := range rows {
+		if provider != "" && r.ModelProvider != provider {
+			continue // the first line says the provider: no need to look further
+		}
+		r, ok := x.fresh(r)
+		rows[i] = r
+		if ok && (cwd == "" || r.Cwd == cwd) && sameSession(r.RolloutPath, r.ID) {
+			return r.RolloutPath, nil
 		}
 	}
-	path, err := rollout.Latest(x.dir, cwd, provider)
-	if err == nil && path != "" {
-		_ = x.Sync(path)
-	}
-	return path, err
+	return x.scan(rows, cwd, provider)
 }
 
-// check reads row r up to date with its file, and says whether it is
-// still a row of that session: its file is there, and its first line is
-// of the session. If so, and the file has more than the row, the index is
-// brought up to date too (Sync). If the file is gone, the row is dropped.
-func (x *Index) check(r Row) (Row, bool) {
-	n := r
-	err := project(&n, r.RolloutPath)
+// fresh is row r as its file is now: as it is, if the file has the size
+// and the time it had when r was read from it; else with what was written
+// since read too (project), and the index brought up to date (Sync). ok
+// false: the file is gone, and so is its row; or it is not the session's
+// any more.
+func (x *Index) fresh(r Row) (Row, bool) {
+	info, err := os.Stat(r.RolloutPath)
 	if errors.Is(err, fs.ErrNotExist) {
 		_ = x.drop(r.ID, r.RolloutPath)
 		return r, false
 	}
-	if err != nil || n.ID != r.ID {
+	if err != nil {
+		return r, false
+	}
+	if unchanged(r, info) {
+		return r, true
+	}
+	n := r
+	if err := project(&n, r.RolloutPath); err != nil || n.ID != r.ID {
 		return r, false // another session's now, or unreadable: Codex passes it by too
 	}
-	if n != r {
-		_ = x.Sync(r.RolloutPath)
-	}
+	_ = x.Sync(r.RolloutPath)
 	return n, true
+}
+
+// unchanged: the file r was read from has the size and the time it had
+// then. A line not yet ended at its end leaves r.Offset short of its size:
+// read again, each time, until it ends.
+func unchanged(r Row, info fs.FileInfo) bool {
+	return info.Size() == r.Offset && info.ModTime().UTC().Equal(r.UpdatedAt)
+}
+
+// scan is Latest when no row of rows fits: rollout.Latest, the files of
+// the folder tried newest first, but without reading those rows says are
+// unchanged: they fit nothing. Those it reads, it indexes: they were
+// written by a kcodex that does not keep the index, or changed behind its
+// back.
+func (x *Index) scan(rows []Row, cwd, provider string) (string, error) {
+	known := make(map[string]Row, len(rows))
+	for _, r := range rows {
+		known[r.RolloutPath] = r
+	}
+	type file struct {
+		path string
+		info fs.FileInfo
+	}
+	var files []file
+	err := filepath.WalkDir(x.dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			if path == x.dir && errors.Is(err, fs.ErrNotExist) {
+				return filepath.SkipAll // no sessions yet
+			}
+			return err
+		}
+		if d.IsDir() || rollout.IDFromPath(path) == "" {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			return nil // gone since
+		}
+		if r, ok := known[path]; !ok || !unchanged(r, info) {
+			files = append(files, file{path, info})
+		}
+		return nil
+	})
+	if err != nil {
+		return "", err
+	}
+	slices.SortStableFunc(files, func(a, b file) int {
+		return b.info.ModTime().Compare(a.info.ModTime()) // newest first
+	})
+	var read []string
+	found := ""
+	for _, f := range files {
+		var r Row
+		if project(&r, f.path) != nil || r.ID != rollout.IDFromPath(f.path) {
+			continue // not a session to go on with
+		}
+		read = append(read, f.path)
+		if (cwd == "" || r.Cwd == cwd) && (provider == "" || r.ModelProvider == provider) {
+			found = f.path
+			break
+		}
+	}
+	if len(read) > 0 {
+		_ = x.change(func(rows map[string]Row) (bool, error) {
+			changed := false
+			for _, path := range read {
+				c, err := syncRow(rows, path)
+				changed = changed || (err == nil && c)
+			}
+			return changed, nil
+		})
+	}
+	return found, nil
 }
 
 // drop drops the row of session id, if it still names path, and there

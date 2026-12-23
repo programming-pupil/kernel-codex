@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -144,6 +145,34 @@ func TestLatest(t *testing.T) {
 	same("/d", "", pd)
 	if r := row(t, x, idd); r.Cwd != "/d" {
 		t.Errorf("row of d = %+v", r)
+	}
+}
+
+// TestLatestReadsOnlyChanged: a file the index has read, as it is now,
+// is not read again: changed behind its back, with its size and its time
+// kept, the index goes on with what it read. kcodex only ever appends to a
+// session's file: each change changes its size.
+func TestLatestReadsOnlyChanged(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "sessions")
+	p, _ := session(t, dir, "/aa", turn("1", "/aa", "gpt-6-luna", "hello", 5)...)
+	touch(t, p, 1)
+	x, _ := open(t, dir)
+	b, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(p, []byte(strings.ReplaceAll(string(b), `"/aa"`, `"/zz"`)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	touch(t, p, 1)
+	if got, err := x.Latest("/zz", ""); err != nil || got != "" {
+		t.Errorf("Latest(/zz) = %q, %v; want none: the file was not read again", got, err)
+	}
+	if got, err := x.Latest("/aa", ""); err != nil || got != p {
+		t.Errorf("Latest(/aa) = %q, %v; want %s, as the index read it", got, err, p)
+	}
+	if got, _ := rollout.Latest(dir, "/zz", ""); got != p {
+		t.Errorf("rollout.Latest(/zz) = %q, want %s: it reads the file", got, p)
 	}
 }
 
