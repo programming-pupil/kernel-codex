@@ -4,7 +4,6 @@ import (
 	"errors"
 	"io/fs"
 	"maps"
-	"path/filepath"
 	"slices"
 	"strings"
 
@@ -31,10 +30,10 @@ type Refreshed struct {
 }
 
 // Refresh brings the index up to date with the files: a row for each file
-// below the sessions folder, read again if the file has changed since its
-// row was read (its size or its time is not what the row says); a row
-// dropped if its file is gone. A file it cannot read is passed by, as
-// Open passes it by.
+// below the sessions folder, or in the archived one, read again if the
+// file has changed since its row was read (its size or its time is not
+// what the row says); a row dropped if its file is gone. A file it cannot
+// read is passed by, as Open passes it by.
 func (x *Index) Refresh() (Refreshed, error) {
 	var re Refreshed
 	files, err := sessionFiles(x.dir)
@@ -79,18 +78,12 @@ type sessionFile struct {
 	compressed bool
 }
 
-// sessionFiles are the files of the sessions below dir, by their .jsonl
-// path, as rows name them: the .jsonl if it is there, else the .gz
-// (Lesson 43).
+// sessionFiles are the files of the sessions below dir, and in the
+// archived folder beside it, by their .jsonl path, as rows name them: the
+// .jsonl if it is there, else the .gz (Lesson 43).
 func sessionFiles(dir string) (map[string]sessionFile, error) {
 	files := map[string]sessionFile{}
-	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			if path == dir && errors.Is(err, fs.ErrNotExist) {
-				return filepath.SkipAll // no sessions yet
-			}
-			return err
-		}
+	err := walkSessions(dir, func(path string, d fs.DirEntry) error {
 		if d.IsDir() || rollout.IDFromPath(path) == "" {
 			return nil
 		}

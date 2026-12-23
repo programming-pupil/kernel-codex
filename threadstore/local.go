@@ -3,6 +3,7 @@ package threadstore
 import (
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"time"
 
@@ -122,6 +123,89 @@ func (l *Local) SetName(id, name string) error {
 		return err
 	}
 	return rollout.AppendName(l.dir, id, name, l.clock())
+}
+
+// Archive moves session id's file out of the sessions folder, into the
+// archived folder beside it (rollout.Move), holding its writer lock: no
+// one writes it meanwhile. Then the index is told where it is; if it
+// cannot be, the file is moved back. Codex's archive_thread does the
+// same, its database's mark_archived last.
+func (l *Local) Archive(id string) error {
+	lock, err := rollout.Lock(l.locks, id)
+	if err != nil {
+		return err
+	}
+	defer lock.Release()
+	path, err := l.find(id)
+	if err != nil {
+		return err
+	}
+	moved, undo, err := rollout.Move(path, rollout.ArchivedDir(l.dir))
+	if err != nil {
+		return fmt.Errorf("threadstore: archive %s: %w", id, err)
+	}
+	return l.moved(id, "archive", moved, undo)
+}
+
+// Unarchive moves archived session id's file back into the folder of its
+// day, by its name (rollout.DayDir), and sets its time to now: it was
+// just written to, for a list by UpdatedAt. Then the index is told; if
+// it cannot be, the file goes back. Codex's unarchive_thread.
+func (l *Local) Unarchive(id string) error {
+	lock, err := rollout.Lock(l.locks, id)
+	if err != nil {
+		return err
+	}
+	defer lock.Release()
+	var path string
+	if l.index != nil {
+		path, err = l.index.FindArchived(id)
+	} else {
+		path, err = rollout.FindArchived(l.dir, id)
+	}
+	if err != nil {
+		return err
+	}
+	if path == "" {
+		return fmt.Errorf("%w: no archived session %s", ErrNotFound, id)
+	}
+	day, err := rollout.DayDir(l.dir, path)
+	if err != nil {
+		return err
+	}
+	moved, undo, err := rollout.Move(path, day)
+	if err != nil {
+		return fmt.Errorf("threadstore: unarchive %s: %w", id, err)
+	}
+	now := l.clock()
+	file, _, err := rollout.Resolve(moved)
+	if err == nil {
+		err = os.Chtimes(file, now, now)
+	}
+	if err != nil {
+		return undone(fmt.Errorf("threadstore: unarchive %s: %w", id, err), undo)
+	}
+	return l.moved(id, "unarchive", moved, undo)
+}
+
+// moved tells the index, if there is one, that session id's file is at
+// path now; if it cannot, undo moves the file back.
+func (l *Local) moved(id, what, path string, undo func() error) error {
+	if l.index == nil {
+		return nil
+	}
+	if err := l.index.Sync(path); err != nil {
+		return undone(fmt.Errorf("threadstore: %s %s: the index: %w", what, id, err), undo)
+	}
+	return nil
+}
+
+// undone is err, once undo is done; and undo's error too, if it fails.
+func undone(err error, undo func() error) error {
+	if uerr := undo(); uerr != nil {
+		return fmt.Errorf("%w; moving the file back: %w", err, uerr)
+	}
+	return err
 }
 
 // clock is the time now, by l.now if set.

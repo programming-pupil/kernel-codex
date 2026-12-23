@@ -28,13 +28,39 @@ import (
 // found, or dropped if there is none. "" if there is none. Codex finds a
 // thread's file the same way: from its database, the file checked, else a
 // search of the folder, then read_repair_rollout_path (rollout's list.rs).
+//
+// An archived session (Lesson 44) has none: its file is out of the
+// sessions folder, to be found by FindArchived.
 func (x *Index) Find(id string) (string, error) {
 	rows, err := x.read()
 	r, had := rows[id]
 	if err == nil && had && sameSession(r.RolloutPath, id) {
+		if r.Archived {
+			return "", nil
+		}
 		return r.RolloutPath, nil
 	}
-	path, err := rollout.Find(x.dir, id)
+	return x.search(id, r, had, rollout.Find)
+}
+
+// FindArchived is Find, for an archived session: the file of session id
+// in the archived folder, by its row, else by a search of the folder
+// (rollout.FindArchived). "" if there is none.
+func (x *Index) FindArchived(id string) (string, error) {
+	rows, err := x.read()
+	r, had := rows[id]
+	if err == nil && had && sameSession(r.RolloutPath, id) {
+		if !r.Archived {
+			return "", nil
+		}
+		return r.RolloutPath, nil
+	}
+	return x.search(id, r, had, rollout.FindArchived)
+}
+
+// search is Find's search of the folder, with find, its row r put right.
+func (x *Index) search(id string, r Row, had bool, find func(dir, id string) (string, error)) (string, error) {
+	path, err := find(x.dir, id)
 	if err != nil {
 		return "", err
 	}
@@ -68,8 +94,8 @@ func (x *Index) Latest(cwd, provider string) (string, error) {
 		return b.UpdatedAt.Compare(a.UpdatedAt) // newest first
 	})
 	for i, r := range rows {
-		if provider != "" && r.ModelProvider != provider {
-			continue // the first line says the provider: no need to look further
+		if r.Archived || (provider != "" && r.ModelProvider != provider) {
+			continue // the first line says the provider, the folder archived: no need to look further
 		}
 		r, ok := x.fresh(r)
 		rows[i] = r

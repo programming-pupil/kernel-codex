@@ -77,6 +77,16 @@ type Store interface {
 	// ErrNotFound if the store has no session id. Codex's
 	// update_thread_metadata, with a name: each of its stores has it.
 	SetName(id, name string) error
+	// Archive puts session id out of the way: listed only among the
+	// archived (ListParams.Archived), not resumed nor read back until
+	// Unarchive. ErrNotFound if the store has no session id, or it is
+	// archived already; rollout.ErrLocked if a writer holds it. Codex's
+	// archive_thread.
+	Archive(id string) error
+	// Unarchive brings archived session id back, as if just written to:
+	// first in a list by UpdatedAt. ErrNotFound if it has no archived
+	// session id. Codex's unarchive_thread.
+	Unarchive(id string) error
 }
 
 // ErrNotFound: the store has no such session. Codex's ThreadNotFound.

@@ -77,6 +77,7 @@ func project(r *Row, path string) error {
 	}
 	r.RolloutPath = rollout.PlainPath(path)
 	r.UpdatedAt = info.ModTime().UTC()
+	r.Archived = rollout.IsArchived(path)
 	return nil
 }
 

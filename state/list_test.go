@@ -91,3 +91,44 @@ func TestScan(t *testing.T) {
 		t.Errorf("Scan of no folder = %v, %v", rows, err)
 	}
 }
+
+// TestArchivedRow: a file in the archived folder (Lesson 44) is an
+// archived row: Find and Latest pass it by, FindArchived finds it; moved
+// back, it is as before.
+func TestArchivedRow(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "sessions")
+	pa, a := session(t, dir, "/w", turn("1", "/w", "gpt-6-luna", "old", 1)...)
+	pb, _ := session(t, dir, "/w", turn("1", "/w", "gpt-6-luna", "new", 1)...)
+	touch(t, pa, 2) // a was written to last
+	touch(t, pb, 1)
+	x, _ := open(t, dir)
+	moved, _, err := rollout.Move(pa, rollout.ArchivedDir(dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := x.Sync(moved); err != nil {
+		t.Fatal(err)
+	}
+	if r := row(t, x, a); !r.Archived || r.RolloutPath != moved || r.Title != "old" {
+		t.Errorf("row = %+v, want it archived, at %s", r, moved)
+	}
+	if got, err := x.Find(a); got != "" || err != nil {
+		t.Errorf("Find = %q, %v; want none: archived", got, err)
+	}
+	if got, err := x.FindArchived(a); got != moved || err != nil {
+		t.Errorf("FindArchived = %q, %v; want %s", got, err, moved)
+	}
+	if got, err := x.Latest("", ""); got != pb || err != nil {
+		t.Errorf("Latest = %q, %v; want %s, the archived passed by", got, err, pb)
+	}
+
+	if _, _, err := rollout.Move(moved, filepath.Dir(pa)); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := x.Find(a); got != pa || err != nil {
+		t.Errorf("Find, moved back with no Sync = %q, %v; want %s, found and put right", got, err, pa)
+	}
+	if r := row(t, x, a); r.Archived {
+		t.Errorf("row = %+v, want it not archived", r)
+	}
+}

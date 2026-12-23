@@ -95,6 +95,9 @@ type Row struct {
 	// (next_byte_offset, thread-store's thread_history_materialization.rs).
 	Offset  int64 `json:"offset"`
 	Skipped int   `json:"skipped,omitempty"`
+	// Archived: the file is in the archived folder (rollout.Archive),
+	// not the sessions folder. Where the file is says it: Lesson 44.
+	Archived bool `json:"archived,omitempty"`
 }
 
 // Index is the index of the sessions of a sessions folder. It is safe for
@@ -225,18 +228,13 @@ func syncRow(rows map[string]Row, path string) (bool, error) {
 	return true, nil
 }
 
-// build reads the files below dir, the sessions folder, into rows: each
-// file named as a session's, from its first line. A session with two
-// files keeps the one written to last. It counts the files it read, and
-// those it could not index.
+// build reads the files below dir, the sessions folder, and in the
+// archived folder beside it (Lesson 44), into rows: each file named as a
+// session's, from its first line. A session with two files keeps the one
+// written to last. It counts the files it read, and those it could not
+// index.
 func build(dir string, rows map[string]Row) (files, failed int, err error) {
-	err = filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			if path == dir && errors.Is(err, fs.ErrNotExist) {
-				return filepath.SkipAll // no sessions yet
-			}
-			return err
-		}
+	err = walkSessions(dir, func(path string, d fs.DirEntry) error {
 		if d.IsDir() || rollout.IDFromPath(path) == "" {
 			return nil
 		}
@@ -255,6 +253,28 @@ func build(dir string, rows map[string]Row) (files, failed int, err error) {
 		return nil
 	})
 	return files, failed, err
+}
+
+// walkSessions walks the sessions folder dir, then the archived folder
+// beside it (Lesson 44): f is called for each file and folder, as
+// filepath.WalkDir calls it. A folder that is not there has nothing in
+// it.
+func walkSessions(dir string, f func(path string, d fs.DirEntry) error) error {
+	for _, root := range []string{dir, rollout.ArchivedDir(dir)} {
+		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				if path == root && errors.Is(err, fs.ErrNotExist) {
+					return filepath.SkipAll // none yet
+				}
+				return err
+			}
+			return f(path, d)
+		})
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // change runs f on the rows of the index, holding its lock: no one else

@@ -33,6 +33,10 @@ type memSession struct {
 	lines   []rollout.Line
 	writing bool
 	name    string // SetName's: Lesson 44
+	// archived: Archive's. touched: when Unarchive brought it back, a
+	// time it was written to.
+	archived bool
+	touched  time.Time
 }
 
 // NewMemory is an empty store in memory. now tells the time of each line:
@@ -68,7 +72,7 @@ func (m *Memory) Resume(id string) (*rollout.Saved, Thread, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	s := m.sessions[id]
-	if s == nil {
+	if s == nil || s.archived {
 		return nil, nil, fmt.Errorf("%w: %s", ErrNotFound, id)
 	}
 	if s.writing {
@@ -83,7 +87,7 @@ func (m *Memory) Load(id string) (*rollout.Saved, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	s := m.sessions[id]
-	if s == nil {
+	if s == nil || s.archived {
 		return nil, fmt.Errorf("%w: %s", ErrNotFound, id)
 	}
 	return saved(id, s.lines), nil
@@ -95,7 +99,10 @@ func (m *Memory) List(p ListParams) (*ThreadPage, error) {
 	all := make([]ThreadInfo, 0, len(m.sessions))
 	for id, s := range m.sessions {
 		i := infoOf(id, s.lines)
-		i.Name = s.name
+		i.Name, i.Archived = s.name, s.archived
+		if s.touched.After(i.UpdatedAt) {
+			i.UpdatedAt = s.touched
+		}
 		all = append(all, i)
 	}
 	m.mu.Unlock()
@@ -111,10 +118,40 @@ func (m *Memory) SetName(id, name string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	s := m.sessions[id]
-	if s == nil {
+	if s == nil || s.archived {
 		return fmt.Errorf("%w: %s", ErrNotFound, id)
 	}
 	s.name = name
+	return nil
+}
+
+// Archive marks session id archived. Codex's InMemoryThreadStore only
+// counts the calls; this one keeps the mark, by the rules a Local keeps:
+// storetest checks both.
+func (m *Memory) Archive(id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s := m.sessions[id]
+	if s == nil || s.archived {
+		return fmt.Errorf("%w: %s", ErrNotFound, id)
+	}
+	if s.writing {
+		return fmt.Errorf("thread %s %w", id, rollout.ErrLocked)
+	}
+	s.archived = true
+	return nil
+}
+
+// Unarchive takes the mark off, and touches the session: now is when it
+// was last written to.
+func (m *Memory) Unarchive(id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s := m.sessions[id]
+	if s == nil || !s.archived {
+		return fmt.Errorf("%w: no archived session %s", ErrNotFound, id)
+	}
+	s.archived, s.touched = false, m.now()
 	return nil
 }
 

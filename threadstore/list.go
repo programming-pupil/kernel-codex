@@ -58,6 +58,9 @@ type ListParams struct {
 	// Name, if not "", keeps only the sessions named that, exactly: a
 	// session found by its name (SetName).
 	Name string
+	// Archived lists the archived sessions, and only them (Archive).
+	// Codex's archived of thread/list the same.
+	Archived bool
 }
 
 // ThreadInfo is a session, as a list shows it.
@@ -75,6 +78,8 @@ type ThreadInfo struct {
 	// CreatedAt is when it started; UpdatedAt when it was last written
 	// to: its file's time, in a store of files.
 	CreatedAt, UpdatedAt time.Time
+	// Archived: it was archived (Archive).
+	Archived bool
 }
 
 // Title is what a list shows of a session: its name, if it was named;
@@ -98,7 +103,7 @@ func Info(r state.Row) ThreadInfo {
 	created, _ := time.Parse(time.RFC3339Nano, r.CreatedAt)
 	return ThreadInfo{ID: r.ID, Path: r.RolloutPath, Preview: r.Title, Cwd: r.Cwd,
 		Provider: r.ModelProvider, Source: r.Source, Model: r.Model,
-		CreatedAt: created, UpdatedAt: r.UpdatedAt}
+		CreatedAt: created, UpdatedAt: r.UpdatedAt, Archived: r.Archived}
 }
 
 // listCursor is where a list goes on: after the session it names, the
@@ -185,7 +190,7 @@ func PageThreads(all []ThreadInfo, p ListParams) (*ThreadPage, error) {
 	}
 	var keep []ThreadInfo
 	for _, i := range all {
-		if (p.Cwd != "" && i.Cwd != p.Cwd) || (p.Provider != "" && i.Provider != p.Provider) ||
+		if i.Archived != p.Archived || (p.Cwd != "" && i.Cwd != p.Cwd) || (p.Provider != "" && i.Provider != p.Provider) ||
 			(p.Title != "" && !strings.Contains(i.Title(), p.Title)) || (p.Name != "" && i.Name != p.Name) {
 			continue
 		}
