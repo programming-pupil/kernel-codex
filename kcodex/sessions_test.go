@@ -103,7 +103,7 @@ func TestToolsShared(t *testing.T) {
 	var inside, most atomic.Int32
 	both := make(chan struct{})
 	var once sync.Once
-	count := NewTool(FunctionTool("count", "数一下。", []byte(`{"type":"object"}`)),
+	count := NewTool(FunctionTool("count", "数一下。", []byte(`{"type":"object","properties":{},"additionalProperties":false}`)),
 		func(ctx context.Context, _ struct{}) (string, error) {
 			n := inside.Add(1)
 			defer inside.Add(-1)

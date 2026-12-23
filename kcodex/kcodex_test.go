@@ -12,7 +12,7 @@ import (
 )
 
 // echo is a tool of the tests' own, made the way a program makes one.
-var echo = NewTool(FunctionTool("echo", "说回参数。", []byte(`{"type":"object","properties":{"text":{"type":"string"}}}`)),
+var echo = NewTool(FunctionTool("echo", "说回参数。", []byte(`{"type":"object","properties":{"text":{"type":"string"}},"required":["text"],"additionalProperties":false}`)),
 	func(_ context.Context, a struct{ Text string }) (string, error) { return a.Text, nil })
 
 func TestNewChecksConfig(t *testing.T) {

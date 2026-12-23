@@ -134,7 +134,7 @@ func TestInterruptGrace(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				started, release := make(chan struct{}), make(chan struct{})
 				defer close(release) // let it go at the end, or the bubble never empties
-				deaf := tools.New(codexapi.FunctionTool("deaf", "不听停的工具", []byte(`{"type":"object"}`)),
+				deaf := tools.New(codexapi.FunctionTool("deaf", "不听停的工具", []byte(`{"type":"object","properties":{},"additionalProperties":false}`)),
 					func(context.Context, struct{}) (string, error) {
 						close(started)
 						<-release // ctx ends: the tool goes on regardless
@@ -210,9 +210,9 @@ func TestCloseLeavesNothing(t *testing.T) {
 					}
 					return modeltest.Answer("好了。")
 				})
-				note := tools.New(codexapi.FunctionTool("note", "记一笔", []byte(`{"type":"object"}`)),
+				note := tools.New(codexapi.FunctionTool("note", "记一笔", []byte(`{"type":"object","properties":{},"additionalProperties":false}`)),
 					func(context.Context, struct{}) (string, error) { return "记下了", nil })
-				wait := tools.New(codexapi.FunctionTool("wait", "等到叫停", []byte(`{"type":"object"}`)),
+				wait := tools.New(codexapi.FunctionTool("wait", "等到叫停", []byte(`{"type":"object","properties":{},"additionalProperties":false}`)),
 					func(ctx context.Context, _ struct{}) (string, error) {
 						close(started)
 						<-ctx.Done()
