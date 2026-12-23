@@ -14,6 +14,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/codexapi/apitest"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
 	"github.com/programming-pupil/kernel-codex/rollout"
+	"github.com/programming-pupil/kernel-codex/state"
 )
 
 // execRun runs kcodex exec in this process with args, and returns the
@@ -95,6 +96,15 @@ func TestExecResume(t *testing.T) {
 	for _, f := range sessionFiles(t, home) {
 		if strings.HasSuffix(f, elsewhere+".jsonl") {
 			if err := os.Chtimes(f, later, later); err != nil {
+				t.Fatal(err)
+			}
+			// And the index of the sessions knows, as when a kcodex
+			// writes to it (Lesson 42).
+			x, _, err := state.Open(filepath.Join(home, rollout.SubDir))
+			if err == nil {
+				err = x.Sync(f)
+			}
+			if err != nil {
 				t.Fatal(err)
 			}
 		}
