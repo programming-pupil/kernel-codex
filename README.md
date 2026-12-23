@@ -65,7 +65,8 @@
 | 43 | `course/43-thread-store` | thread-store：会话存储接口，本地、内存、远程可以换，长历史分页读 |
 | 44 | `course/44-sessions` | 会话列表、搜索、归档与删除 |
 | 45 | `course/45-fork` | 分叉：从一个会话岔出新会话，历史抄过去还是引用父会话的文件 |
-| 46 | 写作中 | 回滚对话：撤回最近几轮，切在哪、怎么回放 |
+| 46 | `course/46-rollback` | 回滚对话：撤回最近几轮，切在哪、怎么回放 |
+| 47 | 写作中 | 工具定义：JSON Schema 怎么写才严格、工具名的命名空间、输出 schema |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -94,36 +95,36 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 45 课 分叉
+## 本分支：第 46 课 回滚对话
 
 | | |
 |---|---|
-| 上一课 | `course/44-sessions` |
-| 下一课 | 第 46 课 回滚对话（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/44-sessions..course/45-fork` |
+| 上一课 | `course/45-fork` |
+| 下一课 | 第 47 课 工具定义（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/45-fork..course/46-rollback` |
 
-从一个会话岔出新会话：新会话带着旧会话的前几轮接着跑，旧会话不动。这一课照 Codex 的 thread-store 写：历史默认不抄，新文件第一行记 `history_base`（父会话的 id、不含的第一个行号、字节偏移），读回时先读父文件那一段；会话文件只追加，前缀永远不变，所以可以这样引用。10.8 MB 的会话分叉十次，抄过去多 108.3 MB，引用多 5.1 KB。
+撤掉一个会话的最后几轮：再接着跑，就从前一轮接着，像那几轮没发生过。这一课照 Codex 的 `thread/revert` 写：按轮切，切在要撤的第一轮的第一个 `task_started` 之前（数 user 消息不行：插进来的一句、被停下时补的说明都是 user 消息）；恢复过的一轮有两个 `task_started`，只算一次。
 
-行号接着父文件编，分叉还能再分叉，读回时沿着链一段段拼；父文件归档了、压缩了照样读，截短了、没了、第一行改过、绕成环，都报 `rollout.ErrBroken`，不拼半对的历史。
+旧文件一字不动：会话另写一个新文件，只有一行，`history_base` 引用旧文件留下的前一段，和上一课的分叉一样；分叉出去的会话引用着旧文件，照样读得回。新文件名带自己的文件 id（`rollout-<时间>-<会话 id>_<文件 id>.jsonl`），文件 id 是 UUIDv7，最新的那个就是会话接着用的；按 id 找、`--last`、索引、列表、搜索都只看它。原地截短会弄坏引用它的分叉，追加一行回滚标记得让每个读的地方都认它，这两种都没用。10.8 MB 的会话回滚一次 64 ms，新文件 463 B。
 
-被引用的会话不让删：删除前扫一遍所有会话文件的第一行，有分叉引用就报 `cannot delete thread …: forked history still references it`。分叉从读父文件到自己的文件落盘拿着共享的生命周期锁（`.lifecycle.lock`，`flock`），删除、归档、恢复归档拿独占的，插不进这个窗口；Codex 是每个线程一把、只在进程里，kcodex 一个文件夹一把、跨进程。
+新文件先写在点开头的临时名字下，有索引就比较并交换（索引还指着读的那个文件才改，不然报 `threadstore.ErrChanged`、删掉新文件），最后改名。没有索引时改名那一刻算撤完；有索引时索引改指那一刻算撤完，这之后、改名之前来读的人替它改名（`rollout.Settle`）。停在哪一步、什么时候来读，会话要么没撤、要么撤完；崩了剩下的 `.tmp` 不算会话的文件。
 
-切点按轮给：`Through`（含这一轮）、`Before`（不含）、都不给就是最新。父会话正跑着时分叉，拿到哪算哪，在分叉里补上 `<turn_aborted>`，算这一轮被停下了。父会话开在同一个 `Agent` 上，分叉接过它的设置和钉住的推理强度，请求的前缀和父会话一字不差。
+开着的会话先关掉（正跑的一轮停下），回滚后带着原来的设置和钉住的推理强度重新打开，请求的前缀和被撤的那一轮一字不差。撤掉的几轮里工具改过的文件不撤回。
 
-- `rollout`：`SessionMeta` 加 `ForkedFromID`、`HistoryBase`；`HistoryPosition`、`After`、`LoadHistory`、`OpenHistory`、`ReadMeta`、`FindAny`、`ErrBroken`，`Saved.Inherited`；`HoldLifecycle`、`References`。
-- `threadstore`：`Store` 加 `Fork`；`ForkParams`、`Cut`、`ErrReferenced`、`ErrNoTurn`、`ErrTurnInProgress`；`Local` 默认引用、`Copy` 时抄，`Memory` 总是抄；`Delete`、`Archive`、`Unarchive` 先拿生命周期锁，`Delete` 再扫引用；`storetest` 加 4 个合同用例。
-- `state`：引用分叉的标题取继承来的第一句话。
-- `session`：`Restored.Interrupt`、`Pinned`，`Config.Pinned`。
-- `kcodex` 库：`Agent.Fork`、`ForkParams`。
-- `cmd/kcodex`：`kcodex exec fork 会话 [提示词]`，会话写 id 或名字；不给提示词只分叉，打出新 id；`-copy`、`-through N`、`-before N`；`-ephemeral` 在内存里分叉，必须给提示词。
+- `rollout`：`FileIDFromPath`、`Newer`、`Current`、`Files`、`SessionFiles`、`FindFile`，`Options.FileID`；`Stage`、`Staged`（`Commit`、`Discard`）、`StagedName`、`Settle`；`Latest`、`Find` 认每个会话最新的文件；查引用时，一个会话的哪个文件被引用都算。
+- `threadstore`：`Store` 加 `Rollback`；`RollbackParams`（`Turns` 或 `Before`）、`RollbackCut`、`TurnStarts`、`ErrRollbackBounds`、`ErrTooFewTurns`、`ErrChanged`；`Local` 写新文件，`Memory` 留一份抄本；归档、恢复归档、删除带上一个会话的全部文件；搜索沿着引用读，继承来的历史也搜得到；`storetest` 加 6 个回滚合同用例和 1 个搜索用例。
+- `state`：`Index.Repoint`；建索引、刷新只读每个会话最新的文件；回滚后的行从继承来的历史里取标题和设置。
+- `kcodex` 库：`Agent.Rollback`、`RollbackParams`。
+- `cmd/kcodex`：`kcodex sessions rollback [-turns N | -before 轮号] 会话`，默认撤 1 轮，说出撤了哪几轮。
 - 旧测试一个没改，没加新的第三方依赖。
 
 ```bash
 make test
-go test -run 'Fork|Lifecycle|References' -v ./rollout
-go test -run 'Local|Memory|ForkPoints|DeleteReferenced|ForkDeleteRace' -v ./threadstore
-go test -run 'Fork' -v ./kcodex
-go test -run 'ExecFork' -v ./cmd/kcodex
+go test -run 'FileNames|NewestFile|ReferencesOfFiles' -v ./rollout
+go test -run 'RowOfNewestFile|Repoint|RowOfRolledBack' -v ./state
+go test -run 'Local|Memory|Rollback' -v ./threadstore
+go test -run 'Rollback' -v ./kcodex
+go test -run 'SessionsRollback' -v ./cmd/kcodex
 ```
 
 ## 环境
