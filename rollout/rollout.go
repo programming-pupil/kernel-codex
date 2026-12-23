@@ -125,6 +125,10 @@ type Options struct {
 	// was written from the file: never from memory, where lines wait
 	// that may never be written.
 	Written func(path string)
+	// FileID, if not "" nor the session's id, is the id of the file New
+	// makes, in its name after the session's: a later file of a session
+	// rolled back (Lesson 46, FileIDFromPath).
+	FileID string
 }
 
 // Recorder writes the file of one session. It is safe for concurrent use:
@@ -196,7 +200,7 @@ func New(dir string, meta SessionMeta, opts Options) (*Recorder, error) {
 		meta.Timestamp = Stamp(t)
 	}
 	t = t.Local()
-	name := fmt.Sprintf("rollout-%s-%s.jsonl", t.Format("2006-01-02T15-04-05"), meta.ID)
+	name := fileName(t.Format("2006-01-02T15-04-05"), meta.ID, opts.FileID)
 	path := filepath.Join(dir, t.Format("2006"), t.Format("01"), t.Format("02"), name)
 	r := &Recorder{path: path, now: now, meta: &meta, id: meta.ID, lockDir: opts.LockDir, written: opts.Written}
 	if b := meta.HistoryBase; b != nil {

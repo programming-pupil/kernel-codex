@@ -67,7 +67,21 @@ func (l *LifecycleLock) Release() {
 // archived folder beside it, each its first line read. Copies do not
 // count: they need nothing of it. Codex looks through them the same way
 // before it deletes one (RolloutReferenceIndex::scan).
+//
+// Session id may have more than one file (Lesson 46): a file of another
+// session that points at any of them counts, its newest or an older one;
+// id's own later files, which point at its older ones, do not.
 func References(dir, id string) ([]string, error) {
+	mine := map[string]bool{}
+	for _, folder := range []func(string, string) ([]string, error){SessionFiles, archivedFiles} {
+		files, err := folder(dir, id)
+		if err != nil {
+			return nil, err
+		}
+		for _, f := range files {
+			mine[FileIDFromPath(f)] = true
+		}
+	}
 	var refs []string
 	for _, pattern := range []string{
 		filepath.Join(dir, "*", "*", "*", "rollout-*.jsonl"),
@@ -93,10 +107,16 @@ func References(dir, id string) ([]string, error) {
 			if err != nil {
 				continue // gone since, or no session in it: it points at nothing
 			}
-			if b := meta.HistoryBase; b != nil && b.ThreadID == id && meta.ID != id && !slices.Contains(refs, meta.ID) {
+			if b := meta.HistoryBase; b != nil && mine[b.ThreadID] && meta.ID != id && !slices.Contains(refs, meta.ID) {
 				refs = append(refs, meta.ID)
 			}
 		}
 	}
 	return refs, nil
+}
+
+// archivedFiles are the files of session id in the archived folder
+// beside dir, the sessions folder.
+func archivedFiles(dir, id string) ([]string, error) {
+	return Files(ArchivedDir(dir), id)
 }

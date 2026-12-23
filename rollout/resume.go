@@ -67,7 +67,7 @@ func Load(path string) (*Saved, error) {
 	}
 	defer f.Close()
 	s := &Saved{Path: PlainPath(path)}
-	if _, err := s.read(f, IDFromPath(path)); err != nil {
+	if _, err := s.read(f, FileIDFromPath(path)); err != nil {
 		return nil, err
 	}
 	if err := s.check(path); err != nil {
@@ -234,44 +234,29 @@ func lineCwd(l Line) string {
 
 // IDFromPath is the session id a file's name ends with:
 // rollout-2026-12-23T16-00-00-<id>.jsonl, or .jsonl.gz once compressed
-// (Lesson 43). "" if the name is not one New makes.
+// (Lesson 43); for a later file of the session, the id before its own
+// (Lesson 46: FileIDFromPath). "" if the name is not one New makes.
 func IDFromPath(path string) string {
-	name := strings.TrimSuffix(filepath.Base(path), CompressedExt)
-	const stamp = len("2006-01-02T15-04-05-")
-	rest, ok := strings.CutPrefix(name, "rollout-")
-	if !ok {
-		return ""
-	}
-	rest, ok = strings.CutSuffix(rest, ".jsonl")
-	if !ok || len(rest) <= stamp {
-		return ""
-	}
-	return rest[stamp:]
+	session, _ := namedIDs(path)
+	return session
 }
 
 // Find is the file of session id under dir, the sessions folder: ""
 // if there is none. Codex finds it from its state database, or by
-// looking through the files when that misses (a later lesson).
+// looking through the files when that misses (a later lesson). A session
+// rolled back has more than one file: Find is its newest, the one it goes
+// on with (Lesson 46).
 func Find(dir, id string) (string, error) {
-	if id == "" || strings.ContainsAny(id, `/\*?[`) {
+	if id == "" || strings.ContainsAny(id, `/\*?[_`) {
 		return "", fmt.Errorf("rollout: %q is no session id", id)
-	}
-	matches, err := filepath.Glob(filepath.Join(dir, "*", "*", "*", "rollout-*-"+id+".jsonl"))
-	if err != nil {
-		return "", err
 	}
 	// Compressed, the file has its .jsonl name and .gz (Lesson 43): the
 	// .jsonl is the session's name, which Load and Open read either way.
-	gz, err := filepath.Glob(filepath.Join(dir, "*", "*", "*", "rollout-*-"+id+".jsonl"+CompressedExt))
-	if err != nil {
+	files, err := SessionFiles(dir, id)
+	if err != nil || len(files) == 0 {
 		return "", err
 	}
-	for _, m := range append(matches, gz...) {
-		if IDFromPath(m) == id {
-			return PlainPath(m), nil
-		}
-	}
-	return "", nil
+	return files[len(files)-1], nil
 }
 
 // Latest is the file under dir, the sessions folder, written to last,
@@ -313,6 +298,14 @@ func Latest(dir, cwd, provider string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// A session rolled back has older files: only its newest is one to
+	// go on with (Lesson 46).
+	paths := make([]string, len(files))
+	for i, f := range files {
+		paths[i] = f.path
+	}
+	current := Current(paths)
+	files = slices.DeleteFunc(files, func(f file) bool { return !slices.Contains(current, f.path) })
 	slices.SortStableFunc(files, func(a, b file) int {
 		return cmp.Compare(b.mod, a.mod) // newest first
 	})

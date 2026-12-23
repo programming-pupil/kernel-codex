@@ -49,22 +49,17 @@ func DayDir(sessionsDir, name string) (string, error) {
 }
 
 // FindArchived is the file of archived session id, below sessionsDir's
-// archived folder: its .jsonl name, compressed or not. "" if there is
-// none.
+// archived folder: its .jsonl name, compressed or not; its newest, if it
+// has more than one (Lesson 46). "" if there is none.
 func FindArchived(sessionsDir, id string) (string, error) {
-	if id == "" || strings.ContainsAny(id, `/\*?[`) {
+	if id == "" || strings.ContainsAny(id, `/\*?[_`) {
 		return "", fmt.Errorf("rollout: %q is no session id", id)
 	}
-	for _, ext := range []string{"", CompressedExt} {
-		m, err := filepath.Glob(filepath.Join(ArchivedDir(sessionsDir), "rollout-*-"+id+".jsonl"+ext))
-		if err != nil {
-			return "", err
-		}
-		if len(m) > 0 {
-			return PlainPath(m[0]), nil
-		}
+	files, err := Files(ArchivedDir(sessionsDir), id)
+	if err != nil || len(files) == 0 {
+		return "", err
 	}
-	return "", nil
+	return files[len(files)-1], nil
 }
 
 // Move moves the file of a session, path its .jsonl name, into dir: the

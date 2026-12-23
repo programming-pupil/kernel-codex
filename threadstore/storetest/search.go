@@ -1,6 +1,7 @@
 package storetest
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -20,6 +21,7 @@ func init() {
 		{"SearchSaid", searchSaid},
 		{"SearchPages", searchPages},
 		{"SearchArchived", searchArchived},
+		{"SearchFork", searchFork},
 	}...)
 }
 
@@ -125,5 +127,35 @@ func searchArchived(t *testing.T, s threadstore.Store) {
 	must(t, "Search archived", err)
 	if ids := hitIDs(page); len(ids) != 1 || ids[0] != a || !page.Items[0].Archived {
 		t.Errorf("deploy, archived: %q, want %s", ids, a)
+	}
+}
+
+// searchFork: what a fork took from its source is found in it too (Lesson
+// 46), whether the store copied the history or points at it: a session
+// rolled back keeps its history the same way.
+func searchFork(t *testing.T, s threadstore.Store) {
+	src := saying(t, s, Said("user", "Fix the login page"))
+	for _, cp := range []bool{false, true} {
+		id := ids.NewV7()
+		_, th, err := s.Fork(threadstore.ForkParams{ID: src, Meta: Meta(id), Copy: cp})
+		must(t, "Fork", err)
+		must(t, "Append", th.Append(Said("user", "and the signup page")))
+		must(t, "Persist", th.Persist())
+		must(t, "Close", th.Close())
+		got := search(t, s, threadstore.SearchParams{Term: "login"})
+		// Made in the same millisecond, the two may be listed either
+		// way round: only which are found is checked.
+		if ids := hitIDs(got); len(ids) != 2 || !slices.Contains(ids, id) || !slices.Contains(ids, src) {
+			t.Errorf("login, Copy %v: %q, want the fork and its source", cp, ids)
+		}
+		for _, h := range got.Items {
+			if h.Snippet != "Fix the login page" {
+				t.Errorf("login, Copy %v: the snippet of %s is %q", cp, h.ID, h.Snippet)
+			}
+		}
+		if ids := hitIDs(search(t, s, threadstore.SearchParams{Term: "signup"})); len(ids) != 1 || ids[0] != id {
+			t.Errorf("signup, Copy %v: %q, want the fork only", cp, ids)
+		}
+		must(t, "Delete", s.Delete(id))
 	}
 }

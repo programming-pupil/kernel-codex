@@ -1,6 +1,8 @@
 package threadstore
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
 	"io"
 	"io/fs"
@@ -49,7 +51,22 @@ func (l *Local) Search(p SearchParams) (*SearchPage, error) {
 		return nil, err
 	}
 	return searchSorted(all, p, func(i ThreadInfo) (string, bool, error) {
-		if !has[i.Path] {
+		h := has[i.Path]
+		if h.based {
+			// Its history starts in other files, up to a point (Lessons
+			// 45, 46): read it all, and only it, the turns rolled back
+			// past that point not.
+			saved, err := rollout.LoadHistory(i.Path, l.dir)
+			if errors.Is(err, fs.ErrNotExist) {
+				return "", false, nil // gone since
+			}
+			if err != nil {
+				return "", false, err
+			}
+			snip, ok := m.inLines(saved.Lines)
+			return snip, ok, nil
+		}
+		if !h.has {
 			return "", false, nil
 		}
 		f, err := rollout.OpenRead(i.Path)
@@ -64,10 +81,16 @@ func (l *Local) Search(p SearchParams) (*SearchPage, error) {
 	})
 }
 
-// prefilter are the files of the sessions below root, by their .jsonl
-// name, that has says have it: each read whole, compressed or not, by as
-// many at once as there are CPUs.
-func prefilter(root string, has func([]byte) bool) (map[string]bool, error) {
+// hit is what the first pass found in a file: has, a line with the term;
+// based, a first line that points at the history of other files
+// (rollout.SessionMeta.HistoryBase): a fork's, or a session's rolled back
+// (Lesson 46), whose own file holds little of its history.
+type hit struct{ has, based bool }
+
+// prefilter is what the first pass finds in the files of the sessions
+// below root, by their .jsonl name: each read whole, compressed or not, by
+// as many at once as there are CPUs; has says whether it has the term.
+func prefilter(root string, has func([]byte) bool) (map[string]hit, error) {
 	var paths []string
 	seen := map[string]bool{}
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
@@ -93,7 +116,7 @@ func prefilter(root string, has func([]byte) bool) (map[string]bool, error) {
 	}
 	var (
 		mu    sync.Mutex
-		found = map[string]bool{}
+		found = map[string]hit{}
 		first error
 		wg    sync.WaitGroup
 	)
@@ -101,13 +124,13 @@ func prefilter(root string, has func([]byte) bool) (map[string]bool, error) {
 	for range runtime.GOMAXPROCS(0) {
 		wg.Go(func() {
 			for path := range work {
-				ok, err := fileHas(path, has)
+				h, err := fileHas(path, has)
 				mu.Lock()
 				if err != nil && first == nil {
 					first = err
 				}
-				if ok {
-					found[path] = true
+				if h.has || h.based {
+					found[path] = h
 				}
 				mu.Unlock()
 			}
@@ -121,19 +144,27 @@ func prefilter(root string, has func([]byte) bool) (map[string]bool, error) {
 	return found, first
 }
 
-// fileHas: has says the file of a session has it, path its .jsonl name.
-func fileHas(path string, has func([]byte) bool) (bool, error) {
+// fileHas is what the first pass finds in the file of a session, path its
+// .jsonl name.
+func fileHas(path string, has func([]byte) bool) (hit, error) {
 	f, err := rollout.OpenRead(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return false, nil // gone since
+		return hit{}, nil // gone since
 	}
 	if err != nil {
-		return false, err
+		return hit{}, err
 	}
 	defer f.Close()
 	b, err := io.ReadAll(f)
 	if err != nil {
-		return false, err
+		return hit{}, err
 	}
-	return has(b), nil
+	first, _, _ := bytes.Cut(b, []byte("\n"))
+	var l struct {
+		Payload struct {
+			HistoryBase *rollout.HistoryPosition `json:"history_base"`
+		} `json:"payload"`
+	}
+	based := json.Unmarshal(first, &l) == nil && l.Payload.HistoryBase != nil
+	return hit{has: has(b), based: based}, nil
 }

@@ -3,6 +3,7 @@ package state
 import (
 	"errors"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -181,6 +182,16 @@ func (x *Index) scan(rows []Row, cwd, provider string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	// Only the newest file of each session is one to go on with: the
+	// others are older files of a session rolled back (Lesson 46). Those
+	// the index read as they are now are no files here: their rows were
+	// tried.
+	plain := make([]string, len(files))
+	for i, f := range files {
+		plain[i] = rollout.PlainPath(f.path)
+	}
+	current := rollout.Current(append(slices.Collect(maps.Keys(known)), plain...))
+	files = slices.DeleteFunc(files, func(f file) bool { return !slices.Contains(current, rollout.PlainPath(f.path)) })
 	slices.SortStableFunc(files, func(a, b file) int {
 		return b.info.ModTime().Compare(a.info.ModTime()) // newest first
 	})

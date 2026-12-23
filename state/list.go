@@ -80,7 +80,8 @@ type sessionFile struct {
 
 // sessionFiles are the files of the sessions below dir, and in the
 // archived folder beside it, by their .jsonl path, as rows name them: the
-// .jsonl if it is there, else the .gz (Lesson 43).
+// .jsonl if it is there, else the .gz (Lesson 43). Of a session with more
+// than one, only its newest (Lesson 46).
 func sessionFiles(dir string) (map[string]sessionFile, error) {
 	files := map[string]sessionFile{}
 	err := walkSessions(dir, func(path string, d fs.DirEntry) error {
@@ -98,7 +99,18 @@ func sessionFiles(dir string) (map[string]sessionFile, error) {
 		files[rollout.PlainPath(path)] = sessionFile{path, info, compressed}
 		return nil
 	})
-	return files, err
+	if err != nil {
+		return nil, err
+	}
+	// A session rolled back has older files: its row is of its newest
+	// (Lesson 46).
+	current := rollout.Current(slices.Collect(maps.Keys(files)))
+	for path := range files {
+		if !slices.Contains(current, path) {
+			delete(files, path)
+		}
+	}
+	return files, nil
 }
 
 // Scan reads the rows of the sessions below dir, a sessions folder, from

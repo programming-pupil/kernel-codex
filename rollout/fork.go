@@ -26,8 +26,9 @@ import (
 
 // HistoryPosition is a point in a session's file: the end of what a fork
 // takes of it. Codex's HistoryPosition, its names: thread_id is the id of
-// the file, which is its session's (in Codex, "treat its value as a
-// rollout_id": a later lesson gives a file an id of its own).
+// the file, which is its session's for its first file; Codex's words,
+// "treat its value as a rollout_id": a later file has an id of its own
+// (Lesson 46, FileIDFromPath).
 type HistoryPosition struct {
 	ThreadID string `json:"thread_id"`
 	// EndOrdinalExclusive is the number of the first line left out.
@@ -84,7 +85,7 @@ func OpenHistory(path, lockDir, dir string) (*Saved, error) {
 // inherit puts before s's lines those of the files it was forked from,
 // each up to where the next one took it.
 func (s *Saved) inherit(dir string) error {
-	seen := map[string]bool{s.Meta.ID: true}
+	seen := map[string]bool{FileIDFromPath(s.Path): true}
 	var parts [][]Line // newest first
 	first, base := s.Lines, s.Meta.HistoryBase
 	for base != nil {
@@ -95,7 +96,7 @@ func (s *Saved) inherit(dir string) error {
 			return fmt.Errorf("%w: cycle detected at %s", ErrBroken, base.ThreadID)
 		}
 		seen[base.ThreadID] = true
-		path, err := FindAny(dir, base.ThreadID)
+		path, err := FindFile(dir, base.ThreadID) // by the file's id (Lesson 46)
 		if err != nil {
 			return err
 		}
@@ -136,8 +137,8 @@ func readPrefix(path string, pos HistoryPosition) (*Saved, error) {
 		return nil, err
 	}
 	switch last := len(s.Lines) - 1; {
-	case s.Meta.ID != pos.ThreadID:
-		err = fmt.Errorf("%w: %s is not the file of %s", ErrBroken, path, pos.ThreadID)
+	case FileIDFromPath(path) != pos.ThreadID:
+		err = fmt.Errorf("%w: %s is not the file %s", ErrBroken, path, pos.ThreadID)
 	case n < pos.EndByteOffset:
 		err = fmt.Errorf("%w: %s is %d bytes, the fork took %d", ErrBroken, path, n, pos.EndByteOffset)
 	case s.Lines[last].End != pos.EndByteOffset || s.Lines[last].Ordinal+1 != pos.EndOrdinalExclusive:
@@ -187,7 +188,7 @@ func readFirst(path string) (*Saved, error) {
 		return nil, err
 	}
 	s := &Saved{Path: PlainPath(path)}
-	if _, err := s.read(bytes.NewReader(b), IDFromPath(path)); err != nil {
+	if _, err := s.read(bytes.NewReader(b), FileIDFromPath(path)); err != nil {
 		return nil, err
 	}
 	if len(s.Lines) != 1 || s.Lines[0].Type != SessionMetaLine || s.Meta.ID == "" {

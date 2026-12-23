@@ -203,6 +203,36 @@ func (x *Index) Sync(path string) error {
 	})
 }
 
+// Repoint moves the row of session id on from its file from to its file
+// to, written meanwhile under another name, read, which the caller then
+// renames to: if the row is of from still. It reports whether it moved
+// it: not if there is no row of id, or the row is of another file now.
+// A rollback does this (Lesson 46), before the rename: until then, the
+// row names a file that is not there, and Find puts it back (search)
+// should the rename never come. Codex's replace_rollout_path_if_current,
+// "the only mutable cutover" of its revert.
+func (x *Index) Repoint(id, from, to, read string) (bool, error) {
+	moved := false
+	err := x.change(func(rows map[string]Row) (bool, error) {
+		r, ok := rows[id]
+		if !ok || r.RolloutPath != rollout.PlainPath(from) {
+			return false, nil
+		}
+		var n Row
+		if err := project(&n, read, x.dir); err != nil {
+			return false, err
+		}
+		if n.ID != id {
+			return false, fmt.Errorf("state: %s is of session %q, not %s", read, n.ID, id)
+		}
+		n.RolloutPath = rollout.PlainPath(to)
+		rows[id] = n
+		moved = true
+		return true, nil
+	})
+	return moved, err
+}
+
 // syncRow brings the row of the file at path up to date, in rows: a file
 // of the sessions folder dir, or of the archived one beside it. It
 // reports whether it changed anything.
@@ -214,6 +244,12 @@ func syncRow(rows map[string]Row, path, dir string) (bool, error) {
 	old, had := rows[id]
 	r := old
 	if had && r.RolloutPath != rollout.PlainPath(path) {
+		// Lesson 46: a row moves on to a newer file of its session, and
+		// back to an older one only if the newer is gone: a Sync of an
+		// older file is not the session going back.
+		if _, _, err := rollout.Stat(r.RolloutPath); err == nil && rollout.Newer(r.RolloutPath, path) {
+			return false, nil
+		}
 		r = Row{}
 	}
 	if err := project(&r, path, dir); err != nil {
@@ -231,10 +267,12 @@ func syncRow(rows map[string]Row, path, dir string) (bool, error) {
 
 // build reads the files below dir, the sessions folder, and in the
 // archived folder beside it (Lesson 44), into rows: each file named as a
-// session's, from its first line. A session with two files keeps the one
-// written to last. It counts the files it read, and those it could not
-// index.
+// session's, from its first line. A session with more than one file, one
+// rolled back, has its newest read (Lesson 46): a row is of the file the
+// session goes on with. It counts the files it read, and those it could
+// not index.
 func build(dir string, rows map[string]Row) (files, failed int, err error) {
+	var paths []string
 	err = walkSessions(dir, func(path string, d fs.DirEntry) error {
 		if d.IsDir() || rollout.IDFromPath(path) == "" {
 			return nil
@@ -242,18 +280,24 @@ func build(dir string, rows map[string]Row) (files, failed int, err error) {
 		if strings.HasSuffix(path, rollout.CompressedExt) && exists(rollout.PlainPath(path)) {
 			return nil // the .jsonl is there too: it is read (Lesson 43)
 		}
+		paths = append(paths, path)
+		return nil
+	})
+	if err != nil {
+		return 0, 0, err
+	}
+	for _, path := range rollout.Current(paths) {
 		files++
 		var r Row
 		if project(&r, path, dir) != nil || r.ID != rollout.IDFromPath(path) {
 			failed++ // gone since, unreadable, or no session in it
-			return nil
+			continue
 		}
 		if old, ok := rows[r.ID]; !ok || r.UpdatedAt.After(old.UpdatedAt) {
-			rows[r.ID] = r
+			rows[r.ID] = r // in both folders: the one written to last
 		}
-		return nil
-	})
-	return files, failed, err
+	}
+	return files, failed, nil
 }
 
 // walkSessions walks the sessions folder dir, then the archived folder
