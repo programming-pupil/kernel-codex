@@ -27,6 +27,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
@@ -263,6 +264,10 @@ type Agent struct {
 	// under its id (Lesson 41).
 	mu       sync.Mutex
 	sessions map[string]*entry
+	// beforeLoad, if not nil, is called by ResumeID once it holds the id
+	// in the table, before it reads the file. Tests only
+	// (TestResumeIDAtOnce).
+	beforeLoad func(id string)
 }
 
 // setFeatures sets what the features decide in c: the facade's
@@ -487,10 +492,14 @@ type Session struct {
 	// returned, before Run notes the turn's id. Tests only: they hold Run
 	// there (TestSteerRightAfterStartTurn).
 	afterStartTurn func()
-	// beforeForget, if not nil, is called by Close once the session is
-	// over, before the Agent's table lets go of it. Tests only
-	// (TestForgetOnlyItself).
-	beforeForget func()
+	// closing is set as Close begins: ResumeID lets the session close,
+	// then opens it anew (Lesson 41).
+	closing atomic.Bool
+	// beforeShutdown, if not nil, is called by Close once closing is set,
+	// before the session is told to shut down; beforeForget, once the
+	// session is over, before the Agent's table lets go of it. Tests only
+	// (TestResumeIDClosing, TestForgetOnlyItself).
+	beforeShutdown, beforeForget func()
 }
 
 // Start opens a session. It lasts until Close, or until ctx ends: then a
@@ -576,6 +585,10 @@ func (s *Session) ID() string { return s.s.ID() }
 // missing its last lines: they could not be written (Lesson 38). Once it
 // returns, the Agent no longer has the session (Lesson 41).
 func (s *Session) Close() error {
+	s.closing.Store(true)
+	if s.beforeShutdown != nil {
+		s.beforeShutdown()
+	}
 	err := s.s.ShutdownAndWait(context.Background())
 	if s.model != nil {
 		_ = s.model.Close() // its WebSocket (Lesson 32)

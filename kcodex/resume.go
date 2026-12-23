@@ -24,11 +24,21 @@ import (
 // warning. Codex's thread/resume. Lesson 39.
 //
 // The Agent keeps track of the session, as of one Start opened (Session).
-// Lesson 41.
+// If it has the session open already, Resume returns it, and lets go of
+// saved's lock, if any: the caller read saved while it was open, with no
+// lock (rollout.Load), and what it read is the session's own file. If it
+// is open writing another file, Resume returns an error. Codex refuses
+// the same way: "already running with a different rollout path". Lesson
+// 41.
 func (a *Agent) Resume(ctx context.Context, saved *rollout.Saved) (*Session, error) {
 	if saved == nil {
 		return nil, errors.New("kcodex: Resume: no session to go on with")
 	}
+	return a.open(ctx, saved.Meta.ID, saved, func() (*Session, error) { return a.resume(ctx, saved) })
+}
+
+// resume opens a session from saved, as Resume says.
+func (a *Agent) resume(ctx context.Context, saved *rollout.Saved) (*Session, error) {
 	var opts rollout.Options
 	if a.sessionsDir != "" { // the lock, if Open took none (Lesson 38's folder)
 		opts.LockDir = rollout.LockDir(a.sessionsDir)
@@ -39,9 +49,7 @@ func (a *Agent) Resume(ctx context.Context, saved *rollout.Saved) (*Session, err
 	}
 	cfg := a.cfg
 	cfg.Restored, cfg.Rollout = session.Restore(saved), rec
-	s := a.start(ctx, cfg)
-	a.add(s)
-	return s, nil
+	return a.start(ctx, cfg), nil
 }
 
 // SavedSettings are the settings saved's file last wrote
