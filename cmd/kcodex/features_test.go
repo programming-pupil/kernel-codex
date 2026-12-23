@@ -17,20 +17,28 @@ func TestFeaturesList(t *testing.T) {
 		args       []string
 		want       string
 	}{
-		{"defaults", "", "", nil, `instant_interrupt             under development  true
-unbounded_connection_retries  stable             true
+		{"defaults", "", "", nil, `api_key_cyber_access_programs  stable             true
+cli_daybreak                   stable             true
+instant_interrupt              under development  true
+unbounded_connection_retries   stable             true
 `},
 		{"files", "[features]\nunbounded_connection_retries = false\n", "features.instant_interrupt = false\n",
-			[]string{"-p", "deep"}, `instant_interrupt             under development  false
-unbounded_connection_retries  stable             false
+			[]string{"-p", "deep"}, `api_key_cyber_access_programs  stable             true
+cli_daybreak                   stable             true
+instant_interrupt              under development  false
+unbounded_connection_retries   stable             false
 `},
 		{"flags", "[features]\ninstant_interrupt = false\n", "",
 			[]string{"-enable", "instant_interrupt", "-c", "features.unbounded_connection_retries=false"},
-			`instant_interrupt             under development  true
-unbounded_connection_retries  stable             false
+			`api_key_cyber_access_programs  stable             true
+cli_daybreak                   stable             true
+instant_interrupt              under development  true
+unbounded_connection_retries   stable             false
 `},
-		{"last wins", "", "", []string{"-disable", "instant_interrupt", "-enable", "instant_interrupt"}, `instant_interrupt             under development  true
-unbounded_connection_retries  stable             true
+		{"last wins", "", "", []string{"-disable", "instant_interrupt", "-enable", "instant_interrupt"}, `api_key_cyber_access_programs  stable             true
+cli_daybreak                   stable             true
+instant_interrupt              under development  true
+unbounded_connection_retries   stable             true
 `},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

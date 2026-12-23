@@ -76,6 +76,14 @@ const (
 	// UnboundedConnectionRetries: a server that cannot be reached is
 	// waited for, without counting the tries (Lesson 15).
 	UnboundedConnectionRetries = "unbounded_connection_retries"
+	// CliDaybreak: each turn's access program is worked out from the
+	// saved Daybreak choice and what the model's catalog entry offers;
+	// off, a request carries only a program asked for by name (Lesson 37).
+	CliDaybreak = "cli_daybreak"
+	// APIKeyCyberAccessPrograms: a program asked for goes along with a
+	// request made with an API key; off, asking for one is an error
+	// (Lesson 37).
+	APIKeyCyberAccessPrograms = "api_key_cyber_access_programs"
 )
 
 // All is kcodex's features. Their stages and defaults are Codex's: its
@@ -88,6 +96,14 @@ var All = Registry{
 	{
 		Key: UnboundedConnectionRetries, Stage: Stable, Default: true,
 		Doc: "wait for a server that cannot be reached, without counting the tries",
+	},
+	{
+		Key: CliDaybreak, Stage: Stable, Default: true,
+		Doc: "pick each turn's access program from the saved Daybreak choice and the model's catalog entry",
+	},
+	{
+		Key: APIKeyCyberAccessPrograms, Stage: Stable, Default: true,
+		Doc: "send an access program asked for with an API key",
 	},
 }
 

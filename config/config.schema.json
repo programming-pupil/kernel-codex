@@ -5,6 +5,14 @@
     "features": {
       "additionalProperties": false,
       "properties": {
+        "api_key_cyber_access_programs": {
+          "description": "Send an access program asked for with an API key. Stable; on by default.",
+          "type": "boolean"
+        },
+        "cli_daybreak": {
+          "description": "Pick each turn's access program from the saved Daybreak choice and the model's catalog entry. Stable; on by default.",
+          "type": "boolean"
+        },
         "instant_interrupt": {
           "description": "Input steered into a turn stops the reply on its way. Under development; on by default.",
           "type": "boolean"

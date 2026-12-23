@@ -181,7 +181,7 @@ func TestFeaturesEnable(t *testing.T) {
 	if got := readFile(t, file); got != "# mine\n\n[features]\ninstant_interrupt = false\n" {
 		t.Errorf("config.toml is %q", got)
 	}
-	if _, out, _ := runKcodex(t, "features", "list"); !strings.Contains(out, "instant_interrupt             under development  false") {
+	if _, out, _ := runKcodex(t, "features", "list"); !strings.Contains(out, "instant_interrupt              under development  false") {
 		t.Errorf("list:\n%s", out)
 	}
 	code, stdout, stderr = runKcodex(t, "features", "enable", "instant_interrupt")

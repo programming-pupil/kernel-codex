@@ -86,8 +86,10 @@ func TestFeaturesListPinned(t *testing.T) {
 	if code := run([]string{"features", "list", "-enable", "instant_interrupt"}, &stdout, &stderr); code != 0 {
 		t.Fatalf("exit code = %d, stderr: %s", code, stderr.String())
 	}
-	want := "instant_interrupt             under development  false  pinned by requirements, system " + req + "\n" +
-		"unbounded_connection_retries  stable             true\n"
+	want := "api_key_cyber_access_programs  stable             true\n" +
+		"cli_daybreak                   stable             true\n" +
+		"instant_interrupt              under development  false  pinned by requirements, system " + req + "\n" +
+		"unbounded_connection_retries   stable             true\n"
 	if stdout.String() != want {
 		t.Errorf("stdout =\n%s\nwant\n%s", stdout.String(), want)
 	}
