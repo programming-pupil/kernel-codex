@@ -69,6 +69,9 @@ type Store interface {
 	// Load reads session id back: all that is kept of it, with no
 	// writer. ErrNotFound if the store has no session id.
 	Load(id string) (*rollout.Saved, error)
+	// List is a page of the sessions it keeps, newest first. Codex's
+	// list_threads, which each of its stores has. Lesson 44.
+	List(p ListParams) (*ThreadPage, error)
 }
 
 // ErrNotFound: the store has no such session. Codex's ThreadNotFound.

@@ -95,6 +95,28 @@ func (l *Local) Load(id string) (*rollout.Saved, error) {
 	return rollout.Load(path)
 }
 
+// List lists the sessions in the folder: from the index, brought up to
+// date with the files first (state's Refresh), if it has one; else from
+// the files, each read (state.Scan).
+func (l *Local) List(p ListParams) (*ThreadPage, error) {
+	rows, err := l.rows()
+	if err != nil {
+		return nil, err
+	}
+	return PageThreads(infos(rows), p)
+}
+
+// rows are the rows of the sessions in the folder, as List reads them.
+func (l *Local) rows() ([]state.Row, error) {
+	if l.index == nil {
+		return state.Scan(l.dir)
+	}
+	if _, err := l.index.Refresh(); err != nil {
+		return nil, err
+	}
+	return l.index.Rows()
+}
+
 // find is the file of session id: the index's, if there is one (the file
 // checked, the index put right if it is wrong), else the one a search of
 // the folder finds. ErrNotFound if there is none.

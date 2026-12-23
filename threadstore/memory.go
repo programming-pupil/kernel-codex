@@ -88,6 +88,17 @@ func (m *Memory) Load(id string) (*rollout.Saved, error) {
 	return saved(id, s.lines), nil
 }
 
+// List lists the sessions it keeps, as Local does its files.
+func (m *Memory) List(p ListParams) (*ThreadPage, error) {
+	m.mu.Lock()
+	all := make([]ThreadInfo, 0, len(m.sessions))
+	for id, s := range m.sessions {
+		all = append(all, infoOf(id, s.lines))
+	}
+	m.mu.Unlock()
+	return PageThreads(all, p)
+}
+
 // saved is lines, read back: copied, so that what the caller does with
 // them does not change what is kept.
 func saved(id string, lines []rollout.Line) *rollout.Saved {
