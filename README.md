@@ -61,7 +61,8 @@
 | 39 | `course/39-resume` | 恢复与续跑：接着上次跑，没跑完的那一轮怎么办 |
 | 40 | `course/40-suspend` | 挂起与接回：进程要退出时把没跑完的一轮存下来，下次接着跑 |
 | 41 | `course/41-thread-manager` | 线程管理器：一个进程管多个线程，同一线程不能恢复两次 |
-| 42 | 写作中 | 状态库：用 SQLite 建索引，索引和 rollout 不一致听谁的 |
+| 42 | `course/42-state-index` | 状态库：用 SQLite 建索引，索引和 rollout 不一致听谁的 |
+| 43 | 写作中 | thread-store：会话存储接口，本地、内存、远程可以换，长历史分页读 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -90,27 +91,31 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 41 课 线程管理器
+## 本分支：第 42 课 状态库
 
 | | |
 |---|---|
-| 上一课 | `course/40-suspend` |
-| 下一课 | 第 42 课 状态库（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/40-suspend..course/41-thread-manager` |
+| 上一课 | `course/41-thread-manager` |
+| 下一课 | 第 43 课 thread-store（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/41-thread-manager..course/42-state-index` |
 
-一个程序里开着好几个会话（给几个用户用，或者一个人同时开几段对话）时，得有人记着哪些开着：按 id 找到一个，列出全部，程序退出前把它们都关掉。这一课让门面的 `Agent` 记一张表，照 Codex 的 `ThreadManager`：`Start`、`Resume` 开的会话按 id 登记，`Session(id)` 找，`Sessions()` 按开的先后列出；会话关了、挂起了就从表里删，删之前核对这个 id 下的还是不是它，免得删掉同一个 id 刚装回来的新会话（Codex 的 `remove_thread_if_matches`）。
+会话一多，`exec resume -last` 要找「在这个目录最后跑的那个会话」，没有索引就只能把 sessions 下的文件按修改时间一个个读出来比；以后列会话，更得每个文件都读一遍。Codex 为此在 SQLite 里建了一张 threads 表。这一课给 kcodex 加一个索引：新的 `state` 包，kcodex home 里一个 `state_1.json`，每个会话一行（id、文件、最后在哪个目录跑、第一句话、模型、用了多少 token 等），每一行都从 rollout 文件读出来，记着读到第几个字节，只读写完的整行，半行留到下次。
 
-同一个会话在一个进程里只开一份。`ResumeID(ctx, id)` 先查表：开着的就把那一个交回去，不再拿锁读文件；上一课的写锁只会报 `already has an active writer`，没有 flock 的平台还会让两份会话一起写一个文件。没开的，先在表里占位再打开：同时来的第二个等第一个开完，拿到同一个会话，不会两个都去读文件；正在关的，等它关完再重新打开。`Resume(saved)` 也走这里：开着的同一个文件交回那一个，换了文件就报错，同 Codex 的 `already running with a different rollout path`。
+索引不能跑在文件前面：会话把东西写进文件以后才更新它（开轮落盘、一轮收尾、会话关掉时，`rollout.Options.Written`），读的是文件，不是内存里还没写下去的东西。写索引失败只是索引落后，会话照常跑。写索引时先写新文件再改名，跨进程用一把 flock。
 
-`Shutdown(ctx)` 同时关掉全部会话，整体限时：一个关得慢（比如它在后台拉模型目录，服务器不回），不拖住别的。`ShutdownReport` 分三栏：关上了、关上了但文件最后几行没写进去、到点还没关上；没关上的留在表里，自己接着关，再叫一次 `Shutdown` 等它。Codex 的 `shutdown_all_threads_bounded` 和 `ThreadShutdownReport`。
+两边对不上时，内容听文件的。按 id 找：先看索引的行，核对文件在不在、第一行是不是这个会话，不对就搜文件夹，把索引修好。`-last`：按索引的先后试，文件的大小和修改时间跟行里记的一样，这一行就是文件现在的样子（git 的索引也这么判断文件改没改），变了就从记下的位置接着读；第一个对得上的就是，再核对一下它的第一行。一个都对不上，才扫文件夹（Codex 的「A usable SQLite candidate is authoritative」），没变的文件照样不读。5000 个会话时，`-last` 要找的排在第 2500 个，从 299 ms 降到 13 ms；列全部会话从 590 ms 降到 7 ms。索引删了，就从文件重建；读不了，就挪进 `db-backups`、重建、提醒一句。
 
-- `kcodex` 库：`Agent.Session`、`Agent.Sessions`、`Agent.ResumeID`、`ErrNoSession`、`Agent.Shutdown`、`ShutdownReport`；`Start`、`Resume` 登记，`Close`、`Suspend` 从表里删。
-- `session`：`Done`，会话的循环停了就关上。
-- 旧测试没改，没加新的第三方依赖。
+- `state`（新）：`Open`（没有就建，读不了就挪走重建）、`Index.Sync`、`Index.Find`、`Index.Latest`、`Index.Rows`、`Row`、`Path`。
+- `rollout`：`Options.Written`，写进文件之后回调。
+- `session`：一轮收尾的事件写进文件、flush 之后才投递出去。
+- `kcodex` 库：`Config.Index`；`ResumeID` 有索引就按索引找。
+- `cmd/kcodex`：exec 打开索引（`-ephemeral` 不开），resume 按它找，坏了提醒；帮助里加一段。
+- 改了 1 个旧测试 `TestExecResume`，单独一个提交：它用改文件时间假装「后写」，现在改完还得告诉索引。没加新的第三方依赖：标准库没有 SQLite，索引用 JSON 文件。
 
 ```bash
 make test
-go test -run 'Sessions|Forget|ResumeID|ResumeOpen|Shutdown' -v ./kcodex
+go test -run 'Open|Sync|Find|Latest|Lookup' -v ./state
+go test -run 'Index' -v ./kcodex ./cmd/kcodex
 ```
 
 ## 环境
