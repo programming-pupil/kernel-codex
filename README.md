@@ -56,7 +56,8 @@
 | 34 | `course/34-models-refresh` | 模型列表刷新：从服务端拉模型、缓存与过期 |
 | 35 | `course/35-switch-model` | 中途换模型：历史读不懂或装不下怎么办 |
 | 36 | `course/36-reroute` | 改道与备用模型：服务器换了模型、回答被安全检查拦住怎么办 |
-| 37 | 写作中 | 安全访问档（Daybreak）：告诉服务器这一轮按哪档安全规则跑 |
+| 37 | `course/37-daybreak` | 安全访问档（Daybreak）：告诉服务器这一轮按哪档安全规则跑 |
+| 38 | 写作中 | 先写盘再投递：rollout 记录器，进程崩了会话不丢 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -85,26 +86,30 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 36 课 改道与备用模型
+## 本分支：第 37 课 安全访问档（Daybreak）
 
 | | |
 |---|---|
-| 上一课 | `course/35-switch-model` |
-| 下一课 | 第 37 课 安全访问档（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/35-switch-model..course/36-reroute` |
+| 上一课 | `course/36-reroute` |
+| 下一课 | 第 38 课 rollout 记录器（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/36-reroute..course/37-daybreak` |
 
-请求要的是 gpt-6-luna，服务器可以把这一次交给别的模型答，再在回信里说一声：HTTP 回信头 `OpenAI-Model`，事件里带的 `headers`，WebSocket 的握手头。kcodex 照 Codex 的做法，一轮只报第一次（`model rerouted: A -> B`），名字不分大小写；下一个请求照旧要原来的模型，历史里一个字不记。Codex 的提示把原因写死成网络安全风险，kcodex 可能连任何网关，只说服务器说了什么。安全检查拦下的回信（`cyber_policy` 等四种）再发也会被拦，不再重发，服务器没写原因时照 Codex 补一句；安全检查忙不过来（`policy_capacity_unavailable`）和服务器过载一样，服务器说了多久再试才重发。内容过滤拦下模型写到一半的回答（`response.incomplete`，原因 `content_filter`），照 Codex 先在历史里记一条 developer 消息告诉模型，再重发：下一个请求不一样了，模型可以换个答法。回信要多等一会儿（`safety_buffering`，可能附一个更快的模型）、建议做认证（`trusted_access_for_cyber`），kcodex 读出来告诉用户。
+请求体可以带 `access_programs: {"cyber": 档}`，告诉服务器这一轮按哪档安全规则跑：`standard`、`daybreak_blue`、`daybreak_red`。没选就整个不写，交给服务器默认：API 不收 null，写 `standard` 也会改掉网络安全专用模型的默认档。kcodex 照 Codex 在每一轮开头按这一轮的模型定档：点名要的档（exec 的 `-cyber-access-program`）优先；否则拿存下的选择（config 的 `daybreak`）对照模型目录里这个模型列的档：开着先蓝后红，列了却没有 Daybreak 档就报错；关着只在列了 `standard`、钥匙又可用时发 `standard`；目录没列档就不发。只给支持的 provider 发（内置 openai，或 `capabilities.cyber_access_programs = true` 的），按 id 认不按名字；宿主可以要求每个请求都带指定的档，不符就不发，也不预热。定不下来的这一轮不发请求、不记输入。服务器拒档的三种回信（`invalid_access_program`、`unsupported_access_program`、`access_program_not_enabled`）和工作区推理钩子拦下的（`inference_hook_denied`）都不重发。WebSocket 上换档照样只发新增的部分：Codex 按每个回信单独核档。
 
-- `codexapi`：`ServerModel`；`SafetyBuffering`、`VerificationRecommended`（任何事件的 `safety_buffering`，`response.metadata` 的 `metadata`），读不懂的略过、不打断回信；安全拦截没写原因时补上 Codex 的原话；假服务器能用这几种方式说，`ModelInHandshake`。
-- `model`：`Classify` 不重发 `cyber_policy`、`bio_policy`、`content_policy_violation`、`misalignment_policy_violation`；`policy_capacity_unavailable` 照 `server_is_overloaded` 办；内容过滤拦下的重发（`ContentFiltered`）。`modeltest` 的 `Reply.Header` 带 `OpenAI-Model` 也交成事件。
-- `engine`：`Rerouted`、`VerificationRecommended` 一轮一次；`SafetyBuffering` 每次都转，带上这一轮要的模型；内容过滤拦下时先记 `<content_filter_guidance>`（Codex 的原话，`ContentFilterGuidance`）。
-- `kcodex` 库：三个事件的别名。
-- `cmd/kcodex`：exec 印 `model rerouted: A -> B`（Codex exec 的原话）、认证建议、安全缓冲（只印一次）；`debug queue` 也说出来。
-- 旧测试没改，没加新的第三方依赖。
+- `codexapi`：`AccessPrograms`，三个档的常量；假服务器照官方文档拒 null 和不认识的档，记下每个请求带的档。
+- `model`：请求带上这一轮的档；WebSocket 比「同一个请求」时不算档；四种拒绝进不重发的表，流里来的没写原因时补 Codex 的原话。
+- `models`：目录条目的 `available_access_programs`（不认识的档丢掉，`Daybreak()` 先蓝后红，`Standard()`）。
+- `provider`：`capabilities.cyber_access_programs`、`SupportsCyberAccessPrograms`。
+- `features`：`cli_daybreak`、`api_key_cyber_access_programs`，照 Codex 都是 stable、默认开。
+- `engine`：每个请求（重试也算）都带这一轮的档，`RequestSent` 说出来。
+- `session`：`AccessPrograms.For` 按这一轮的模型定档，报错用 Codex 的原话；预热不带档。
+- `kcodex` 库：`AccessProgram`、`Daybreak`、`NoAccessPrograms`、`RequiredAccessPrograms`，两个开关在 `Refresh` 时跟着变。
+- `cmd/kcodex`：exec 的 `-cyber-access-program`，config 的 `daybreak`，`-oss` 时开着 Daybreak 报错。
+- `features list` 多了两个开关，写死整张表的三个旧测试跟着加两行（第 4 步）；别的旧测试没改，没加新的第三方依赖。
 
 ```bash
 make test
-go test -run 'ServerModel|Rerouted|Policy|SafetyNotes|ContentFilter' -v ./codexapi/... ./model ./engine ./cmd/kcodex
+go test -run 'AccessProgram|AcrossPrograms|CyberAccessPrograms|ProviderCapabilities' -v ./codexapi/... ./model ./models ./provider ./config ./features ./engine ./session ./kcodex ./cmd/kcodex
 ```
 
 ## 环境
