@@ -116,6 +116,13 @@ type Info struct {
 	// WebsocketConnectTimeoutMS is how long a WebSocket's handshake may
 	// take, in milliseconds. nil: DefaultConnectTimeout.
 	WebsocketConnectTimeoutMS *int64 `toml:"websocket_connect_timeout_ms"`
+	// ModelCatalogURL, if set, is where the provider's model catalog is,
+	// the whole address: GET it, with the query parameters, the headers
+	// and the key of its requests, and client_version added, and a catalog
+	// in Codex's form comes back, {"models": [...]}. That catalog is then
+	// all the models there are (models.Source.Only). Without it, kcodex
+	// asks no server for a catalog. Lesson 34.
+	ModelCatalogURL string `toml:"model_catalog_url"`
 }
 
 // BuiltIn is the providers kcodex has without a config. openai sends its
@@ -205,6 +212,10 @@ func (p Info) Check() error {
 	case p.Chat() && p.SupportsWebsockets:
 		// Chat Completions has no WebSocket: the setting would do nothing.
 		return errors.New(`wire_api = "chat" cannot be combined with supports_websockets`)
+	case p.ModelCatalogURL != "" && !absolute(p.ModelCatalogURL):
+		// Codex finds out when it fetches, in the same words
+		// (catalog_request_url); kcodex when it reads the config.
+		return errors.New("model_catalog_url must be an absolute URL")
 	}
 	return p.checkAuth()
 }

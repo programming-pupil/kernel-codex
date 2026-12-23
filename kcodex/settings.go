@@ -49,12 +49,13 @@ func allowed(models []string) func(Settings) error {
 	}
 }
 
-// lookup is the session's Config.Lookup: the catalog's entry for a model,
-// overrides applied, as far as caps, what the Model's API carries, allows
-// (Lesson 31). Each turn looks up the model it asks for, and its requests
-// follow that entry (Lesson 24).
-func lookup(c models.Catalog, origin models.Origin, o models.Overrides, caps model.Capabilities) func(string) models.Info {
-	return func(name string) models.Info { return caps.Limit(o.Apply(c.Lookup(name, origin))) }
+// lookup is the session's Config.Lookup: the catalog's entry for a model
+// (find), overrides applied, as far as caps, what the Model's API
+// carries, allows (Lesson 31). Each turn looks up the model it asks for,
+// and its requests follow that entry (Lesson 24); with Config.Models, in
+// the catalog in force then (Lesson 34).
+func lookup(find func(string) models.Info, o models.Overrides, caps model.Capabilities) func(string) models.Info {
+	return func(name string) models.Info { return caps.Limit(o.Apply(find(name))) }
 }
 
 // Model is the catalog's entry for the model in force in the session: the

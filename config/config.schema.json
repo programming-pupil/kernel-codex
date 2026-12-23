@@ -86,6 +86,9 @@
             },
             "type": "object"
           },
+          "model_catalog_url": {
+            "type": "string"
+          },
           "name": {
             "type": "string"
           },

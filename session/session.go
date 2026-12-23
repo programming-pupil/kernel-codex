@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -136,6 +137,9 @@ type Session struct {
 	// watch. Lesson 34.
 	catalog chan struct{}
 	unwatch func()
+	// checks are the checks of the catalog against a reply's ETag that the
+	// turns started on the side; shutdown waits for them. Lesson 34.
+	checks sideChecks
 }
 
 // Op is an operation a client submits, other than user input: a control
@@ -315,10 +319,42 @@ func (s *Session) fitSettings() {
 // sawModelsETag has the catalog checked against an ETag a reply came
 // with, on the side: the fetch, if any, takes up to models.FetchTimeout,
 // and the reply must not wait for it. Lesson 34.
-func sawModelsETag(m *models.Manager) func(string) {
+func sawModelsETag(m *models.Manager, c *sideChecks) func(string) {
 	return func(etag string) {
-		go func() { _ = m.SawETag(context.Background(), etag) }()
+		c.start(func() { _ = m.SawETag(context.Background(), etag) })
 	}
+}
+
+// sideChecks are checks of the catalog under way on the side, which the
+// session's shutdown waits for: a program that ends with the session,
+// exec after its one turn, would cut a fetch short, and a catalog the
+// server says is new would never reach the cache. The wait is at most
+// models.FetchTimeout. A check after the shutdown is not made: the
+// session that asked for it is gone. Lesson 34.
+type sideChecks struct {
+	mu     sync.Mutex
+	closed bool
+	wg     sync.WaitGroup
+}
+
+func (c *sideChecks) start(f func()) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.closed {
+		return
+	}
+	c.wg.Add(1) // under mu: never once wait has begun
+	go func() {
+		defer c.wg.Done()
+		f()
+	}()
+}
+
+func (c *sideChecks) wait() {
+	c.mu.Lock()
+	c.closed = true
+	c.mu.Unlock()
+	c.wg.Wait()
 }
 
 // ID is the session's id: Config.ID, or the one Start made. It stays for
@@ -609,6 +645,7 @@ func (s *Session) turnContext(id string, p *permit) *turnContext {
 		history:   turnHistory{h: &s.history, p: p},
 		emit:      func(m Msg) { p.do(func() { s.events.push(Event{ID: id, Msg: m}) }) },
 		pin:       &s.pin,
+		checks:    &s.checks,
 	}
 }
 
@@ -648,6 +685,7 @@ func (s *Session) shutdown(id string) {
 		s.warm.stop() // Lesson 33
 		s.warm = nil
 	}
+	s.checks.wait() // Lesson 34
 	s.events.push(Event{ID: id, Msg: ShutdownComplete{}})
 	s.events.close()
 }

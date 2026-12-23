@@ -1,33 +1,47 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"strings"
+	"time"
 
+	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/config"
+	"github.com/programming-pupil/kernel-codex/httpclient"
 	"github.com/programming-pupil/kernel-codex/models"
+	"github.com/programming-pupil/kernel-codex/provider"
 )
 
-const debugModelsUsage = `Usage: kcodex debug models [-json] [-p profile] [-c key=value]... [MODEL]
+const debugModelsUsage = `Usage: kcodex debug models [-json] [-bundled] [-refresh] [-p profile] [-c key=value]... [MODEL]
 
-The model catalog in force: the one built into kcodex, or the one the
-config's model_catalog_json names, in its place. With MODEL, the entry
-MODEL finds there, the config's model_context_window,
+The model catalog in force: the one built into kcodex; the one the
+config's model_catalog_json names, in its place; or, if the provider in
+force has a model_catalog_url, the one its server lists there, from the
+cache in the kcodex home while it is fresh, and where it came from. With
+MODEL, the entry MODEL finds there, the config's model_context_window,
 model_auto_compact_token_limit and tool_output_token_limit applied, and
 what follows from it; a model no entry fits gets the fallback entry.
 -json prints the catalog, or the entry, as JSON: the catalog's own form.
+-bundled shows the built-in catalog, and asks no server. -refresh asks
+the server, whatever the cache holds.
 `
 
 // runDebugModels shows what kcodex knows of the models. Codex's is codex
-// debug models, which prints its catalog as JSON (cli/src/main.rs).
+// debug models, which prints its catalog as JSON (cli/src/main.rs): from
+// the server, with --bundled the built-in one.
 func runDebugModels(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("debug models", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.Usage = func() { fmt.Fprint(stderr, debugModelsUsage) }
 	asJSON := fs.Bool("json", false, "print JSON")
+	bundled := fs.Bool("bundled", false, "the built-in catalog: ask no server")
+	refresh := fs.Bool("refresh", false, "ask the server, whatever the cache holds")
 	var c configFlags
 	c.add(fs)
 	if err := fs.Parse(args); err != nil || fs.NArg() > 1 {
@@ -47,13 +61,40 @@ func runDebugModels(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	catalog, origin := models.BundledCatalog(), models.Bundled
-	if explicit != nil {
+	from, status := "built in", ""
+	find := func(name string) models.Info { return catalog.Lookup(name, origin) }
+	switch {
+	case *bundled:
+	case explicit != nil:
 		catalog, origin = *explicit, models.ExplicitConfig
+		from = "model_catalog_json " + cfg.ModelCatalogJSON
+	default:
+		// The provider's own catalog, if it has one (Lesson 34).
+		id, prov, err := selectProvider(cfg, false, io.Discard)
+		if err != nil {
+			fmt.Fprintln(stderr, "kcodex:", err)
+			return 1
+		}
+		m, err := catalogManager(prov, os.LookupEnv)
+		if err != nil {
+			fmt.Fprintln(stderr, "kcodex:", err)
+			return 1
+		}
+		if m == nil {
+			break
+		}
+		how := models.OnlineIfUncached
+		if *refresh {
+			how = models.Online
+		}
+		_ = m.Refresh(context.Background(), how) // the error is in Status
+		catalog, find = m.Catalog(), m.Lookup
+		from, status = "model_catalog_url of "+id, describeStatus(m.Status(), time.Now())
 	}
 	var v any = catalog
 	if fs.NArg() == 1 {
 		name := fs.Arg(0)
-		found := catalog.Lookup(name, origin)
+		found := find(name)
 		m := modelOverrides(cfg).Apply(found)
 		if m.Origin == models.Synthetic {
 			fmt.Fprintln(stderr, "kcodex: warning:", models.FallbackWarning(name))
@@ -65,7 +106,7 @@ func runDebugModels(args []string, stdout, stderr io.Writer) int {
 			return 0
 		}
 	} else if !*asJSON {
-		printCatalog(stdout, catalog, origin, cfg.ModelCatalogJSON)
+		printCatalog(stdout, catalog, from, status)
 		return 0
 	}
 	b, err := json.MarshalIndent(v, "", "  ")
@@ -75,6 +116,65 @@ func runDebugModels(args []string, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintf(stdout, "%s\n", b)
 	return 0
+}
+
+// catalogManager is the Manager of p's own catalog, at its
+// model_catalog_url, asked with p's query parameters, headers and key,
+// on a client from httpClients (Lesson 29), cached in the kcodex home;
+// nil if p has none. Lesson 34.
+func catalogManager(p provider.Info, env provider.LookupEnv) (*models.Manager, error) {
+	if p.ModelCatalogURL == "" {
+		return nil, nil
+	}
+	identity, err := p.CatalogIdentity(env)
+	if err != nil {
+		return nil, err
+	}
+	c, err := p.Client(env)
+	if err != nil {
+		return nil, err
+	}
+	f, err := httpClients(env)
+	if err != nil {
+		return nil, err
+	}
+	c.HTTP = f.Client(httpclient.Options{}) // the time a fetch may take is models.FetchTimeout
+	home, err := config.Home(os.Getenv("KCODEX_HOME"))
+	if err != nil {
+		return nil, err
+	}
+	src := models.Source{
+		Fetch: func(ctx context.Context, version string) (*codexapi.ModelsReply, error) {
+			return c.ListModels(ctx, p.ModelCatalogURL, version)
+		},
+		Identity: identity,
+		Only:     true,
+	}
+	return models.NewManager(src, &models.FileCache{Path: filepath.Join(home, models.CacheFile)}), nil
+}
+
+// describeStatus says where a Manager's catalog came from, and when.
+func describeStatus(st models.Status, now time.Time) string {
+	ago := func(t time.Time) string { return now.Sub(t).Round(time.Second).String() + " ago" }
+	var s string
+	switch st.From {
+	case models.FromServer:
+		s = "fetched now"
+	case models.FromCache:
+		s = "from the cache, fetched " + ago(st.FetchedAt)
+	default:
+		s = string(st.From)
+	}
+	if st.ETag != "" {
+		s += ", etag " + st.ETag
+	}
+	if st.CacheMiss != "" && st.From != models.FromCache {
+		s += "; cache not used: " + st.CacheMiss
+	}
+	if st.Err != nil {
+		s += "; fetch failed: " + st.Err.Error()
+	}
+	return s
 }
 
 // modelCatalog is the catalog model_catalog_json names, read; nil if it
@@ -99,17 +199,17 @@ func modelOverrides(cfg config.Values) models.Overrides {
 	}
 }
 
-// printCatalog lists the catalog, one model a line, in its order.
-func printCatalog(w io.Writer, c models.Catalog, origin models.Origin, file string) {
-	from := "built in"
-	if origin == models.ExplicitConfig {
-		from = "model_catalog_json " + file
-	}
+// printCatalog lists the catalog, one model a line, in its order; from
+// says where it came from, status, if not "", how it is (describeStatus).
+func printCatalog(w io.Writer, c models.Catalog, from, status string) {
 	n := fmt.Sprintf("%d models", len(c.Models))
 	if len(c.Models) == 1 {
 		n = "1 model"
 	}
 	fmt.Fprintf(w, "catalog: %s, %s\n", from, n)
+	if status != "" {
+		fmt.Fprintf(w, "status:  %s\n", status)
+	}
 	fmt.Fprintf(w, "%-26s %-6s %9s %9s %14s  %s\n", "MODEL", "PICKER", "WINDOW", "MAX", "TOOL OUTPUT", "EFFORT")
 	for _, m := range c.Models {
 		fmt.Fprintf(w, "%-26s %-6s %9s %9s %14s  %s\n", m.Slug, m.Visibility, tokens(m.ContextWindow),

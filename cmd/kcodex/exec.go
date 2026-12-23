@@ -233,6 +233,21 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "kcodex:", err)
 		return 1
 	}
+	if ac.Catalog == nil {
+		// The provider's own catalog, if it has one: from the cache while
+		// it is fresh, else from its server, which has models.FetchTimeout
+		// to answer. One it does not send leaves no models to look up; the
+		// turn goes on, on the fallback entry, as in Codex (Lesson 34).
+		if ac.Models, err = catalogManager(prov, os.LookupEnv); err != nil {
+			fmt.Fprintln(stderr, "kcodex:", err)
+			return 1
+		}
+		if ac.Models != nil {
+			if err := ac.Models.Refresh(ctx, models.OnlineIfUncached); err != nil {
+				fmt.Fprintln(stderr, "kcodex: warning: model catalog:", err)
+			}
+		}
+	}
 	ac.Model, ac.Instructions, ac.Tools = m, execInstructions, builtinToolList(root)
 	ac.AllowedModels = rules.AllowedModels // what a change of settings may pick (Lesson 23)
 	// How often to try again is the provider's (Lesson 26). Its 0 is no
@@ -263,12 +278,19 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	for _, w := range model.CapabilitiesOf(m).Warnings(asked) {
 		fmt.Fprintln(stderr, "kcodex: warning:", w)
 	}
-	params := info.Params(asked)
-	p := &execPrinter{w: stderr, color: color, model: info, params: params, provider: providerID,
-		hideReasoning: cfg.HideAgentReasoning}
 	// The session lasts until exec is done: Ctrl+C stops only the turn.
 	sess := agent.Start(context.Background())
 	defer func() { _ = sess.Close() }()
+	if ac.Models != nil {
+		// The session fit its settings to the server's entry as it
+		// started (Lesson 34): an effort the model does not list came
+		// down to one it does. The header says what goes out.
+		st := sess.Settings()
+		asked.Effort, asked.ServiceTier = st.Effort, st.ServiceTier
+	}
+	params := info.Params(asked)
+	p := &execPrinter{w: stderr, color: color, model: info, params: params, provider: providerID,
+		hideReasoning: cfg.HideAgentReasoning}
 	if typed {
 		if prompt, err = readTyped(ctx, stdin); err != nil {
 			if ctx.Err() != nil {

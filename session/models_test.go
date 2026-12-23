@@ -6,6 +6,7 @@ import (
 	"slices"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
@@ -71,29 +72,75 @@ func waitApplied(t *testing.T, s *Session) SettingsApplied {
 // so, and the next turn asks for them, by the server's entry: its summary
 // (auto, the default of an entry that says none), no verbosity.
 func TestModelsETagOnTheSide(t *testing.T) {
-	reply := modeltest.Answer("一。")
-	reply.Header = http.Header{codexapi.ModelsETagHeader: {`"v2"`}}
-	m := modeltest.New(t, reply, modeltest.Answer("二。"))
-	srv := &catalogServer{body: serverLuna, hold: make(chan struct{})}
-	cfg, _ := modelsConfig(m, srv)
-	s := Start(t.Context(), cfg)
-	next(t, s) // SessionConfigured
-	startTurn(t, s, "第一轮")
-	deadline := time.Now().Add(time.Second)
-	for srv.fetched.Load() == 0 && time.Now().Before(deadline) {
-		time.Sleep(time.Millisecond)
-	}
-	if srv.fetched.Load() != 1 {
-		t.Fatalf("%d fetches after the reply with the ETag, want 1", srv.fetched.Load())
-	}
-	close(srv.hold)
-	if a := waitApplied(t, s); a.Settings.Effort != "high" || a.Settings.ServiceTier != models.TierDefault {
-		t.Fatalf("SettingsApplied %+v", a.Settings)
-	}
-	startTurn(t, s, "第二轮")
-	if got, want := sent(m), []string{"gpt-6-luna/xhigh//low/priority", "gpt-6-luna/high/auto//"}; !slices.Equal(got, want) {
-		t.Errorf("sent %q,\nwant %q", got, want)
-	}
+	synctest.Test(t, func(t *testing.T) {
+		reply := modeltest.Answer("一。")
+		reply.Header = http.Header{codexapi.ModelsETagHeader: {`"v2"`}}
+		m := modeltest.New(t, reply, modeltest.Answer("二。"))
+		srv := &catalogServer{body: serverLuna, hold: make(chan struct{})}
+		cfg, _ := modelsConfig(m, srv)
+		s := Start(t.Context(), cfg)
+		next(t, s) // SessionConfigured
+		startTurn(t, s, "第一轮")
+		synctest.Wait() // the turn is over; the fetch waits for hold
+		if srv.fetched.Load() != 1 {
+			t.Fatalf("%d fetches after the reply with the ETag, want 1", srv.fetched.Load())
+		}
+		close(srv.hold)
+		if a := waitApplied(t, s); a.Settings.Effort != "high" || a.Settings.ServiceTier != models.TierDefault {
+			t.Fatalf("SettingsApplied %+v", a.Settings)
+		}
+		startTurn(t, s, "第二轮")
+		if got, want := sent(m), []string{"gpt-6-luna/xhigh//low/priority", "gpt-6-luna/high/auto//"}; !slices.Equal(got, want) {
+			t.Errorf("sent %q,\nwant %q", got, want)
+		}
+		_ = s.ShutdownAndWait(t.Context())
+	})
+}
+
+// TestShutdownWaitsForCheck: a check of the catalog still under way when
+// the session shuts down is waited for, as long as the server takes, up
+// to models.FetchTimeout: exec ends with its session, and the catalog the
+// server says is new must still reach the cache.
+func TestShutdownWaitsForCheck(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		reply := modeltest.Answer("一。")
+		reply.Header = http.Header{codexapi.ModelsETagHeader: {`"v2"`}}
+		srv := &catalogServer{body: serverLuna, hold: make(chan struct{})}
+		cfg, mgr := modelsConfig(modeltest.New(t, reply), srv)
+		s := Start(t.Context(), cfg)
+		next(t, s)
+		startTurn(t, s, "第一轮")
+		done := make(chan error, 1)
+		go func() { done <- s.ShutdownAndWait(context.Background()) }()
+		time.Sleep(time.Second) // the fake clock: the server takes a second
+		select {
+		case err := <-done:
+			t.Fatalf("the shutdown did not wait for the check (%v)", err)
+		default:
+		}
+		close(srv.hold)
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+		if st := mgr.Status(); st.From != models.FromServer || st.ETag != `"v2"` {
+			t.Errorf("after the shutdown: %+v", st)
+		}
+
+		// A server that never answers holds the shutdown up for the time a
+		// fetch may take, and no longer.
+		srv = &catalogServer{body: serverLuna, hold: make(chan struct{})}
+		cfg, _ = modelsConfig(modeltest.New(t, reply), srv)
+		s = Start(t.Context(), cfg)
+		next(t, s)
+		startTurn(t, s, "第一轮")
+		start := time.Now()
+		if err := s.ShutdownAndWait(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if waited := time.Since(start); waited != models.FetchTimeout {
+			t.Errorf("the shutdown waited %v, want %v", waited, models.FetchTimeout)
+		}
+	})
 }
 
 // TestCatalogNextTurn: a catalog that comes while a turn runs is for the

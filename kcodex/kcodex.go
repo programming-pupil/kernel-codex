@@ -79,6 +79,11 @@ type Config struct {
 	// kcodex; otherwise this one, and nothing of the built-in one, as with
 	// Codex's model_catalog_json. Lesson 22.
 	Catalog *models.Catalog
+	// Models, if set, is the catalog in force, kept up to date from a
+	// server (models.Manager): a turn looks up its model in the catalog
+	// as it is when the turn starts, and a session fits its settings to a
+	// new one between turns. Not with Catalog. Lesson 34.
+	Models *models.Manager
 	// ModelOverrides change the model's entry: its window, when to
 	// compact, how much of a tool's output to keep. Lesson 22.
 	ModelOverrides models.Overrides
@@ -233,6 +238,13 @@ func New(cfg Config) (*Agent, error) {
 	if cfg.Catalog != nil {
 		catalog, origin = *cfg.Catalog, models.ExplicitConfig
 	}
+	find := func(name string) models.Info { return catalog.Lookup(name, origin) }
+	switch {
+	case cfg.Models != nil && cfg.Catalog != nil:
+		return nil, errors.New("kcodex: Config.Catalog and Config.Models: one or the other")
+	case cfg.Models != nil:
+		find = cfg.Models.Lookup
+	}
 	for key := range cfg.Features {
 		if _, ok := features.All.Lookup(key); !ok {
 			return nil, fmt.Errorf("kcodex: Config.Features: no feature is called %q", key)
@@ -273,7 +285,7 @@ func New(cfg Config) (*Agent, error) {
 	}
 	// What the model's API cannot carry, the session never asks for: the
 	// entry says the model does not take it (Lesson 31).
-	look := lookup(catalog, origin, cfg.ModelOverrides, model.CapabilitiesOf(m))
+	look := lookup(find, cfg.ModelOverrides, model.CapabilitiesOf(m))
 	info := look(cfg.ModelName)
 	reg, err := tools.NewRegistry(cfg.Tools...)
 	if err != nil {
@@ -316,6 +328,7 @@ func New(cfg Config) (*Agent, error) {
 			InstallationID: cfg.InstallationID,
 			Metadata:       maps.Clone(cfg.Metadata),
 			PrewarmWait:    cfg.PrewarmWait,
+			Models:         cfg.Models,
 		},
 		specs:      reg.Specs(),
 		maxRetries: cfg.MaxRetries,
