@@ -79,9 +79,13 @@ import (
 //
 // Lesson 42: an index of the sessions, kept up as they are written, finds
 // them (exec_resume.go's openIndex).
+//
+// Lesson 45: kcodex exec fork starts a new session from one written down
+// before (exec_fork.go).
 
 const execUsage = `Usage: kcodex exec [-m model] [-e effort] [-p profile] [-c key=value]... [-enable NAME]... [-disable NAME]... [-strict-config] [-trust] [-oss [-local-provider ollama|lmstudio]] [-cyber-access-program PROGRAM] [-color auto|always|never] [-ephemeral] [PROMPT | -]
        kcodex exec resume [those flags, but -ephemeral] [-last [-all] | [-all] NAME | SESSION_ID] [PROMPT | -]
+       kcodex exec fork [those flags] [-copy] [-through TURN | -before TURN] (NAME | SESSION_ID) [PROMPT | -]
 
 Run one turn: kcodex sends the prompt, runs the tools the model calls
 (read_file, list_dir, below the working directory), and goes on until the
@@ -133,6 +137,20 @@ run's; the service tier and the reasoning summary, the session's last;
 daybreak, off unless -c daybreak= sets it. A tool the session was killed
 in the middle of is told "aborted": the model knows it may not have run.
 A session another kcodex is running cannot be resumed until it is done.
+
+kcodex exec fork SESSION_ID starts a new session from that one: the model
+reads all that was said in it, and the new session goes on apart, under
+an id of its own, which the header gives; the other one is left as it
+was. -through TURN takes it up to the end of that turn, -before TURN up
+to its start (a turn's number, as its file numbers it). A turn it is in
+the middle of, another kcodex running it, is taken as far as it got, and
+the new session says it was stopped there. NAME finds a session by its
+name, wherever it ran. The new session runs here, with this run's
+settings, daybreak off unless -c daybreak= sets it. Its file points at
+the other's for the history, which then cannot be deleted while the new
+one is there; -copy copies the history into it instead. With no prompt,
+exec only forks: it writes the new session's id on stdout. -ephemeral
+writes nothing, and needs a prompt.
 
 Asked to quit in the middle of a turn (SIGTERM), as a service manager or
 a container's stop asks, kcodex suspends it: the turn stops where it is,
@@ -197,7 +215,8 @@ const execInstructions = "你是 kcodex，一个编程助手，在用户的工�
 // runExec runs "kcodex exec".
 func runExec(args []string, stdout, stderr io.Writer) int {
 	resume := len(args) > 0 && args[0] == "resume" // Lesson 39: exec_resume.go
-	if resume {
+	fork := len(args) > 0 && args[0] == "fork"     // Lesson 45: exec_fork.go
+	if resume || fork {
 		args = args[1:]
 	}
 	fs := flag.NewFlagSet("exec", flag.ContinueOnError)
@@ -218,10 +237,28 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		fs.BoolVar(&last, "last", false, "go on with the session that ran here last")
 		fs.BoolVar(&all, "all", false, "with -last: the session that ran last, wherever it ran")
 	}
+	var fp kc.ForkParams
+	if fork {
+		fs.BoolVar(&fp.Copy, "copy", false, "copy the history into the new session's file, instead of pointing at the other's")
+		fs.StringVar(&fp.Through, "through", "", "take the session up to the end of this turn")
+		fs.StringVar(&fp.Before, "before", "", "take the session up to the start of this turn")
+	}
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 	words, resumeID := fs.Args(), "" // the prompt's words; the id of the session to go on with
+	var forkFrom string              // the session exec fork forks: its id or its name
+	if fork {
+		if len(words) == 0 {
+			fmt.Fprintf(stderr, "kcodex: exec fork: give the session's id, or its name\n\n%s", execUsage)
+			return 2
+		}
+		if fp.Through != "" && fp.Before != "" {
+			fmt.Fprintln(stderr, "kcodex: exec fork: -through or -before, not both")
+			return 2
+		}
+		forkFrom, words = words[0], words[1:]
+	}
 	if resume {
 		switch {
 		case *ephemeral:
@@ -278,7 +315,7 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	if !typed {
 		if prompt, err = readPrompt(arg, stdin, stderr); err != nil {
 			none := errors.Is(err, errNoPrompt) || errors.Is(err, errEmptyStdin)
-			if !resume || !none {
+			if !resume && !fork || !none {
 				fmt.Fprintf(stderr, "kcodex: %v\n\n%s", err, execUsage)
 				return 2
 			}
@@ -327,7 +364,24 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 			goOn = suspendedTurn(filepath.Join(home, rollout.SubDir), saved, noPrompt == nil, stderr)
 		}
 	}
-	if noPrompt != nil && goOn == "" {
+	var src *forkSource // the session exec fork forks (Lesson 45)
+	if fork {
+		if noPrompt != nil && *ephemeral {
+			// Codex's words: a fork kept nowhere, with no turn, is nothing.
+			fmt.Fprintln(stderr, "kcodex: exec fork: Ephemeral forks require a prompt")
+			return 2
+		}
+		home, err := config.Home(os.Getenv("KCODEX_HOME"))
+		if err == nil {
+			src, err = findForkSource(filepath.Join(home, rollout.SubDir), index, forkFrom, providerID, *ephemeral)
+		}
+		if err != nil {
+			fmt.Fprintln(stderr, "kcodex:", err)
+			return 1
+		}
+		forkConfig(&cfg, c.overrides)
+	}
+	if noPrompt != nil && goOn == "" && !fork {
 		fmt.Fprintf(stderr, "kcodex: %v\n\n%s", noPrompt, execUsage)
 		return 2
 	}
@@ -426,6 +480,13 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 			// The cold sessions compressed meanwhile (Lesson 43).
 			defer startCompression(ac.SessionsDir, stderr)()
 		}
+	} else if src != nil {
+		// An ephemeral fork: its history in a store in memory, forked
+		// there, and nothing written (Lesson 45).
+		if ac.Store, err = src.memory(); err != nil {
+			fmt.Fprintln(stderr, "kcodex:", err)
+			return 1
+		}
 	}
 	agent, err := kc.New(ac)
 	if err != nil {
@@ -458,6 +519,20 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		if sess, err = agent.Resume(context.Background(), saved); err != nil {
 			fmt.Fprintln(stderr, "kcodex:", err)
 			return 1
+		}
+	} else if src != nil {
+		if sess, err = agent.Fork(context.Background(), src.id, fp); err != nil {
+			fmt.Fprintln(stderr, "kcodex:", err)
+			return 1
+		}
+		if noPrompt != nil { // only the fork: Codex's ForkOnly
+			if err := sess.Close(); err != nil {
+				fmt.Fprintln(stderr, "kcodex:", err)
+				return 1
+			}
+			fmt.Fprintf(stderr, "kcodex: forked session %s into %s: kcodex exec resume %s goes on with it\n", src.id, sess.ID(), sess.ID())
+			fmt.Fprintln(stdout, sess.ID())
+			return 0
 		}
 	} else {
 		sess = agent.Start(context.Background())

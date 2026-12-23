@@ -35,14 +35,15 @@ import (
 // (openIndex), as codex exec resume does by its state database: the file
 // the index names is checked, and the index put right if it is wrong.
 
-// findSession is the file of the session exec resume goes on with: the
+// findSession is the file of the session exec resume goes on with, or
+// exec fork forks (cmd, "exec resume" or "exec fork", says which): the
 // one id names (or the one named id: byName), or with last the one -last
 // picks. "" with last if there
 // is none: exec then starts a new session, as codex exec resume --last
 // does. An id there is no file of is an error, in Codex's words.
 //
 // By index, if not nil; else by the files in dir, the sessions folder.
-func findSession(dir string, index *state.Index, id string, last, all bool, provider string) (string, error) {
+func findSession(cmd, dir string, index *state.Index, id string, last, all bool, provider string) (string, error) {
 	if last {
 		cwd := ""
 		if !all {
@@ -58,7 +59,7 @@ func findSession(dir string, index *state.Index, id string, last, all bool, prov
 		return rollout.Latest(dir, cwd, provider)
 	}
 	if !ids.Valid(id) {
-		return byName(dir, index, id, all)
+		return byName(cmd, dir, index, id, all)
 	}
 	var path string
 	var err error
@@ -69,6 +70,9 @@ func findSession(dir string, index *state.Index, id string, last, all bool, prov
 	}
 	if err == nil && path == "" {
 		err = fmt.Errorf("no rollout found for thread id %s", id)
+		if cmd == "exec fork" { // Codex's words for each (exec/src/lib.rs)
+			err = fmt.Errorf("%s: %s", "Session not found", id) // capitalized, as Codex says it
+		}
 	}
 	return path, err
 }
@@ -80,7 +84,7 @@ func findSession(dir string, index *state.Index, id string, last, all bool, prov
 // list; kcodex lists the sessions named that, as the names file says,
 // with the index's rows. None is an error: Codex starts a new session,
 // as for -last; a name mistyped would start one with no word said.
-func byName(dir string, index *state.Index, name string, all bool) (string, error) {
+func byName(cmd, dir string, index *state.Index, name string, all bool) (string, error) {
 	cwd, where := "", "anywhere"
 	if !all {
 		wd, err := os.Getwd()
@@ -98,24 +102,25 @@ func byName(dir string, index *state.Index, name string, all bool) (string, erro
 		return "", err
 	}
 	if len(page.Items) == 0 {
-		return "", fmt.Errorf("exec resume: %q is no session id, and no session that ran %s is named that: "+
-			"the header of each run gives the id; kcodex sessions list, the names", name, where)
+		return "", fmt.Errorf("%s: %q is no session id, and no session that ran %s is named that: "+
+			"the header of each run gives the id; kcodex sessions list, the names", cmd, name, where)
 	}
 	return page.Items[0].Path, nil
 }
 
 // openSession finds the session exec resume goes on with (findSession),
-// below home, and reads it back with its writer lock (rollout.Open). nil,
-// nil: -last found none.
+// below home, and reads it back with its writer lock (rollout.Open), and
+// a fork's history it points at first (rollout.OpenHistory, Lesson 45).
+// nil, nil: -last found none.
 func openSession(home string, index *state.Index, id string, last, all bool, provider string) (*rollout.Saved, error) {
 	dir := filepath.Join(home, rollout.SubDir)
-	path, err := findSession(dir, index, id, last, all, provider)
+	path, err := findSession("exec resume", dir, index, id, last, all, provider)
 	if err != nil || path == "" {
 		return nil, err
 	}
 	// Held by another kcodex: "thread … already has an active writer",
 	// in Codex's words.
-	return rollout.Open(path, rollout.LockDir(dir))
+	return rollout.OpenHistory(path, rollout.LockDir(dir), dir)
 }
 
 // openIndex opens the index of the sessions in dir, the sessions folder
@@ -144,6 +149,12 @@ func resumeConfig(cfg *config.Values, saved *rollout.Saved, overrides config.Ove
 	if st, ok := kc.SavedSettings(saved); ok {
 		cfg.ServiceTier, cfg.ReasoningSummary = st.ServiceTier, st.Summary
 	}
+	forkConfig(cfg, overrides)
+}
+
+// forkConfig is cfg, this run's, for a session forked from another (Lesson
+// 45), or going on from it: Daybreak only if this run's -c sets it.
+func forkConfig(cfg *config.Values, overrides config.Overrides) {
 	cfg.Daybreak = cfg.Daybreak && slices.ContainsFunc(overrides, func(o config.Override) bool {
 		return config.KeyPath(o.Path) == "daybreak"
 	})

@@ -1,0 +1,64 @@
+package main
+
+import (
+	"github.com/programming-pupil/kernel-codex/rollout"
+	"github.com/programming-pupil/kernel-codex/state"
+	"github.com/programming-pupil/kernel-codex/threadstore"
+)
+
+// Lesson 45: kcodex exec fork starts a new session from one written down
+// before, as codex exec fork does: by its id, or its name, wherever it
+// ran; with no prompt, it only forks, and says the new session's id. The
+// new one runs here, with this run's settings: Codex's exec fork sends
+// its own model, provider, working directory and approval policy along
+// with thread/fork. kcodex adds -copy, -through and -before, which
+// Codex's app-server takes (thread/fork's lastTurnId, beforeTurnId), and
+// its exec does not.
+
+// forkSource is the session exec fork forks: its id, and for an
+// ephemeral fork, its history, read back.
+type forkSource struct {
+	id    string
+	saved *rollout.Saved
+}
+
+// findForkSource finds the session named by id or name below dir, the
+// sessions folder, wherever it ran (findSession with all); for an
+// ephemeral fork, it reads its history back too. Codex's words when there
+// is none: "Session not found".
+func findForkSource(dir string, index *state.Index, from, provider string, ephemeral bool) (*forkSource, error) {
+	path, err := findSession("exec fork", dir, index, from, false, true, provider)
+	if err != nil {
+		return nil, err
+	}
+	src := &forkSource{id: rollout.IDFromPath(path)}
+	if ephemeral {
+		if src.saved, err = rollout.LoadHistory(path, dir); err != nil {
+			return nil, err
+		}
+	}
+	return src, nil
+}
+
+// memory is a store in memory holding the session forked: an ephemeral
+// fork is forked there, copying its history, and nothing is written.
+func (src *forkSource) memory() (*threadstore.Memory, error) {
+	m := threadstore.NewMemory(nil)
+	th, err := m.Create(src.saved.Meta)
+	if err != nil {
+		return nil, err
+	}
+	var items []rollout.Item
+	for _, l := range src.saved.Lines {
+		if l.Type != rollout.SessionMetaLine { // the first is Create's
+			items = append(items, rollout.Item{Type: l.Type, Payload: l.Payload})
+		}
+	}
+	if err := th.Append(items...); err != nil {
+		return nil, err
+	}
+	if err := th.Persist(); err != nil {
+		return nil, err
+	}
+	return m, th.Close()
+}
