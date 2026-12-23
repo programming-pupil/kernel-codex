@@ -12,4 +12,10 @@ var policyMessages = map[string]string{
 	"bio_policy":                    "This content was flagged for possible biological risk.",
 	"content_policy_violation":      "The input was rejected by the content policy.",
 	"misalignment_policy_violation": "This request was blocked due to a misalignment policy violation.",
+	// Lesson 37: stopped by the workspace's own hook, or for the access
+	// program asked for. Codex's words again (codex-api/src/error.rs).
+	"inference_hook_denied":      "Your workspace inference hook blocked this request.",
+	"invalid_access_program":     "The requested access program cannot be used with this model.",
+	"unsupported_access_program": "The requested access program cannot be used with this model.",
+	"access_program_not_enabled": "The requested access program is not enabled.",
 }

@@ -112,6 +112,16 @@ var fatalCodes = map[string]bool{
 	"bio_policy":                    true,
 	"content_policy_violation":      true,
 	"misalignment_policy_violation": true,
+	// Lesson 37: the workspace's own hook said no; and the access program
+	// asked for: the model wants another (invalid), takes none of
+	// Daybreak's (unsupported), or the account does not have it (not
+	// enabled). Sent again, the same request asks the same. Over HTTP
+	// these come as a 400 or a 403, never retried anyway; inside the
+	// stream, they would be a code never seen, and sent again.
+	"inference_hook_denied":      true,
+	"invalid_access_program":     true,
+	"unsupported_access_program": true,
+	"access_program_not_enabled": true,
 }
 
 // classifyStatus sorts a reply other than 200 OK.
