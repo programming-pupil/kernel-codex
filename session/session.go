@@ -272,6 +272,9 @@ type activeTurn struct {
 	// pending is the input steered into the turn, waiting for the next
 	// request (Lesson 12).
 	pending *pendingInput
+	// input is what the user said to start the turn, which its task
+	// records: Suspend records it if the task never did (Lesson 40).
+	input string
 }
 
 type turnResult struct {
@@ -564,6 +567,10 @@ func (s *Session) handle(ctx context.Context, sub submission) (exit bool) {
 		s.runUserShellCommand(ctx, sub.id, op.Command)
 	case Prewarm:
 		s.prewarm(ctx) // Lesson 33
+	case suspendOp:
+		out, exit, err := s.suspend(sub.id) // Lesson 40
+		op.reply <- suspendAnswer{out: out, err: err}
+		return exit
 	}
 	return false
 }
@@ -602,7 +609,7 @@ func (s *Session) startTask(ctx context.Context, id string, t task, input string
 	taskCtx, cancel := context.WithCancel(ctx)
 	p := &permit{}
 	pending := newPendingInput()
-	s.active = &activeTurn{id: id, task: t, cancel: cancel, permit: p, pending: pending}
+	s.active = &activeTurn{id: id, task: t, cancel: cancel, permit: p, pending: pending, input: input}
 	s.materialize() // Lesson 38
 	s.deliver(Event{ID: id, Msg: TurnStarted{}})
 	if t.kind() == kindRegular {
@@ -717,9 +724,22 @@ func (s *Session) finishTurn(r turnResult) {
 func (s *Session) shutdown(id string) {
 	if s.unwatch != nil {
 		s.unwatch() // Lesson 34
+		s.unwatch = nil
 	}
 	if s.active != nil {
 		s.abortTurn(Interrupted)
+	}
+	_ = s.closeDown(id) // what it says is kept for ShutdownAndWait
+}
+
+// closeDown ends a session with no turn in its slot any more: what runs
+// on the side stops, the file is closed, and ShutdownComplete, with id,
+// is the last event. It returns what closing the file said, kept for
+// ShutdownAndWait too. Shutdown and Suspend end with it (Lesson 40).
+func (s *Session) closeDown(id string) error {
+	if s.unwatch != nil {
+		s.unwatch() // Lesson 34
+		s.unwatch = nil
 	}
 	if s.warm != nil {
 		s.warm.stop() // Lesson 33
@@ -731,4 +751,5 @@ func (s *Session) shutdown(id string) {
 	}
 	s.deliver(Event{ID: id, Msg: ShutdownComplete{}})
 	s.events.close()
+	return s.closeErr
 }

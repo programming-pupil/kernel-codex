@@ -75,6 +75,15 @@ const Interrupted AbortReason = "interrupted"
 // closed, and NextEvent returns ErrClosed.
 type ShutdownComplete struct{}
 
+// TurnSuspended: the turn was stopped by Suspend, its books left open: it
+// is the last of its events, in place of TurnComplete or TurnAborted, and
+// it is not written to the file, which must read as if the turn were
+// still running. A client tells from it that the turn is to go on later,
+// in another session. Codex sends the turn no event at all: its caller
+// hears from the suspension's reply; a kcodex client reads events
+// (Lesson 40).
+type TurnSuspended struct{}
+
 // ShellStarted: a user shell command is about to run; ShellDone follows
 // once it has. Codex reports the two as a turn item (CommandExecution,
 // source UserShell) started and completed.
@@ -114,6 +123,7 @@ func (TurnEvent) isMsg()         {}
 func (TurnComplete) isMsg()      {}
 func (TurnAborted) isMsg()       {}
 func (ShutdownComplete) isMsg()  {}
+func (TurnSuspended) isMsg()     {}
 func (ShellStarted) isMsg()      {}
 func (ShellDone) isMsg()         {}
 func (Error) isMsg()             {}

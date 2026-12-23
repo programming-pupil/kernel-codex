@@ -19,6 +19,10 @@ import (
 type permit struct {
 	mu      sync.Mutex
 	revoked bool
+	// wrote says the task has recorded something in the history: a
+	// regular task records its input first. Read it once the permit is
+	// revoked (Lesson 40).
+	wrote bool
 }
 
 // do runs f, unless the permit is revoked. f runs with the permit held,
@@ -50,7 +54,10 @@ type turnHistory struct {
 
 // Record records items, unless the permit is revoked.
 func (t turnHistory) Record(items ...codexapi.Item) {
-	t.p.do(func() { recordItems(t.h, t.rec, items...) })
+	t.p.do(func() {
+		recordItems(t.h, t.rec, items...)
+		t.p.wrote = true
+	})
 }
 
 // ForPrompt returns every item; nil once the permit is revoked. A turn
