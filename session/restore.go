@@ -1,0 +1,191 @@
+package session
+
+import (
+	"encoding/json"
+	"fmt"
+	"strconv"
+
+	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/engine"
+	"github.com/programming-pupil/kernel-codex/rollout"
+)
+
+// Lesson 39: a session goes on from its file. Its history is the items
+// of the file, in their order: the model reads on from where it was. The
+// rest it goes on from is in the events written beside them: the model
+// of the last turn and the usage of its last reply (Lesson 35), the last
+// settings written, the ids its turns were given. Codex reads the same
+// back as it resumes a thread (record_initial_history and
+// apply_rollout_reconstruction, core/src/session/).
+//
+// A file may end in the middle of a turn: the process was killed, the
+// machine went down. Then the history may hold a function call whose
+// output was never written, and the API refuses every request with such
+// a call ("No tool output found for function call …"): the session could
+// never ask the model again. So each such call is answered "aborted", as
+// a stopped turn's are (Lesson 11), right after the call. The answer goes
+// into the history, for the model, not into the file: the file says what
+// happened, and no tool said "aborted". Codex does the same, on the copy
+// of its history each request is built from (ensure_call_outputs_present,
+// core/src/context_manager/normalize.rs): "Forks and recovered sessions
+// can inherit a call before its output was written."
+
+// Restored is a session read back from its file, for a session to go on
+// from (Config.Restored).
+type Restored struct {
+	id    string
+	items []codexapi.Item // the history, the calls left unanswered answered
+	last  lastTurn
+	turns int64     // the highest turn id given
+	set   *Settings // the settings the last thread_settings_applied wrote
+	// aborted are the calls left without their output, in order: each is
+	// answered "aborted" in items.
+	aborted []string
+	// skipped counts the lines whose payload is not what their type says.
+	skipped int
+}
+
+// Restore reads a session's file, read back already (rollout.Load), into
+// what a session goes on from. A line whose payload is not what its type
+// says is skipped, and counted (Skipped), as Load skips a line that is
+// not one: Codex skips both alike.
+func Restore(saved *rollout.Saved) *Restored {
+	r := &Restored{id: saved.Meta.ID}
+	var items []codexapi.Item
+	answered := map[string]bool{}
+	tokensAt := -1 // the item count when the last usage was written; -1: none
+	for _, l := range saved.Lines {
+		switch l.Type {
+		case rollout.ResponseItemLine:
+			var it codexapi.Item
+			if json.Unmarshal(l.Payload, &it) != nil || it.Type == "" {
+				r.skipped++
+				continue
+			}
+			if it.Type == "function_call_output" {
+				answered[it.CallID] = true
+			}
+			items = append(items, it)
+		case rollout.TurnContextLine:
+			var tc turnContextLine
+			if json.Unmarshal(l.Payload, &tc) != nil {
+				r.skipped++
+				continue
+			}
+			r.turn(tc.TurnID)
+			if tc.Model != "" {
+				r.last.model = tc.Model
+			}
+		case rollout.EventMsgLine:
+			var ev struct {
+				Type     string          `json:"type"`
+				TurnID   string          `json:"turn_id"`
+				Info     *tokenInfo      `json:"info"`
+				Settings *threadSettings `json:"thread_settings"`
+			}
+			if json.Unmarshal(l.Payload, &ev) != nil {
+				r.skipped++
+				continue
+			}
+			r.turn(ev.TurnID)
+			switch {
+			case ev.Type == "token_count" && ev.Info != nil:
+				r.last.tokens, tokensAt = int64(ev.Info.Last.Total), len(items)
+			case ev.Type == "thread_settings_applied" && ev.Settings != nil:
+				st := Settings(*ev.Settings)
+				r.set = &st
+			}
+		}
+	}
+	// The calls left unanswered, each answered right after it: what a
+	// reply counted ends further on by as many answers before it.
+	for i, it := range items {
+		if it.Type == "function_call" && !answered[it.CallID] {
+			r.aborted = append(r.aborted, it.CallID)
+			if i < tokensAt {
+				r.last.items++
+			}
+		}
+		r.items = append(r.items, it)
+		if it.Type == "function_call" && !answered[it.CallID] {
+			r.items = append(r.items, codexapi.FunctionCallOutput(it.CallID, "aborted"))
+		}
+	}
+	if tokensAt >= 0 {
+		r.last.items += tokensAt
+	}
+	return r
+}
+
+// turn notes a turn's id: kcodex numbers its turns, as it numbers every
+// submission, "1", "2", ...; one that is no number (a Codex turn's) gives
+// none.
+func (r *Restored) turn(id string) {
+	if n, err := strconv.ParseInt(id, 10, 64); err == nil && n > r.turns {
+		r.turns = n
+	}
+}
+
+// ID is the session's id, its file's.
+func (r *Restored) ID() string { return r.id }
+
+// Model is the model the session's last turn asked for: "" if no turn
+// has started.
+func (r *Restored) Model() string { return r.last.model }
+
+// Settings are the settings the file last wrote (thread_settings_applied),
+// if it wrote any: the ones the session last ran with, or was set to.
+func (r *Restored) Settings() (Settings, bool) {
+	if r.set == nil {
+		return Settings{}, false
+	}
+	return *r.set, true
+}
+
+// Aborted are the calls the file left without an output, in order: the
+// history answers each "aborted".
+func (r *Restored) Aborted() []string { return append([]string(nil), r.aborted...) }
+
+// Skipped counts the lines Restore skipped: their payload is not what
+// their type says.
+func (r *Restored) Skipped() int { return r.skipped }
+
+// resumedWithOtherModel is the warning the first turn after a resume
+// starts with, when its model is not the one the last turn asked for:
+// Codex's words, but for the name. Another model reads the history the
+// last one built less well: its reasoning, say, it cannot read (Lesson
+// 35).
+const resumedWithOtherModel = "This session was recorded with model `%s` but is resuming with `%s`. " +
+	"Consider switching back to `%s` as it may affect kcodex performance."
+
+// restore makes the session go on from r, as it starts: the history, the
+// last turn, the turn ids. Nothing of it is written again: the file has
+// it. The settings in force are, if they are not the last ones written:
+// the file then says what the session goes on with, even if no turn
+// follows; Codex writes them the same way, as it resumes ("Persist changed
+// effective settings even when no turn follows the resume").
+func (s *Session) restore(r *Restored) {
+	s.id = r.id
+	s.history.Record(r.items...)
+	s.last = r.last
+	s.ids.Store(r.turns) // the next turn is the one after the last one written
+	s.resumed = r.last.model
+	if st := s.cfg.Load().Settings(); r.set == nil || *r.set != st {
+		it, _ := persisted(Event{Msg: SettingsApplied{Settings: st}})
+		s.persist(it)
+	}
+}
+
+// resumeWarning warns, as the first regular turn after a resume starts,
+// if it asks another model than the last turn written did. Codex warns as
+// it resumes; kcodex warns with the turn, which is where a client reads
+// (Run), and with the model the turn asks for, a change it starts with
+// counted.
+func (s *Session) resumeWarning(id string) {
+	prev := s.resumed
+	s.resumed = ""
+	if cur := s.cfg.Load().Settings().Model; prev != "" && cur != prev {
+		s.deliver(Event{ID: id, Msg: TurnEvent{engine.Warning{
+			Message: fmt.Sprintf(resumedWithOtherModel, prev, cur, prev)}}})
+	}
+}

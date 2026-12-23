@@ -112,6 +112,12 @@ type Config struct {
 	// it as it shuts down. Read as the session starts: a Refresh does not
 	// change it. nil: nothing is written. Lesson 38.
 	Rollout *rollout.Recorder
+	// Restored, if set, is a session read back from its file (Restore):
+	// the session goes on from it, with its id (ID is not used), its
+	// history and its turn ids. Instructions are not recorded again: the
+	// history has them already. Rollout, if set, is to write on at the
+	// end of the same file (rollout.Resume). Lesson 39.
+	Restored *Restored
 }
 
 // Session is a conversation run by a goroutine of its own, the loop. A
@@ -160,6 +166,10 @@ type Session struct {
 	// what closing it said, for ShutdownAndWait. Lesson 38.
 	rec      *rollout.Recorder
 	closeErr error
+	// resumed is the model the last turn of the file asked for, until the
+	// first regular turn after the resume starts: if it asks another, it
+	// warns. Only the loop touches it. Lesson 39.
+	resumed string
 }
 
 // Op is an operation a client submits, other than user input: a control
@@ -286,7 +296,9 @@ func Start(ctx context.Context, cfg Config) *Session {
 		s.id = ids.NewV7()
 	}
 	s.cfg.Store(&cfg)
-	if cfg.Instructions != "" {
+	if cfg.Restored != nil {
+		s.restore(cfg.Restored) // Lesson 39
+	} else if cfg.Instructions != "" {
 		s.record(codexapi.DeveloperMessage(cfg.Instructions))
 	}
 	var tools []string
@@ -593,6 +605,9 @@ func (s *Session) startTask(ctx context.Context, id string, t task, input string
 	s.active = &activeTurn{id: id, task: t, cancel: cancel, permit: p, pending: pending}
 	s.materialize() // Lesson 38
 	s.deliver(Event{ID: id, Msg: TurnStarted{}})
+	if t.kind() == kindRegular {
+		s.resumeWarning(id) // Lesson 39
+	}
 	tc := s.turnContext(id, p)
 	tc.pending = pending
 	if t.kind() == kindRegular {
