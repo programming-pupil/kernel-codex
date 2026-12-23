@@ -84,6 +84,11 @@ const (
 	// request made with an API key; off, asking for one is an error
 	// (Lesson 37).
 	APIKeyCyberAccessPrograms = "api_key_cyber_access_programs"
+	// LocalThreadStoreCompression: as it starts, kcodex compresses, in
+	// the background, the session files not written to for a week
+	// (Lesson 43). Off by default, as in Codex: a kcodex from before it
+	// that shares the kcodex home cannot read a compressed file.
+	LocalThreadStoreCompression = "local_thread_store_compression"
 )
 
 // All is kcodex's features. Their stages and defaults are Codex's: its
@@ -104,6 +109,10 @@ var All = Registry{
 	{
 		Key: APIKeyCyberAccessPrograms, Stage: Stable, Default: true,
 		Doc: "send an access program asked for with an API key",
+	},
+	{
+		Key: LocalThreadStoreCompression, Stage: UnderDevelopment, Default: false,
+		Doc: "compress the session files not written to for a week, in the background",
 	},
 }
 

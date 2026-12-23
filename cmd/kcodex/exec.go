@@ -419,6 +419,10 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		ac.Index = index
 		ac.SessionMeta = kc.SessionMeta{Originator: originator, CLIVersion: version, Source: "exec",
 			ModelProvider: providerID}
+		if features.All.Resolve(knownFeatures(cfg.Features)).Enabled(features.LocalThreadStoreCompression) {
+			// The cold sessions compressed meanwhile (Lesson 43).
+			defer startCompression(ac.SessionsDir, stderr)()
+		}
 	}
 	agent, err := kc.New(ac)
 	if err != nil {
