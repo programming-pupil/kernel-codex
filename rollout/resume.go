@@ -153,7 +153,7 @@ func Resume(saved *Saved, opts Options) (*Recorder, error) {
 		next = saved.Lines[n-1].Ordinal + 1
 	}
 	r := &Recorder{path: saved.Path, now: now, want: true, next: next,
-		id: saved.Meta.ID, lockDir: opts.LockDir, lock: saved.lock}
+		id: saved.Meta.ID, lockDir: opts.LockDir, lock: saved.lock, written: opts.Written}
 	saved.lock = nil // the Recorder's now
 	return r, nil
 }

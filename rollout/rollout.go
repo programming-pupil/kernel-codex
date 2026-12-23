@@ -104,6 +104,14 @@ type Options struct {
 	// (LockDir): the Recorder takes it before it makes the file, and
 	// holds it until Close. "": no lock. Lesson 39.
 	LockDir string
+	// Written, if set, is called with the file's path each time all the
+	// lines taken so far are in the file: once Persist, Flush or Close
+	// succeeds, with a file there. It runs with none of the Recorder's
+	// locks held: Append may write meanwhile. kcodex points it at its
+	// index of the sessions (package state, Lesson 42), which reads what
+	// was written from the file: never from memory, where lines wait
+	// that may never be written.
+	Written func(path string)
 }
 
 // Recorder writes the file of one session. It is safe for concurrent use:
@@ -132,6 +140,8 @@ type Recorder struct {
 	id      string
 	lockDir string
 	lock    *WriterLock
+	// written is Options.Written (Lesson 42).
+	written func(path string)
 
 	mu      sync.Mutex
 	meta    *SessionMeta // the first line, until it is written
@@ -175,7 +185,7 @@ func New(dir string, meta SessionMeta, opts Options) (*Recorder, error) {
 	t = t.Local()
 	name := fmt.Sprintf("rollout-%s-%s.jsonl", t.Format("2006-01-02T15-04-05"), meta.ID)
 	path := filepath.Join(dir, t.Format("2006"), t.Format("01"), t.Format("02"), name)
-	return &Recorder{path: path, now: now, meta: &meta, id: meta.ID, lockDir: opts.LockDir}, nil
+	return &Recorder{path: path, now: now, meta: &meta, id: meta.ID, lockDir: opts.LockDir, written: opts.Written}, nil
 }
 
 // Path is where the file is, or is to be.
@@ -214,12 +224,14 @@ func (r *Recorder) Append(items ...Item) error {
 // Codex's persist does the same.
 func (r *Recorder) Persist() error {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	if r.closed {
+		r.mu.Unlock()
 		return ErrClosed
 	}
 	r.want = true
-	return r.write()
+	err := r.write()
+	r.mu.Unlock()
+	return r.wrote(err)
 }
 
 // Flush writes the lines that wait, if a write failed earlier, and says
@@ -227,14 +239,17 @@ func (r *Recorder) Persist() error {
 // there is no file to write yet.
 func (r *Recorder) Flush() error {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	if r.closed {
+		r.mu.Unlock()
 		return ErrClosed
 	}
 	if !r.want {
+		r.mu.Unlock()
 		return nil
 	}
-	return r.write()
+	err := r.write()
+	r.mu.Unlock()
+	return r.wrote(err)
 }
 
 // Close writes what waits, if Persist was called, and closes the file. A
@@ -242,8 +257,8 @@ func (r *Recorder) Flush() error {
 // Close, everything else returns ErrClosed, and Close returns nil.
 func (r *Recorder) Close() error {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	if r.closed {
+		r.mu.Unlock()
 		return nil
 	}
 	r.closed = true
@@ -257,6 +272,20 @@ func (r *Recorder) Close() error {
 	}
 	r.lock.Release() // once the file is closed: no one writes it after us
 	r.pending = nil
+	want := r.want
+	r.mu.Unlock()
+	if !want {
+		return err // no file: nothing written
+	}
+	return r.wrote(err)
+}
+
+// wrote tells Options.Written that all the lines so far are in the file,
+// if err says they are, and returns err. Lesson 42.
+func (r *Recorder) wrote(err error) error {
+	if err == nil && r.written != nil {
+		r.written(r.path)
+	}
 	return err
 }
 

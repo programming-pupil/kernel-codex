@@ -52,10 +52,24 @@ func (s *Session) record(items ...codexapi.Item) {
 
 // deliver puts ev on the event queue, written to the file first if it is
 // one of the events worth keeping (persisted).
+//
+// A turn's last event, TurnComplete or TurnAborted, is flushed once more
+// before it is delivered: Codex flushes after it too, as a writer that
+// holds lines back "may not flush it without another explicit barrier"
+// (core/src/tasks/mod.rs). kcodex's Recorder holds none back, so there is
+// nothing left to write: but what waits on the file hears that all of the
+// turn is in it (rollout.Options.Written), before anyone hears the turn
+// is over. The index of Lesson 42 reads it then: a client that lists the
+// sessions as the turn ends finds it there. A write that fails here was
+// told of already (saved), or is tried again by the next one.
 func (s *Session) deliver(ev Event) {
 	if s.rec != nil {
 		if it, ok := persisted(ev); ok {
 			_ = s.rec.Append(it)
+			switch ev.Msg.(type) {
+			case TurnComplete, TurnAborted: // Lesson 42
+				_ = s.rec.Flush()
+			}
 		}
 	}
 	s.events.push(ev)

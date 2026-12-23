@@ -39,7 +39,8 @@ func (a *Agent) Resume(ctx context.Context, saved *rollout.Saved) (*Session, err
 
 // resume opens a session from saved, as Resume says.
 func (a *Agent) resume(ctx context.Context, saved *rollout.Saved) (*Session, error) {
-	var opts rollout.Options
+	// The index reads what it writes (Lesson 42).
+	opts := rollout.Options{Written: a.written()}
 	if a.sessionsDir != "" { // the lock, if Open took none (Lesson 38's folder)
 		opts.LockDir = rollout.LockDir(a.sessionsDir)
 	}

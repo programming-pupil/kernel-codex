@@ -24,6 +24,7 @@ import (
 	"maps"
 	"net/http"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -38,6 +39,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/rollout"
 	"github.com/programming-pupil/kernel-codex/session"
+	"github.com/programming-pupil/kernel-codex/state"
 	"github.com/programming-pupil/kernel-codex/tools"
 )
 
@@ -218,6 +220,13 @@ type Config struct {
 	// same session, resuming it, is refused (rollout.Lock). The locks are
 	// in thread-writer-locks, beside SessionsDir. Lesson 39.
 	SessionsDir string
+	// Index, if set, is the index of the sessions in SessionsDir
+	// (state.Open). Each session brings its row up to date as all it
+	// wrote is in its file: as a turn starts, as it ends, as the session
+	// closes (state.Index.Sync); a Sync that fails is let go, and the
+	// next one reads what it did not. ResumeID finds the file through
+	// it. nil: no index; ResumeID looks through the folders. Lesson 42.
+	Index *state.Index
 	// SessionMeta is what the first line of each file says of where the
 	// session comes from: the program, as its requests name it, its
 	// version, how it was started ("exec", ...), the provider's id. The
@@ -259,6 +268,8 @@ type Agent struct {
 	// rollout.Recorder with them (Lesson 38).
 	sessionsDir string
 	meta        SessionMeta
+	// index is Config.Index (Lesson 42).
+	index *state.Index
 
 	// mu guards sessions, the Agent's table: each session open on it,
 	// under its id (Lesson 41).
@@ -333,6 +344,9 @@ func New(cfg Config) (*Agent, error) {
 		if !slices.Contains(codexapi.Programs, p) {
 			return nil, fmt.Errorf("kcodex: Config.RequiredAccessPrograms: %q: want one of %s", p, strings.Join(codexapi.Programs, ", "))
 		}
+	}
+	if x := cfg.Index; x != nil && (cfg.SessionsDir == "" || filepath.Clean(cfg.SessionsDir) != x.Dir()) {
+		return nil, fmt.Errorf("kcodex: Config.Index is the index of %s, not of Config.SessionsDir %q", x.Dir(), cfg.SessionsDir)
 	}
 	on := features.All.Resolve(cfg.Features)
 	process := engine.Streaming
@@ -422,6 +436,7 @@ func New(cfg Config) (*Agent, error) {
 		noAccessPrograms: cfg.NoAccessPrograms,
 		sessionsDir:      cfg.SessionsDir,
 		meta:             cfg.SessionMeta,
+		index:            cfg.Index,
 		sessions:         make(map[string]*entry),
 	}
 	a.setFeatures(&a.cfg, on)
@@ -543,8 +558,22 @@ func (a *Agent) recorder(cfg *session.Config) *rollout.Recorder {
 		meta.Cwd, _ = os.Getwd() // where the session's commands run
 	}
 	// New fails without a folder or an id; the session has both.
-	rec, _ := rollout.New(a.sessionsDir, meta, rollout.Options{LockDir: rollout.LockDir(a.sessionsDir)})
+	rec, _ := rollout.New(a.sessionsDir, meta, rollout.Options{LockDir: rollout.LockDir(a.sessionsDir), Written: a.written()})
 	return rec
+}
+
+// written is what a session's Recorder calls once all it wrote is in its
+// file (rollout.Options.Written): the index reads it, if there is one. A
+// Sync that fails is let go: the session goes on, its file is whole, and
+// the next Sync reads what this one did not. Codex only logs a failed
+// write of what its database reads from a file, so that "a corrupted
+// optional state DB does not make JSONL transcript durability look
+// broken" (thread-store's local/update_thread_metadata.rs). Lesson 42.
+func (a *Agent) written() func(string) {
+	if a.index == nil {
+		return nil
+	}
+	return func(path string) { _ = a.index.Sync(path) }
 }
 
 // RolloutPath is where the session writes itself down: its file, made as
