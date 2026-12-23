@@ -93,6 +93,12 @@ type Info struct {
 	// UseResponsesLite reports whether requests take the Responses API's
 	// lighter form for this model.
 	UseResponsesLite bool `json:"use_responses_lite"`
+	// AvailableAccessPrograms, if not nil, are the access programs a
+	// request for the model may ask for, as the server worked them out for
+	// the account that fetched the catalog (Lesson 37). Nil: the catalog
+	// does not say, which is not the same as none. The catalog built into
+	// kcodex never says: it is the same for every account.
+	AvailableAccessPrograms *AccessPrograms `json:"available_access_programs,omitempty"`
 
 	// Origin is where this entry came from. The catalog does not say it;
 	// Lookup does.

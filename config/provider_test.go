@@ -223,3 +223,23 @@ auth = { command = "./corp-token" }
 		t.Errorf("the admin's: %q, want %q", got, want)
 	}
 }
+
+// TestProviderCapabilities: [model_providers.<id>.capabilities] is read
+// as Codex reads it; a provider that does not say leaves it unset.
+// Lesson 37.
+func TestProviderCapabilities(t *testing.T) {
+	v, warnings := enforce(t, adminHome(t, azure+"\n[model_providers.azure.capabilities]\ncyber_access_programs = true\n", ""))
+	if len(warnings) > 0 {
+		t.Errorf("warnings: %q", warnings)
+	}
+	if c := v.ModelProviders["azure"].Capabilities.CyberAccessPrograms; c == nil || !*c {
+		t.Errorf("cyber_access_programs %v", c)
+	}
+	if !v.ModelProviders["azure"].SupportsCyberAccessPrograms("azure") {
+		t.Error("azure, said yes: not supported")
+	}
+	v, _ = enforce(t, adminHome(t, azure, ""))
+	if c := v.ModelProviders["azure"].Capabilities.CyberAccessPrograms; c != nil {
+		t.Errorf("not said: %v", *c)
+	}
+}

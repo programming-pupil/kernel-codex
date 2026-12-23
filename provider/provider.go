@@ -123,6 +123,34 @@ type Info struct {
 	// all the models there are (models.Source.Only). Without it, kcodex
 	// asks no server for a catalog. Lesson 34.
 	ModelCatalogURL string `toml:"model_catalog_url"`
+	// Capabilities says what the provider takes of the API's optional
+	// parts, where kcodex cannot tell by itself. Lesson 37.
+	Capabilities Capabilities `toml:"capabilities"`
+}
+
+// Capabilities are a provider's say on the API's optional parts. A field
+// not set leaves the default. Codex's ModelProviderCapabilities
+// (model-provider-info/src/capabilities.rs), which has two more, for
+// lessons to come.
+type Capabilities struct {
+	// CyberAccessPrograms says whether a request may carry
+	// access_programs.cyber (Lesson 37). Not set: the built-in openai
+	// does, no other provider does. It says only that the field may go:
+	// whether the account may use a program is the server's to decide.
+	CyberAccessPrograms *bool `toml:"cyber_access_programs"`
+}
+
+// SupportsCyberAccessPrograms reports whether a request to the provider
+// may carry access_programs.cyber: what its capabilities say, or, not
+// said, whether id is openai. It goes by the id the config gives the
+// provider, never by its name: anyone may name a provider "OpenAI". So
+// does Codex (supports_cyber_access_programs,
+// model-provider-info/src/lib.rs).
+func (i Info) SupportsCyberAccessPrograms(id string) bool {
+	if c := i.Capabilities.CyberAccessPrograms; c != nil {
+		return *c
+	}
+	return id == OpenAI
 }
 
 // BuiltIn is the providers kcodex has without a config. openai sends its

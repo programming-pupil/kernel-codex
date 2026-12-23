@@ -65,6 +65,15 @@
           "base_url": {
             "type": "string"
           },
+          "capabilities": {
+            "additionalProperties": false,
+            "properties": {
+              "cyber_access_programs": {
+                "type": "boolean"
+              }
+            },
+            "type": "object"
+          },
           "env_http_headers": {
             "additionalProperties": {
               "type": "string"
