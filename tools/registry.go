@@ -131,6 +131,35 @@ func Check(spec codexapi.Tool) error {
 	} else if len(spec.Parameters) > 0 && !json.Valid(spec.Parameters) {
 		return fmt.Errorf("tools: %s: parameters are not JSON", spec.Name)
 	}
+	if len(spec.OutputSchema) > 0 {
+		var schema map[string]json.RawMessage
+		if json.Unmarshal(spec.OutputSchema, &schema) != nil {
+			return fmt.Errorf("tools: %s: the output schema is not a JSON object", spec.Name)
+		}
+	}
+	return nil
+}
+
+// CheckOutput says how output, what t returned, does not fit the output
+// schema t declares; nil if it fits, or t declares none. Nothing calls it
+// as tools run: the model reads output as text whatever it is. A tool's
+// tests call it on what the tool really returns, so that a change to the
+// output that the schema does not say is found before a program that
+// reads the output as data is. Lesson 47.
+func CheckOutput(t Tool, output string) error {
+	spec := t.Spec()
+	if spec.Type == "namespace" && len(spec.Tools) == 1 {
+		spec = spec.Tools[0]
+	}
+	if len(spec.OutputSchema) == 0 {
+		return nil
+	}
+	if !json.Valid([]byte(output)) {
+		return fmt.Errorf("tools: %s: the output is not JSON", spec.Name)
+	}
+	if err := jsonschema.Validate(spec.OutputSchema, []byte(output)); err != nil {
+		return fmt.Errorf("tools: %s: the output does not fit its output schema:\n%w", spec.Name, err)
+	}
 	return nil
 }
 

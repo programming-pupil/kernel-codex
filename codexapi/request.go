@@ -301,6 +301,12 @@ type Tool struct {
 	Parameters json.RawMessage `json:"parameters"`
 	// Tools are a namespace's functions. Lesson 47.
 	Tools []Tool `json:"tools,omitempty"`
+	// OutputSchema says what the function returns, as JSON, for a program
+	// that reads its output as data; the model reads the output as text
+	// and never sees this: it is not sent. Codex keeps it out of the
+	// request too, and its code mode writes the return types of the tools
+	// from it. Lesson 47.
+	OutputSchema json.RawMessage `json:"-"`
 }
 
 // MarshalJSON writes a function as it always was, and a namespace with

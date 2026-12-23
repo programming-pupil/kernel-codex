@@ -94,3 +94,22 @@ func TestAdditionalToolsNamespaces(t *testing.T) {
 		}
 	}
 }
+
+// TestOutputSchemaNotSent: a function's output schema stays out of the
+// request, alone or in a namespace: the bytes are those of the function
+// without one.
+func TestOutputSchemaNotSent(t *testing.T) {
+	plain := FunctionTool("get_weather", "", searchParams)
+	with := plain
+	with.OutputSchema = json.RawMessage(`{"type":"object","properties":{"temp_c":{"type":"number"}}}`)
+	for _, wrap := range []func(Tool) Tool{
+		func(t Tool) Tool { return t },
+		func(t Tool) Tool { return NamespaceTool("w", "", t) },
+	} {
+		a, _ := json.Marshal(wrap(plain))
+		b, err := json.Marshal(wrap(with))
+		if err != nil || string(a) != string(b) {
+			t.Errorf("with an output schema %s (%v),\nwithout %s", b, err, a)
+		}
+	}
+}

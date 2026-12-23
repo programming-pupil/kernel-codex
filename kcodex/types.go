@@ -82,6 +82,10 @@ func Namespaced(namespace, description string, ts ...Tool) []Tool {
 	return tools.Namespaced(namespace, description, ts...)
 }
 
+// CheckOutput says how output, what t returned, does not fit the output
+// schema t declares (tools.CheckOutput). Lesson 47.
+func CheckOutput(t Tool, output string) error { return tools.CheckOutput(t, output) }
+
 // Parallel says t's calls may run alongside other calls (tools.Parallel).
 func Parallel(t Tool) Tool { return tools.Parallel(t) }
 
