@@ -3,7 +3,8 @@
 // thing worth keeping, appended in the order it happened. Lesson 38 adds
 // it. It is kcodex's counterpart of Codex's rollout recorder
 // (rollout/src/recorder.rs): the same place for the files, the same line
-// format, written the same way. Reading a file back is Lesson 39's.
+// format, written the same way. Lesson 39 reads a file back, and writes
+// on at its end (resume.go).
 //
 // A file looks like this, one line each:
 //
