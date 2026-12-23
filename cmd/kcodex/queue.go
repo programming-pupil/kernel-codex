@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"slices"
 	"strings"
@@ -523,6 +524,26 @@ func summaryTier(summary, tier string) string {
 	return s
 }
 
+// dropped says which reasoning items the server left out of the input,
+// if any: ", the server dropped 1 reasoning item (model_mismatch)". The
+// reasons are in the order of their names, each with its count when
+// there are several. Lesson 35.
+func dropped(r *codexapi.Response) string {
+	n := r.DroppedReasoning()
+	if n == nil {
+		return ""
+	}
+	var total int
+	reasons := slices.Sorted(maps.Keys(n))
+	for i, reason := range reasons {
+		total += n[reason]
+		if len(reasons) > 1 {
+			reasons[i] = fmt.Sprintf("%s %d", reason, n[reason])
+		}
+	}
+	return fmt.Sprintf(", the server dropped %s (%s)", plural(total, "reasoning item"), strings.Join(reasons, ", "))
+}
+
 // describeMsg says what an event says, in one line.
 func describeMsg(msg session.Msg) string {
 	switch m := msg.(type) {
@@ -539,7 +560,7 @@ func describeMsg(msg session.Msg) string {
 			if ev.FollowUp {
 				next = "follow-up"
 			}
-			return fmt.Sprintf("ReplyReceived: reply %d, %s, %s", ev.N, plural(len(ev.Reply.Output), "item"), next)
+			return fmt.Sprintf("ReplyReceived: reply %d, %s, %s%s", ev.N, plural(len(ev.Reply.Output), "item"), next, dropped(ev.Reply))
 		case engine.ToolStarted:
 			return fmt.Sprintf("ToolStarted: %s %s", ev.Call.Name, ev.Call.Arguments)
 		case engine.ToolDone:
