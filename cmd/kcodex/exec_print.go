@@ -36,6 +36,10 @@ type execPrinter struct {
 
 	usage codexapi.Usage
 
+	// buffering is whether the safety buffering has been said: the server
+	// says it again and again while its checks go on. Lesson 36.
+	buffering bool
+
 	// Lesson 13: calls may run side by side, and items come one by one.
 	started  map[string]time.Time // when each running call started, by call_id
 	shown    string               // the call whose name was printed last, if nothing came after it
@@ -145,7 +149,28 @@ func (p *execPrinter) print(ev engine.Event) {
 		fmt.Fprintln(p.w, p.style(fmt.Sprintf("falling back from WebSocket to HTTP: %v", ev.Err), yellow))
 	case engine.Rerouted: // Lesson 36: Codex exec says it in the same words
 		fmt.Fprintln(p.w, p.style(fmt.Sprintf("model rerouted: %s -> %s", ev.From, ev.To), yellow))
+	case engine.VerificationRecommended: // Lesson 36
+		fmt.Fprintln(p.w, p.style("verification recommended: "+strings.Join(ev.Programs, ", "), yellow))
+	case engine.SafetyBuffering: // Lesson 36
+		if !p.buffering {
+			p.buffering = true
+			fmt.Fprintln(p.w, p.style(buffering(ev), yellow))
+		}
 	}
+}
+
+// buffering says that the reply will be slow to come, and what would be
+// faster. Codex's TUI says "Giving this request a little extra thought",
+// and offers to retry with the faster model; Codex's exec says nothing.
+func buffering(ev engine.SafetyBuffering) string {
+	s := "safety buffering: giving this request a little extra thought"
+	if why := append(append([]string(nil), ev.UseCases...), ev.Reasons...); len(why) > 0 {
+		s += " (" + strings.Join(why, ", ") + ")"
+	}
+	if ev.FasterModel != "" {
+		s += "; faster model: " + ev.FasterModel
+	}
+	return s
 }
 
 // retrying says that a request failed and when it goes out again. Codex

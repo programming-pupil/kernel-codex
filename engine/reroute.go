@@ -1,6 +1,10 @@
 package engine
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/programming-pupil/kernel-codex/codexapi"
+)
 
 // Lesson 36: the server may hand a request to another model than the one
 // it names, and say so (codexapi.ServerModel). The turn tells its caller,
@@ -27,7 +31,7 @@ func (Rerouted) isEvent() {}
 // turnNotes is what a turn remembers it has told its caller, so as not to
 // tell it twice. RunTurn makes one; only the turn's goroutine touches it.
 type turnNotes struct {
-	rerouted bool
+	rerouted, verification bool
 }
 
 // serverModel takes up the model the server says wrote the reply. Names
@@ -40,4 +44,36 @@ func (r *round) serverModel(m string) {
 	}
 	notes.rerouted = true
 	r.cfg.notify(Rerouted{N: r.n, From: r.cfg.ModelName, To: m})
+}
+
+// SafetyBuffering: the server's safety checks are taking a longer look at
+// reply N, which asked for Model, so it is slow to come; FasterModel, if
+// the server names one, would answer sooner. It comes each time the
+// server says so, as Codex's core passes each on: saying it once is for
+// the caller to do. Codex's TUI then offers to send the turn again on the
+// faster model; kcodex's exec only says so.
+type SafetyBuffering struct {
+	N     int
+	Model string
+	codexapi.SafetyBuffering
+}
+
+func (SafetyBuffering) isEvent() {}
+
+// VerificationRecommended: the server recommends, with reply N, that the
+// user be verified for Programs. It comes once a turn, as in Codex.
+type VerificationRecommended struct {
+	N        int
+	Programs []string
+}
+
+func (VerificationRecommended) isEvent() {}
+
+func (r *round) verification(programs []string) {
+	notes := r.cfg.notes
+	if notes == nil || notes.verification {
+		return
+	}
+	notes.verification = true
+	r.cfg.notify(VerificationRecommended{N: r.n, Programs: programs})
 }

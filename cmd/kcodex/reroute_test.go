@@ -73,3 +73,30 @@ func TestExecPolicyStop(t *testing.T) {
 		t.Errorf("stderr:\n%s", stderr)
 	}
 }
+
+// TestExecSafetyNotes: the server recommends a verification and says its
+// checks take longer, in both replies of the turn, over HTTP. exec says
+// each once.
+func TestExecSafetyNotes(t *testing.T) {
+	notes := []codexapi.Event{
+		codexapi.VerificationRecommended{Programs: []string{codexapi.TrustedAccessForCyber}},
+		codexapi.SafetyBuffering{UseCases: []string{"cyber"}, Reasons: []string{"user_risk"}, FasterModel: "gpt-6-fast"},
+	}
+	read := modeltest.Call("call_1", "read_file", `{"path":"go.mod"}`)
+	first, second := modeltest.Calls(read), modeltest.Answer("好。")
+	first.Events = append(append([]codexapi.Event(nil), notes...), first.Events...)
+	second.Events = append(append([]codexapi.Event(nil), notes...), second.Events...)
+	api := apitest.New(t, first, second)
+	code, stdout, stderr := execTo(t, strings.Replace(plainProvider, "%s", api.URL(), 1), nil)
+	if code != 0 || stdout != "好。\n" {
+		t.Fatalf("exit %d, stdout %q, stderr: %s", code, stdout, stderr)
+	}
+	for _, line := range []string{
+		"verification recommended: trusted_access_for_cyber\n",
+		"safety buffering: giving this request a little extra thought (cyber, user_risk); faster model: gpt-6-fast\n",
+	} {
+		if n := strings.Count(stderr, line); n != 1 {
+			t.Errorf("%q said %d times, want once:\n%s", line, n, stderr)
+		}
+	}
+}

@@ -47,6 +47,12 @@ type streamEvent struct {
 	// among them: at the top of an "error" event, or in its error object
 	// (Lesson 15).
 	Headers map[string]any `json:"headers"`
+	// SafetyBuffering and Metadata are what the safety checks say beside
+	// the reply: any event may carry safety_buffering, response.metadata
+	// carries metadata (Lesson 36). Kept raw: what does not decode is left
+	// out, and does not break the event.
+	SafetyBuffering json.RawMessage `json:"safety_buffering"`
+	Metadata        json.RawMessage `json:"metadata"`
 }
 
 type errorBody struct {
@@ -88,8 +94,9 @@ func parseEvent(data string) (*streamEvent, error) {
 }
 
 // notes are what the server says in an event beside the reply itself, to
-// hand out before the event: the model that wrote the reply (Lesson 36).
-// Codex looks in response.headers first, then in the event's own headers.
+// hand out before the event: the model that wrote the reply, where Codex
+// looks in response.headers first, then in the event's own headers; what
+// the safety checks say (Lesson 36).
 func (e *streamEvent) notes() []Event {
 	var m string
 	if e.Response != nil {
@@ -98,7 +105,7 @@ func (e *streamEvent) notes() []Event {
 	if m == "" {
 		m = serverModelIn(e.Headers)
 	}
-	return serverModelNamed(m)
+	return append(serverModelNamed(m), e.safetyNotes()...)
 }
 
 // event is the Event e is, as decodeEvent says.

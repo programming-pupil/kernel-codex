@@ -575,6 +575,10 @@ func describeMsg(msg session.Msg) string {
 			return "InputRecorded: " + ev.Item.Type
 		case engine.Rerouted: // Lesson 36
 			return fmt.Sprintf("Rerouted: reply %d came from %s, not %s", ev.N, ev.To, ev.From)
+		case engine.VerificationRecommended: // Lesson 36
+			return fmt.Sprintf("VerificationRecommended: reply %d, %s", ev.N, strings.Join(ev.Programs, ", "))
+		case engine.SafetyBuffering: // Lesson 36
+			return fmt.Sprintf("SafetyBuffering: reply %d, %s, faster model %q", ev.N, strings.Join(append(append([]string(nil), ev.UseCases...), ev.Reasons...), " "), ev.FasterModel)
 		}
 	case session.TurnComplete:
 		if m.Err != nil {

@@ -435,6 +435,15 @@ func eventData(ev codexapi.Event) map[string]any {
 			"content_index": ev.ContentIndex, "delta": ev.Delta}
 	case codexapi.ServerModel: // Lesson 36: as a WebSocket's metadata event carries it
 		data = map[string]any{"type": "response.metadata", "headers": map[string]any{"openai-model": ev.Model}}
+	case codexapi.SafetyBuffering: // Lesson 36
+		md := map[string]any{"type": "safety_buffering", "use_cases": ev.UseCases, "reasons": ev.Reasons}
+		if ev.FasterModel != "" {
+			md["retry_model"] = ev.FasterModel
+		}
+		data = map[string]any{"type": "response.metadata", "metadata": md}
+	case codexapi.VerificationRecommended: // Lesson 36
+		data = map[string]any{"type": "response.metadata",
+			"metadata": map[string]any{"openai_verification_recommendation": ev.Programs}}
 	case codexapi.Completed:
 		data = map[string]any{"type": "response.completed", "response": codexapi.Response{
 			ID: ev.ResponseID, Status: "completed", Usage: ev.Usage, Reasoning: ev.Reasoning,

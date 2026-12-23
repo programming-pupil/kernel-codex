@@ -104,7 +104,8 @@ type Config struct {
 	turnState *codexapi.TurnState
 
 	// notes is what the turn has told its caller once and will not tell
-	// again (a reroute). RunTurn makes one. Lesson 36.
+	// again (a reroute, a verification recommended). RunTurn makes one.
+	// Lesson 36.
 	notes *turnNotes
 }
 
@@ -509,6 +510,10 @@ func (r *round) take(ev codexapi.Event) {
 		}
 	case codexapi.ServerModel: // Lesson 36
 		r.serverModel(ev.Model)
+	case codexapi.VerificationRecommended: // Lesson 36
+		r.verification(ev.Programs)
+	case codexapi.SafetyBuffering: // Lesson 36
+		r.cfg.notify(SafetyBuffering{N: r.n, Model: r.cfg.ModelName, SafetyBuffering: ev})
 	case codexapi.Created:
 		r.reply.ID = ev.ResponseID
 	case codexapi.OutputItemDone:

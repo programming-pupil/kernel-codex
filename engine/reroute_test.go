@@ -128,3 +128,46 @@ func TestReroutedEachTurn(t *testing.T) {
 		t.Errorf("reroutes: %q", g)
 	}
 }
+
+// saying puts the events evs at the head of reply r, as a server says
+// them before the reply.
+func saying(r modeltest.Reply, evs ...codexapi.Event) modeltest.Reply {
+	r.Events = append(append([]codexapi.Event(nil), evs...), r.Events...)
+	return r
+}
+
+// TestSafetyNotesInTurn: both replies of the turn say the server
+// recommends a verification, and that its checks take longer. The turn
+// passes the buffering on each time, with the model it asked for; the
+// recommendation, once.
+func TestSafetyNotesInTurn(t *testing.T) {
+	verify := codexapi.VerificationRecommended{Programs: []string{codexapi.TrustedAccessForCyber}}
+	buffering := codexapi.SafetyBuffering{UseCases: []string{"cyber"}, Reasons: []string{"user_risk"}, FasterModel: "gpt-fast"}
+	m := modeltest.New(t,
+		saying(modeltest.Calls(open("call_1", "C")), verify, buffering),
+		saying(modeltest.Answer("数字是 7319。"), verify, buffering),
+	)
+	cfg, _ := newTurn(m)
+	var mu sync.Mutex
+	var got []string
+	cfg.Notify = func(ev engine.Event) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch ev := ev.(type) {
+		case engine.VerificationRecommended:
+			got = append(got, fmt.Sprintf("verify %d %v", ev.N, ev.Programs))
+		case engine.SafetyBuffering:
+			got = append(got, fmt.Sprintf("buffering %d %s %s", ev.N, ev.Model, ev.FasterModel))
+		}
+	}
+
+	if _, err := engine.RunTurn(context.Background(), cfg, newHistory(), "C 盒子里是什么？"); err != nil {
+		t.Fatal(err)
+	}
+	want := "verify 1 [trusted_access_for_cyber] | buffering 1 fake gpt-fast | buffering 2 fake gpt-fast"
+	mu.Lock()
+	defer mu.Unlock()
+	if s := strings.Join(got, " | "); s != want {
+		t.Errorf("got %q, want %q", s, want)
+	}
+}
