@@ -66,7 +66,8 @@
 | 44 | `course/44-sessions` | 会话列表、搜索、归档与删除 |
 | 45 | `course/45-fork` | 分叉：从一个会话岔出新会话，历史抄过去还是引用父会话的文件 |
 | 46 | `course/46-rollback` | 回滚对话：撤回最近几轮，切在哪、怎么回放 |
-| 47 | 写作中 | 工具定义：JSON Schema 怎么写才严格、工具名的命名空间、输出 schema |
+| 47 | `course/47-tool-schema` | 工具定义：JSON Schema 怎么写才严格、工具名的命名空间、输出 schema |
+| 48 | 写作中 | 外部工具的 schema：别人写的 schema 怎么规整、删掉用不到的定义、太大时一级级压缩 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -95,36 +96,35 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 46 课 回滚对话
+## 本分支：第 47 课 工具定义
 
 | | |
 |---|---|
-| 上一课 | `course/45-fork` |
-| 下一课 | 第 47 课 工具定义（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/45-fork..course/46-rollback` |
+| 上一课 | `course/46-rollback` |
+| 下一课 | 第 48 课 外部工具的 schema（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/46-rollback..course/47-tool-schema` |
 
-撤掉一个会话的最后几轮：再接着跑，就从前一轮接着，像那几轮没发生过。这一课照 Codex 的 `thread/revert` 写：按轮切，切在要撤的第一轮的第一个 `task_started` 之前（数 user 消息不行：插进来的一句、被停下时补的说明都是 user 消息）；恢复过的一轮有两个 `task_started`，只算一次。
+给模型的工具是一个名字、一段说明、一个参数的 JSON Schema。这一课把这三样写对，再加上输出 schema。
 
-旧文件一字不动：会话另写一个新文件，只有一行，`history_base` 引用旧文件留下的前一段，和上一课的分叉一样；分叉出去的会话引用着旧文件，照样读得回。新文件名带自己的文件 id（`rollout-<时间>-<会话 id>_<文件 id>.jsonl`），文件 id 是 UUIDv7，最新的那个就是会话接着用的；按 id 找、`--last`、索引、列表、搜索都只看它。原地截短会弄坏引用它的分叉，追加一行回滚标记得让每个读的地方都认它，这两种都没用。10.8 MB 的会话回滚一次 64 ms，新文件 463 B。
+严格模式（`strict: true`）让模型的参数一定合 schema，但服务器只收一部分 schema：每个 object 写 `properties` 和 `"additionalProperties": false`，`properties` 全进 `required`（可选的写成能取 null），不支持 `oneOf`、`allOf`、`not`、`if`/`then`/`else`，根必须是 object。哪一条不合，整个请求回 400。kcodex 的工具默认带 strict，现在注册时在本机照这些规则查一遍，报错照服务器的原话（`At schema path /, additionalProperties must be false for a strict schema`），不用等到发请求。不严格的工具，模型只是尽量照 schema 填：调用前按 schema 查参数，缺的、类型不对的、不在 enum 里的，每一处都回给模型，工具不跑。
 
-新文件先写在点开头的临时名字下，有索引就比较并交换（索引还指着读的那个文件才改，不然报 `threadstore.ErrChanged`、删掉新文件），最后改名。没有索引时改名那一刻算撤完；有索引时索引改指那一刻算撤完，这之后、改名之前来读的人替它改名（`rollout.Settle`）。停在哪一步、什么时候来读，会话要么没撤、要么撤完；崩了剩下的 `.tmp` 不算会话的文件。
+工具名只能是字母、数字、`_`、`-`，最长 128，注册时查。两处来的工具都叫 `search`，放进各自的命名空间（`tools.Namespaced`）：请求里是 `{"type":"namespace","name":"tickets","tools":[…]}`，模型的调用带回 `"namespace":"tickets"`，按命名空间加名字找工具，调用原样写回历史。同名的命名空间合成一个。Chat Completions 没有命名空间，`model.Chat` 遇到就报 `Unsupported`。
 
-开着的会话先关掉（正跑的一轮停下），回滚后带着原来的设置和钉住的推理强度重新打开，请求的前缀和被撤的那一轮一字不差。撤掉的几轮里工具改过的文件不撤回。
+输出 schema（`Tool.OutputSchema`）说工具返回的 JSON 长什么样，给读输出的程序看，不随请求发给模型；`tools.CheckOutput` 在测试里拿它核对工具真返回的东西。
 
-- `rollout`：`FileIDFromPath`、`Newer`、`Current`、`Files`、`SessionFiles`、`FindFile`，`Options.FileID`；`Stage`、`Staged`（`Commit`、`Discard`）、`StagedName`、`Settle`；`Latest`、`Find` 认每个会话最新的文件；查引用时，一个会话的哪个文件被引用都算。
-- `threadstore`：`Store` 加 `Rollback`；`RollbackParams`（`Turns` 或 `Before`）、`RollbackCut`、`TurnStarts`、`ErrRollbackBounds`、`ErrTooFewTurns`、`ErrChanged`；`Local` 写新文件，`Memory` 留一份抄本；归档、恢复归档、删除带上一个会话的全部文件；搜索沿着引用读，继承来的历史也搜得到；`storetest` 加 6 个回滚合同用例和 1 个搜索用例。
-- `state`：`Index.Repoint`；建索引、刷新只读每个会话最新的文件；回滚后的行从继承来的历史里取标题和设置。
-- `kcodex` 库：`Agent.Rollback`、`RollbackParams`。
-- `cmd/kcodex`：`kcodex sessions rollback [-turns N | -before 轮号] 会话`，默认撤 1 轮，说出撤了哪几轮。
-- 旧测试一个没改，没加新的第三方依赖。
+- `tools/jsonschema`（新包）：`Strict` 查一个 schema 能不能带 strict 发；`Validate` 查一份 JSON 合不合 schema（type、enum、const、required、additionalProperties、items、anyOf、oneOf、allOf、文件内的 `$ref`），不合的每一处都报。
+- `tools`：`Check`（名字、strict 的 schema、输出 schema）、`Namespaced`、`CheckOutput`；`NewRegistry` 注册时查，按命名空间加名字登记，同名的命名空间合并；`Run` 调用前查参数；`Call.Namespace`。
+- `codexapi`：`Tool.Tools`、`Tool.OutputSchema`（不发）、`NamespaceTool`、`QualifiedName`、`Tool.QualifiedNames`；`Item.Namespace`；Responses Lite 的 `functions` 命名空间放在第一个普通函数的位置，别的命名空间照原样。
+- `model`：`Chat` 遇到命名空间里的工具或调用报 `Unsupported`。
+- `kcodex` 库：`NamespaceTool`、`Namespaced`、`CheckOutput`；事件和 `kcodex exec` 的输出里，命名空间里的工具写成 `tickets.search`。
+- 旧测试：`kcodex` 包里 5 个测试用的工具声明了 strict、schema 却过不了服务器，第 2 个提交单独改对了它们的 schema；别的旧测试没改。没加新的第三方依赖。
 
 ```bash
 make test
-go test -run 'FileNames|NewestFile|ReferencesOfFiles' -v ./rollout
-go test -run 'RowOfNewestFile|Repoint|RowOfRolledBack' -v ./state
-go test -run 'Local|Memory|Rollback' -v ./threadstore
-go test -run 'Rollback' -v ./kcodex
-go test -run 'SessionsRollback' -v ./cmd/kcodex
+go test -v ./tools/jsonschema
+go test -run 'Check|TwoSearches|Namespace|Output' -v ./tools
+go test -run 'Namespace|OutputSchema' -v ./codexapi ./model
+go test -run 'Namespaced' -v ./kcodex
 ```
 
 ## 环境
