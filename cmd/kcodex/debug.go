@@ -97,6 +97,11 @@ const debugUsage = `Usage:
       server's must chain to, and for each URL (else each provider's
       address) the proxy a request goes through, or direct, and why;
       nothing is sent
+  kcodex debug schema [-budget n] [-v] FILE
+      what a tool's schema written elsewhere (FILE, or each tool's in an
+      MCP tools/list) becomes before it is sent: its size as written,
+      normalized, after each pass of compacting it, and the schema sent
+      (-v: what each step changed)
 
 The debug commands that talk to the model read the key from OPENAI_API_KEY,
 and send to OPENAI_BASE_URL if it is set (everything up to and including
@@ -135,6 +140,8 @@ func runDebug(args []string, stdout, stderr io.Writer) int {
 		return runDebugProviders(args[1:], stdout, stderr)
 	case len(args) > 0 && args[0] == "http":
 		return runDebugHTTP(args[1:], stdout, stderr)
+	case len(args) > 0 && args[0] == "schema":
+		return runDebugSchema(args[1:], stdout, stderr)
 	}
 	fmt.Fprint(stderr, debugUsage)
 	return 2
