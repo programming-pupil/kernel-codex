@@ -10,9 +10,10 @@
 //     model's arguments only try to fit; a tool's arguments, or its output,
 //     can be checked here before anyone relies on them.
 //
-// Lesson 48 adds the schemas someone else wrote (normalize.go, refs.go):
-// Normalize makes one into the subset kcodex sends, the way Codex does,
-// and drops the definitions nothing refers to.
+// Lesson 48 adds the schemas someone else wrote (normalize.go, refs.go,
+// compact.go): Normalize makes one into the subset kcodex sends, the way
+// Codex does, and drops the definitions nothing refers to; Compact cuts
+// one too big down, a pass at a time.
 //
 // Both walk the schema as plain JSON, so its keys keep their order. Codex
 // reads tool schemas into a struct of the keywords it knows
