@@ -57,9 +57,12 @@ type errorBody struct {
 
 // streamResponse is the reply as an event carries it: response.completed
 // carries all of it, the output included; response.failed adds "error".
+// Headers are what the server says beside the reply, the model that wrote
+// it among them (Lesson 36).
 type streamResponse struct {
 	Response
-	Error *errorBody `json:"error"`
+	Error   *errorBody     `json:"error"`
+	Headers map[string]any `json:"headers"`
 }
 
 // decodeEvent turns the data of one event into an Event. It returns nil,
@@ -68,10 +71,38 @@ type streamResponse struct {
 // so a server that adds new events does not break kcodex. An event that
 // ends the reply without completing it comes back as a *StreamError.
 func decodeEvent(data string) (Event, error) {
+	e, err := parseEvent(data)
+	if err != nil {
+		return nil, err
+	}
+	return e.event()
+}
+
+// parseEvent reads the JSON of one event.
+func parseEvent(data string) (*streamEvent, error) {
 	var e streamEvent
 	if err := json.Unmarshal([]byte(data), &e); err != nil {
 		return nil, fmt.Errorf("decode event: %w", err)
 	}
+	return &e, nil
+}
+
+// notes are what the server says in an event beside the reply itself, to
+// hand out before the event: the model that wrote the reply (Lesson 36).
+// Codex looks in response.headers first, then in the event's own headers.
+func (e *streamEvent) notes() []Event {
+	var m string
+	if e.Response != nil {
+		m = serverModelIn(e.Response.Headers)
+	}
+	if m == "" {
+		m = serverModelIn(e.Headers)
+	}
+	return serverModelNamed(m)
+}
+
+// event is the Event e is, as decodeEvent says.
+func (e *streamEvent) event() (Event, error) {
 	r := e.Response
 	if r == nil {
 		r = &streamResponse{}

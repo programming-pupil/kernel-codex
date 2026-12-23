@@ -60,11 +60,19 @@ type decoder interface {
 type responsesDecoder struct{}
 
 func (responsesDecoder) next(data string) ([]Event, error) {
-	ev, err := decodeEvent(data)
-	if ev == nil {
-		return nil, err // a kind the engine does not need, or an error
+	e, err := parseEvent(data)
+	if err != nil {
+		return nil, err
 	}
-	return []Event{ev}, nil
+	notes := e.notes() // Lesson 36
+	ev, err := e.event()
+	if err != nil {
+		return nil, err
+	}
+	if ev == nil {
+		return notes, nil // a kind the engine does not need, or only notes
+	}
+	return append(notes, ev), nil
 }
 
 func (responsesDecoder) end() []Event { return nil }
@@ -113,11 +121,11 @@ func (c *Client) stream(ctx context.Context, out outgoing, dec decoder) (*EventS
 		return nil, apiError(resp, data, received)
 	}
 	out.turnState.take(resp) // Lesson 30
-	// The catalog's version comes before the reply's own events, as in
-	// Codex (Lesson 34).
-	var first []Event
+	// The model that wrote the reply (Lesson 36) and the catalog's version
+	// (Lesson 34) come before the reply's own events, in Codex's order.
+	first := serverModelFirst(resp.Header)
 	if etag := resp.Header.Get(ModelsETagHeader); etag != "" {
-		first = []Event{ModelsETag{ETag: etag}}
+		first = append(first, ModelsETag{ETag: etag})
 	}
 
 	mediaType, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))

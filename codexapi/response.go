@@ -9,7 +9,10 @@ type Response struct {
 	// was cut short (IncompleteDetails says why, e.g. the output limit).
 	Status            string             `json:"status"`
 	IncompleteDetails *IncompleteDetails `json:"incomplete_details"`
-	// Model is the model that answered. It can differ from the one asked for.
+	// Model is the model the reply names. On the official API it is the
+	// name the request gave, letter for letter; a server that handed the
+	// request to another model says so in ServerModelHeader, which is what
+	// Codex reads (Lesson 36).
 	Model string `json:"model"`
 	// Output is what the model wrote, as a list of items: a "reasoning"
 	// item for its thinking, a "message" item for its answer, and

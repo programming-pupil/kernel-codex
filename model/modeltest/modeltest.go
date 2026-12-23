@@ -134,13 +134,17 @@ func (m *Model) Stream(ctx context.Context, p model.Prompt) (model.Stream, error
 		p.TurnState.Keep(token) // as the client does with a 200 OK's
 	}
 	events := slices.Clone(r.Events)
-	if etag := r.Header.Get(codexapi.ModelsETagHeader); etag != "" {
-		// First, as the client hands it out (Lesson 34). The gate counts
-		// the script's events only.
-		return &stream{ctx: ctx, first: []codexapi.Event{codexapi.ModelsETag{ETag: etag}}, events: events,
-			end: r.End, gate: r.Gate, gateAt: r.GateAt}, nil
+	// What the headers say comes first, as the client hands it out: the
+	// model that wrote the reply (Lesson 36), the catalog's version (Lesson
+	// 34). The gate counts the script's events only.
+	var first []codexapi.Event
+	if m := r.Header.Get(codexapi.ServerModelHeader); m != "" {
+		first = append(first, codexapi.ServerModel{Model: m})
 	}
-	return &stream{ctx: ctx, events: events, end: r.End, gate: r.Gate, gateAt: r.GateAt}, nil
+	if etag := r.Header.Get(codexapi.ModelsETagHeader); etag != "" {
+		first = append(first, codexapi.ModelsETag{ETag: etag})
+	}
+	return &stream{ctx: ctx, first: first, events: events, end: r.End, gate: r.Gate, gateAt: r.GateAt}, nil
 }
 
 // Prompts returns a copy of every prompt received so far, refused ones

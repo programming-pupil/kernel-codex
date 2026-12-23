@@ -28,6 +28,7 @@ import (
 type websockets struct {
 	refuse *codexapi.APIError // RefuseWebsocket's; nil: handshakes are taken
 	limit  int                // MaxMessageBytes'
+	model  string             // ModelInHandshake's (Lesson 36)
 	n      int                // handshakes taken so far
 	warm   int                // warmups answered so far (Lesson 33)
 	open   map[*websocket.Conn]bool
@@ -47,6 +48,15 @@ func (s *Server) MaxMessageBytes(n int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.ws.limit = n
+}
+
+// ModelInHandshake makes the server name model, in the handshake's reply,
+// as the one that writes the replies (codexapi.ServerModelHeader). Lesson
+// 36.
+func (s *Server) ModelInHandshake(model string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ws.model = model
 }
 
 // Websockets is how many WebSocket handshakes the server has taken.
@@ -74,7 +84,7 @@ func (s *Server) CloseWebsockets() {
 // client closes it.
 func (s *Server) serveWebsocket(w http.ResponseWriter, r *http.Request, at int) {
 	s.mu.Lock()
-	refuse, limit := s.ws.refuse, s.ws.limit
+	refuse, limit, model := s.ws.refuse, s.ws.limit, s.ws.model
 	s.requests[at].Handshake = true
 	if refuse == nil {
 		s.ws.n++
@@ -89,6 +99,9 @@ func (s *Server) serveWebsocket(w http.ResponseWriter, r *http.Request, at int) 
 	h := http.Header{}
 	if limit > 0 {
 		h.Set(codexapi.MaxMessageBytesHeader, strconv.Itoa(limit))
+	}
+	if model != "" {
+		h.Set(codexapi.ServerModelHeader, model)
 	}
 	conn, err := websocket.Accept(w, r, h)
 	if err != nil {

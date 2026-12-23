@@ -109,6 +109,10 @@ type Socket struct {
 	c     *Client
 	conn  *websocket.Conn
 	limit int // MaxMessageBytesHeader; 0 if the server did not say
+	// model is the model the handshake's reply named (ServerModelHeader),
+	// "" if none: each reply over s hands it out first, as Codex does
+	// (Lesson 36).
+	model string
 
 	msgs chan wsMessage // what pump read: a text message, or the error that ended the connection
 	gone chan struct{}  // closed once pump has stopped: the connection is over
@@ -209,6 +213,7 @@ func (c *Client) dial(ctx context.Context, own http.Header, token string) (*Sock
 		dropCh: make(chan struct{}),
 	}
 	s.limit, _ = strconv.Atoi(resp.Header.Get(MaxMessageBytesHeader))
+	s.model = resp.Header.Get(ServerModelHeader)
 	go s.pump()
 	return s, nil
 }
@@ -312,6 +317,7 @@ func (s *Socket) Stream(ctx context.Context, req ResponsesRequest) (*EventStream
 	es := &EventStream{
 		cancel:  cancel,
 		idle:    s.c.IdleTimeout,
+		events:  serverModelNamed(s.model),
 		dec:     &wsDecoder{turnState: req.TurnState},
 		idleErr: ErrWebsocketIdleTimeout,
 		finish: func(whole bool) {
@@ -413,7 +419,9 @@ func (req ResponsesRequest) createMessage() ([]byte, error) {
 // API's, as over SSE, and two more.
 //
 //   - response.metadata carries headers a POST's reply would carry: the
-//     turn's sticky routing among them (Lesson 30), which it keeps.
+//     turn's sticky routing among them (Lesson 30), which it keeps; the
+//     model that wrote the reply (Lesson 36), which the Responses decoder
+//     hands out, as it does from any event's headers.
 //   - codex.response.metadata carries the model catalog's ETag
 //     (ModelsETagHeader), which it hands out as ModelsETag. Codex reads it
 //     there, and only there (Lesson 34).
@@ -448,12 +456,13 @@ func (d *wsDecoder) next(data string) ([]Event, error) {
 				d.turnState.Keep(token)
 			}
 		}
-		return nil, nil
+		return d.responsesDecoder.next(data) // what else it says (Lesson 36)
 	case e.Type == "codex.response.metadata": // Lesson 34
+		evs, err := d.responsesDecoder.next(data)
 		if etag := headerValue(e.Headers, ModelsETagHeader); etag != "" {
-			return []Event{ModelsETag{ETag: etag}}, nil
+			evs = append(evs, ModelsETag{ETag: etag})
 		}
-		return nil, nil
+		return evs, err
 	case e.Type == "error" && e.Status >= 300:
 		ae := &APIError{Message: data}
 		var inner map[string]any

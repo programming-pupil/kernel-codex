@@ -433,6 +433,8 @@ func eventData(ev codexapi.Event) map[string]any {
 	case codexapi.ReasoningTextDelta:
 		data = map[string]any{"type": "response.reasoning_text.delta", "item_id": ev.ItemID,
 			"content_index": ev.ContentIndex, "delta": ev.Delta}
+	case codexapi.ServerModel: // Lesson 36: as a WebSocket's metadata event carries it
+		data = map[string]any{"type": "response.metadata", "headers": map[string]any{"openai-model": ev.Model}}
 	case codexapi.Completed:
 		data = map[string]any{"type": "response.completed", "response": codexapi.Response{
 			ID: ev.ResponseID, Status: "completed", Usage: ev.Usage, Reasoning: ev.Reasoning,

@@ -173,6 +173,8 @@ func describeEvent(ev codexapi.Event) string {
 	switch ev := ev.(type) {
 	case codexapi.ModelsETag: // Lesson 34
 		return fmt.Sprintf("%-17s %s", "models etag", ev.ETag)
+	case codexapi.ServerModel: // Lesson 36
+		return fmt.Sprintf("%-17s %s", "server model", ev.Model)
 	case codexapi.Created:
 		return fmt.Sprintf("%-17s %s", "created", shortID(ev.ResponseID))
 	case codexapi.OutputItemAdded:
