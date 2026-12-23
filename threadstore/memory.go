@@ -95,8 +95,34 @@ func (m *Memory) Load(id string) (*rollout.Saved, error) {
 
 // List lists the sessions it keeps, as Local does its files.
 func (m *Memory) List(p ListParams) (*ThreadPage, error) {
+	all, _ := m.infos()
+	return PageThreads(all, p)
+}
+
+// Search searches the lines of the sessions it keeps, as Local does its
+// files: in the order of the list, until the page is full.
+func (m *Memory) Search(p SearchParams) (*SearchPage, error) {
+	mt, err := newMatcher(p.Term)
+	if err != nil {
+		return nil, err
+	}
+	all, lines := m.infos()
+	keep, err := sorted(all, ListParams{Sort: p.Sort, Cursor: p.Cursor, Archived: p.Archived})
+	if err != nil {
+		return nil, err
+	}
+	return searchSorted(keep, p, func(i ThreadInfo) (string, bool, error) {
+		snip, ok := mt.inLines(lines[i.ID])
+		return snip, ok, nil
+	})
+}
+
+// infos are the ThreadInfos of the sessions it keeps, and their lines.
+func (m *Memory) infos() ([]ThreadInfo, map[string][]rollout.Line) {
 	m.mu.Lock()
+	defer m.mu.Unlock()
 	all := make([]ThreadInfo, 0, len(m.sessions))
+	lines := make(map[string][]rollout.Line, len(m.sessions))
 	for id, s := range m.sessions {
 		i := infoOf(id, s.lines)
 		i.Name, i.Archived = s.name, s.archived
@@ -104,9 +130,9 @@ func (m *Memory) List(p ListParams) (*ThreadPage, error) {
 			i.UpdatedAt = s.touched
 		}
 		all = append(all, i)
+		lines[id] = s.lines // only appended to: those below its length stay as they are
 	}
-	m.mu.Unlock()
-	return PageThreads(all, p)
+	return all, lines
 }
 
 // SetName names session id name.

@@ -180,6 +180,26 @@ func newer(key SortKey) func(a, b ThreadInfo) int {
 // sorted, after p's cursor. A store that has its sessions at hand lists
 // them with it.
 func PageThreads(all []ThreadInfo, p ListParams) (*ThreadPage, error) {
+	keep, err := sorted(all, p)
+	if err != nil {
+		return nil, err
+	}
+	page := &ThreadPage{Items: keep}
+	if n := p.size(); len(keep) > n {
+		page.Items = keep[:n]
+		page.Next = cursorAfter(keep[n-1], p.sort())
+	}
+	return page, nil
+}
+
+// cursorAfter is the cursor of the list after i, sorted by key.
+func cursorAfter(i ThreadInfo, key SortKey) string {
+	return listCursor{Sort: key, At: at(i, key), ID: i.ID}.String()
+}
+
+// sorted are the sessions of all p keeps, sorted, after p's cursor: all
+// of them, not a page.
+func sorted(all []ThreadInfo, p ListParams) ([]ThreadInfo, error) {
 	key := p.sort()
 	if key != CreatedAt && key != UpdatedAt {
 		return nil, fmt.Errorf("threadstore: no such sort: %q", key)
@@ -200,13 +220,7 @@ func PageThreads(all []ThreadInfo, p ListParams) (*ThreadPage, error) {
 		keep = append(keep, i)
 	}
 	slices.SortFunc(keep, newer(key))
-	page := &ThreadPage{Items: keep}
-	if n := p.size(); len(keep) > n {
-		page.Items = keep[:n]
-		last := keep[n-1]
-		page.Next = listCursor{Sort: key, At: at(last, key), ID: last.ID}.String()
-	}
-	return page, nil
+	return keep, nil
 }
 
 // infos are the ThreadInfos of rows, with their names, by id.
