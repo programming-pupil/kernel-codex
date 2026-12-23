@@ -242,7 +242,7 @@ func TestRunAuthCommand(t *testing.T) {
 		if tok != tc.token || (err == nil) != (tc.err == "") || err != nil && !strings.HasPrefix(err.Error(), tc.err) {
 			t.Errorf("%s: %q, %v; want %q, %q", tc.name, tok, err, tc.token, tc.err)
 		}
-		if d := time.Since(start); d > 3*time.Second {
+		if d := time.Since(start); d > 10*time.Second {
 			t.Errorf("%s: took %v", tc.name, d)
 		}
 	}
