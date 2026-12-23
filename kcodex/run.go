@@ -52,6 +52,14 @@ func (s *Session) Run(ctx context.Context, prompt string, on func(Event)) (Resul
 // refused runs no turn: the error is ErrSettings, and the prompt goes
 // nowhere. Codex's turn/start takes settings the same way. Lesson 23.
 func (s *Session) RunWith(ctx context.Context, prompt string, u SettingsUpdate, on func(Event)) (Result, error) {
+	return s.run(ctx, func(ctx context.Context) (session.TurnStart, error) {
+		return s.s.StartTurnWith(ctx, prompt, u)
+	}, on)
+}
+
+// run runs the turn startTurn starts, as Run says: RunWith's, or
+// Recover's (Lesson 40).
+func (s *Session) run(ctx context.Context, startTurn func(context.Context) (session.TurnStart, error), on func(Event)) (Result, error) {
 	select {
 	case s.reader <- struct{}{}:
 	case <-ctx.Done():
@@ -66,7 +74,7 @@ func (s *Session) RunWith(ctx context.Context, prompt string, u SettingsUpdate, 
 	known := make(chan struct{})
 	s.setTurn("", known)
 	defer s.setTurn("", nil)
-	start, err := s.s.StartTurnWith(ctx, prompt, u)
+	start, err := startTurn(ctx)
 	if s.afterStartTurn != nil {
 		s.afterStartTurn()
 	}
@@ -105,6 +113,8 @@ func (s *Session) RunWith(ctx context.Context, prompt string, u SettingsUpdate, 
 				return res, fmt.Errorf("%w: %w", ErrInterrupted, err)
 			}
 			return res, ErrInterrupted
+		case session.TurnSuspended: // Lesson 40
+			return res, ErrSuspended
 		}
 	}
 }
