@@ -64,7 +64,8 @@
 | 42 | `course/42-state-index` | 状态库：用 SQLite 建索引，索引和 rollout 不一致听谁的 |
 | 43 | `course/43-thread-store` | thread-store：会话存储接口，本地、内存、远程可以换，长历史分页读 |
 | 44 | `course/44-sessions` | 会话列表、搜索、归档与删除 |
-| 45 | 写作中 | 分叉：从一个会话岔出新会话，历史抄过去还是引用父会话的文件 |
+| 45 | `course/45-fork` | 分叉：从一个会话岔出新会话，历史抄过去还是引用父会话的文件 |
+| 46 | 写作中 | 回滚对话：撤回最近几轮，切在哪、怎么回放 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -93,36 +94,36 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 44 课 会话列表、搜索、归档与删除
+## 本分支：第 45 课 分叉
 
 | | |
 |---|---|
-| 上一课 | `course/43-thread-store` |
-| 下一课 | 第 45 课 分叉（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/43-thread-store..course/44-sessions` |
+| 上一课 | `course/44-sessions` |
+| 下一课 | 第 46 课 回滚对话（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/44-sessions..course/45-fork` |
 
-会话多了以后，要能列、翻页、在说过的话里搜、起名、归档、删除。一个会话在盘上不止一样东西：会话文件、索引的一行、名字文件里的几行、挂起时另存的那一轮。这一课以会话文件为准，照 Codex 的 thread-store 和 rollout 写。
+从一个会话岔出新会话：新会话带着旧会话的前几轮接着跑，旧会话不动。这一课照 Codex 的 thread-store 写：历史默认不抄，新文件第一行记 `history_base`（父会话的 id、不含的第一个行号、字节偏移），读回时先读父文件那一段；会话文件只追加，前缀永远不变，所以可以这样引用。10.8 MB 的会话分叉十次，抄过去多 108.3 MB，引用多 5.1 KB。
 
-列会话：`Store.List`，按开始的时间（默认）或最近写过的时间排，新的在前，一页默认 25 个、最多 100 个。游标是最后一个的（时间、id），两页之间有会话新建、归档、删除也不重不漏。`Local` 列之前先对一遍文件（`state` 的 `Refresh`）：每个文件 stat 一下，大小、修改时间没变的不读，变了的、没见过的读一遍修好索引，没了的去掉。1000 个会话、141.8 MB，每次全读 331 ms，先对一遍 10 ms，再列 7.8 ms。
+行号接着父文件编，分叉还能再分叉，读回时沿着链一段段拼；父文件归档了、压缩了照样读，截短了、没了、第一行改过、绕成环，都报 `rollout.ErrBroken`，不拼半对的历史。
 
-搜索：`threadstore.Search`，存储是 `Searcher` 就问它，不是就一个个读回来找。`Local.Search` 分两遍：第一遍把词转义成 JSON 里的样子、不分大小写，几个核一起过一遍所有文件的字节；第二遍按列表的顺序只核对第一遍找到的，用户或模型说的才算，截前 48、后 96 个字作摘录。1000 个会话里搜一个只说过一次的词，一个个读回来 1.81 s，两遍 60 ms。
+被引用的会话不让删：删除前扫一遍所有会话文件的第一行，有分叉引用就报 `cannot delete thread …: forked history still references it`。分叉从读父文件到自己的文件落盘拿着共享的生命周期锁（`.lifecycle.lock`，`flock`），删除、归档、恢复归档拿独占的，插不进这个窗口；Codex 是每个线程一把、只在进程里，kcodex 一个文件夹一把、跨进程。
 
-名字记在 `session_index.jsonl`，只追加，一个 id 最后一行算数，跟 Codex 同一个文件、同一把锁。归档把文件挪进 `archived_sessions`，恢复挪回当天的文件夹；在哪个文件夹就是归没归档。删除照 Codex 的顺序：先清挂起时另存的那一轮，再删文件，再删名字，索引的行最后删；停在哪一步，会话要么全在，要么列表里已经没有，再删一次删干净。
+切点按轮给：`Through`（含这一轮）、`Before`（不含）、都不给就是最新。父会话正跑着时分叉，拿到哪算哪，在分叉里补上 `<turn_aborted>`，算这一轮被停下了。父会话开在同一个 `Agent` 上，分叉接过它的设置和钉住的推理强度，请求的前缀和父会话一字不差。
 
-- `threadstore`：`Store` 加 `List`、`SetName`、`Archive`、`Unarchive`、`Delete`；`ListParams`、`ThreadInfo`、`ThreadPage`、`PageThreads`；`Searcher`、`Search`、`SearchParams`、`SearchPage`、`ErrNoArchivedSearch`；`Local`、`Memory` 都实现；`storetest` 加 13 个合同用例。
-- `state`：`Refresh`、`Scan`、`RowOf`、`Forget`、`FindArchived`，行多了 `Archived`。
-- `rollout`：名字文件 `AppendName`、`Names`、`ByName`、`RemoveNames`；归档 `ArchivedDir`、`DayDir`、`FindArchived`、`Move`。
-- `kcodex` 库：`Agent` 的 `List`、`Search`、`SetName`、`Archive`、`Unarchive`、`Delete`；本进程开着的会话先关掉再归档、删除。
-- `cmd/kcodex`：`kcodex sessions list|search|rename|archive|unarchive|delete`，会话写 id 或标题；删除要在终端上确认，`-force` 只认 id。`kcodex exec resume 名字` 按名字接着跑。
+- `rollout`：`SessionMeta` 加 `ForkedFromID`、`HistoryBase`；`HistoryPosition`、`After`、`LoadHistory`、`OpenHistory`、`ReadMeta`、`FindAny`、`ErrBroken`，`Saved.Inherited`；`HoldLifecycle`、`References`。
+- `threadstore`：`Store` 加 `Fork`；`ForkParams`、`Cut`、`ErrReferenced`、`ErrNoTurn`、`ErrTurnInProgress`；`Local` 默认引用、`Copy` 时抄，`Memory` 总是抄；`Delete`、`Archive`、`Unarchive` 先拿生命周期锁，`Delete` 再扫引用；`storetest` 加 4 个合同用例。
+- `state`：引用分叉的标题取继承来的第一句话。
+- `session`：`Restored.Interrupt`、`Pinned`，`Config.Pinned`。
+- `kcodex` 库：`Agent.Fork`、`ForkParams`。
+- `cmd/kcodex`：`kcodex exec fork 会话 [提示词]`，会话写 id 或名字；不给提示词只分叉，打出新 id；`-copy`、`-through N`、`-before N`；`-ephemeral` 在内存里分叉，必须给提示词。
 - 旧测试一个没改，没加新的第三方依赖。
 
 ```bash
 make test
-go test -run 'Local|Memory|ListIndexBehind|Archive|Delete|Excerpt|FoldContains|SearchNoSearcher' -v ./threadstore
-go test -run 'Refresh|Scan|ArchivedRow|Forget' -v ./state
-go test -run 'Names' -v ./rollout
-go test -run 'AgentSessions' -v ./kcodex
-go test -run 'Sessions|ExecResumeByName' -v ./cmd/kcodex
+go test -run 'Fork|Lifecycle|References' -v ./rollout
+go test -run 'Local|Memory|ForkPoints|DeleteReferenced|ForkDeleteRace' -v ./threadstore
+go test -run 'Fork' -v ./kcodex
+go test -run 'ExecFork' -v ./cmd/kcodex
 ```
 
 ## 环境
