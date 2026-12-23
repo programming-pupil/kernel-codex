@@ -32,6 +32,9 @@ var ErrNotRecoverable = session.ErrNotRecoverable
 // suspend_turn_and_shutdown (core/src/codex_thread.rs).
 func (s *Session) Suspend(ctx context.Context) (string, error) {
 	out, err := s.s.Suspend(ctx)
+	if s.over() {
+		s.a.forget(s) // suspended: over, as after Close (Lesson 41)
+	}
 	if err != nil {
 		return "", err
 	}

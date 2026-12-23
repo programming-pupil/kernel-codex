@@ -22,6 +22,9 @@ import (
 // session last ran (Saved.Cwd), on the model of this run's config; the
 // first turn on another model than the last one written starts with a
 // warning. Codex's thread/resume. Lesson 39.
+//
+// The Agent keeps track of the session, as of one Start opened (Session).
+// Lesson 41.
 func (a *Agent) Resume(ctx context.Context, saved *rollout.Saved) (*Session, error) {
 	if saved == nil {
 		return nil, errors.New("kcodex: Resume: no session to go on with")
@@ -36,7 +39,9 @@ func (a *Agent) Resume(ctx context.Context, saved *rollout.Saved) (*Session, err
 	}
 	cfg := a.cfg
 	cfg.Restored, cfg.Rollout = session.Restore(saved), rec
-	return a.start(ctx, cfg), nil
+	s := a.start(ctx, cfg)
+	a.add(s)
+	return s, nil
 }
 
 // SavedSettings are the settings saved's file last wrote

@@ -401,6 +401,11 @@ func (c *sideChecks) wait() {
 // the life of the session, whatever Refresh puts in force. Lesson 30.
 func (s *Session) ID() string { return s.id }
 
+// Done is closed once the session is over: its loop has stopped, by
+// Shutdown, by Suspend, or as the ctx it was started with ended. Lesson
+// 41: whoever keeps track of sessions knows by it that one is gone.
+func (s *Session) Done() <-chan struct{} { return s.done }
+
 // StartTurn submits user input and waits for the loop's answer: the turn
 // it started, or why it started none. It does not wait for the turn: the
 // turn's events come on the event queue, with TurnStart.TurnID as their

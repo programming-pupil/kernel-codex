@@ -229,7 +229,8 @@ type Config struct {
 // the room for turns.
 // Start opens a session on it; New is cheap, and an Agent is safe for use
 // by many goroutines. Codex's ThreadManager holds what its threads share
-// the same way, and keeps track of them besides (a later lesson).
+// the same way, and keeps track of them besides: so does the Agent, of
+// the sessions open on it, by id (Session, Sessions). Lesson 41.
 //
 // Every session of an Agent takes up the items of a reply as they come,
 // running calls while the reply is still on its way (Lesson 13), and
@@ -257,6 +258,11 @@ type Agent struct {
 	// rollout.Recorder with them (Lesson 38).
 	sessionsDir string
 	meta        SessionMeta
+
+	// mu guards sessions, the Agent's table: each session open on it,
+	// under its id (Lesson 41).
+	mu       sync.Mutex
+	sessions map[string]*entry
 }
 
 // setFeatures sets what the features decide in c: the facade's
@@ -411,6 +417,7 @@ func New(cfg Config) (*Agent, error) {
 		noAccessPrograms: cfg.NoAccessPrograms,
 		sessionsDir:      cfg.SessionsDir,
 		meta:             cfg.SessionMeta,
+		sessions:         make(map[string]*entry),
 	}
 	a.setFeatures(&a.cfg, on)
 	if cfg.MaxTurns > 0 {
@@ -480,14 +487,21 @@ type Session struct {
 	// returned, before Run notes the turn's id. Tests only: they hold Run
 	// there (TestSteerRightAfterStartTurn).
 	afterStartTurn func()
+	// beforeForget, if not nil, is called by Close once the session is
+	// over, before the Agent's table lets go of it. Tests only
+	// (TestForgetOnlyItself).
+	beforeForget func()
 }
 
 // Start opens a session. It lasts until Close, or until ctx ends: then a
-// turn still running is stopped, as Close does.
+// turn still running is stopped, as Close does. The Agent keeps track of
+// it, under its id, while it lasts (Session). Lesson 41.
 func (a *Agent) Start(ctx context.Context) *Session {
 	cfg := a.cfg
 	cfg.Rollout = a.recorder(&cfg)
-	return a.start(ctx, cfg)
+	s := a.start(ctx, cfg)
+	a.add(s)
+	return s
 }
 
 // start starts a session with cfg, the Agent's, its file set: Start's,
@@ -559,11 +573,16 @@ func (s *Session) ID() string { return s.s.ID() }
 // session's 100ms to stop on its own (Lesson 11). Close waits for the
 // session's goroutine to stop; closing it again does nothing. Codex's
 // shutdown_and_wait. The error, if any, says the session's file is
-// missing its last lines: they could not be written (Lesson 38).
+// missing its last lines: they could not be written (Lesson 38). Once it
+// returns, the Agent no longer has the session (Lesson 41).
 func (s *Session) Close() error {
 	err := s.s.ShutdownAndWait(context.Background())
 	if s.model != nil {
 		_ = s.model.Close() // its WebSocket (Lesson 32)
 	}
+	if s.beforeForget != nil {
+		s.beforeForget()
+	}
+	s.a.forget(s)
 	return err
 }
