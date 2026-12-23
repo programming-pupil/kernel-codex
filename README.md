@@ -58,7 +58,8 @@
 | 36 | `course/36-reroute` | 改道与备用模型：服务器换了模型、回答被安全检查拦住怎么办 |
 | 37 | `course/37-daybreak` | 安全访问档（Daybreak）：告诉服务器这一轮按哪档安全规则跑 |
 | 38 | `course/38-rollout` | 先写盘再投递：rollout 记录器，进程崩了会话不丢 |
-| 39 | 写作中 | 恢复与续跑：接着上次跑，没跑完的那一轮怎么办 |
+| 39 | `course/39-resume` | 恢复与续跑：接着上次跑，没跑完的那一轮怎么办 |
+| 40 | 写作中 | 挂起与接回：进程要退出时把没跑完的一轮存下来，下次接着跑 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -87,27 +88,33 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 38 课 rollout 记录器
+## 本分支：第 39 课 恢复与续跑
 
 | | |
 |---|---|
-| 上一课 | `course/37-daybreak` |
-| 下一课 | 第 39 课 恢复与续跑（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/37-daybreak..course/38-rollout` |
+| 上一课 | `course/38-rollout` |
+| 下一课 | 第 40 课 挂起与接回（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/38-rollout..course/39-resume` |
 
-会话以前只活在内存里，进程一退就没了。这一课让它边跑边写进自己的文件：kcodex 家目录的 `sessions/年/月/日/rollout-时间-会话id.jsonl`，一行一个 JSON（`timestamp`、`ordinal`、`type`、`payload`），第一行 `session_meta` 说是谁的会话。写什么照 Codex 的 `policy.rs`：历史的每一项（`response_item`），每个普通轮开头的设置（`turn_context`），再加说明每一轮怎么样的几种事件（`task_started`、`task_complete`、`turn_aborted`、`thread_settings_applied`、`token_count`）；别的事件不记。什么时候写：先写盘再投递，客户端读到的事件，文件里已经有了，进程下一刻被 kill -9 也不丢。文件到第一轮开始才建，没跑过一轮的会话不留文件。写不进去：没写成的留在内存，关掉文件重开再写一次，还不行这一轮照样跑完，结束前发一条警告（Codex 的原话），下次写接着试；重开时文件最后不是换行先补一个，半行不会接上下一行。不 fsync，和 Codex 一样：防的是进程崩，不是断电。
+上一课会话边跑边写进自己的文件，这一课把它读回来接着跑：`kcodex exec resume 会话id "接着问"`，或者 `-last` 挑这个目录里最后跑的那个（`-all` 不看目录）。同一个会话 id、同一个文件，新的行接着写在末尾，行号、轮次编号接着往下编；模型读到的是之前说过的全部。读不了的行（比如磁盘写满时留下的半行）跳过并计数，和 Codex 一样。
 
-- `rollout`（新包）：`Recorder`，`New` 只算路径，`Append`、`Persist`、`Flush`、`Close`；文件 0600、目录 0700。
-- `engine`：`Warning` 事件。
-- `session`：`Config.Rollout`；历史记一项写一行、几种事件先写后投递（`persisted`）、第一轮开始建文件、轮末写不进去发警告，`ShutdownAndWait` 返回关文件时的错。
-- `kcodex` 库：`Config.SessionsDir`、`Config.SessionMeta`，`Session.RolloutPath`；`Warning`、`SessionMeta` 的别名。
-- `cmd/kcodex`：exec 默认写到 `$KCODEX_HOME/sessions`，`-ephemeral` 不写；表头最后一行 `session id`；写不进去印 `warning:`；`debug queue` 也说出来。
+进程是在一轮中间被杀的，文件里可能有函数调用没有结果，API 会拒绝之后的每个请求（"No tool output found for function call …"）。恢复时在这样的调用后面补一条 `"aborted"` 结果：只补在内存的历史里给模型看，文件不动，和 Codex 的 `ensure_call_outputs_present` 一样。
+
+同一个会话同时只能一个进程写：写锁是 `thread-writer-locks/<id>.lock` 上的 flock，别人拿着就马上报 "thread … already has an active writer"（Codex 的原话）；进程死了锁跟着放掉，kill -9 之后马上就能接着跑。锁文件放掉时删掉，删之前先独占一把协调锁，免得删掉别人刚打开的，和 Codex 的 `writer_lock.rs` 一样。
+
+接着跑用哪些设置：模型、推理强度、provider 用这次运行的配置；服务档、推理摘要用文件最后写下的；工具和命令在会话最后的目录里跑。模型和文件里最后一轮的不一样，第一轮开头发一条警告（Codex 的原话）。
+
+- 第 0 步：修第 37 课 `kcodex/kcodex.go` 里放错位置的一行注释，只动注释。
+- `rollout`：`Load`、`Open`（先拿锁再读）、`Resume`（接着原文件写）、`Find`、`Latest`、`Saved.Cwd`；写锁 `Lock`、`LockDir`、`ErrLocked`，`Options.LockDir`：新会话第一次写之前拿锁，`Close` 时放。
+- `session`：`Restore`、`Config.Restored`；历史、上一轮的模型和用量、最后写下的设置、轮次编号都回来，指令不再记一遍，设置变了写一条 `thread_settings_applied`。
+- `kcodex` 库：`Agent.Resume`、`SavedSettings`；有 `SessionsDir` 的会话都带写锁；`kcodextest.Options.Resume`。
+- `cmd/kcodex`：`exec resume [-last [-all]] [SESSION_ID] [PROMPT]`，表头的 workdir 写会话的目录；`-ephemeral` 不能和 resume 一起用。
 - 旧测试没改，没加新的第三方依赖。
 
 ```bash
 make test
 go test -v ./rollout
-go test -run 'Rollout|SessionsDir|ProcessKilled' -v ./session ./kcodex ./cmd/kcodex
+go test -run 'Restore|Resume|WriterLock' -v ./session ./kcodex ./cmd/kcodex
 ```
 
 ## 环境
