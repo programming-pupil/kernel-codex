@@ -225,7 +225,10 @@ type Config struct {
 	// wrote is in its file: as a turn starts, as it ends, as the session
 	// closes (state.Index.Sync); a Sync that fails is let go, and the
 	// next one reads what it did not. ResumeID finds the file through
-	// it. nil: no index; ResumeID looks through the folders. Lesson 42.
+	// it. nil: no index; ResumeID looks through the folders. Give the
+	// index to each Agent that writes to the folder: what one without it
+	// writes, the index learns only when it reads that file again, as
+	// Codex's database does what a writer leaves out of it. Lesson 42.
 	Index *state.Index
 	// SessionMeta is what the first line of each file says of where the
 	// session comes from: the program, as its requests name it, its
@@ -574,6 +577,17 @@ func (a *Agent) written() func(string) {
 		return nil
 	}
 	return func(path string) { _ = a.index.Sync(path) }
+}
+
+// find is the file of session id, "" if there is none: the index's, if
+// the Agent has one (state.Index.Find: the file checked, the index put
+// right if it is not), else the one a search of the sessions folder
+// finds. Lesson 42.
+func (a *Agent) find(id string) (string, error) {
+	if a.index != nil {
+		return a.index.Find(id)
+	}
+	return rollout.Find(a.sessionsDir, id)
 }
 
 // RolloutPath is where the session writes itself down: its file, made as

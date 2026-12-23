@@ -154,7 +154,7 @@ func (a *Agent) ResumeID(ctx context.Context, id string) (*Session, error) {
 		return nil, fmt.Errorf("kcodex: ResumeID: %q is no session id", id)
 	}
 	return a.open(ctx, id, nil, func() (*Session, error) {
-		path, err := rollout.Find(a.sessionsDir, id)
+		path, err := a.find(id) // by the index, if there is one (Lesson 42)
 		if err != nil {
 			return nil, err
 		}

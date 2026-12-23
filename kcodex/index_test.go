@@ -1,6 +1,7 @@
 package kcodex
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -129,6 +130,58 @@ func TestIndexResumed(t *testing.T) {
 		t.Fatal(err)
 	}
 	caughtUp(t, x, s2, "我喜欢蓝色，记住。")
+}
+
+// TestIndexResumeID: ResumeID finds a session's file by the index, and
+// checks it: a file moved is found where it is, the row follows it; a
+// file removed is no session, and no row.
+func TestIndexResumeID(t *testing.T) {
+	a, x := indexed(t, modeltest.Answer("记住了。"), modeltest.Answer("蓝色。"), modeltest.Answer("好。"))
+	s := a.Start(t.Context())
+	if _, err := s.Run(t.Context(), "我喜欢蓝色，记住。", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	moved := filepath.Join(a.sessionsDir, "2020", "01", "01", filepath.Base(s.RolloutPath()))
+	if err := os.MkdirAll(filepath.Dir(moved), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(s.RolloutPath(), moved); err != nil {
+		t.Fatal(err)
+	}
+	s2, err := a.ResumeID(t.Context(), s.ID())
+	if err != nil {
+		t.Fatalf("ResumeID of a file moved: %v", err)
+	}
+	if _, err := s2.Run(t.Context(), "我喜欢什么颜色？", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := s2.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if s2.RolloutPath() != moved {
+		t.Errorf("the session went on in %s, want %s", s2.RolloutPath(), moved)
+	}
+	caughtUp(t, x, s2, "我喜欢蓝色，记住。")
+
+	gone := a.Start(t.Context())
+	if _, err := gone.Run(t.Context(), "随便问问", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := gone.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(gone.RolloutPath()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.ResumeID(t.Context(), gone.ID()); !errors.Is(err, ErrNoSession) {
+		t.Errorf("ResumeID of a file removed = %v, want ErrNoSession", err)
+	}
+	if _, ok := rows(t, x)[gone.ID()]; ok {
+		t.Errorf("the row of a file removed is still there")
+	}
 }
 
 // TestIndexFails: an index that cannot be written does not stop a
