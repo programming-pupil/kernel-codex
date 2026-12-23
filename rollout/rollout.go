@@ -180,7 +180,7 @@ func New(dir string, meta SessionMeta, opts Options) (*Recorder, error) {
 		meta.SessionID = meta.ID
 	}
 	if meta.Timestamp == "" {
-		meta.Timestamp = stamp(t)
+		meta.Timestamp = Stamp(t)
 	}
 	t = t.Local()
 	name := fmt.Sprintf("rollout-%s-%s.jsonl", t.Format("2006-01-02T15-04-05"), meta.ID)
@@ -332,7 +332,7 @@ func (r *Recorder) writeOnce() error {
 
 // writeLine writes one line, timestamp and ordinal first, with one write.
 func (r *Recorder) writeLine(typ string, payload json.RawMessage) error {
-	b, err := encode(Line{Timestamp: stamp(r.now()), Ordinal: r.next, Type: typ, Payload: payload})
+	b, err := encode(Line{Timestamp: Stamp(r.now()), Ordinal: r.next, Type: typ, Payload: payload})
 	if err != nil {
 		return err
 	}
@@ -404,12 +404,18 @@ func endLine(f *os.File) error {
 	return err
 }
 
-// stamp is a line's timestamp: UTC, to the millisecond, as Codex writes
+// Stamp is a line's timestamp: UTC, to the millisecond, as Codex writes
 // it ("[year]-[month]-[day]T[hour]:[minute]:[second].[subsecond
-// digits:3]Z").
-func stamp(t time.Time) string {
+// digits:3]Z"). Exported for a store that keeps the lines elsewhere
+// (Lesson 43), to stamp them alike.
+func Stamp(t time.Time) string {
 	return t.UTC().Format("2006-01-02T15:04:05.000Z")
 }
+
+// Payload is what Append makes of an item's payload: its JSON, as it goes
+// into a line. Exported for a store that keeps the lines elsewhere
+// (Lesson 43), to keep the same bytes.
+func Payload(v any) (json.RawMessage, error) { return encode(v) }
 
 // encode is json.Marshal, but for <, > and &, which it leaves as they
 // are: the interrupt marker is <turn_aborted>, not \u003cturn_aborted\u003e.

@@ -35,3 +35,9 @@ func TestLocalIndexed(t *testing.T) {
 		return s
 	})
 }
+
+// TestMemory: the memory of the process is a Store too, by the same
+// tests.
+func TestMemory(t *testing.T) {
+	storetest.Run(t, func(t *testing.T) threadstore.Store { return threadstore.NewMemory(nil) })
+}

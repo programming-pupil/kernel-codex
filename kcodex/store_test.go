@@ -21,6 +21,7 @@ var stores = map[string]func(t *testing.T) threadstore.Store{
 		}
 		return s
 	},
+	"memory": func(t *testing.T) threadstore.Store { return threadstore.NewMemory(nil) },
 }
 
 // TestStore: a session goes on from where the store kept it: ResumeID
@@ -40,6 +41,9 @@ func TestStore(t *testing.T) {
 				t.Fatal(err)
 			}
 			id := s.ID()
+			if (name == "memory") != (s.RolloutPath() == "") {
+				t.Errorf("RolloutPath = %q: a file only for the local store", s.RolloutPath())
+			}
 			if err := s.Close(); err != nil {
 				t.Fatal(err)
 			}
