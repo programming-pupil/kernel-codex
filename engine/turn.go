@@ -58,6 +58,13 @@ type Config struct {
 	// change what it is given.
 	Notify func(Event)
 
+	// ModelsETag, if set, is given the ETag of the model catalog in force
+	// at the server, each time a reply comes with one
+	// (codexapi.ModelsETag). It must return soon: the reply waits. Codex
+	// waits there for the catalog to be fetched again, if it changed;
+	// kcodex's session fetches it on the side (Lesson 34).
+	ModelsETag func(etag string)
+
 	// Pending, if set, takes what came in while the turn ran (input the
 	// user steered in), oldest first, and leaves nothing behind. RunTurn
 	// calls it before each request, and once more when a reply asks for
@@ -491,6 +498,10 @@ type finished struct {
 // take takes up one event of the reply.
 func (r *round) take(ev codexapi.Event) {
 	switch ev := ev.(type) {
+	case codexapi.ModelsETag: // Lesson 34
+		if r.cfg.ModelsETag != nil {
+			r.cfg.ModelsETag(ev.ETag)
+		}
 	case codexapi.Created:
 		r.reply.ID = ev.ResponseID
 	case codexapi.OutputItemDone:

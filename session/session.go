@@ -71,6 +71,15 @@ type Config struct {
 	// model the same way, each time the model changes
 	// (TurnContext::with_model), and builds each request from its entry.
 	Lookup func(model string) models.Info
+	// Models, if set, is the catalog kept up to date from the server
+	// (Lesson 34); Lookup reads it. A reply that comes with the ETag of
+	// the catalog in force (codexapi.ModelsETag) has it checked on the
+	// side: the turn does not wait. A catalog the server sent puts the
+	// settings back within what the model's entry offers (models.Info.Fit),
+	// for the next turn on, and SettingsApplied says so. Codex does both:
+	// refresh_if_new_etag, in the turn; model_catalog_settings::apply, in
+	// its submission loop.
+	Models *models.Manager
 	// Verbosity is the verbosity to ask for: "low", "medium", "high"; "":
 	// the model's default. Not a setting: Codex too keeps model_verbosity
 	// for the life of the session (ModelClient). Lesson 24.
@@ -122,6 +131,11 @@ type Session struct {
 	// warm is the warmup on its way, or done, that the next regular turn
 	// takes over (Lesson 33). Only the loop touches it.
 	warm *warmup
+	// catalog says the server sent a catalog, for the loop to fit the
+	// settings to it; one value stands for any number. unwatch ends the
+	// watch. Lesson 34.
+	catalog chan struct{}
+	unwatch func()
 }
 
 // Op is an operation a client submits, other than user input: a control
@@ -240,6 +254,7 @@ func Start(ctx context.Context, cfg Config) *Session {
 		events:   newEventQueue(),
 		turnDone: make(chan turnResult, 1),
 		done:     make(chan struct{}),
+		catalog:  make(chan struct{}, 1),
 		id:       cfg.ID,
 	}
 	if s.id == "" {
@@ -254,8 +269,56 @@ func Start(ctx context.Context, cfg Config) *Session {
 		tools = append(tools, t.Name)
 	}
 	s.events.push(Event{Msg: SessionConfigured{Model: cfg.Engine.ModelName, Tools: tools}})
+	if m := cfg.Models; m != nil { // Lesson 34
+		s.unwatch = m.Watch(s.catalogChanged)
+		if from := m.Status().From; from == models.FromServer || from == models.FromCache {
+			// Fetched before the session started: fit to it now, before
+			// the loop runs, or a turn sent at once might start first.
+			s.fitSettings()
+		}
+	}
 	go s.loop(ctx)
 	return s
+}
+
+// catalogChanged tells the loop the server sent a catalog. It never
+// waits: it runs on the goroutine that fetched it.
+func (s *Session) catalogChanged() {
+	select {
+	case s.catalog <- struct{}{}:
+	default: // the loop has yet to take the last one: it reads the latest
+	}
+}
+
+// fitSettings puts the settings back within what the entry of their
+// model offers, now that the server sent a catalog; if that changes
+// them, SettingsApplied says so, as for any change. A model the server
+// does not list is left as it is: the catalog says nothing of it. A turn
+// running keeps the settings it took. Lesson 34.
+func (s *Session) fitSettings() {
+	c := s.cfg.Load()
+	if c.Lookup == nil {
+		return
+	}
+	st := c.Settings()
+	m := c.Lookup(st.Model)
+	if m.Origin != models.Provider {
+		return
+	}
+	next := st
+	next.Effort, next.ServiceTier = m.Fit(st.Effort, st.ServiceTier)
+	if next != st {
+		s.apply(s.nextID(), next)
+	}
+}
+
+// sawModelsETag has the catalog checked against an ETag a reply came
+// with, on the side: the fetch, if any, takes up to models.FetchTimeout,
+// and the reply must not wait for it. Lesson 34.
+func sawModelsETag(m *models.Manager) func(string) {
+	return func(etag string) {
+		go func() { _ = m.SawETag(context.Background(), etag) }()
+	}
 }
 
 // ID is the session's id: Config.ID, or the one Start made. It stays for
@@ -390,6 +453,8 @@ func (s *Session) loop(ctx context.Context) {
 			if exit := s.handle(ctx, sub); exit {
 				return
 			}
+		case <-s.catalog: // Lesson 34
+			s.fitSettings()
 		case r := <-s.turnDone:
 			// A turn left behind by abortTurn may report long after; its
 			// books are closed, and the slot may hold another turn by now.
@@ -573,6 +638,9 @@ func (s *Session) finishTurn(r turnResult) {
 // closed. Codex's shutdown stops the turn the same way
 // (abort_all_tasks(TurnAbortReason::Interrupted)).
 func (s *Session) shutdown(id string) {
+	if s.unwatch != nil {
+		s.unwatch() // Lesson 34
+	}
 	if s.active != nil {
 		s.abortTurn(Interrupted)
 	}

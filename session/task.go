@@ -89,6 +89,9 @@ func (regularTask) run(ctx context.Context, tc *turnContext, input string) (engi
 	}
 	cfg.Meta = tc.metadata()
 	cfg.Notify = func(ev engine.Event) { tc.emit(TurnEvent{ev}) }
+	if m := tc.cfg.Models; m != nil {
+		cfg.ModelsETag = sawModelsETag(m) // Lesson 34
+	}
 	cfg.Pending = tc.pending.take
 	if tc.cfg.InstantInterrupt {
 		cfg.Preempt = tc.pending.arrived // Lesson 14
