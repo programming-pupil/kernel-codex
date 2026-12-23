@@ -54,7 +54,8 @@
 | 32 | `course/32-websocket` | WebSocket 传输：一条长连接连续发请求，只发新增的部分 |
 | 33 | `course/33-prewarm` | 预热：启动和空闲时先把模型会话连好，第一句话更快 |
 | 34 | `course/34-models-refresh` | 模型列表刷新：从服务端拉模型、缓存与过期 |
-| 35 | 写作中 | 中途换模型：历史读不懂或装不下怎么办 |
+| 35 | `course/35-switch-model` | 中途换模型：历史读不懂或装不下怎么办 |
+| 36 | 写作中 | 改道与备用模型：服务器换了模型、模型过载时怎么办 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -83,27 +84,26 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 34 课 模型列表刷新
+## 本分支：第 35 课 中途换模型
 
 | | |
 |---|---|
-| 上一课 | `course/33-prewarm` |
-| 下一课 | 第 35 课 中途换模型（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/33-prewarm..course/34-models-refresh` |
+| 上一课 | `course/34-models-refresh` |
+| 下一课 | 第 36 课 改道与备用模型（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/34-models-refresh..course/35-switch-model` |
 
-内置的模型目录跟着发布走，发布以后上的新模型、网关自己的模型，kcodex 都不认识。provider 写上 `model_catalog_url`（目录的完整地址），kcodex 就照 Codex 的做法去拉：`GET` 那个地址，带上 provider 的查询参数、请求头、钥匙和 `client_version=0.172.0`，回的是 Codex 格式的目录 `{"models": [...]}`，这个目录就是全部的模型，不掺内置目录。拉到的存进 kcodex 家目录的 `models_cache.json`，5 分钟内照着用；版本不对、换了钥匙或网关（身份是地址、查询参数、请求头、钥匙算出的摘要，不存钥匙）、服务器拒过、过期了，都不用，重新拉。每次回信的头里带 `X-Models-Etag`（WebSocket 是 `codex.response.metadata` 事件）：和手上的一样就不拉，缓存过了一半时间就续期；不一样就再拉，新目录从下一轮起用，会话把推理强度、服务档位对齐到新目录列的档位。核对放在后台，回信不等；关会话时等它做完，最多 5 秒。拉一次最多等 5 秒，拉不到照样跑，模型走兜底信息；401、403 清空目录。几个地方同时要拉，只拉一次。内置的 openai 不拉：Codex 用 API 钥匙拉的是 ChatGPT 的后端，公开的 `/v1/models` 只有模型名字。
+用户在两轮之间换了模型（第 23 课的会话设置），历史还是旧模型那份。kcodex 照 Codex 的做法，历史一字不改，原样发给新模型。旧模型写的加密推理新模型能不能读，由服务器定：换了模型族，或者换到同族更弱的模型，服务器把它从输入里拿掉，不报错，在回信的 `input_transformations` 里写明原因 `model_mismatch`；换回原模型，那些推理照样用。新模型在目录里的窗口更小、历史装不下时，这一轮不发请求，说清原因，换回原模型就能接着聊（Codex 会先用旧模型压缩，kcodex 讲压缩时补上）。
 
-- `codexapi`：`Client.ListModels`（GET、带令牌、401 换令牌、不跟重定向）；回信头的 `X-Models-Etag`、WebSocket 的 `codex.response.metadata` 成了 `ModelsETag` 事件；假服务器能发目录、带 ETag、拦住不回。
-- `models`：`Manager`（四种刷新策略、只拉一次、拉不到留着旧的、401/403 清空、`SawETag`、`Watch`）；`FileCache`（5 分钟、版本、身份、续期、作废，先写临时文件再改名）；`Info.Fit`；来源 `Provider`。
-- `engine`、`session`：`ModelsETag` 交给会话；会话在后台核对，新目录到了在两轮之间对齐设置；开会话时手上已有目录就先对齐；关会话时等核对做完。
-- `provider`：`model_catalog_url`（读配置时查是不是完整地址）、`CatalogIdentity`。
-- `kcodex` 库：`Config.Models`（不能和 `Config.Catalog` 同时给）。
-- `cmd/kcodex`：exec 先读缓存、过期再拉，表头按对齐后的设置；`kcodex debug models` 显示目录从哪来、缓存状态，`-refresh`、`-bundled`。
-- 旧测试没改（配置的 schema 快照多了一个键），没加新的第三方依赖。
+- `codexapi`：`Response.DroppedReasoning`，按原因数服务器丢掉的推理。
+- `model/modeltest`：`Reasoning(model)` 造一条写明出自哪个模型的推理；`Dropped` 照官方推理指南的规矩，算出服务器会丢哪些；`Reply.Completing` 改回信里的用量和丢弃说明。
+- `session`：会话记住上一轮的模型和最后一个回信的用量。换到窗口更小的模型时，历史（上一个回信的 `total_tokens` 加之后新增的估算）超过新模型的可用窗口，这一轮不发请求，`TurnComplete` 带 `*TooLargeError`；用户这句话照样记进历史。
+- `cmd/kcodex`：`debug queue` 在回信那一行印出服务器丢了几条推理、为什么。
+- 测试：换模型时 WebSocket 不接上一个回信、发全量（第 32 课已经这样做，本课补测试钉住）。
+- 旧测试没改，没加新的第三方依赖。
 
 ```bash
 make test
-go test -run 'Models|Catalog|FileCache|Manager|Merge|Fit|ShutdownWaits|ServeModels' -v ./codexapi/... ./models ./provider ./session ./kcodex ./cmd/kcodex
+go test -run 'Switch|Dropped|Readable|Completing|DebugQueueTooLarge' -v ./codexapi ./model/modeltest ./session ./cmd/kcodex
 ```
 
 ## 环境
