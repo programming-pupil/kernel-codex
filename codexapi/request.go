@@ -299,6 +299,10 @@ type Tool struct {
 	// needs (tools/jsonschema).
 	Strict     bool            `json:"strict"`
 	Parameters json.RawMessage `json:"parameters"`
+	// FullParameters is the whole schema of the arguments, when
+	// Parameters is a copy of it cut down to fit (Lesson 48): a call's
+	// arguments are checked against it. It is not sent.
+	FullParameters json.RawMessage `json:"-"`
 	// Tools are a namespace's functions. Lesson 47.
 	Tools []Tool `json:"tools,omitempty"`
 	// OutputSchema says what the function returns, as JSON, for a program

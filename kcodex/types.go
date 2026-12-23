@@ -49,6 +49,10 @@ type (
 	VerificationRecommended = engine.VerificationRecommended
 	// Warning: Lesson 38.
 	Warning = engine.Warning
+
+	// ExternalSchema is the schema of a tool someone else wrote, made
+	// ready to send (tools.ExternalSchema). Lesson 48.
+	ExternalSchema = tools.ExternalSchema
 )
 
 // SessionMeta is what the first line of a session's file says of it
@@ -74,6 +78,13 @@ func FunctionTool(name, description string, parameters json.RawMessage) ToolSpec
 // Lesson 47.
 func NamespaceTool(name, description string, fns ...ToolSpec) ToolSpec {
 	return codexapi.NamespaceTool(name, description, fns...)
+}
+
+// PrepareSchema makes the schema of a tool someone else wrote ready to
+// send: normalized, cut down to budget bytes, 0 for the default
+// (tools.PrepareSchema). Lesson 48.
+func PrepareSchema(schema json.RawMessage, budget int) (ExternalSchema, error) {
+	return tools.PrepareSchema(schema, budget)
 }
 
 // Namespaced puts ts in a namespace: the model calls them as

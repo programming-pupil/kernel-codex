@@ -116,7 +116,8 @@ func NewRegistry(ts ...Tool) (*Registry, error) {
 //     (codex-mcp/src/tools.rs, MAX_TOOL_NAME_LENGTH);
 //   - with Strict, its parameters: strict mode takes only some schemas,
 //     and refuses the request when one is not (jsonschema.Strict);
-//   - without Strict, its parameters must still be JSON.
+//   - without Strict, its parameters must still be JSON, and so must its
+//     full parameters (Lesson 48).
 func Check(spec codexapi.Tool) error {
 	if spec.Name == "" {
 		return errors.New("tools: a tool without a name")
@@ -130,6 +131,9 @@ func Check(spec codexapi.Tool) error {
 		}
 	} else if len(spec.Parameters) > 0 && !json.Valid(spec.Parameters) {
 		return fmt.Errorf("tools: %s: parameters are not JSON", spec.Name)
+	}
+	if len(spec.FullParameters) > 0 && !json.Valid(spec.FullParameters) {
+		return fmt.Errorf("tools: %s: the full parameters are not JSON", spec.Name)
 	}
 	if len(spec.OutputSchema) > 0 {
 		var schema map[string]json.RawMessage
@@ -218,6 +222,10 @@ func (r *Registry) Specs() []codexapi.Tool {
 // nothing; it is there for servers that do not keep to strict (some take
 // what they do not support and ignore it, Lesson 31) and for fake models.
 //
+// A tool whose schema was cut down to fit (Lesson 48) is checked against
+// the whole of it, its FullParameters: the model did not see the parts
+// cut, and what it got wrong there comes back to it the same way.
+//
 // A panic is recovered only in the goroutine that runs Handle; a tool
 // must not panic in goroutines of its own.
 func (r *Registry) Run(ctx context.Context, call codexapi.Item) (out string) {
@@ -225,8 +233,12 @@ func (r *Registry) Run(ctx context.Context, call codexapi.Item) (out string) {
 	if !ok {
 		return "error: unknown tool " + call.QualifiedName()
 	}
-	if len(e.fn.Parameters) > 0 && json.Valid([]byte(call.Arguments)) {
-		if err := jsonschema.Validate(e.fn.Parameters, json.RawMessage(call.Arguments)); err != nil {
+	schema := e.fn.Parameters
+	if len(e.fn.FullParameters) > 0 {
+		schema = e.fn.FullParameters // Lesson 48: the whole schema, not the cut-down one sent
+	}
+	if len(schema) > 0 && json.Valid([]byte(call.Arguments)) {
+		if err := jsonschema.Validate(schema, json.RawMessage(call.Arguments)); err != nil {
 			return "error: the arguments do not fit the schema of " + call.QualifiedName() + ":\n" + err.Error()
 		}
 	}
