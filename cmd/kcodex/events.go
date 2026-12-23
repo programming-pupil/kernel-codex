@@ -171,6 +171,8 @@ func (d *deltaPrinter) summary(itemID string) string {
 // describeEvent prints one event on one line.
 func describeEvent(ev codexapi.Event) string {
 	switch ev := ev.(type) {
+	case codexapi.ModelsETag: // Lesson 34
+		return fmt.Sprintf("%-17s %s", "models etag", ev.ETag)
 	case codexapi.Created:
 		return fmt.Sprintf("%-17s %s", "created", shortID(ev.ResponseID))
 	case codexapi.OutputItemAdded:

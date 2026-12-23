@@ -65,6 +65,10 @@ type Server struct {
 	used     int
 
 	ws websockets // Lesson 32
+
+	models     func(n int) ModelsReply // ServeModels; nil: /models is a 404
+	modelsAt   string                  // where the catalog is, if not next to the API
+	modelsSeen int                     // GETs of the catalog so far
 }
 
 // Request is what a request carried besides its body: where it went, the
@@ -197,7 +201,15 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.requests = append(s.requests, Request{Path: r.URL.Path, Query: r.URL.Query(), Header: r.Header.Clone()})
 	at := len(s.requests) - 1
 	path, valid, chat := s.path, s.valid, s.chat
+	models, modelsAt := s.models, s.modelsAt
 	s.mu.Unlock()
+	if modelsAt == "" {
+		modelsAt = strings.TrimSuffix(path, s.endpoint()) + "/models"
+	}
+	if models != nil && r.Method == http.MethodGet && r.URL.Path == modelsAt {
+		s.serveModels(w, r, models, valid) // Lesson 34
+		return
+	}
 	upgrade := r.Method == http.MethodGet && strings.EqualFold(r.Header.Get("Upgrade"), "websocket") && !chat
 	if (r.Method != http.MethodPost && !upgrade) || r.URL.Path != path {
 		http.NotFound(w, r)

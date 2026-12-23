@@ -119,6 +119,8 @@ func (c *Client) Create(ctx context.Context, req ResponsesRequest) (*Response, e
 // outgoing is one request as it goes over HTTP.
 type outgoing struct {
 	path      string // after the base URL: "/responses", "/chat/completions"
+	get       bool   // a GET, with no body: the model catalog's (Lesson 34)
+	at        string // if set, the whole address, in place of the base URL's path (Lesson 34)
 	body      []byte
 	stream    bool        // the reply is to stream: Accept text/event-stream
 	lite      bool        // Responses Lite's header (Lesson 25)
@@ -200,10 +202,17 @@ func (c *Client) send(ctx context.Context, out outgoing, token string) (*http.Re
 // 30), then the client's own, token among them. Lesson 26.
 func (c *Client) newRequest(ctx context.Context, out outgoing, token string) (*http.Request, error) {
 	u, err := c.address(out.path)
+	if out.at != "" {
+		u, err = url.Parse(out.at) // the catalog's own address (Lesson 34)
+	}
 	if err != nil {
 		return nil, err
 	}
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), bytes.NewReader(out.body))
+	method, body := http.MethodPost, io.Reader(bytes.NewReader(out.body))
+	if out.get {
+		method, body = http.MethodGet, nil
+	}
+	httpReq, err := http.NewRequestWithContext(ctx, method, u.String(), body)
 	if err != nil {
 		return nil, err
 	}
@@ -213,7 +222,9 @@ func (c *Client) newRequest(ctx context.Context, out outgoing, token string) (*h
 			httpReq.Header.Set(TurnStateHeader, token) // back where the turn began (Lesson 30)
 		}
 	}
-	httpReq.Header.Set("Content-Type", "application/json")
+	if !out.get {
+		httpReq.Header.Set("Content-Type", "application/json")
+	}
 	if out.stream {
 		httpReq.Header.Set("Accept", "text/event-stream") // as Codex sends (codex-api/src/endpoint/responses.rs)
 	}
@@ -273,6 +284,9 @@ func (c *Client) header(own http.Header, token string) http.Header {
 // line is the trace's line for sending out: the header Responses Lite
 // adds shows there, as it is not in the body.
 func (out outgoing) line() string {
+	if out.get {
+		return "→ GET " + out.path
+	}
 	if out.lite {
 		return "→ POST " + out.path + "  " + ResponsesLiteHeader + ": true"
 	}

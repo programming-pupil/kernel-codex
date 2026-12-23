@@ -113,6 +113,12 @@ func (c *Client) stream(ctx context.Context, out outgoing, dec decoder) (*EventS
 		return nil, apiError(resp, data, received)
 	}
 	out.turnState.take(resp) // Lesson 30
+	// The catalog's version comes before the reply's own events, as in
+	// Codex (Lesson 34).
+	var first []Event
+	if etag := resp.Header.Get(ModelsETagHeader); etag != "" {
+		first = []Event{ModelsETag{ETag: etag}}
+	}
 
 	mediaType, _, _ := mime.ParseMediaType(resp.Header.Get("Content-Type"))
 	switch mediaType {
@@ -127,6 +133,7 @@ func (c *Client) stream(ctx context.Context, out outgoing, dec decoder) (*EventS
 			ev, err := sse.Next()
 			return ev.Data, err
 		}
+		s.events = first
 		return s, nil
 	case "application/json":
 		// The server ignored stream true and sent the whole reply. Read it
@@ -141,6 +148,7 @@ func (c *Client) stream(ctx context.Context, out outgoing, dec decoder) (*EventS
 		if s.events, err = dec.whole(data); err != nil {
 			return nil, err
 		}
+		s.events = append(first, s.events...)
 		s.done = true // nothing more to read
 		return s, nil
 	}

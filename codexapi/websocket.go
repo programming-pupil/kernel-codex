@@ -414,6 +414,9 @@ func (req ResponsesRequest) createMessage() ([]byte, error) {
 //
 //   - response.metadata carries headers a POST's reply would carry: the
 //     turn's sticky routing among them (Lesson 30), which it keeps.
+//   - codex.response.metadata carries the model catalog's ETag
+//     (ModelsETagHeader), which it hands out as ModelsETag. Codex reads it
+//     there, and only there (Lesson 34).
 //   - An error with a status is what over HTTP would be a reply other than
 //     200 OK: it comes back as an *APIError, with that status, so that it
 //     is sorted the same way (model.Classify). Codex's
@@ -444,6 +447,11 @@ func (d *wsDecoder) next(data string) ([]Event, error) {
 			if token := headerValue(e.Headers, TurnStateHeader); token != "" {
 				d.turnState.Keep(token)
 			}
+		}
+		return nil, nil
+	case e.Type == "codex.response.metadata": // Lesson 34
+		if etag := headerValue(e.Headers, ModelsETagHeader); etag != "" {
+			return []Event{ModelsETag{ETag: etag}}, nil
 		}
 		return nil, nil
 	case e.Type == "error" && e.Status >= 300:

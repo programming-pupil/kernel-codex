@@ -212,12 +212,22 @@ func (c *wsConn) answer(ctx context.Context, data []byte) bool {
 	}
 	if len(reply.Header) > 0 { // what a POST's 200 OK would carry (Lesson 30)
 		headers := map[string]any{}
+		var etag string
 		for k, vs := range reply.Header {
-			if len(vs) > 0 {
-				headers[k] = vs[0]
+			if len(vs) == 0 {
+				continue
 			}
+			if http.CanonicalHeaderKey(k) == http.CanonicalHeaderKey(codexapi.ModelsETagHeader) {
+				etag = vs[0] // in an event of its own, Codex's (Lesson 34)
+				continue
+			}
+			headers[k] = vs[0]
 		}
-		if !c.send(map[string]any{"type": "response.metadata", "headers": headers}) {
+		if len(headers) > 0 && !c.send(map[string]any{"type": "response.metadata", "headers": headers}) {
+			return false
+		}
+		if etag != "" && !c.send(map[string]any{"type": "codex.response.metadata",
+			"headers": map[string]any{codexapi.ModelsETagHeader: etag}}) {
 			return false
 		}
 	}

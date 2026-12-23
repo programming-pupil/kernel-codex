@@ -133,7 +133,14 @@ func (m *Model) Stream(ctx context.Context, p model.Prompt) (model.Stream, error
 	if token := r.Header.Get(codexapi.TurnStateHeader); token != "" && p.TurnState != nil {
 		p.TurnState.Keep(token) // as the client does with a 200 OK's
 	}
-	return &stream{ctx: ctx, events: slices.Clone(r.Events), end: r.End, gate: r.Gate, gateAt: r.GateAt}, nil
+	events := slices.Clone(r.Events)
+	if etag := r.Header.Get(codexapi.ModelsETagHeader); etag != "" {
+		// First, as the client hands it out (Lesson 34). The gate counts
+		// the script's events only.
+		return &stream{ctx: ctx, first: []codexapi.Event{codexapi.ModelsETag{ETag: etag}}, events: events,
+			end: r.End, gate: r.Gate, gateAt: r.GateAt}, nil
+	}
+	return &stream{ctx: ctx, events: events, end: r.End, gate: r.Gate, gateAt: r.GateAt}, nil
 }
 
 // Prompts returns a copy of every prompt received so far, refused ones
@@ -181,6 +188,7 @@ func cloneMeta(md *model.Metadata) *model.Metadata {
 
 type stream struct {
 	ctx    context.Context
+	first  []codexapi.Event // before the script's events: the catalog's ETag (Lesson 34)
 	events []codexapi.Event
 	end    error // in place of io.EOF, if set
 	gate   *Gate // held before event gateAt, the sent'th
@@ -191,6 +199,11 @@ type stream struct {
 func (s *stream) Recv() (codexapi.Event, error) {
 	if err := s.ctx.Err(); err != nil {
 		return nil, err
+	}
+	if len(s.first) > 0 {
+		ev := s.first[0]
+		s.first = s.first[1:]
+		return ev, nil
 	}
 	if s.gate != nil && s.sent == s.gateAt {
 		if err := s.gate.Pass(s.ctx); err != nil {
@@ -211,7 +224,7 @@ func (s *stream) Recv() (codexapi.Event, error) {
 }
 
 func (s *stream) Close() error {
-	s.events = nil
+	s.first, s.events = nil, nil
 	return nil
 }
 
