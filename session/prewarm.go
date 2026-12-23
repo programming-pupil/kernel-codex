@@ -64,8 +64,16 @@ func (s *Session) prewarm(ctx context.Context) {
 	if _, ok := cfg.Engine.Model.(model.Prewarmer); !ok {
 		return
 	}
+	if len(cfg.Access.Required) > 0 {
+		// A warmup asks for no access program: what the host requires
+		// would refuse it. Codex sends it, and has it refused (Lesson 37).
+		return
+	}
 	m := cfg.model()
 	ecfg := cfg.forRequests(m)
+	// A warmup asks for no access program, as Codex's: the turn that
+	// takes it over asks for its own (Lesson 37).
+	ecfg.AccessProgram = ""
 	var h engine.History = snapshot(s.history.ForPrompt()) // the loop's to read now: no turn runs
 	if cfg.Lookup != nil {
 		if r := ecfg.Reasoning; r != nil {

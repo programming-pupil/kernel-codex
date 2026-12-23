@@ -57,6 +57,21 @@ type regularTask struct{}
 func (regularTask) kind() taskKind { return kindRegular }
 
 func (regularTask) run(ctx context.Context, tc *turnContext, input string) (engine.Result, error) {
+	// The access program of the turn's model, first: a turn that cannot
+	// ask as it should sends nothing, and keeps nothing of its input, so
+	// the next, with that put right, starts clean. Codex's exec works out
+	// the saved choice before it starts the turn, the same way; the other
+	// checks Codex makes as each request goes, the input recorded by then:
+	// kcodex makes them all here, once, as each request of the turn asks
+	// for the same (Lesson 37).
+	m := tc.cfg.model()
+	program, err := tc.cfg.Access.For(m)
+	if err != nil {
+		if w := tc.warm; w != nil {
+			w.cancel() // the turn took it over, and sends nothing
+		}
+		return engine.Result{}, err
+	}
 	if w := tc.warm; w != nil {
 		// The first request goes over what the warmup gets ready: wait for
 		// it, as long as Config.PrewarmWait allows. Stopped meanwhile, the
@@ -70,8 +85,8 @@ func (regularTask) run(ctx context.Context, tc *turnContext, input string) (engi
 			return engine.Result{}, err
 		}
 	}
-	m := tc.cfg.model()
 	cfg := tc.cfg.forRequests(m) // the turn's model decides (Lesson 24)
+	cfg.AccessProgram = program
 	h := tc.history
 	if tc.cfg.Lookup != nil {
 		// A change of effort goes after the user's input: record that

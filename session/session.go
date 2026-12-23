@@ -101,6 +101,10 @@ type Config struct {
 	// way (Prewarm), counted from the warmup's start; past that the turn
 	// goes on without it. 0: DefaultPrewarmWait. Lesson 33.
 	PrewarmWait time.Duration
+	// Access says which access program each turn asks for, if any: worked
+	// out as the turn starts, from the model it asks (AccessPrograms.For).
+	// The zero AccessPrograms asks for none. Lesson 37.
+	Access AccessPrograms
 }
 
 // Session is a conversation run by a goroutine of its own, the loop. A
