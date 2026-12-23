@@ -7,3 +7,11 @@ func SetDeleteStep(f func(step string) error) (restore func()) {
 	deleteStep = f
 	return func() { deleteStep = old }
 }
+
+// SetForkStep makes f called after each step of Local.Fork (Lesson 45),
+// until the test is done.
+func SetForkStep(f func(step string) error) (restore func()) {
+	old := forkStep
+	forkStep = f
+	return func() { forkStep = old }
+}

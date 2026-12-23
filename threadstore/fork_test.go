@@ -3,6 +3,7 @@ package threadstore_test
 import (
 	"bufio"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -109,5 +110,102 @@ func TestForkPoints(t *testing.T) {
 	}
 	if got := storetest.History(t, saved); !slices.Equal(got, histories[0]) {
 		t.Errorf("the fork, its source archived and compressed, reads %q, want %q", got, histories[0])
+	}
+}
+
+// sourceAndFork is a Local, a session in it with a turn, and a fork that
+// points at it: their ids.
+func sourceAndFork(t *testing.T) (*threadstore.Local, string, string) {
+	t.Helper()
+	l, err := threadstore.NewLocal(filepath.Join(t.TempDir(), "sessions"), threadstore.LocalOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	src := ids.NewV7()
+	th, err := l.Create(storetest.Meta(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := th.Persist(); err != nil {
+		t.Fatal(err)
+	}
+	storetest.Turn(t, th, 1, "task_complete")
+	if err := th.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return l, src, ids.NewV7()
+}
+
+// TestDeleteReferenced: a session a fork points at is not deleted, and
+// all of it stays; once the fork is deleted, it is. A fork that copied
+// it does not hold it.
+func TestDeleteReferenced(t *testing.T) {
+	l, src, fork := sourceAndFork(t)
+	_, th, err := l.Fork(threadstore.ForkParams{ID: src, Meta: storetest.Meta(fork)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := th.Close(); err != nil {
+		t.Fatal(err)
+	}
+	copied := ids.NewV7()
+	if _, th, err = l.Fork(threadstore.ForkParams{ID: src, Meta: storetest.Meta(copied), Copy: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := th.Close(); err != nil {
+		t.Fatal(err)
+	}
+	err = l.Delete(src)
+	if !errors.Is(err, threadstore.ErrReferenced) {
+		t.Fatalf("Delete of a session a fork points at: %v, want ErrReferenced", err)
+	}
+	t.Logf("%v", err)
+	for _, id := range []string{src, fork, copied} {
+		if _, err := l.Load(id); err != nil {
+			t.Errorf("Load %s after the Delete refused: %v", id, err)
+		}
+	}
+	if err := l.Delete(fork); err != nil {
+		t.Fatalf("Delete of the fork: %v", err)
+	}
+	if err := l.Delete(src); err != nil {
+		t.Fatalf("Delete of the source, the fork gone: %v", err)
+	}
+	if _, err := l.Load(copied); err != nil {
+		t.Errorf("Load of the copy, its source gone: %v", err)
+	}
+}
+
+// TestForkDeleteRace: a Delete of the source while a fork has read it,
+// and not yet written its own file: Delete waits for the fork, then sees
+// it, and refuses. The fork reads back. Without the lifecycle lock, the
+// Delete would see no fork yet, and delete the source from under it.
+func TestForkDeleteRace(t *testing.T) {
+	l, src, fork := sourceAndFork(t)
+	deleted := make(chan error, 1)
+	defer threadstore.SetForkStep(func(step string) error {
+		if step != "read" {
+			return nil
+		}
+		go func() { deleted <- l.Delete(src) }()
+		select {
+		case err := <-deleted: // Delete did not wait: put it back for below
+			deleted <- err
+		case <-time.After(300 * time.Millisecond):
+		}
+		return nil
+	})()
+	_, th, err := l.Fork(threadstore.ForkParams{ID: src, Meta: storetest.Meta(fork)})
+	if err != nil {
+		t.Fatalf("Fork: %v", err)
+	}
+	if err := th.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-deleted; !errors.Is(err, threadstore.ErrReferenced) {
+		t.Errorf("Delete of the source while it was forked: %v, want ErrReferenced", err)
+	}
+	if _, err := l.Load(fork); err != nil {
+		t.Errorf("Load of the fork: %v", err)
 	}
 }

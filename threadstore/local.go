@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/programming-pupil/kernel-codex/ids"
@@ -134,6 +135,11 @@ func (l *Local) SetName(id, name string) error {
 // cannot be, the file is moved back. Codex's archive_thread does the
 // same, its database's mark_archived last.
 func (l *Local) Archive(id string) error {
+	life, err := rollout.HoldLifecycle(l.locks, true) // no fork reads it meanwhile (Lesson 45)
+	if err != nil {
+		return err
+	}
+	defer life.Release()
 	lock, err := rollout.Lock(l.locks, id)
 	if err != nil {
 		return err
@@ -155,6 +161,11 @@ func (l *Local) Archive(id string) error {
 // just written to, for a list by UpdatedAt. Then the index is told; if
 // it cannot be, the file goes back. Codex's unarchive_thread.
 func (l *Local) Unarchive(id string) error {
+	life, err := rollout.HoldLifecycle(l.locks, true) // Lesson 45
+	if err != nil {
+		return err
+	}
+	defer life.Release()
 	lock, err := rollout.Lock(l.locks, id)
 	if err != nil {
 		return err
@@ -207,12 +218,30 @@ func (l *Local) Unarchive(id string) error {
 // its name too, or listed no more, what is left of it removed by Delete
 // again. In the other order, its name gone first, it would be listed
 // again with no name: what makes it a session is its file.
+//
+// A session a fork points at is not deleted (ErrReferenced): the fork's
+// history starts in its file (Lesson 45). Delete the fork first. Delete
+// holds the lifecycle lock exclusively, before the writer lock, as Codex
+// takes them, so that no fork is being made meanwhile that would point at
+// it; then it looks through the files for one that does.
 func (l *Local) Delete(id string) error {
+	life, err := rollout.HoldLifecycle(l.locks, true)
+	if err != nil {
+		return err
+	}
+	defer life.Release()
 	lock, err := rollout.Lock(l.locks, id)
 	if err != nil {
 		return err
 	}
 	defer lock.Release()
+	refs, err := rollout.References(l.dir, id)
+	if err != nil {
+		return fmt.Errorf("threadstore: delete %s: %w", id, err)
+	}
+	if len(refs) > 0 {
+		return fmt.Errorf("threadstore: cannot delete thread %s: %w: %s", id, ErrReferenced, strings.Join(refs, ", "))
+	}
 	var files []string
 	for _, find := range []func(dir, id string) (string, error){rollout.Find, rollout.FindArchived} {
 		path, err := find(l.dir, id)

@@ -89,7 +89,8 @@ type Store interface {
 	Unarchive(id string) error
 	// Delete removes session id, archived or not, for good: all that is
 	// kept of it, and of it alone. ErrNotFound if the store has none of
-	// it; rollout.ErrLocked if a writer holds it. Codex's delete_thread.
+	// it; rollout.ErrLocked if a writer holds it; ErrReferenced if a fork
+	// points at it (Lesson 45). Codex's delete_thread.
 	Delete(id string) error
 	// Fork starts a new session, p.Meta.ID, from session p.ID's history,
 	// up to where p says (Cut), and writes it at once: the Thread
@@ -102,3 +103,8 @@ type Store interface {
 
 // ErrNotFound: the store has no such session. Codex's ThreadNotFound.
 var ErrNotFound = errors.New("threadstore: no such session")
+
+// ErrReferenced: the session is not deleted, a fork points at its file
+// (Lesson 45). Codex's words: "cannot delete thread {id}: forked history
+// still references it".
+var ErrReferenced = errors.New("forked history still references it")

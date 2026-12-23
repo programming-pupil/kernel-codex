@@ -118,15 +118,27 @@ func ends(l rollout.Line) bool {
 // The other session's file is read without its writer lock: a writer may
 // be adding lines meanwhile, and the fork takes those written whole by
 // then, as Load does. The lines it points at stay what they are: the
-// file is only ever appended to. ErrNotFound if there is no session
+// file is only ever appended to. And the file stays: from before it is
+// read until the fork's own is written, which says it points at it, the
+// fork holds the lifecycle lock shared (rollout.HoldLifecycle), and
+// Delete, which takes it exclusively, waits; then it sees the fork, and
+// does not delete what it points at. ErrNotFound if there is no session
 // p.ID, or it is archived.
 func (l *Local) Fork(p ForkParams) (*rollout.Saved, Thread, error) {
+	life, err := rollout.HoldLifecycle(l.locks, false)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer life.Release()
 	path, err := l.find(p.ID)
 	if err != nil {
 		return nil, nil, err
 	}
 	src, err := rollout.LoadHistory(path, l.dir)
 	if err != nil {
+		return nil, nil, err
+	}
+	if err := forkStep("read"); err != nil {
 		return nil, nil, err
 	}
 	n, err := Cut(src.Lines, p)
@@ -171,6 +183,11 @@ func (l *Local) Fork(p ForkParams) (*rollout.Saved, Thread, error) {
 	}
 	return saved, rec, nil
 }
+
+// forkStep is called after each step of Local.Fork, by its name: "read",
+// the history it takes read, its own file not written yet. An error stops
+// Fork there. A test sets it.
+var forkStep = func(string) error { return nil }
 
 // copyName names session to as session from is named, if it is.
 func (l *Local) copyName(from, to string) error {

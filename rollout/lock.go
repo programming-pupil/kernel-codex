@@ -127,15 +127,21 @@ func waitShared(c *os.File) error { return waitLock(c, false) }
 // waitLock takes the coordination lock, shared or exclusive, trying every
 // 50ms, for coordinationWait at most.
 func waitLock(c *os.File, exclusive bool) error {
-	deadline := time.Now().Add(coordinationWait)
+	return waitFor(c, exclusive, coordinationWait, "the writer coordination lock; "+
+		"another kcodex process may be stopped while it takes a lock")
+}
+
+// waitFor takes a lock on f, shared or exclusive, trying every 50ms, for
+// wait at most; then it gives up, waiting for what.
+func waitFor(f *os.File, exclusive bool, wait time.Duration, what string) error {
+	deadline := time.Now().Add(wait)
 	for {
-		ok, err := tryLock(c, exclusive)
+		ok, err := tryLock(f, exclusive)
 		if err != nil || ok {
 			return err
 		}
 		if time.Now().After(deadline) {
-			return errors.New("rollout: timed out waiting for the writer coordination lock; " +
-				"another kcodex process may be stopped while it takes a lock")
+			return errors.New("rollout: timed out waiting for " + what)
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
