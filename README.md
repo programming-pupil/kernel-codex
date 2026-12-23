@@ -62,7 +62,8 @@
 | 40 | `course/40-suspend` | 挂起与接回：进程要退出时把没跑完的一轮存下来，下次接着跑 |
 | 41 | `course/41-thread-manager` | 线程管理器：一个进程管多个线程，同一线程不能恢复两次 |
 | 42 | `course/42-state-index` | 状态库：用 SQLite 建索引，索引和 rollout 不一致听谁的 |
-| 43 | 写作中 | thread-store：会话存储接口，本地、内存、远程可以换，长历史分页读 |
+| 43 | `course/43-thread-store` | thread-store：会话存储接口，本地、内存、远程可以换，长历史分页读 |
+| 44 | 写作中 | 会话列表、搜索、归档与分叉 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -91,31 +92,34 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 42 课 状态库
+## 本分支：第 43 课 thread-store
 
 | | |
 |---|---|
-| 上一课 | `course/41-thread-manager` |
-| 下一课 | 第 43 课 thread-store（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/41-thread-manager..course/42-state-index` |
+| 上一课 | `course/42-state-index` |
+| 下一课 | 第 44 课 会话列表、搜索、归档与分叉（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/42-state-index..course/43-thread-store` |
 
-会话一多，`exec resume -last` 要找「在这个目录最后跑的那个会话」，没有索引就只能把 sessions 下的文件按修改时间一个个读出来比；以后列会话，更得每个文件都读一遍。Codex 为此在 SQLite 里建了一张 threads 表。这一课给 kcodex 加一个索引：新的 `state` 包，kcodex home 里一个 `state_1.json`，每个会话一行（id、文件、最后在哪个目录跑、第一句话、模型、用了多少 token 等），每一行都从 rollout 文件读出来，记着读到第几个字节，只读写完的整行，半行留到下次。
+到上一课为止，会话自己拿着 `rollout.Recorder` 写文件，`kcodex.Agent` 开会话、按 id 接着跑都直接调 `rollout`。这一课把「会话存在哪」收成一个接口，照 Codex 的 thread-store：会话只拿一个 `Thread`（追加、落盘、刷、关，`*rollout.Recorder` 就是一个），开会话、恢复、读回来问 `Store`（`Create`、`Resume`、`Load`）。本地文件的 `Local`、进程内存的 `Memory` 是两个实现，同一套合同测试 `threadstore/storetest` 管住它们的规矩：Persist 之前什么都不留、按顺序存、一个会话一个写的人，等等。
 
-索引不能跑在文件前面：会话把东西写进文件以后才更新它（开轮落盘、一轮收尾、会话关掉时，`rollout.Options.Written`），读的是文件，不是内存里还没写下去的东西。写索引失败只是索引落后，会话照常跑。写索引时先写新文件再改名，跨进程用一把 flock。
+长会话一次读一页：`threadstore.Turns` 一页默认 25 轮、最多 100 轮，新的在前，带游标翻页。`Local` 从文件尾往回读，一次 64 KB，够一页就停；会话文件只往后追加，所以可以这样读。游标记着那一轮开头的行号和字节偏移，用之前核对，文件换过就报 `ErrInvalidCursor`。读不了页的存储（`Memory`）读全再切。2000 轮、47.5 MB 的会话，读全再切一页 84 ms，往回读 1.6 ms。
 
-两边对不上时，内容听文件的。按 id 找：先看索引的行，核对文件在不在、第一行是不是这个会话，不对就搜文件夹，把索引修好。`-last`：按索引的先后试，文件的大小和修改时间跟行里记的一样，这一行就是文件现在的样子（git 的索引也这么判断文件改没改），变了就从记下的位置接着读；第一个对得上的就是，再核对一下它的第一行。一个都对不上，才扫文件夹（Codex 的「A usable SQLite candidate is authoritative」），没变的文件照样不读。5000 个会话时，`-last` 要找的排在第 2500 个，从 299 ms 降到 13 ms；列全部会话从 590 ms 降到 7 ms。索引删了，就从文件重建；读不了，就挪进 `db-backups`、重建、提醒一句。
+冷会话压缩，照 Codex 开发中的 `local_thread_store_compression`，默认关：一周没写过的会话文件换成 `.jsonl.gz`。副本做在旁边、核对好，换的那一下拿住写锁的协调锁，有人在写就不换，换前换后都看一眼文件，变了就不换；读的人两种文件都认，找不到等 50 ms 再找；写的人先解回 `.jsonl` 再追加；换整个文件的维护活拿一把维护锁，一次只跑一个。
 
-- `state`（新）：`Open`（没有就建，读不了就挪走重建）、`Index.Sync`、`Index.Find`、`Index.Latest`、`Index.Rows`、`Row`、`Path`。
-- `rollout`：`Options.Written`，写进文件之后回调。
-- `session`：一轮收尾的事件写进文件、flush 之后才投递出去。
-- `kcodex` 库：`Config.Index`；`ResumeID` 有索引就按索引找。
-- `cmd/kcodex`：exec 打开索引（`-ephemeral` 不开），resume 按它找，坏了提醒；帮助里加一段。
-- 改了 1 个旧测试 `TestExecResume`，单独一个提交：它用改文件时间假装「后写」，现在改完还得告诉索引。没加新的第三方依赖：标准库没有 SQLite，索引用 JSON 文件。
+- `threadstore`（新）：`Thread`、`Store`、`Local`、`Memory`、`TurnLister`、`Turns`、`PageTurns`、`ErrNotFound`、`ErrInvalidCursor`；`storetest` 是合同测试。
+- `rollout`：`Compress`、`Maintain`、`ErrMaintenance`、`Resolve`、`Stat`、`OpenRead`；`Load`、`Find`、`Latest` 认 `.gz`，`Recorder` 追加前解回；导出 `Stamp`、`Payload`。
+- `state`：压缩文件整个读，只看修改时间。
+- `session`：`Config.Rollout` 是一个 `threadstore.Thread`。
+- `kcodex` 库：`Config.Store`（和 `SessionsDir` 二选一）、`Agent.Turns`。
+- `cmd/kcodex`：开关 `local_thread_store_compression` 开着时，exec 在后台压缩冷会话，结束前停下。
+- 改了旧测试：开关多一行，3 个写死 `features list` 整张表的测试改了期望（和开关同一个提交）；`TestRunAuthCommand` 偶发超时，每条命令的时限从 3 秒放宽到 10 秒，单独一个提交。没加新的第三方依赖：压缩用标准库的 gzip。
 
 ```bash
 make test
-go test -run 'Open|Sync|Find|Latest|Lookup' -v ./state
-go test -run 'Index' -v ./kcodex ./cmd/kcodex
+go test -run 'Local|Memory|Turns' -v ./threadstore
+go test -run 'Compress|Maintain|Resolve|ReadWhileSwapping' -v ./rollout
+go test -run 'Store|Turns|ResumeCompressed' -v ./kcodex
+go test -run 'ExecCompress' -v ./cmd/kcodex
 ```
 
 ## 环境
