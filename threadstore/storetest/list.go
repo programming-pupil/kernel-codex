@@ -3,6 +3,7 @@ package storetest
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -22,6 +23,8 @@ func init() {
 		{"ListByUpdate", listByUpdate},
 		{"ListFilters", listFilters},
 		{"ListBadCursor", listBadCursor},
+		{"SetNameListed", setNameListed},
+		{"SetNameRefused", setNameRefused},
 	}...)
 }
 
@@ -150,4 +153,42 @@ func listBadCursor(t *testing.T, s threadstore.Store) {
 			t.Errorf("%s: %v, want ErrInvalidCursor", c.what, err)
 		}
 	}
+}
+
+// setNameListed: a session named is listed with its name, its title;
+// named again, with the last name: found by it, not by the one before.
+func setNameListed(t *testing.T, s threadstore.Store) {
+	a := session(t, s, Meta(ids.NewV7()), 1)
+	b := session(t, s, Meta(ids.NewV7()), 2)
+	must(t, "SetName", s.SetName(a, "  login fix "))
+	got := list(t, s, threadstore.ListParams{})
+	wantIDs(t, "listed", got, b, a)
+	if i := got.Items[1]; i.Name != "login fix" || i.Title() != "login fix" || i.Preview != "1" {
+		t.Errorf("named: %+v, title %q; want its name, without the spaces, as its title", i, i.Title())
+	}
+	if i := got.Items[0]; i.Name != "" || i.Title() != "2" {
+		t.Errorf("not named: %+v, title %q; want its first message", i, i.Title())
+	}
+	must(t, "SetName", s.SetName(a, "login done"))
+	wantIDs(t, "by the name before", list(t, s, threadstore.ListParams{Name: "login fix"}))
+	wantIDs(t, "by its name", list(t, s, threadstore.ListParams{Name: "login done"}), a)
+	wantIDs(t, "a word of its name", list(t, s, threadstore.ListParams{Title: "done"}), a)
+}
+
+// setNameRefused: no name, or no such session, is refused; a session not
+// kept yet is no session.
+func setNameRefused(t *testing.T, s threadstore.Store) {
+	a := session(t, s, Meta(ids.NewV7()), 1)
+	if err := s.SetName(a, "   "); err == nil || !strings.Contains(err.Error(), "thread name must not be empty") {
+		t.Errorf("SetName of spaces: %v, want Codex's words", err)
+	}
+	if err := s.SetName(ids.NewV7(), "x"); !errors.Is(err, threadstore.ErrNotFound) {
+		t.Errorf("SetName of no session: %v, want ErrNotFound", err)
+	}
+	id, pending := create(t, s)
+	defer pending.Close()
+	if err := s.SetName(id, "x"); !errors.Is(err, threadstore.ErrNotFound) {
+		t.Errorf("SetName of a session not persisted: %v, want ErrNotFound", err)
+	}
+	wantIDs(t, "listed", list(t, s, threadstore.ListParams{}), a)
 }

@@ -12,6 +12,7 @@ import (
 	kc "github.com/programming-pupil/kernel-codex/kcodex"
 	"github.com/programming-pupil/kernel-codex/rollout"
 	"github.com/programming-pupil/kernel-codex/state"
+	"github.com/programming-pupil/kernel-codex/threadstore"
 )
 
 // Lesson 39: kcodex exec resume goes on with a session written down
@@ -35,7 +36,8 @@ import (
 // the index names is checked, and the index put right if it is wrong.
 
 // findSession is the file of the session exec resume goes on with: the
-// one id names, or with last the one -last picks. "" with last if there
+// one id names (or the one named id: byName), or with last the one -last
+// picks. "" with last if there
 // is none: exec then starts a new session, as codex exec resume --last
 // does. An id there is no file of is an error, in Codex's words.
 //
@@ -56,7 +58,7 @@ func findSession(dir string, index *state.Index, id string, last, all bool, prov
 		return rollout.Latest(dir, cwd, provider)
 	}
 	if !ids.Valid(id) {
-		return "", fmt.Errorf("exec resume: %q is no session id: the header of each run gives it", id)
+		return byName(dir, index, id, all)
 	}
 	var path string
 	var err error
@@ -69,6 +71,37 @@ func findSession(dir string, index *state.Index, id string, last, all bool, prov
 		err = fmt.Errorf("no rollout found for thread id %s", id)
 	}
 	return path, err
+}
+
+// byName is the file of the session named name (Lesson 44), as codex exec
+// resume finds one: of those named that, the one written to last, which
+// last ran here (all: wherever it ran). Codex looks in its database for a
+// thread of that title, then in session_index.jsonl, then through its
+// list; kcodex lists the sessions named that, as the names file says,
+// with the index's rows. None is an error: Codex starts a new session,
+// as for -last; a name mistyped would start one with no word said.
+func byName(dir string, index *state.Index, name string, all bool) (string, error) {
+	cwd, where := "", "anywhere"
+	if !all {
+		wd, err := os.Getwd()
+		if err != nil {
+			return "", err
+		}
+		cwd, where = wd, "here (-all: anywhere)"
+	}
+	store, err := threadstore.NewLocal(dir, threadstore.LocalOptions{Index: index})
+	if err != nil {
+		return "", err
+	}
+	page, err := store.List(threadstore.ListParams{Name: name, Cwd: cwd, Sort: threadstore.UpdatedAt, PageSize: 1})
+	if err != nil {
+		return "", err
+	}
+	if len(page.Items) == 0 {
+		return "", fmt.Errorf("exec resume: %q is no session id, and no session that ran %s is named that: "+
+			"the header of each run gives the id", name, where)
+	}
+	return page.Items[0].Path, nil
 }
 
 // openSession finds the session exec resume goes on with (findSession),

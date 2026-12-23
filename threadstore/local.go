@@ -103,7 +103,33 @@ func (l *Local) List(p ListParams) (*ThreadPage, error) {
 	if err != nil {
 		return nil, err
 	}
-	return PageThreads(infos(rows), p)
+	names, err := rollout.Names(l.dir)
+	if err != nil {
+		return nil, err
+	}
+	return PageThreads(infos(rows, names), p)
+}
+
+// SetName names session id name: a line at the end of the names file
+// beside the folder (rollout.AppendName), as Codex writes its
+// session_index.jsonl.
+func (l *Local) SetName(id, name string) error {
+	name = rollout.NormalizeName(name)
+	if name == "" {
+		return errNoName
+	}
+	if _, err := l.find(id); err != nil {
+		return err
+	}
+	return rollout.AppendName(l.dir, id, name, l.clock())
+}
+
+// clock is the time now, by l.now if set.
+func (l *Local) clock() time.Time {
+	if l.now != nil {
+		return l.now()
+	}
+	return time.Now()
 }
 
 // rows are the rows of the sessions in the folder, as List reads them.

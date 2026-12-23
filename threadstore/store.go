@@ -72,6 +72,11 @@ type Store interface {
 	// List is a page of the sessions it keeps, newest first. Codex's
 	// list_threads, which each of its stores has. Lesson 44.
 	List(p ListParams) (*ThreadPage, error)
+	// SetName names session id name: listed with it, found by it. The
+	// spaces around name are dropped; nothing left is an error.
+	// ErrNotFound if the store has no session id. Codex's
+	// update_thread_metadata, with a name: each of its stores has it.
+	SetName(id, name string) error
 }
 
 // ErrNotFound: the store has no such session. Codex's ThreadNotFound.

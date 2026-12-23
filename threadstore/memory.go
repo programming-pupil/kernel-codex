@@ -32,6 +32,7 @@ type Memory struct {
 type memSession struct {
 	lines   []rollout.Line
 	writing bool
+	name    string // SetName's: Lesson 44
 }
 
 // NewMemory is an empty store in memory. now tells the time of each line:
@@ -93,10 +94,28 @@ func (m *Memory) List(p ListParams) (*ThreadPage, error) {
 	m.mu.Lock()
 	all := make([]ThreadInfo, 0, len(m.sessions))
 	for id, s := range m.sessions {
-		all = append(all, infoOf(id, s.lines))
+		i := infoOf(id, s.lines)
+		i.Name = s.name
+		all = append(all, i)
 	}
 	m.mu.Unlock()
 	return PageThreads(all, p)
+}
+
+// SetName names session id name.
+func (m *Memory) SetName(id, name string) error {
+	name = rollout.NormalizeName(name)
+	if name == "" {
+		return errNoName
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s := m.sessions[id]
+	if s == nil {
+		return fmt.Errorf("%w: %s", ErrNotFound, id)
+	}
+	s.name = name
+	return nil
 }
 
 // saved is lines, read back: copied, so that what the caller does with

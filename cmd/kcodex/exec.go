@@ -16,6 +16,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/config"
 	"github.com/programming-pupil/kernel-codex/features"
+	"github.com/programming-pupil/kernel-codex/ids"
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/rollout"
@@ -80,7 +81,7 @@ import (
 // them (exec_resume.go's openIndex).
 
 const execUsage = `Usage: kcodex exec [-m model] [-e effort] [-p profile] [-c key=value]... [-enable NAME]... [-disable NAME]... [-strict-config] [-trust] [-oss [-local-provider ollama|lmstudio]] [-cyber-access-program PROGRAM] [-color auto|always|never] [-ephemeral] [PROMPT | -]
-       kcodex exec resume [those flags, but -ephemeral] [-last [-all]] [SESSION_ID] [PROMPT | -]
+       kcodex exec resume [those flags, but -ephemeral] [-last [-all] | [-all] NAME | SESSION_ID] [PROMPT | -]
 
 Run one turn: kcodex sends the prompt, runs the tools the model calls
 (read_file, list_dir, below the working directory), and goes on until the
@@ -125,7 +126,9 @@ kcodex exec resume SESSION_ID goes on with that session: the model reads
 all that was said, the turn runs where the session last ran, and its
 lines go on in the same file. -last picks the session that ran here
 last, of the provider this run asks (-all: wherever it ran); if there is
-none, a new session starts. The model, the effort, the provider are this
+none, a new session starts. A NAME is what a session was named:
+of those named that, the one written to last that ran here
+(-all: wherever it ran). The model, the effort, the provider are this
 run's; the service tier and the reasoning summary, the session's last;
 daybreak, off unless -c daybreak= sets it. A tool the session was killed
 in the middle of is told "aborted": the model knows it may not have run.
@@ -224,8 +227,8 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		case *ephemeral:
 			fmt.Fprintln(stderr, "kcodex: exec resume: -ephemeral: a session resumed goes on in its file")
 			return 2
-		case all && !last:
-			fmt.Fprintln(stderr, "kcodex: exec resume: -all goes with -last")
+		case all && !last && (len(words) == 0 || ids.Valid(words[0])):
+			fmt.Fprintln(stderr, "kcodex: exec resume: -all goes with -last, or a session's name")
 			return 2
 		case !last && len(words) == 0:
 			fmt.Fprintf(stderr, "kcodex: exec resume: give the session's id, or -last\n\n%s", execUsage)

@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -54,11 +55,16 @@ type ListParams struct {
 	// which looks at the title only (SQLite's instr, which counts the
 	// case). What was said in a session is searched by Search.
 	Title string
+	// Name, if not "", keeps only the sessions named that, exactly: a
+	// session found by its name (SetName).
+	Name string
 }
 
 // ThreadInfo is a session, as a list shows it.
 type ThreadInfo struct {
 	ID string
+	// Name is what it was named (SetName): "" if it was not.
+	Name string
 	// Path is its file: "" in a store that keeps no file.
 	Path string
 	// Preview is its first message from the user.
@@ -71,8 +77,14 @@ type ThreadInfo struct {
 	CreatedAt, UpdatedAt time.Time
 }
 
-// Title is what a list shows of a session: its first message.
-func (i ThreadInfo) Title() string { return i.Preview }
+// Title is what a list shows of a session: its name, if it was named;
+// else its first message.
+func (i ThreadInfo) Title() string {
+	if i.Name != "" {
+		return i.Name
+	}
+	return i.Preview
+}
 
 // ThreadPage is a page of a list.
 type ThreadPage struct {
@@ -174,7 +186,7 @@ func PageThreads(all []ThreadInfo, p ListParams) (*ThreadPage, error) {
 	var keep []ThreadInfo
 	for _, i := range all {
 		if (p.Cwd != "" && i.Cwd != p.Cwd) || (p.Provider != "" && i.Provider != p.Provider) ||
-			(p.Title != "" && !strings.Contains(i.Title(), p.Title)) {
+			(p.Title != "" && !strings.Contains(i.Title(), p.Title)) || (p.Name != "" && i.Name != p.Name) {
 			continue
 		}
 		if c != nil && newer(key)(ThreadInfo{ID: c.ID, CreatedAt: c.At, UpdatedAt: c.At}, i) >= 0 {
@@ -192,14 +204,18 @@ func PageThreads(all []ThreadInfo, p ListParams) (*ThreadPage, error) {
 	return page, nil
 }
 
-// infos are the ThreadInfos of rows.
-func infos(rows []state.Row) []ThreadInfo {
+// infos are the ThreadInfos of rows, with their names, by id.
+func infos(rows []state.Row, names map[string]string) []ThreadInfo {
 	out := make([]ThreadInfo, len(rows))
 	for i, r := range rows {
 		out[i] = Info(r)
+		out[i].Name = names[r.ID]
 	}
 	return out
 }
+
+// errNoName: the name given is nothing but spaces. Codex's words.
+var errNoName = errors.New("thread name must not be empty")
 
 // infoOf is the ThreadInfo of session id, kept as lines: Memory's. It
 // was last written to when its last line was.
