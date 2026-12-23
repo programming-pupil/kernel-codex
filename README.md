@@ -63,7 +63,8 @@
 | 41 | `course/41-thread-manager` | 线程管理器：一个进程管多个线程，同一线程不能恢复两次 |
 | 42 | `course/42-state-index` | 状态库：用 SQLite 建索引，索引和 rollout 不一致听谁的 |
 | 43 | `course/43-thread-store` | thread-store：会话存储接口，本地、内存、远程可以换，长历史分页读 |
-| 44 | 写作中 | 会话列表、搜索、归档与分叉 |
+| 44 | `course/44-sessions` | 会话列表、搜索、归档与删除 |
+| 45 | 写作中 | 分叉：从一个会话岔出新会话，历史抄过去还是引用父会话的文件 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -92,34 +93,36 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 43 课 thread-store
+## 本分支：第 44 课 会话列表、搜索、归档与删除
 
 | | |
 |---|---|
-| 上一课 | `course/42-state-index` |
-| 下一课 | 第 44 课 会话列表、搜索、归档与分叉（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/42-state-index..course/43-thread-store` |
+| 上一课 | `course/43-thread-store` |
+| 下一课 | 第 45 课 分叉（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/43-thread-store..course/44-sessions` |
 
-到上一课为止，会话自己拿着 `rollout.Recorder` 写文件，`kcodex.Agent` 开会话、按 id 接着跑都直接调 `rollout`。这一课把「会话存在哪」收成一个接口，照 Codex 的 thread-store：会话只拿一个 `Thread`（追加、落盘、刷、关，`*rollout.Recorder` 就是一个），开会话、恢复、读回来问 `Store`（`Create`、`Resume`、`Load`）。本地文件的 `Local`、进程内存的 `Memory` 是两个实现，同一套合同测试 `threadstore/storetest` 管住它们的规矩：Persist 之前什么都不留、按顺序存、一个会话一个写的人，等等。
+会话多了以后，要能列、翻页、在说过的话里搜、起名、归档、删除。一个会话在盘上不止一样东西：会话文件、索引的一行、名字文件里的几行、挂起时另存的那一轮。这一课以会话文件为准，照 Codex 的 thread-store 和 rollout 写。
 
-长会话一次读一页：`threadstore.Turns` 一页默认 25 轮、最多 100 轮，新的在前，带游标翻页。`Local` 从文件尾往回读，一次 64 KB，够一页就停；会话文件只往后追加，所以可以这样读。游标记着那一轮开头的行号和字节偏移，用之前核对，文件换过就报 `ErrInvalidCursor`。读不了页的存储（`Memory`）读全再切。2000 轮、47.5 MB 的会话，读全再切一页 84 ms，往回读 1.6 ms。
+列会话：`Store.List`，按开始的时间（默认）或最近写过的时间排，新的在前，一页默认 25 个、最多 100 个。游标是最后一个的（时间、id），两页之间有会话新建、归档、删除也不重不漏。`Local` 列之前先对一遍文件（`state` 的 `Refresh`）：每个文件 stat 一下，大小、修改时间没变的不读，变了的、没见过的读一遍修好索引，没了的去掉。1000 个会话、141.8 MB，每次全读 331 ms，先对一遍 10 ms，再列 7.8 ms。
 
-冷会话压缩，照 Codex 开发中的 `local_thread_store_compression`，默认关：一周没写过的会话文件换成 `.jsonl.gz`。副本做在旁边、核对好，换的那一下拿住写锁的协调锁，有人在写就不换，换前换后都看一眼文件，变了就不换；读的人两种文件都认，找不到等 50 ms 再找；写的人先解回 `.jsonl` 再追加；换整个文件的维护活拿一把维护锁，一次只跑一个。
+搜索：`threadstore.Search`，存储是 `Searcher` 就问它，不是就一个个读回来找。`Local.Search` 分两遍：第一遍把词转义成 JSON 里的样子、不分大小写，几个核一起过一遍所有文件的字节；第二遍按列表的顺序只核对第一遍找到的，用户或模型说的才算，截前 48、后 96 个字作摘录。1000 个会话里搜一个只说过一次的词，一个个读回来 1.81 s，两遍 60 ms。
 
-- `threadstore`（新）：`Thread`、`Store`、`Local`、`Memory`、`TurnLister`、`Turns`、`PageTurns`、`ErrNotFound`、`ErrInvalidCursor`；`storetest` 是合同测试。
-- `rollout`：`Compress`、`Maintain`、`ErrMaintenance`、`Resolve`、`Stat`、`OpenRead`；`Load`、`Find`、`Latest` 认 `.gz`，`Recorder` 追加前解回；导出 `Stamp`、`Payload`。
-- `state`：压缩文件整个读，只看修改时间。
-- `session`：`Config.Rollout` 是一个 `threadstore.Thread`。
-- `kcodex` 库：`Config.Store`（和 `SessionsDir` 二选一）、`Agent.Turns`。
-- `cmd/kcodex`：开关 `local_thread_store_compression` 开着时，exec 在后台压缩冷会话，结束前停下。
-- 改了旧测试：开关多一行，3 个写死 `features list` 整张表的测试改了期望（和开关同一个提交）；`TestRunAuthCommand` 偶发超时，每条命令的时限从 3 秒放宽到 10 秒，单独一个提交。没加新的第三方依赖：压缩用标准库的 gzip。
+名字记在 `session_index.jsonl`，只追加，一个 id 最后一行算数，跟 Codex 同一个文件、同一把锁。归档把文件挪进 `archived_sessions`，恢复挪回当天的文件夹；在哪个文件夹就是归没归档。删除照 Codex 的顺序：先清挂起时另存的那一轮，再删文件，再删名字，索引的行最后删；停在哪一步，会话要么全在，要么列表里已经没有，再删一次删干净。
+
+- `threadstore`：`Store` 加 `List`、`SetName`、`Archive`、`Unarchive`、`Delete`；`ListParams`、`ThreadInfo`、`ThreadPage`、`PageThreads`；`Searcher`、`Search`、`SearchParams`、`SearchPage`、`ErrNoArchivedSearch`；`Local`、`Memory` 都实现；`storetest` 加 13 个合同用例。
+- `state`：`Refresh`、`Scan`、`RowOf`、`Forget`、`FindArchived`，行多了 `Archived`。
+- `rollout`：名字文件 `AppendName`、`Names`、`ByName`、`RemoveNames`；归档 `ArchivedDir`、`DayDir`、`FindArchived`、`Move`。
+- `kcodex` 库：`Agent` 的 `List`、`Search`、`SetName`、`Archive`、`Unarchive`、`Delete`；本进程开着的会话先关掉再归档、删除。
+- `cmd/kcodex`：`kcodex sessions list|search|rename|archive|unarchive|delete`，会话写 id 或标题；删除要在终端上确认，`-force` 只认 id。`kcodex exec resume 名字` 按名字接着跑。
+- 旧测试一个没改，没加新的第三方依赖。
 
 ```bash
 make test
-go test -run 'Local|Memory|Turns' -v ./threadstore
-go test -run 'Compress|Maintain|Resolve|ReadWhileSwapping' -v ./rollout
-go test -run 'Store|Turns|ResumeCompressed' -v ./kcodex
-go test -run 'ExecCompress' -v ./cmd/kcodex
+go test -run 'Local|Memory|ListIndexBehind|Archive|Delete|Excerpt|FoldContains|SearchNoSearcher' -v ./threadstore
+go test -run 'Refresh|Scan|ArchivedRow|Forget' -v ./state
+go test -run 'Names' -v ./rollout
+go test -run 'AgentSessions' -v ./kcodex
+go test -run 'Sessions|ExecResumeByName' -v ./cmd/kcodex
 ```
 
 ## 环境
