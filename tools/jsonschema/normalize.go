@@ -62,6 +62,8 @@ var compositions = []string{"anyOf", "oneOf", "allOf"}
 //   - keywords outside the subset (title, format, pattern, examples…)
 //     are dropped, and so are values of the wrong kind (a description
 //     that is not a string);
+//   - definitions nothing refers to are dropped: they cost tokens every
+//     request and tell the model nothing (pruneDefinitions);
 //   - the root is an object: its properties, missing or null, become {}
 //     (Codex does that for MCP tools, parse_mcp_tool), and a root that can
 //     only be null is refused, as Codex refuses it.
@@ -101,6 +103,7 @@ func Normalize(schema json.RawMessage) (json.RawMessage, []Change, error) {
 	if t := typeNames(out); len(t) == 1 && t[0] == "null" {
 		return nil, n.changes, fmt.Errorf("the schema of a tool's arguments must not be just null")
 	}
+	pruneDefinitions(out, &n)
 	return encode(out), n.changes, nil
 }
 

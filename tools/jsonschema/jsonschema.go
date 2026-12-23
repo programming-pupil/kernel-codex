@@ -10,8 +10,9 @@
 //     model's arguments only try to fit; a tool's arguments, or its output,
 //     can be checked here before anyone relies on them.
 //
-// Lesson 48 adds the schemas someone else wrote (normalize.go): Normalize
-// makes one into the subset kcodex sends, the way Codex does.
+// Lesson 48 adds the schemas someone else wrote (normalize.go, refs.go):
+// Normalize makes one into the subset kcodex sends, the way Codex does,
+// and drops the definitions nothing refers to.
 //
 // Both walk the schema as plain JSON, so its keys keep their order. Codex
 // reads tool schemas into a struct of the keywords it knows
@@ -156,7 +157,7 @@ func (e *ValueError) Error() string { return e.Path + ": " + e.Msg }
 //
 // It checks the shape: type, properties, required, additionalProperties,
 // items, enum, const, anyOf, oneOf, allOf, and $ref to the schema's own
-// $defs or definitions. Other keywords (minimum, pattern, format…) it
+// $defs or definitions (since lesson 48, anywhere in it). Other keywords (minimum, pattern, format…) it
 // skips, as Codex skips the keywords its schema type does not know.
 func Validate(schema, value json.RawMessage) error {
 	if len(bytes.TrimSpace(schema)) == 0 {
@@ -273,21 +274,34 @@ func (c *checker) matching(subs []any, v any) int {
 	return n
 }
 
-// resolve finds a local reference, "#/$defs/User" or
-// "#/definitions/User". Others (a URL, a pointer elsewhere) are not
-// followed.
+// resolve finds a $ref that points inside the schema: "#/$defs/User",
+// "#/definitions/User", or since lesson 48 any JSON Pointer from the root,
+// percent-encoded or not: "#/$defs/Message/properties/id",
+// "#/$defs/Page%20Ref" (schemas from elsewhere have them). Others (a URL,
+// another file) are not followed.
 func (c *checker) resolve(ref string) (any, bool) {
-	for _, table := range []string{"$defs", "definitions"} {
-		name, ok := strings.CutPrefix(ref, "#/"+table+"/")
-		if !ok || strings.Contains(name, "/") {
-			continue
-		}
-		root, _ := c.root.(map[string]any)
-		defs, _ := root[table].(map[string]any)
-		target, ok := defs[unescape(name)]
-		return target, ok
+	tokens, ok := pointer(ref)
+	if !ok {
+		return nil, false
 	}
-	return nil, false
+	v := c.root
+	for _, t := range tokens {
+		switch x := v.(type) {
+		case map[string]any:
+			v, ok = x[t]
+		case []any:
+			i, err := strconv.Atoi(t)
+			if ok = err == nil && i >= 0 && i < len(x); ok {
+				v = x[i]
+			}
+		default:
+			ok = false
+		}
+		if !ok {
+			return nil, false
+		}
+	}
+	return v, true
 }
 
 // decode reads JSON keeping numbers as written, so 3 and 3.5 can be told
