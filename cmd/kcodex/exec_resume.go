@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -10,6 +11,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/ids"
 	kc "github.com/programming-pupil/kernel-codex/kcodex"
 	"github.com/programming-pupil/kernel-codex/rollout"
+	"github.com/programming-pupil/kernel-codex/state"
 )
 
 // Lesson 39: kcodex exec resume goes on with a session written down
@@ -24,13 +26,21 @@ import (
 // config, as for a new session; the service tier and the reasoning
 // summary the file last wrote, if it wrote any; Daybreak off unless -c
 // daybreak= says so for this run. Codex keeps each thread's Daybreak
-// choice in its state database, which kcodex has yet to have.
+// choice in its state database, and only there. kcodex's index of the
+// sessions (Lesson 42) holds only what their files say: it can be built
+// again from them.
+//
+// Lesson 42: exec finds the session by the index of the sessions
+// (openIndex), as codex exec resume does by its state database: the file
+// the index names is checked, and the index put right if it is wrong.
 
 // findSession is the file of the session exec resume goes on with: the
 // one id names, or with last the one -last picks. "" with last if there
 // is none: exec then starts a new session, as codex exec resume --last
 // does. An id there is no file of is an error, in Codex's words.
-func findSession(dir, id string, last, all bool, provider string) (string, error) {
+//
+// By index, if not nil; else by the files in dir, the sessions folder.
+func findSession(dir string, index *state.Index, id string, last, all bool, provider string) (string, error) {
 	if last {
 		cwd := ""
 		if !all {
@@ -40,12 +50,21 @@ func findSession(dir, id string, last, all bool, provider string) (string, error
 			}
 			cwd = wd
 		}
+		if index != nil {
+			return index.Latest(cwd, provider)
+		}
 		return rollout.Latest(dir, cwd, provider)
 	}
 	if !ids.Valid(id) {
 		return "", fmt.Errorf("exec resume: %q is no session id: the header of each run gives it", id)
 	}
-	path, err := rollout.Find(dir, id)
+	var path string
+	var err error
+	if index != nil {
+		path, err = index.Find(id)
+	} else {
+		path, err = rollout.Find(dir, id)
+	}
 	if err == nil && path == "" {
 		err = fmt.Errorf("no rollout found for thread id %s", id)
 	}
@@ -55,15 +74,34 @@ func findSession(dir, id string, last, all bool, provider string) (string, error
 // openSession finds the session exec resume goes on with (findSession),
 // below home, and reads it back with its writer lock (rollout.Open). nil,
 // nil: -last found none.
-func openSession(home, id string, last, all bool, provider string) (*rollout.Saved, error) {
+func openSession(home string, index *state.Index, id string, last, all bool, provider string) (*rollout.Saved, error) {
 	dir := filepath.Join(home, rollout.SubDir)
-	path, err := findSession(dir, id, last, all, provider)
+	path, err := findSession(dir, index, id, last, all, provider)
 	if err != nil || path == "" {
 		return nil, err
 	}
 	// Held by another kcodex: "thread … already has an active writer",
 	// in Codex's words.
 	return rollout.Open(path, rollout.LockDir(dir))
+}
+
+// openIndex opens the index of the sessions in dir, the sessions folder
+// (state.Open): exec resume finds the session by it, and the session
+// keeps it up to date (kcodex.Config.Index). One it cannot read is moved
+// aside and built again from the session files, and exec says so, as
+// Codex does when it finds its database damaged. nil if there is none to
+// open: exec goes on without, finding sessions by their files, as codex
+// exec does without its database. Lesson 42.
+func openIndex(dir string, stderr io.Writer) *state.Index {
+	x, o, err := state.Open(dir)
+	if err != nil {
+		fmt.Fprintln(stderr, "kcodex: warning: no index of the sessions:", err)
+		return nil
+	}
+	if o.Backup != "" {
+		fmt.Fprintf(stderr, "kcodex: warning: the index of the sessions could not be read: moved it to %s, built it again from the session files\n", o.Backup)
+	}
+	return x
 }
 
 // resumeConfig is cfg, this run's, for a session going on from saved: the

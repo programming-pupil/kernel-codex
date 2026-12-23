@@ -19,6 +19,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/rollout"
+	"github.com/programming-pupil/kernel-codex/state"
 	// Named kc here: the tests of package main have a func kcodex.
 	kc "github.com/programming-pupil/kernel-codex/kcodex"
 )
@@ -74,6 +75,9 @@ import (
 // file's name ends with; a warning says when the file cannot be written.
 //
 // Lesson 39: kcodex exec resume goes on with a session (exec_resume.go).
+//
+// Lesson 42: an index of the sessions, kept up as they are written, finds
+// them (exec_resume.go's openIndex).
 
 const execUsage = `Usage: kcodex exec [-m model] [-e effort] [-p profile] [-c key=value]... [-enable NAME]... [-disable NAME]... [-strict-config] [-trust] [-oss [-local-provider ollama|lmstudio]] [-cyber-access-program PROGRAM] [-color auto|always|never] [-ephemeral] [PROMPT | -]
        kcodex exec resume [those flags, but -ephemeral] [-last [-all]] [SESSION_ID] [PROMPT | -]
@@ -109,6 +113,13 @@ one JSON line for each message, call and output, and for the turn's start,
 end and usage. Each is in the file before it shows here: killed halfway,
 kcodex leaves a file with all it showed. A file that cannot be written
 gets a warning, and the turn goes on. -ephemeral writes nothing.
+
+An index of the sessions, state_1.json in the kcodex home, is read from
+their files as they are written: exec resume finds a session by it, and
+-last reads only the files it needs to, not all of them. Each file it
+answers with is checked first; where the index is wrong, the file wins.
+Lost, it is built again from the files; damaged, it is moved into
+db-backups in the kcodex home, with a warning, and built again.
 
 kcodex exec resume SESSION_ID goes on with that session: the model reads
 all that was said, the turn runs where the session last ran, and its
@@ -289,10 +300,17 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	// sent anywhere (Lesson 39).
 	var saved *rollout.Saved
 	var goOn string // the turn suspended to go on with (Lesson 40)
+	// The index of the sessions, unless -ephemeral (Lesson 42).
+	var index *state.Index
+	if !*ephemeral {
+		if home, err := config.Home(os.Getenv("KCODEX_HOME")); err == nil {
+			index = openIndex(filepath.Join(home, rollout.SubDir), stderr)
+		}
+	}
 	if resume {
 		home, err := config.Home(os.Getenv("KCODEX_HOME"))
 		if err == nil {
-			saved, err = openSession(home, resumeID, last, all, providerID)
+			saved, err = openSession(home, index, resumeID, last, all, providerID)
 		}
 		if err != nil {
 			fmt.Fprintln(stderr, "kcodex:", err)
@@ -398,6 +416,7 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		ac.SessionsDir = filepath.Join(home, rollout.SubDir)
+		ac.Index = index
 		ac.SessionMeta = kc.SessionMeta{Originator: originator, CLIVersion: version, Source: "exec",
 			ModelProvider: providerID}
 	}
