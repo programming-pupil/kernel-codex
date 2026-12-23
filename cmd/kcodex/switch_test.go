@@ -80,3 +80,33 @@ func TestDroppedLine(t *testing.T) {
 		t.Errorf("nothing dropped: %q", got)
 	}
 }
+
+// TestDebugQueueTooLarge: the turn on a model whose window the
+// conversation does not fit sends nothing, and says so; back on the model
+// it came from, the next turn goes out.
+func TestDebugQueueTooLarge(t *testing.T) {
+	big := modeltest.Answer("一。").Completing(func(c *codexapi.Completed) { c.Usage = &codexapi.Usage{TotalTokens: 300_000} })
+	m := modeltest.New(t, big, modeltest.Answer("三。"))
+	useModel(t, m)
+	stillClock(t)
+	workDir(t)
+	var stdout, stderr bytes.Buffer
+	args := []string{"debug", "queue", "-catalog", "-m", "gpt-6.1-sol", "第一问", "/model gpt-6-luna", "第二问", "/model gpt-6.1-sol", "第三问"}
+	if code := run(args, &stdout, &stderr); code != 0 {
+		t.Fatalf("exit code = %d, stderr: %s", code, stderr.String())
+	}
+	var got []string
+	for line := range strings.Lines(stdout.String()) {
+		if strings.Contains(line, "TurnComplete") {
+			got = append(got, strings.TrimSpace(line[strings.Index(line, "TurnComplete"):]))
+		}
+	}
+	want := []string{
+		`TurnComplete: 1 request, last message "一。"`,
+		"TurnComplete: 0 requests, error: the conversation holds about 300022 tokens, more than gpt-6-luna takes (258400): switch back to gpt-6.1-sol, which holds it",
+		`TurnComplete: 1 request, last message "三。"`,
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("turns:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}

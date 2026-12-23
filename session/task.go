@@ -45,6 +45,7 @@ type turnContext struct {
 	pin       *effortPin     // the session's: the effort its requests send (Lesson 24)
 	warm      *warmup        // the warmup a regular turn waits for, if any (Lesson 33)
 	checks    *sideChecks    // the session's: catalog checks on the side (Lesson 34)
+	last      turnLast       // the session's: the model and usage of the last turn (Lesson 35)
 }
 
 // regularTask answers user input: one turn of the engine, whose events go
@@ -79,6 +80,11 @@ func (regularTask) run(ctx context.Context, tc *turnContext, input string) (engi
 			h.Record(codexapi.UserMessage(input))
 			input = ""
 		}
+		// On another model, the history must fit its window: if not, the
+		// turn sends nothing (Lesson 35).
+		if err := tc.fits(m); err != nil {
+			return engine.Result{}, err
+		}
 		var effort string
 		if cfg.Reasoning != nil {
 			effort = cfg.Reasoning.Effort
@@ -89,7 +95,15 @@ func (regularTask) run(ctx context.Context, tc *turnContext, input string) (engi
 		h = updatesView{History: h, reads: m.SupportsReasoningEffortUpdates}
 	}
 	cfg.Meta = tc.metadata()
-	cfg.Notify = func(ev engine.Event) { tc.emit(TurnEvent{ev}) }
+	// The model this turn asks, and the usage of its replies: what the
+	// next turn checks the history against (Lesson 35).
+	tc.last.asked(cfg.ModelName)
+	cfg.Notify = func(ev engine.Event) {
+		if r, ok := ev.(engine.ReplyReceived); ok && r.Reply.Usage != nil {
+			tc.last.replied(int64(r.Reply.Usage.TotalTokens))
+		}
+		tc.emit(TurnEvent{ev})
+	}
 	if m := tc.cfg.Models; m != nil {
 		cfg.ModelsETag = sawModelsETag(m, tc.checks) // Lesson 34
 	}

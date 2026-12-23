@@ -140,6 +140,11 @@ type Session struct {
 	// checks are the checks of the catalog against a reply's ETag that the
 	// turns started on the side; shutdown waits for them. Lesson 34.
 	checks sideChecks
+	// last is the model the last regular turn asked for, and the usage of
+	// its last reply: the next turn on another model checks that the
+	// history fits. Only the turn running touches it, through its permit,
+	// as the history. Lesson 35.
+	last lastTurn
 }
 
 // Op is an operation a client submits, other than user input: a control
@@ -646,6 +651,7 @@ func (s *Session) turnContext(id string, p *permit) *turnContext {
 		emit:      func(m Msg) { p.do(func() { s.events.push(Event{ID: id, Msg: m}) }) },
 		pin:       &s.pin,
 		checks:    &s.checks,
+		last:      turnLast{l: &s.last, h: &s.history, p: p},
 	}
 }
 
