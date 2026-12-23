@@ -43,6 +43,10 @@ type Restored struct {
 	aborted []string
 	// skipped counts the lines whose payload is not what their type says.
 	skipped int
+	// open is the turn the file leaves open: the last one started, with no
+	// task_complete or turn_aborted after; program is the access program
+	// its turn_context line says it asked for. Lesson 40.
+	open, program string
 }
 
 // Restore reads a session's file, read back already (rollout.Load), into
@@ -76,6 +80,9 @@ func Restore(saved *rollout.Saved) *Restored {
 			if tc.Model != "" {
 				r.last.model = tc.Model
 			}
+			if tc.TurnID == r.open {
+				r.program = tc.AccessProgram
+			}
 		case rollout.EventMsgLine:
 			var ev struct {
 				Type     string          `json:"type"`
@@ -89,6 +96,10 @@ func Restore(saved *rollout.Saved) *Restored {
 			}
 			r.turn(ev.TurnID)
 			switch {
+			case ev.Type == "task_started":
+				r.open, r.program = ev.TurnID, ""
+			case (ev.Type == "task_complete" || ev.Type == "turn_aborted") && ev.TurnID == r.open:
+				r.open = ""
 			case ev.Type == "token_count" && ev.Info != nil:
 				r.last.tokens, tokensAt = int64(ev.Info.Last.Total), len(items)
 			case ev.Type == "thread_settings_applied" && ev.Settings != nil:
@@ -150,6 +161,12 @@ func (r *Restored) Aborted() []string { return append([]string(nil), r.aborted..
 // their type says.
 func (r *Restored) Skipped() int { return r.skipped }
 
+// Open is the turn the file leaves open, "" if none: the last turn
+// started, which neither ended nor was stopped. The process died in it,
+// or it was suspended (Lesson 40); only a turn suspended is to go on
+// (RecoverTurn), and the file cannot tell which.
+func (r *Restored) Open() string { return r.open }
+
 // resumedWithOtherModel is the warning the first turn after a resume
 // starts with, when its model is not the one the last turn asked for:
 // Codex's words, but for the name. Another model reads the history the
@@ -170,6 +187,7 @@ func (s *Session) restore(r *Restored) {
 	s.last = r.last
 	s.ids.Store(r.turns) // the next turn is the one after the last one written
 	s.resumed = r.last.model
+	s.open = &openTurn{id: r.open, program: r.program} // Lesson 40
 	if st := s.cfg.Load().Settings(); r.set == nil || *r.set != st {
 		it, _ := persisted(Event{Msg: SettingsApplied{Settings: st}})
 		s.persist(it)

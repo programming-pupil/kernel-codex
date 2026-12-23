@@ -170,6 +170,10 @@ type Session struct {
 	// first regular turn after the resume starts: if it asks another, it
 	// warns. Only the loop touches it. Lesson 39.
 	resumed string
+	// open is the turn the file of a resumed session left open, until a
+	// turn starts: RecoverTurn goes on with it, and with no other. Only
+	// the loop touches it. Lesson 40.
+	open *openTurn
 }
 
 // Op is an operation a client submits, other than user input: a control
@@ -425,8 +429,15 @@ func (s *Session) start(ctx context.Context, t task, text string) (TurnStart, er
 
 // submitInput submits user input and waits for the loop's answer.
 func (s *Session) submitInput(ctx context.Context, in *turnInput) (TurnStart, error) {
+	return s.submitInputAs(ctx, s.nextID(), in)
+}
+
+// submitInputAs is submitInput, the submission's id given: RecoverTurn
+// submits under the id of the turn it goes on with, as Codex does, and
+// takes no new one (Lesson 40).
+func (s *Session) submitInputAs(ctx context.Context, id string, in *turnInput) (TurnStart, error) {
 	in.reply = make(chan inputAnswer, 1)
-	if err := s.send(ctx, submission{id: s.nextID(), turn: in}); err != nil {
+	if err := s.send(ctx, submission{id: id, turn: in}); err != nil {
 		return TurnStart{}, err
 	}
 	a, err := answer(s, in.reply)
@@ -600,9 +611,25 @@ func (s *Session) runUserShellCommand(ctx context.Context, id, command string) {
 // force. Codex's apply_started makes them the same way, before it builds
 // the turn's context (core/src/session/turn_input.rs).
 func (s *Session) startTask(ctx context.Context, id string, t task, input string, st *Settings) TurnStart {
+	return s.startTaskWith(ctx, id, t, input, st, startOptions{})
+}
+
+// startOptions are what a turn starts with besides its settings, for it
+// alone: the turns after it do not keep them. Codex's TurnStartOptions.
+// Lesson 40.
+type startOptions struct {
+	// program, if not nil, is the access program the turn asks for, in
+	// place of the one Config.Access works out: a turn going on asks for
+	// what it started with.
+	program *string
+}
+
+// startTaskWith is startTask, the turn started with o.
+func (s *Session) startTaskWith(ctx context.Context, id string, t task, input string, st *Settings, o startOptions) TurnStart {
 	if s.active != nil {
 		return TurnStart{NotStarted: NotIdle, Running: s.active.id}
 	}
+	s.open = nil // a turn starts: the file's open one is not the last any more (Lesson 40)
 	if st != nil {
 		s.apply(id, *st)
 	}
@@ -617,6 +644,7 @@ func (s *Session) startTask(ctx context.Context, id string, t task, input string
 	}
 	tc := s.turnContext(id, p)
 	tc.pending = pending
+	tc.program = o.program // Lesson 40
 	if t.kind() == kindRegular {
 		tc.warm, s.warm = s.warm, nil // the warmup is the turn's to wait for (Lesson 33)
 	}

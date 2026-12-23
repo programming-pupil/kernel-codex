@@ -50,6 +50,10 @@ type turnContext struct {
 	// persist writes lines to the session's file, if it has one, through
 	// the permit: a turn left behind writes nothing more (Lesson 38).
 	persist func(...rollout.Item)
+	// program, if not nil, is the access program the turn asks for, by
+	// name, "" for none: the one it started with, as it goes on (Lesson
+	// 40). nil: Config.Access works it out.
+	program *string
 }
 
 // regularTask answers user input: one turn of the engine, whose events go
@@ -69,7 +73,11 @@ func (regularTask) run(ctx context.Context, tc *turnContext, input string) (engi
 	// kcodex makes them all here, once, as each request of the turn asks
 	// for the same (Lesson 37).
 	m := tc.cfg.model()
-	program, err := tc.cfg.Access.For(m)
+	access := tc.cfg.Access
+	if p := tc.program; p != nil { // a turn going on asks for what it asked (Lesson 40)
+		access.Program, access.Auto = *p, false
+	}
+	program, err := access.For(m)
 	if err != nil {
 		if w := tc.warm; w != nil {
 			w.cancel() // the turn took it over, and sends nothing

@@ -104,6 +104,7 @@ const (
 	ifIdle    inputMode = iota // start a turn if none is running (StartTurn)
 	orSteer                    // start one, or steer into the one running (StartOrSteer)
 	steerOnly                  // steer into the turn named, and only that (Steer)
+	recovery                   // go on with the turn named, the file's open one (RecoverTurn, Lesson 40)
 )
 
 // Why input went into no turn, besides NotIdle. Codex's
@@ -172,6 +173,9 @@ func (s *Session) handleInput(ctx context.Context, id string, in *turnInput) (Tu
 	}
 	if in.mode == ifIdle {
 		return s.startTask(ctx, id, in.task, in.text, st), nil
+	}
+	if in.mode == recovery {
+		return s.recoverTurn(ctx, in.turnID, st)
 	}
 	return s.steer(ctx, id, in, st), nil
 }
