@@ -124,7 +124,7 @@ func (x *Index) fresh(r Row) (Row, bool) {
 		return r, true
 	}
 	n := r
-	if err := project(&n, r.RolloutPath); err != nil || n.ID != r.ID {
+	if err := project(&n, r.RolloutPath, x.dir); err != nil || n.ID != r.ID {
 		return r, false // another session's now, or unreadable: Codex passes it by too
 	}
 	_ = x.Sync(r.RolloutPath)
@@ -188,7 +188,7 @@ func (x *Index) scan(rows []Row, cwd, provider string) (string, error) {
 	found := ""
 	for _, f := range files {
 		var r Row
-		if project(&r, f.path) != nil || r.ID != rollout.IDFromPath(f.path) {
+		if project(&r, f.path, x.dir) != nil || r.ID != rollout.IDFromPath(f.path) {
 			continue // not a session to go on with
 		}
 		read = append(read, f.path)
@@ -201,7 +201,7 @@ func (x *Index) scan(rows []Row, cwd, provider string) (string, error) {
 		_ = x.change(func(rows map[string]Row) (bool, error) {
 			changed := false
 			for _, path := range read {
-				c, err := syncRow(rows, path)
+				c, err := syncRow(rows, path, x.dir)
 				changed = changed || (err == nil && c)
 			}
 			return changed, nil

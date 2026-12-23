@@ -91,6 +91,13 @@ type Store interface {
 	// kept of it, and of it alone. ErrNotFound if the store has none of
 	// it; rollout.ErrLocked if a writer holds it. Codex's delete_thread.
 	Delete(id string) error
+	// Fork starts a new session, p.Meta.ID, from session p.ID's history,
+	// up to where p says (Cut), and writes it at once: the Thread
+	// returned is persisted. The Saved is the new session read back,
+	// its history first. ErrNotFound if the store has no session p.ID,
+	// or it is archived. Codex's thread/fork: its store's prepare_fork,
+	// then create_thread with the history. Lesson 45.
+	Fork(p ForkParams) (*rollout.Saved, Thread, error)
 }
 
 // ErrNotFound: the store has no such session. Codex's ThreadNotFound.

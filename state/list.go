@@ -48,7 +48,7 @@ func (x *Index) Refresh() (Refreshed, error) {
 				continue
 			}
 			re.Read++
-			if c, err := syncRow(rows, f.path); err == nil && c {
+			if c, err := syncRow(rows, f.path, x.dir); err == nil && c {
 				changed = true
 			}
 		}

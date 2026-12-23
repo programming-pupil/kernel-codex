@@ -67,14 +67,15 @@ func (l *Local) Create(meta rollout.SessionMeta) (Thread, error) {
 }
 
 // Resume opens session id's file: its writer lock first, then the file,
-// read back (rollout.Open), then the Recorder that writes on at its end,
-// which holds the lock until it closes.
+// read back (rollout.OpenHistory: a fork's, the history it points at
+// first, Lesson 45), then the Recorder that writes on at its end, which
+// holds the lock until it closes.
 func (l *Local) Resume(id string) (*rollout.Saved, Thread, error) {
 	path, err := l.find(id)
 	if err != nil {
 		return nil, nil, err
 	}
-	saved, err := rollout.Open(path, l.locks)
+	saved, err := rollout.OpenHistory(path, l.locks, l.dir)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -86,15 +87,16 @@ func (l *Local) Resume(id string) (*rollout.Saved, Thread, error) {
 	return saved, rec, nil
 }
 
-// Load reads session id's file back, every line (rollout.Load). It takes
-// no lock: a writer may be adding lines meanwhile, and Load reads those
-// written by then, whole.
+// Load reads session id's file back, every line, and a fork's history
+// it points at first (rollout.LoadHistory, Lesson 45). It takes no lock:
+// a writer may be adding lines meanwhile, and Load reads those written
+// by then, whole.
 func (l *Local) Load(id string) (*rollout.Saved, error) {
 	path, err := l.find(id)
 	if err != nil {
 		return nil, err
 	}
-	return rollout.Load(path)
+	return rollout.LoadHistory(path, l.dir)
 }
 
 // List lists the sessions in the folder: from the index, brought up to

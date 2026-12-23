@@ -37,6 +37,17 @@ func (l *Local) Turns(id string, p TurnsParams) (*TurnPage, error) {
 	if err != nil {
 		return nil, err
 	}
+	if meta, err := rollout.ReadMeta(path); err == nil && meta.HistoryBase != nil {
+		// A fork that points at another file (Lesson 45): its turns start
+		// in that one. It is read whole, the chain of files, and paged in
+		// memory. Codex pages such a thread segment by segment, from its
+		// database (thread_history's lineage).
+		saved, err := rollout.LoadHistory(path, l.dir)
+		if err != nil {
+			return nil, err
+		}
+		return PageTurns(id, saved.Lines, p)
+	}
 	f, err := rollout.OpenRead(path)
 	if err != nil {
 		return nil, err

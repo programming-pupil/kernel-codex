@@ -2,7 +2,7 @@ package rollout
 
 import (
 	"bufio"
-	"encoding/json"
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -152,21 +152,48 @@ func readPrefix(path string, pos HistoryPosition) (*Saved, error) {
 // ReadMeta reads only the first line of the file at path: whose session
 // it is, and whether it was forked (Lesson 45).
 func ReadMeta(path string) (SessionMeta, error) {
-	f, err := OpenRead(path)
+	s, err := readFirst(path)
 	if err != nil {
 		return SessionMeta{}, err
+	}
+	return s.Meta, nil
+}
+
+// Inherited reads only the history the fork's file at path points at
+// (HistoryBase): the lines of the files up the chain, oldest first, none
+// of its own; none if it points at none. The index of the sessions
+// titles a fork by them (state).
+func Inherited(path, dir string) ([]Line, error) {
+	s, err := readFirst(path)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.inherit(dir); err != nil {
+		return nil, err
+	}
+	return s.Lines[:s.Inherited], nil
+}
+
+// readFirst reads the first line of the file at path, which must be a
+// session_meta.
+func readFirst(path string) (*Saved, error) {
+	f, err := OpenRead(path)
+	if err != nil {
+		return nil, err
 	}
 	defer f.Close()
 	b, err := bufio.NewReader(f).ReadBytes('\n')
 	if err != nil && !errors.Is(err, io.EOF) {
-		return SessionMeta{}, err
+		return nil, err
 	}
-	var l Line
-	var m SessionMeta
-	if json.Unmarshal(b, &l) != nil || l.Type != SessionMetaLine || json.Unmarshal(l.Payload, &m) != nil || m.ID == "" {
-		return SessionMeta{}, fmt.Errorf("rollout: %s: no session_meta line first", path)
+	s := &Saved{Path: PlainPath(path)}
+	if _, err := s.read(bytes.NewReader(b), IDFromPath(path)); err != nil {
+		return nil, err
 	}
-	return m, nil
+	if len(s.Lines) != 1 || s.Lines[0].Type != SessionMetaLine || s.Meta.ID == "" {
+		return nil, fmt.Errorf("rollout: %s: no session_meta line first", path)
+	}
+	return s, nil
 }
 
 // FindAny is the file of session id in dir, the sessions folder, or else

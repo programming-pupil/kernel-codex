@@ -30,7 +30,13 @@ import (
 // .jsonl, the session's name. A compressed file is read all, from the
 // first line: it cannot be read from the middle, and it is cold, read
 // again only if it was put back, and written to.
-func project(r *Row, path string) error {
+//
+// A fork's file may point at the history of another (Lesson 45): its
+// title is then the first message from the user in that history, if
+// there is one there, as a fork that copies the history has it. Codex
+// gives a fork its source's preview the same way. The other files are
+// looked for in dir, the sessions folder, and the archived one beside it.
+func project(r *Row, path, dir string) error {
 	f, err := rollout.OpenRead(path)
 	if err != nil {
 		return err
@@ -73,7 +79,11 @@ func project(r *Row, path string) error {
 			r.Skipped++
 			continue
 		}
+		first := r.ID == ""
 		apply(r, l)
+		if first && r.ID != "" && r.Title == "" {
+			r.Title = inheritedTitle(path, dir)
+		}
 	}
 	r.RolloutPath = rollout.PlainPath(path)
 	r.UpdatedAt = info.ModTime().UTC()
@@ -158,26 +168,50 @@ func apply(r *Row, l rollout.Line) {
 			r.TokensUsed += e.Info.Last.Total
 		}
 	case rollout.ResponseItemLine:
-		if r.Title != "" {
-			return
+		if r.Title == "" {
+			r.Title, _ = userText(l)
 		}
-		var m struct {
-			Type    string `json:"type"`
-			Role    string `json:"role"`
-			Content []struct {
-				Type string `json:"type"`
-				Text string `json:"text"`
-			} `json:"content"`
-		}
-		if json.Unmarshal(l.Payload, &m) != nil || m.Type != "message" || m.Role != "user" {
-			return
-		}
-		var text []string
-		for _, c := range m.Content {
-			if c.Type == "input_text" {
-				text = append(text, c.Text)
-			}
-		}
-		r.Title = strings.TrimSpace(strings.Join(text, "\n"))
 	}
+}
+
+// userText is the text of l, if it is a message from the user.
+func userText(l rollout.Line) (string, bool) {
+	if l.Type != rollout.ResponseItemLine {
+		return "", false
+	}
+	var m struct {
+		Type    string `json:"type"`
+		Role    string `json:"role"`
+		Content []struct {
+			Type string `json:"type"`
+			Text string `json:"text"`
+		} `json:"content"`
+	}
+	if json.Unmarshal(l.Payload, &m) != nil || m.Type != "message" || m.Role != "user" {
+		return "", false
+	}
+	var text []string
+	for _, c := range m.Content {
+		if c.Type == "input_text" {
+			text = append(text, c.Text)
+		}
+	}
+	return strings.TrimSpace(strings.Join(text, "\n")), true
+}
+
+// inheritedTitle is the first message from the user in the history the
+// fork's file at path points at: "" if it points at none, or it has
+// none, or it cannot be read (the file it points at is gone, say: the
+// fork is still listed, with its own first message).
+func inheritedTitle(path, dir string) string {
+	lines, err := rollout.Inherited(path, dir)
+	if err != nil {
+		return ""
+	}
+	for _, l := range lines {
+		if t, ok := userText(l); ok {
+			return t
+		}
+	}
+	return ""
 }

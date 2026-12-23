@@ -199,13 +199,14 @@ func (x *Index) Rows() ([]Row, error) {
 // this one from its first line: this is the session's file now.
 func (x *Index) Sync(path string) error {
 	return x.change(func(rows map[string]Row) (bool, error) {
-		return syncRow(rows, path)
+		return syncRow(rows, path, x.dir)
 	})
 }
 
-// syncRow brings the row of the file at path up to date, in rows. It
+// syncRow brings the row of the file at path up to date, in rows: a file
+// of the sessions folder dir, or of the archived one beside it. It
 // reports whether it changed anything.
-func syncRow(rows map[string]Row, path string) (bool, error) {
+func syncRow(rows map[string]Row, path, dir string) (bool, error) {
 	id := rollout.IDFromPath(path)
 	if id == "" {
 		return false, fmt.Errorf("state: %s: not the name of a session's file", path)
@@ -215,7 +216,7 @@ func syncRow(rows map[string]Row, path string) (bool, error) {
 	if had && r.RolloutPath != rollout.PlainPath(path) {
 		r = Row{}
 	}
-	if err := project(&r, path); err != nil {
+	if err := project(&r, path, dir); err != nil {
 		return false, err
 	}
 	if r.ID != id {
@@ -243,7 +244,7 @@ func build(dir string, rows map[string]Row) (files, failed int, err error) {
 		}
 		files++
 		var r Row
-		if project(&r, path) != nil || r.ID != rollout.IDFromPath(path) {
+		if project(&r, path, dir) != nil || r.ID != rollout.IDFromPath(path) {
 			failed++ // gone since, unreadable, or no session in it
 			return nil
 		}
