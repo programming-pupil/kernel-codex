@@ -21,9 +21,9 @@ const (
 	// Fatal: sending the request again cannot help, it would fail the
 	// same way. The request is wrong (400), or the key (401, 403), or the
 	// model (404); no quota is left, a spend limit is reached; the
-	// conversation is too long for the model; the reply did end, only not
-	// whole (response.incomplete); the server's certificate is not one
-	// trusted; or the turn was stopped.
+	// conversation is too long for the model; a safety check stopped it
+	// (Lesson 36); the reply did end, only not whole (response.incomplete);
+	// the server's certificate is not one trusted; or the turn was stopped.
 	Fatal Retry = iota
 	// Again: the trouble may pass. A stream that broke off or went quiet,
 	// a server error (5xx), a connection that dropped, a rate limit, an
@@ -105,6 +105,12 @@ var fatalCodes = map[string]bool{
 	"context_length_exceeded":           true, // the input is too long for the model
 	"invalid_prompt":                    true,
 	"model_not_found":                   true,
+	// Lesson 36: stopped by a safety check. Checked again, the same
+	// request is stopped again. Codex never retries them either.
+	"cyber_policy":                  true,
+	"bio_policy":                    true,
+	"content_policy_violation":      true,
+	"misalignment_policy_violation": true,
 }
 
 // classifyStatus sorts a reply other than 200 OK.
@@ -112,7 +118,7 @@ func classifyStatus(e *codexapi.APIError) Verdict {
 	switch {
 	case fatalCodes[e.Code]:
 		return Verdict{} // a 429 with no quota left among them
-	case e.StatusCode == 429 || e.Code == "server_is_overloaded":
+	case e.StatusCode == 429 || overloaded(e.Code):
 		// A rate limit, or a server that is full: wait as long as the
 		// server says; if it does not say, give up rather than guess.
 		// Codex too retries these only when the server says when
@@ -148,12 +154,20 @@ func classifyStream(e *codexapi.StreamError) Verdict {
 		return Verdict{}
 	case fatalCodes[e.Code]:
 		return Verdict{}
-	case e.Code == "server_is_overloaded":
+	case overloaded(e.Code):
 		return asAdvised(e.RetryAt)
 	}
 	// A rate limit (with the wait its message names, if it names one), a
 	// server error, a code never seen before.
 	return Verdict{Retry: Again, At: e.RetryAt}
+}
+
+// overloaded reports whether code says the server is too busy: all of
+// it, or the part that runs the safety checks (policy_capacity_unavailable,
+// Lesson 36). Codex retries both only when the server says when
+// (RetryPolicy::ServerDirected).
+func overloaded(code string) bool {
+	return code == "server_is_overloaded" || code == "policy_capacity_unavailable"
 }
 
 // asAdvised retries only when the server said when.

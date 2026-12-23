@@ -147,7 +147,7 @@ func (e *streamEvent) event() (Event, error) {
 	case "response.failed":
 		err := &StreamError{Event: e.Type, Message: "response.failed event received"} // Codex's words
 		if b := r.Error; b != nil {
-			err.Code, err.Message = b.Code, cmp.Or(b.Message, err.Message)
+			err.Code, err.Message = b.Code, cmp.Or(b.Message, policyMessages[b.Code], err.Message)
 			err.RetryAt = adviceIn(b.Code, b.Message, time.Now(), b.Headers)
 		}
 		return nil, err
@@ -158,6 +158,7 @@ func (e *streamEvent) event() (Event, error) {
 			err.Code, err.Message = cmp.Or(b.Code, err.Code), cmp.Or(b.Message, err.Message)
 			headers = []map[string]any{b.Headers, e.Headers}
 		}
+		err.Message = cmp.Or(err.Message, policyMessages[err.Code]) // Lesson 36
 		err.RetryAt = adviceIn(err.Code, err.Message, time.Now(), headers...)
 		return nil, err
 	}

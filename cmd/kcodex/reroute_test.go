@@ -52,3 +52,24 @@ func TestExecRerouted(t *testing.T) {
 		})
 	}
 }
+
+// TestExecPolicyStop: a safety check stops the reply in the middle of the
+// stream, with no message. exec does not send it again, and says why
+// there is no answer, in Codex's words.
+func TestExecPolicyStop(t *testing.T) {
+	stopped := modeltest.Reply{
+		Events: []codexapi.Event{codexapi.Created{ResponseID: "resp_1"}},
+		End:    &codexapi.StreamError{Event: "response.failed", Code: "cyber_policy"},
+	}
+	api := apitest.New(t, stopped)
+	code, stdout, stderr := execTo(t, strings.Replace(plainProvider, "%s", api.URL(), 1), nil)
+	if code == 0 || stdout != "" {
+		t.Fatalf("exit %d, stdout %q, stderr: %s", code, stdout, stderr)
+	}
+	if n := len(api.Requests()); n != 1 {
+		t.Errorf("%d requests, want 1:\n%s", n, stderr)
+	}
+	if !strings.Contains(stderr, "cyber_policy: This request has been flagged for possible cybersecurity risk.") {
+		t.Errorf("stderr:\n%s", stderr)
+	}
+}
