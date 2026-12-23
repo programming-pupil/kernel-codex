@@ -60,7 +60,8 @@
 | 38 | `course/38-rollout` | 先写盘再投递：rollout 记录器，进程崩了会话不丢 |
 | 39 | `course/39-resume` | 恢复与续跑：接着上次跑，没跑完的那一轮怎么办 |
 | 40 | `course/40-suspend` | 挂起与接回：进程要退出时把没跑完的一轮存下来，下次接着跑 |
-| 41 | 写作中 | 线程管理器：一个进程管多个线程，同一线程不能恢复两次 |
+| 41 | `course/41-thread-manager` | 线程管理器：一个进程管多个线程，同一线程不能恢复两次 |
+| 42 | 写作中 | 状态库：用 SQLite 建索引，索引和 rollout 不一致听谁的 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -89,29 +90,27 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 40 课 挂起与接回
+## 本分支：第 41 课 线程管理器
 
 | | |
 |---|---|
-| 上一课 | `course/39-resume` |
-| 下一课 | 第 41 课 线程管理器（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/39-resume..course/40-suspend` |
+| 上一课 | `course/40-suspend` |
+| 下一课 | 第 42 课 状态库（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/40-suspend..course/41-thread-manager` |
 
-上一课进程死在一轮中间，接着跑只能开新的一轮、补一条 `"aborted"`，这一轮做到哪儿算哪儿。这一课处理「进程被请求退出」：服务管理器、容器停止、CI 发来 SIGTERM 时，`kcodex exec` 不扔掉这一轮，而是挂起它：停在原地，不写 `turn_aborted`、不写 `task_complete`，文件关好、写锁放开，再留一条挂起记录 `suspended-turns/<会话id>.json`，退出码 75（`EX_TEMPFAIL`）。下次 `kcodex exec resume 会话id` 不给提示词，就用原来的轮次 id 接着跑：不加新的用户输入，模型从文件里停下的地方接着答，这一轮开始时要的安全访问档也接着用，下一轮不带。
+一个程序里开着好几个会话（给几个用户用，或者一个人同时开几段对话）时，得有人记着哪些开着：按 id 找到一个，列出全部，程序退出前把它们都关掉。这一课让门面的 `Agent` 记一张表，照 Codex 的 `ThreadManager`：`Start`、`Resume` 开的会话按 id 登记，`Session(id)` 找，`Sessions()` 按开的先后列出；会话关了、挂起了就从表里删，删之前核对这个 id 下的还是不是它，免得删掉同一个 id 刚装回来的新会话（Codex 的 `remove_thread_if_matches`）。
 
-挂起的顺序照 Codex 的 `suspend_turn_and_shutdown`：先把文件写到盘上（写不进去就不挂，这一轮接着跑）；再停这一轮，最多等 100ms，没停下就丢下它；任务还没来得及记的用户输入补记一笔；插队的输入丢掉；然后关文件，最后才回话。这一轮其实已经做完了的，就照常收尾，不算挂起。挂起记录在文件关好之后才写，所以看到记录就一定拿得到写锁。记录读一次就删，读不懂的也删，和 Codex 守护进程的 `loaded-threads.json` 一样。
+同一个会话在一个进程里只开一份。`ResumeID(ctx, id)` 先查表：开着的就把那一个交回去，不再拿锁读文件；上一课的写锁只会报 `already has an active writer`，没有 flock 的平台还会让两份会话一起写一个文件。没开的，先在表里占位再打开：同时来的第二个等第一个开完，拿到同一个会话，不会两个都去读文件；正在关的，等它关完再重新打开。`Resume(saved)` 也走这里：开着的同一个文件交回那一个，换了文件就报错，同 Codex 的 `already running with a different rollout path`。
 
-接着跑之前要核对：记录里的轮次必须还是文件里最后一个没收尾的轮次。给了提示词就开新的一轮，那一轮留着没做完，并发警告；记录过期也警告。Ctrl+C 不变：用户叫停的一轮就是结束了。
+`Shutdown(ctx)` 同时关掉全部会话，整体限时：一个关得慢（比如它在后台拉模型目录，服务器不回），不拖住别的。`ShutdownReport` 分三栏：关上了、关上了但文件最后几行没写进去、到点还没关上；没关上的留在表里，自己接着关，再叫一次 `Shutdown` 等它。Codex 的 `shutdown_all_threads_bounded` 和 `ThreadShutdownReport`。
 
-- `session`：`Suspend`（`SuspendOutcome`、`NotActive`、`UnsupportedTask`、`ErrNoRollout`、`TurnSuspended` 事件）；`RecoverTurn`、`ErrNotRecoverable`；`Restored.Open`；开轮选项 `startOptions` 只管这一轮。
-- `rollout`：`SaveSuspended`（先写临时文件再改名）、`TakeSuspended`（读一次就删）、`SuspendedDir`。
-- `kcodex` 库：`Session.Suspend`、`Session.Recover`、`OpenTurn`、`ErrSuspended`、`ErrNotRecoverable`；`Run` 的公共部分抽出来，行为不变。
-- `cmd/kcodex`：exec 收到 SIGTERM 挂起、退出码 75，第二个 SIGTERM 照常杀进程；`exec resume` 不给提示词就接回挂起的那一轮；`-ephemeral` 没有文件，收到 SIGTERM 当 Ctrl+C。
+- `kcodex` 库：`Agent.Session`、`Agent.Sessions`、`Agent.ResumeID`、`ErrNoSession`、`Agent.Shutdown`、`ShutdownReport`；`Start`、`Resume` 登记，`Close`、`Suspend` 从表里删。
+- `session`：`Done`，会话的循环停了就关上。
 - 旧测试没改，没加新的第三方依赖。
 
 ```bash
 make test
-go test -run 'Suspend|Recover' -v ./session ./rollout ./kcodex ./cmd/kcodex
+go test -run 'Sessions|Forget|ResumeID|ResumeOpen|Shutdown' -v ./kcodex
 ```
 
 ## 环境
