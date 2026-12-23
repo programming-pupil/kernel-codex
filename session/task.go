@@ -6,6 +6,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/model"
+	"github.com/programming-pupil/kernel-codex/rollout"
 )
 
 // Lesson 10: a turn is a task. The session knows no kind of work by name:
@@ -46,6 +47,9 @@ type turnContext struct {
 	warm      *warmup        // the warmup a regular turn waits for, if any (Lesson 33)
 	checks    *sideChecks    // the session's: catalog checks on the side (Lesson 34)
 	last      turnLast       // the session's: the model and usage of the last turn (Lesson 35)
+	// persist writes lines to the session's file, if it has one, through
+	// the permit: a turn left behind writes nothing more (Lesson 38).
+	persist func(...rollout.Item)
 }
 
 // regularTask answers user input: one turn of the engine, whose events go
@@ -72,6 +76,9 @@ func (regularTask) run(ctx context.Context, tc *turnContext, input string) (engi
 		}
 		return engine.Result{}, err
 	}
+	// The settings the turn runs with go to the file before anything the
+	// turn records: Codex writes a turn_context line too (Lesson 38).
+	tc.persist(tc.contextLine(program))
 	if w := tc.warm; w != nil {
 		// The first request goes over what the warmup gets ready: wait for
 		// it, as long as Config.PrewarmWait allows. Stopped meanwhile, the

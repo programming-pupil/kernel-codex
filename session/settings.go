@@ -283,7 +283,7 @@ func (s *Session) updateSettings(id string, u SettingsUpdate) (Settings, error) 
 // SettingsApplied with id.
 func (s *Session) apply(id string, st Settings) {
 	s.publish(st)
-	s.events.push(Event{ID: id, Msg: SettingsApplied{Settings: st}})
+	s.deliver(Event{ID: id, Msg: SettingsApplied{Settings: st}})
 }
 
 // publish puts in force a copy of the config in force, with settings st.

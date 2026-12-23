@@ -579,6 +579,8 @@ func describeMsg(msg session.Msg) string {
 			return fmt.Sprintf("VerificationRecommended: reply %d, %s", ev.N, strings.Join(ev.Programs, ", "))
 		case engine.SafetyBuffering: // Lesson 36
 			return fmt.Sprintf("SafetyBuffering: reply %d, %s, faster model %q", ev.N, strings.Join(append(append([]string(nil), ev.UseCases...), ev.Reasons...), " "), ev.FasterModel)
+		case engine.Warning: // Lesson 38
+			return "Warning: " + ev.Message
 		}
 	case session.TurnComplete:
 		if m.Err != nil {

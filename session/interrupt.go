@@ -36,17 +36,17 @@ func (s *Session) abortTurn(reason AbortReason) {
 	// From here on the loop is the only one that writes the history: the
 	// one time it does, while it empties the slot.
 	for _, id := range unanswered(s.history.ForPrompt()) {
-		s.history.Record(codexapi.FunctionCallOutput(id, "aborted"))
+		s.record(codexapi.FunctionCallOutput(id, "aborted"))
 	}
 	if reason == Interrupted { // Codex records the marker for this reason only
-		s.history.Record(codexapi.UserMessage(turnAbortedMarker))
+		s.record(codexapi.UserMessage(turnAbortedMarker))
 	}
 	// Input steered in that never reached the model goes with the slot,
 	// unrecorded (Lesson 12): the user stopped the turn, and what they
 	// said to it on the way is likely moot too. Codex drops it as well
 	// (clear_pending); its TUI puts it back in the input box.
 	s.active = nil
-	s.events.push(Event{ID: a.id, Msg: TurnAborted{Reason: reason}})
+	s.deliver(Event{ID: a.id, Msg: TurnAborted{Reason: reason}})
 }
 
 // waitTurn waits up to d for turn id to report, as long as it takes if d

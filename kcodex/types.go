@@ -46,6 +46,8 @@ type (
 	Rerouted                = engine.Rerouted
 	SafetyBuffering         = engine.SafetyBuffering
 	VerificationRecommended = engine.VerificationRecommended
+	// Warning: Lesson 38.
+	Warning = engine.Warning
 )
 
 // Functions cannot be aliased, so these call through. A generic one could

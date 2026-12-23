@@ -14,6 +14,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/history"
 	"github.com/programming-pupil/kernel-codex/ids"
 	"github.com/programming-pupil/kernel-codex/models"
+	"github.com/programming-pupil/kernel-codex/rollout"
 )
 
 // SubmissionCapacity is how many submissions can wait in the queue. When
@@ -105,6 +106,12 @@ type Config struct {
 	// out as the turn starts, from the model it asks (AccessPrograms.For).
 	// The zero AccessPrograms asks for none. Lesson 37.
 	Access AccessPrograms
+	// Rollout, if set, is where the session writes itself down: the items
+	// of its history and a few of its events, each before anyone hears of
+	// it. The file is made as the first turn starts; the session closes
+	// it as it shuts down. Read as the session starts: a Refresh does not
+	// change it. nil: nothing is written. Lesson 38.
+	Rollout *rollout.Recorder
 }
 
 // Session is a conversation run by a goroutine of its own, the loop. A
@@ -149,6 +156,10 @@ type Session struct {
 	// history fits. Only the turn running touches it, through its permit,
 	// as the history. Lesson 35.
 	last lastTurn
+	// rec writes the session down, if set (Config.Rollout); closeErr is
+	// what closing it said, for ShutdownAndWait. Lesson 38.
+	rec      *rollout.Recorder
+	closeErr error
 }
 
 // Op is an operation a client submits, other than user input: a control
@@ -269,19 +280,20 @@ func Start(ctx context.Context, cfg Config) *Session {
 		done:     make(chan struct{}),
 		catalog:  make(chan struct{}, 1),
 		id:       cfg.ID,
+		rec:      cfg.Rollout,
 	}
 	if s.id == "" {
 		s.id = ids.NewV7()
 	}
 	s.cfg.Store(&cfg)
 	if cfg.Instructions != "" {
-		s.history.Record(codexapi.DeveloperMessage(cfg.Instructions))
+		s.record(codexapi.DeveloperMessage(cfg.Instructions))
 	}
 	var tools []string
 	for _, t := range cfg.Engine.Tools {
 		tools = append(tools, t.Name)
 	}
-	s.events.push(Event{Msg: SessionConfigured{Model: cfg.Engine.ModelName, Tools: tools}})
+	s.deliver(Event{Msg: SessionConfigured{Model: cfg.Engine.ModelName, Tools: tools}})
 	if m := cfg.Models; m != nil { // Lesson 34
 		s.unwatch = m.Watch(s.catalogChanged)
 		if from := m.Status().From; from == models.FromServer || from == models.FromCache {
@@ -445,7 +457,7 @@ func (s *Session) ShutdownAndWait(ctx context.Context) error {
 	}
 	select {
 	case <-s.done:
-		return nil
+		return s.closeErr // the file's last lines, if any, could not be written (Lesson 38)
 	case <-ctx.Done():
 		return ctx.Err()
 	}
@@ -552,7 +564,7 @@ func (s *Session) handle(ctx context.Context, sub submission) (exit bool) {
 func (s *Session) runUserShellCommand(ctx context.Context, id, command string) {
 	if r := s.startTask(ctx, id, userShellTask{command: command}, "", nil); r.NotStarted != "" {
 		err := fmt.Errorf("%w: %s turn %s is running", ErrNotIdle, s.active.task.kind(), s.active.id)
-		s.events.push(Event{ID: id, Msg: Error{Err: err}})
+		s.deliver(Event{ID: id, Msg: Error{Err: err}})
 	}
 }
 
@@ -579,7 +591,8 @@ func (s *Session) startTask(ctx context.Context, id string, t task, input string
 	p := &permit{}
 	pending := newPendingInput()
 	s.active = &activeTurn{id: id, task: t, cancel: cancel, permit: p, pending: pending}
-	s.events.push(Event{ID: id, Msg: TurnStarted{}})
+	s.materialize() // Lesson 38
+	s.deliver(Event{ID: id, Msg: TurnStarted{}})
 	tc := s.turnContext(id, p)
 	tc.pending = pending
 	if t.kind() == kindRegular {
@@ -651,8 +664,9 @@ func (s *Session) turnContext(id string, p *permit) *turnContext {
 		id:        id,
 		sessionID: s.id,
 		cfg:       *s.cfg.Load(),
-		history:   turnHistory{h: &s.history, p: p},
-		emit:      func(m Msg) { p.do(func() { s.events.push(Event{ID: id, Msg: m}) }) },
+		history:   turnHistory{h: &s.history, p: p, rec: s.rec},
+		emit:      func(m Msg) { p.do(func() { s.deliver(Event{ID: id, Msg: m}) }) },
+		persist:   func(items ...rollout.Item) { p.do(func() { s.persist(items...) }) },
 		pin:       &s.pin,
 		checks:    &s.checks,
 		last:      turnLast{l: &s.last, h: &s.history, p: p},
@@ -671,12 +685,13 @@ func (s *Session) turnContext(id string, p *permit) *turnContext {
 // mod.rs).
 func (s *Session) finishTurn(r turnResult) {
 	for _, it := range s.active.pending.take() {
-		s.history.Record(it)
-		s.events.push(Event{ID: r.id, Msg: TurnEvent{engine.InputRecorded{Item: it}}})
+		s.record(it)
+		s.deliver(Event{ID: r.id, Msg: TurnEvent{engine.InputRecorded{Item: it}}})
 	}
 	s.active.cancel()
 	s.active = nil
-	s.events.push(Event{ID: r.id, Msg: TurnComplete{Result: r.res, Err: r.err}})
+	s.saved(r.id) // Lesson 38
+	s.deliver(Event{ID: r.id, Msg: TurnComplete{Result: r.res, Err: r.err}})
 }
 
 // shutdown ends the session: it stops the turn running, if any, the way
@@ -696,6 +711,9 @@ func (s *Session) shutdown(id string) {
 		s.warm = nil
 	}
 	s.checks.wait() // Lesson 34
-	s.events.push(Event{ID: id, Msg: ShutdownComplete{}})
+	if s.rec != nil {
+		s.closeErr = s.rec.Close() // Lesson 38
+	}
+	s.deliver(Event{ID: id, Msg: ShutdownComplete{}})
 	s.events.close()
 }

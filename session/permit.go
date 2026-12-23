@@ -5,6 +5,7 @@ import (
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/history"
+	"github.com/programming-pupil/kernel-codex/rollout"
 )
 
 // Lesson 11: a turn that does not stop in time is left behind, still
@@ -42,13 +43,14 @@ func (p *permit) revoke() {
 // turnHistory is the session's history as a turn sees it: every write and
 // every read goes through the turn's permit.
 type turnHistory struct {
-	h *history.History
-	p *permit
+	h   *history.History
+	p   *permit
+	rec *rollout.Recorder // the session's, if any: every item goes to its file too (Lesson 38)
 }
 
 // Record records items, unless the permit is revoked.
 func (t turnHistory) Record(items ...codexapi.Item) {
-	t.p.do(func() { t.h.Record(items...) })
+	t.p.do(func() { recordItems(t.h, t.rec, items...) })
 }
 
 // ForPrompt returns every item; nil once the permit is revoked. A turn
