@@ -57,7 +57,8 @@
 | 35 | `course/35-switch-model` | 中途换模型：历史读不懂或装不下怎么办 |
 | 36 | `course/36-reroute` | 改道与备用模型：服务器换了模型、回答被安全检查拦住怎么办 |
 | 37 | `course/37-daybreak` | 安全访问档（Daybreak）：告诉服务器这一轮按哪档安全规则跑 |
-| 38 | 写作中 | 先写盘再投递：rollout 记录器，进程崩了会话不丢 |
+| 38 | `course/38-rollout` | 先写盘再投递：rollout 记录器，进程崩了会话不丢 |
+| 39 | 写作中 | 恢复与续跑：接着上次跑，没跑完的那一轮怎么办 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -86,30 +87,27 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 37 课 安全访问档（Daybreak）
+## 本分支：第 38 课 rollout 记录器
 
 | | |
 |---|---|
-| 上一课 | `course/36-reroute` |
-| 下一课 | 第 38 课 rollout 记录器（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/36-reroute..course/37-daybreak` |
+| 上一课 | `course/37-daybreak` |
+| 下一课 | 第 39 课 恢复与续跑（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/37-daybreak..course/38-rollout` |
 
-请求体可以带 `access_programs: {"cyber": 档}`，告诉服务器这一轮按哪档安全规则跑：`standard`、`daybreak_blue`、`daybreak_red`。没选就整个不写，交给服务器默认：API 不收 null，写 `standard` 也会改掉网络安全专用模型的默认档。kcodex 照 Codex 在每一轮开头按这一轮的模型定档：点名要的档（exec 的 `-cyber-access-program`）优先；否则拿存下的选择（config 的 `daybreak`）对照模型目录里这个模型列的档：开着先蓝后红，列了却没有 Daybreak 档就报错；关着只在列了 `standard`、钥匙又可用时发 `standard`；目录没列档就不发。只给支持的 provider 发（内置 openai，或 `capabilities.cyber_access_programs = true` 的），按 id 认不按名字；宿主可以要求每个请求都带指定的档，不符就不发，也不预热。定不下来的这一轮不发请求、不记输入。服务器拒档的三种回信（`invalid_access_program`、`unsupported_access_program`、`access_program_not_enabled`）和工作区推理钩子拦下的（`inference_hook_denied`）都不重发。WebSocket 上换档照样只发新增的部分：Codex 按每个回信单独核档。
+会话以前只活在内存里，进程一退就没了。这一课让它边跑边写进自己的文件：kcodex 家目录的 `sessions/年/月/日/rollout-时间-会话id.jsonl`，一行一个 JSON（`timestamp`、`ordinal`、`type`、`payload`），第一行 `session_meta` 说是谁的会话。写什么照 Codex 的 `policy.rs`：历史的每一项（`response_item`），每个普通轮开头的设置（`turn_context`），再加说明每一轮怎么样的几种事件（`task_started`、`task_complete`、`turn_aborted`、`thread_settings_applied`、`token_count`）；别的事件不记。什么时候写：先写盘再投递，客户端读到的事件，文件里已经有了，进程下一刻被 kill -9 也不丢。文件到第一轮开始才建，没跑过一轮的会话不留文件。写不进去：没写成的留在内存，关掉文件重开再写一次，还不行这一轮照样跑完，结束前发一条警告（Codex 的原话），下次写接着试；重开时文件最后不是换行先补一个，半行不会接上下一行。不 fsync，和 Codex 一样：防的是进程崩，不是断电。
 
-- `codexapi`：`AccessPrograms`，三个档的常量；假服务器照官方文档拒 null 和不认识的档，记下每个请求带的档。
-- `model`：请求带上这一轮的档；WebSocket 比「同一个请求」时不算档；四种拒绝进不重发的表，流里来的没写原因时补 Codex 的原话。
-- `models`：目录条目的 `available_access_programs`（不认识的档丢掉，`Daybreak()` 先蓝后红，`Standard()`）。
-- `provider`：`capabilities.cyber_access_programs`、`SupportsCyberAccessPrograms`。
-- `features`：`cli_daybreak`、`api_key_cyber_access_programs`，照 Codex 都是 stable、默认开。
-- `engine`：每个请求（重试也算）都带这一轮的档，`RequestSent` 说出来。
-- `session`：`AccessPrograms.For` 按这一轮的模型定档，报错用 Codex 的原话；预热不带档。
-- `kcodex` 库：`AccessProgram`、`Daybreak`、`NoAccessPrograms`、`RequiredAccessPrograms`，两个开关在 `Refresh` 时跟着变。
-- `cmd/kcodex`：exec 的 `-cyber-access-program`，config 的 `daybreak`，`-oss` 时开着 Daybreak 报错。
-- `features list` 多了两个开关，写死整张表的三个旧测试跟着加两行（第 4 步）；别的旧测试没改，没加新的第三方依赖。
+- `rollout`（新包）：`Recorder`，`New` 只算路径，`Append`、`Persist`、`Flush`、`Close`；文件 0600、目录 0700。
+- `engine`：`Warning` 事件。
+- `session`：`Config.Rollout`；历史记一项写一行、几种事件先写后投递（`persisted`）、第一轮开始建文件、轮末写不进去发警告，`ShutdownAndWait` 返回关文件时的错。
+- `kcodex` 库：`Config.SessionsDir`、`Config.SessionMeta`，`Session.RolloutPath`；`Warning`、`SessionMeta` 的别名。
+- `cmd/kcodex`：exec 默认写到 `$KCODEX_HOME/sessions`，`-ephemeral` 不写；表头最后一行 `session id`；写不进去印 `warning:`；`debug queue` 也说出来。
+- 旧测试没改，没加新的第三方依赖。
 
 ```bash
 make test
-go test -run 'AccessProgram|AcrossPrograms|CyberAccessPrograms|ProviderCapabilities' -v ./codexapi/... ./model ./models ./provider ./config ./features ./engine ./session ./kcodex ./cmd/kcodex
+go test -v ./rollout
+go test -run 'Rollout|SessionsDir|ProcessKilled' -v ./session ./kcodex ./cmd/kcodex
 ```
 
 ## 环境
