@@ -120,6 +120,13 @@ daybreak, off unless -c daybreak= sets it. A tool the session was killed
 in the middle of is told "aborted": the model knows it may not have run.
 A session another kcodex is running cannot be resumed until it is done.
 
+Asked to quit in the middle of a turn (SIGTERM), as a service manager or
+a container's stop asks, kcodex suspends it: the turn stops where it is,
+written down as it was, with no end, and kcodex exits with 75. kcodex
+exec resume SESSION_ID, with no prompt, goes on with it, under the access
+program it started with; with a prompt, a new turn starts instead, and
+the suspended one stays unfinished. Ctrl+C stops the turn: it is over.
+
 -oss runs on a model server on this machine: Ollama, or LM Studio. Which
 one: -local-provider, else oss_provider in config.toml. Which model: -m,
 else gpt-oss, as each names it (gpt-oss:20b, openai/gpt-oss-20b); the
@@ -164,7 +171,8 @@ terminal, type the prompt and end it with Ctrl+D: meanwhile, kcodex gets
 the model ready, so the answer starts sooner.
 
 Exit status: 0 the turn ended, its answer (if any) on stdout; 1 it
-failed or was interrupted (Ctrl+C); 2 the command line or prompt was wrong.
+failed or was interrupted (Ctrl+C); 2 the command line or prompt was
+wrong; 75 the turn was suspended (SIGTERM), for exec resume to go on with.
 `
 
 // execInstructions asks the model to say what it is about to do: those
@@ -252,10 +260,15 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	// typed: the user types the prompt now, at the terminal (Lesson 33).
 	typed := arg == "-" && isTerminal(stdin)
 	var prompt string
+	var noPrompt error // exec resume with none: it may go on with a turn suspended (Lesson 40)
 	if !typed {
 		if prompt, err = readPrompt(arg, stdin, stderr); err != nil {
-			fmt.Fprintf(stderr, "kcodex: %v\n\n%s", err, execUsage)
-			return 2
+			none := errors.Is(err, errNoPrompt) || errors.Is(err, errEmptyStdin)
+			if !resume || !none {
+				fmt.Fprintf(stderr, "kcodex: %v\n\n%s", err, execUsage)
+				return 2
+			}
+			noPrompt = err
 		}
 	}
 	providerID, prov, err := selectProvider(cfg, rules.OpenAIBaseURL != "", stderr)
@@ -275,6 +288,7 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	// The session to go on with, read back, held: before anything is
 	// sent anywhere (Lesson 39).
 	var saved *rollout.Saved
+	var goOn string // the turn suspended to go on with (Lesson 40)
 	if resume {
 		home, err := config.Home(os.Getenv("KCODEX_HOME"))
 		if err == nil {
@@ -287,7 +301,17 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		if saved != nil {
 			defer saved.Release() // if no session took it over
 			resumeConfig(&cfg, saved, c.overrides)
+			// The note of a turn suspended, taken holding the lock: no
+			// other kcodex goes on with it.
+			goOn = suspendedTurn(filepath.Join(home, rollout.SubDir), saved, noPrompt == nil, stderr)
 		}
+	}
+	if noPrompt != nil && goOn == "" {
+		fmt.Fprintf(stderr, "kcodex: %v\n\n%s", noPrompt, execUsage)
+		return 2
+	}
+	if goOn != "" && *program != "" {
+		fmt.Fprintf(stderr, "kcodex: warning: -cyber-access-program: turn %s goes on with the program it started with\n", goOn)
 	}
 	m, err := dial(prov, os.LookupEnv)
 	if err != nil {
@@ -436,8 +460,29 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 			return 2
 		}
 	}
+	p.goOn = goOn
 	p.header(cfg.Model, cmp.Or(params.Effort, "none"), agent.ToolSpecs(), prompt)
-	res, err := sess.Run(ctx, prompt, p.print)
+	// SIGTERM suspends the turn, for exec resume to go on with (Lesson 40).
+	suspended := suspendOnTerm(sess, stop)
+	var res kc.Result
+	if goOn != "" {
+		res, err = sess.Recover(ctx, goOn, p.print)
+	} else {
+		res, err = sess.Run(ctx, prompt, p.print)
+	}
+	turn, serr := suspended()
+	if serr != nil {
+		fmt.Fprintln(stderr, "kcodex: warning: SIGTERM: the turn could not be suspended:", serr)
+	}
+	if errors.Is(err, kc.ErrSuspended) {
+		p.tokens()
+		if err := saveSuspended(ac.SessionsDir, sess.ID(), turn); err != nil {
+			fmt.Fprintln(stderr, "kcodex:", err)
+			return 1
+		}
+		p.suspended(turn)
+		return exitSuspended
+	}
 	if err != nil {
 		if errors.Is(err, kc.ErrInterrupted) || errors.Is(err, context.Canceled) {
 			p.interrupted()

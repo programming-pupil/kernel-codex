@@ -39,6 +39,9 @@ type execPrinter struct {
 	// workdir is where the turn runs, for the header: where a session
 	// resumed last ran (Lesson 39); "": the working directory.
 	workdir string
+	// goOn, if not "", is the turn suspended that goes on, with no prompt
+	// (Lesson 40).
+	goOn string
 
 	usage codexapi.Usage
 
@@ -105,8 +108,17 @@ func (p *execPrinter) header(model, effort string, tools []codexapi.Tool, prompt
 	for _, kv := range lines {
 		fmt.Fprintf(p.w, "%s %s\n", p.style(kv[0]+":", bold), kv[1])
 	}
+	if p.goOn != "" { // no prompt: a turn suspended goes on (Lesson 40)
+		fmt.Fprintf(p.w, "--------\n%s\n", p.style("turn "+p.goOn+", suspended, goes on", dim))
+		return
+	}
 	fmt.Fprintf(p.w, "--------\n%s\n", p.style("user", cyan))
 	p.lines(prompt, 10)
+}
+
+// suspended says the turn was suspended, and how to go on with it.
+func (p *execPrinter) suspended(turn string) {
+	fmt.Fprintln(p.w, p.style("turn "+turn+" suspended: kcodex exec resume "+p.session+" goes on with it", dim))
 }
 
 // print is the engine's Notify.
