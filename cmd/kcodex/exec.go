@@ -126,8 +126,8 @@ kcodex exec resume SESSION_ID goes on with that session: the model reads
 all that was said, the turn runs where the session last ran, and its
 lines go on in the same file. -last picks the session that ran here
 last, of the provider this run asks (-all: wherever it ran); if there is
-none, a new session starts. A NAME is what a session was named:
-of those named that, the one written to last that ran here
+none, a new session starts. A NAME is what a session was named
+(kcodex sessions rename): of those named that, the one written to last that ran here
 (-all: wherever it ran). The model, the effort, the provider are this
 run's; the service tier and the reasoning summary, the session's last;
 daybreak, off unless -c daybreak= sets it. A tool the session was killed

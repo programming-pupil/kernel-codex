@@ -99,7 +99,7 @@ func byName(dir string, index *state.Index, name string, all bool) (string, erro
 	}
 	if len(page.Items) == 0 {
 		return "", fmt.Errorf("exec resume: %q is no session id, and no session that ran %s is named that: "+
-			"the header of each run gives the id", name, where)
+			"the header of each run gives the id; kcodex sessions list, the names", name, where)
 	}
 	return page.Items[0].Path, nil
 }
