@@ -145,6 +145,8 @@ const (
 	ExplicitConfig
 	// Synthetic: no catalog knows the model; the entry is Fallback's.
 	Synthetic
+	// Provider: the catalog a server sent (Manager). Lesson 34.
+	Provider
 )
 
 func (o Origin) String() string {
@@ -155,6 +157,8 @@ func (o Origin) String() string {
 		return "model_catalog_json"
 	case Synthetic:
 		return "fallback"
+	case Provider:
+		return "server"
 	}
 	return fmt.Sprintf("Origin(%d)", int(o))
 }
