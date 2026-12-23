@@ -55,7 +55,8 @@
 | 33 | `course/33-prewarm` | 预热：启动和空闲时先把模型会话连好，第一句话更快 |
 | 34 | `course/34-models-refresh` | 模型列表刷新：从服务端拉模型、缓存与过期 |
 | 35 | `course/35-switch-model` | 中途换模型：历史读不懂或装不下怎么办 |
-| 36 | 写作中 | 改道与备用模型：服务器换了模型、模型过载时怎么办 |
+| 36 | `course/36-reroute` | 改道与备用模型：服务器换了模型、回答被安全检查拦住怎么办 |
+| 37 | 写作中 | 安全访问档（Daybreak）：告诉服务器这一轮按哪档安全规则跑 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -84,26 +85,26 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 35 课 中途换模型
+## 本分支：第 36 课 改道与备用模型
 
 | | |
 |---|---|
-| 上一课 | `course/34-models-refresh` |
-| 下一课 | 第 36 课 改道与备用模型（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/34-models-refresh..course/35-switch-model` |
+| 上一课 | `course/35-switch-model` |
+| 下一课 | 第 37 课 安全访问档（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/35-switch-model..course/36-reroute` |
 
-用户在两轮之间换了模型（第 23 课的会话设置），历史还是旧模型那份。kcodex 照 Codex 的做法，历史一字不改，原样发给新模型。旧模型写的加密推理新模型能不能读，由服务器定：换了模型族，或者换到同族更弱的模型，服务器把它从输入里拿掉，不报错，在回信的 `input_transformations` 里写明原因 `model_mismatch`；换回原模型，那些推理照样用。新模型在目录里的窗口更小、历史装不下时，这一轮不发请求，说清原因，换回原模型就能接着聊（Codex 会先用旧模型压缩，kcodex 讲压缩时补上）。
+请求要的是 gpt-6-luna，服务器可以把这一次交给别的模型答，再在回信里说一声：HTTP 回信头 `OpenAI-Model`，事件里带的 `headers`，WebSocket 的握手头。kcodex 照 Codex 的做法，一轮只报第一次（`model rerouted: A -> B`），名字不分大小写；下一个请求照旧要原来的模型，历史里一个字不记。Codex 的提示把原因写死成网络安全风险，kcodex 可能连任何网关，只说服务器说了什么。安全检查拦下的回信（`cyber_policy` 等四种）再发也会被拦，不再重发，服务器没写原因时照 Codex 补一句；安全检查忙不过来（`policy_capacity_unavailable`）和服务器过载一样，服务器说了多久再试才重发。内容过滤拦下模型写到一半的回答（`response.incomplete`，原因 `content_filter`），照 Codex 先在历史里记一条 developer 消息告诉模型，再重发：下一个请求不一样了，模型可以换个答法。回信要多等一会儿（`safety_buffering`，可能附一个更快的模型）、建议做认证（`trusted_access_for_cyber`），kcodex 读出来告诉用户。
 
-- `codexapi`：`Response.DroppedReasoning`，按原因数服务器丢掉的推理。
-- `model/modeltest`：`Reasoning(model)` 造一条写明出自哪个模型的推理；`Dropped` 照官方推理指南的规矩，算出服务器会丢哪些；`Reply.Completing` 改回信里的用量和丢弃说明。
-- `session`：会话记住上一轮的模型和最后一个回信的用量。换到窗口更小的模型时，历史（上一个回信的 `total_tokens` 加之后新增的估算）超过新模型的可用窗口，这一轮不发请求，`TurnComplete` 带 `*TooLargeError`；用户这句话照样记进历史。
-- `cmd/kcodex`：`debug queue` 在回信那一行印出服务器丢了几条推理、为什么。
-- 测试：换模型时 WebSocket 不接上一个回信、发全量（第 32 课已经这样做，本课补测试钉住）。
+- `codexapi`：`ServerModel`；`SafetyBuffering`、`VerificationRecommended`（任何事件的 `safety_buffering`，`response.metadata` 的 `metadata`），读不懂的略过、不打断回信；安全拦截没写原因时补上 Codex 的原话；假服务器能用这几种方式说，`ModelInHandshake`。
+- `model`：`Classify` 不重发 `cyber_policy`、`bio_policy`、`content_policy_violation`、`misalignment_policy_violation`；`policy_capacity_unavailable` 照 `server_is_overloaded` 办；内容过滤拦下的重发（`ContentFiltered`）。`modeltest` 的 `Reply.Header` 带 `OpenAI-Model` 也交成事件。
+- `engine`：`Rerouted`、`VerificationRecommended` 一轮一次；`SafetyBuffering` 每次都转，带上这一轮要的模型；内容过滤拦下时先记 `<content_filter_guidance>`（Codex 的原话，`ContentFilterGuidance`）。
+- `kcodex` 库：三个事件的别名。
+- `cmd/kcodex`：exec 印 `model rerouted: A -> B`（Codex exec 的原话）、认证建议、安全缓冲（只印一次）；`debug queue` 也说出来。
 - 旧测试没改，没加新的第三方依赖。
 
 ```bash
 make test
-go test -run 'Switch|Dropped|Readable|Completing|DebugQueueTooLarge' -v ./codexapi ./model/modeltest ./session ./cmd/kcodex
+go test -run 'ServerModel|Rerouted|Policy|SafetyNotes|ContentFilter' -v ./codexapi/... ./model ./engine ./cmd/kcodex
 ```
 
 ## 环境
