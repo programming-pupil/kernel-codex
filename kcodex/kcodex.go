@@ -37,9 +37,9 @@ import (
 	"github.com/programming-pupil/kernel-codex/ids"
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/models"
-	"github.com/programming-pupil/kernel-codex/rollout"
 	"github.com/programming-pupil/kernel-codex/session"
 	"github.com/programming-pupil/kernel-codex/state"
+	"github.com/programming-pupil/kernel-codex/threadstore"
 	"github.com/programming-pupil/kernel-codex/tools"
 )
 
@@ -230,6 +230,15 @@ type Config struct {
 	// writes, the index learns only when it reads that file again, as
 	// Codex's database does what a writer leaves out of it. Lesson 42.
 	Index *state.Index
+	// Store, if set, is where the sessions are kept, instead of the
+	// files of SessionsDir: each session writes itself down through it,
+	// and ResumeID opens one again from it. threadstore.NewMemory keeps
+	// them in memory, for a program that keeps nothing on disk, or a
+	// test. Give one or the other, Store or SessionsDir: SessionsDir is
+	// threadstore.NewLocal's, with Index. Codex picks its store from its
+	// config the same way, one per process (thread_store_builder.rs):
+	// local, or in memory "for test and debug configurations". Lesson 43.
+	Store threadstore.Store
 	// SessionMeta is what the first line of each file says of where the
 	// session comes from: the program, as its requests name it, its
 	// version, how it was started ("exec", ...), the provider's id. The
@@ -273,6 +282,10 @@ type Agent struct {
 	meta        SessionMeta
 	// index is Config.Index (Lesson 42).
 	index *state.Index
+	// store is Config.Store, or the Local store of SessionsDir: Start
+	// creates each session's writer in it, ResumeID resumes one from it.
+	// nil: nothing is kept. Lesson 43.
+	store threadstore.Store
 
 	// mu guards sessions, the Agent's table: each session open on it,
 	// under its id (Lesson 41).
@@ -350,6 +363,17 @@ func New(cfg Config) (*Agent, error) {
 	}
 	if x := cfg.Index; x != nil && (cfg.SessionsDir == "" || filepath.Clean(cfg.SessionsDir) != x.Dir()) {
 		return nil, fmt.Errorf("kcodex: Config.Index is the index of %s, not of Config.SessionsDir %q", x.Dir(), cfg.SessionsDir)
+	}
+	store := cfg.Store // Lesson 43
+	switch {
+	case store != nil && cfg.SessionsDir != "":
+		return nil, errors.New("kcodex: Config.Store and Config.SessionsDir: one or the other")
+	case cfg.SessionsDir != "":
+		local, err := threadstore.NewLocal(cfg.SessionsDir, threadstore.LocalOptions{Index: cfg.Index})
+		if err != nil {
+			return nil, fmt.Errorf("kcodex: %w", err)
+		}
+		store = local
 	}
 	on := features.All.Resolve(cfg.Features)
 	process := engine.Streaming
@@ -440,6 +464,7 @@ func New(cfg Config) (*Agent, error) {
 		sessionsDir:      cfg.SessionsDir,
 		meta:             cfg.SessionMeta,
 		index:            cfg.Index,
+		store:            store,
 		sessions:         make(map[string]*entry),
 	}
 	a.setFeatures(&a.cfg, on)
@@ -493,9 +518,9 @@ type Session struct {
 	// model, if not nil, is the session's own model, closed with it: a
 	// WebSocket (Lesson 32).
 	model io.Closer
-	// rec writes the session down, if Config.SessionsDir says where
-	// (Lesson 38).
-	rec *rollout.Recorder
+	// rec writes the session down, if the Agent has a store (Lessons 38,
+	// 43).
+	rec threadstore.Thread
 
 	// reader holds a token while a Run reads the session's events: one
 	// reader at a time, or two would take each other's events.
@@ -525,7 +550,7 @@ type Session struct {
 // it, under its id, while it lasts (Session). Lesson 41.
 func (a *Agent) Start(ctx context.Context) *Session {
 	cfg := a.cfg
-	cfg.Rollout = a.recorder(&cfg)
+	cfg.Rollout = a.thread(&cfg)
 	s := a.start(ctx, cfg)
 	a.add(s)
 	return s
@@ -547,10 +572,11 @@ func (a *Agent) start(ctx context.Context, cfg session.Config) *Session {
 	return s
 }
 
-// recorder is the Recorder of a session about to start with cfg, which
-// gets its id here: nil without Config.SessionsDir. Lesson 38.
-func (a *Agent) recorder(cfg *session.Config) *rollout.Recorder {
-	if a.sessionsDir == "" {
+// thread is the writer of a session about to start with cfg, which gets
+// its id here: nil without a store. Lesson 38; the store's since Lesson
+// 43, which Create asks for it.
+func (a *Agent) thread(cfg *session.Config) threadstore.Thread {
+	if a.store == nil {
 		return nil
 	}
 	cfg.ID = ids.NewV7()
@@ -560,9 +586,14 @@ func (a *Agent) recorder(cfg *session.Config) *rollout.Recorder {
 	if meta.Cwd == "" {
 		meta.Cwd, _ = os.Getwd() // where the session's commands run
 	}
-	// New fails without a folder or an id; the session has both.
-	rec, _ := rollout.New(a.sessionsDir, meta, rollout.Options{LockDir: rollout.LockDir(a.sessionsDir), Written: a.written()})
-	return rec
+	t, err := a.store.Create(meta)
+	if err != nil {
+		// Local fails without a folder or an id, and has both; another
+		// store may fail for its own reasons: the session runs, and
+		// keeps nothing, as without a store.
+		return nil
+	}
+	return t
 }
 
 // written is what a session's Recorder calls once all it wrote is in its
@@ -579,19 +610,9 @@ func (a *Agent) written() func(string) {
 	return func(path string) { _ = a.index.Sync(path) }
 }
 
-// find is the file of session id, "" if there is none: the index's, if
-// the Agent has one (state.Index.Find: the file checked, the index put
-// right if it is not), else the one a search of the sessions folder
-// finds. Lesson 42.
-func (a *Agent) find(id string) (string, error) {
-	if a.index != nil {
-		return a.index.Find(id)
-	}
-	return rollout.Find(a.sessionsDir, id)
-}
-
 // RolloutPath is where the session writes itself down: its file, made as
-// the first turn starts. "" if it writes nothing (Config.SessionsDir).
+// the first turn starts. "" if it writes nothing (Config.SessionsDir),
+// or its store keeps no file (threadstore.Thread.Path, Lesson 43).
 // Lesson 38.
 func (s *Session) RolloutPath() string {
 	if s.rec == nil {

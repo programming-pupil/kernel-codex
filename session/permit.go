@@ -5,7 +5,7 @@ import (
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/history"
-	"github.com/programming-pupil/kernel-codex/rollout"
+	"github.com/programming-pupil/kernel-codex/threadstore"
 )
 
 // Lesson 11: a turn that does not stop in time is left behind, still
@@ -49,7 +49,7 @@ func (p *permit) revoke() {
 type turnHistory struct {
 	h   *history.History
 	p   *permit
-	rec *rollout.Recorder // the session's, if any: every item goes to its file too (Lesson 38)
+	rec threadstore.Thread // the session's, if any: every item goes to its file too (Lesson 38)
 }
 
 // Record records items, unless the permit is revoked.

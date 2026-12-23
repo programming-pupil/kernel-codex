@@ -15,6 +15,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/ids"
 	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/rollout"
+	"github.com/programming-pupil/kernel-codex/threadstore"
 )
 
 // SubmissionCapacity is how many submissions can wait in the queue. When
@@ -111,7 +112,11 @@ type Config struct {
 	// it. The file is made as the first turn starts; the session closes
 	// it as it shuts down. Read as the session starts: a Refresh does not
 	// change it. nil: nothing is written. Lesson 38.
-	Rollout *rollout.Recorder
+	//
+	// A threadstore.Thread: a rollout.Recorder writes the file, the
+	// store's Create and Resume hand one out; whatever keeps the lines,
+	// the session writes them the same way. Lesson 43.
+	Rollout threadstore.Thread
 	// Restored, if set, is a session read back from its file (Restore):
 	// the session goes on from it, with its id (ID is not used), its
 	// history and its turn ids. Instructions are not recorded again: the
@@ -164,7 +169,7 @@ type Session struct {
 	last lastTurn
 	// rec writes the session down, if set (Config.Rollout); closeErr is
 	// what closing it said, for ShutdownAndWait. Lesson 38.
-	rec      *rollout.Recorder
+	rec      threadstore.Thread
 	closeErr error
 	// resumed is the model the last turn of the file asked for, until the
 	// first regular turn after the resume starts: if it asks another, it

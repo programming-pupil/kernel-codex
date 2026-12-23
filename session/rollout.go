@@ -7,6 +7,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/history"
 	"github.com/programming-pupil/kernel-codex/rollout"
+	"github.com/programming-pupil/kernel-codex/threadstore"
 )
 
 // Lesson 38: a session with a rollout.Recorder (Config.Rollout) writes
@@ -31,7 +32,7 @@ import (
 const saveFailed = "Failed to save the conversation transcript; kcodex will continue retrying. Error: %v"
 
 // recordItems records items in the history, and writes them to the file.
-func recordItems(h *history.History, rec *rollout.Recorder, items ...codexapi.Item) {
+func recordItems(h *history.History, rec threadstore.Thread, items ...codexapi.Item) {
 	h.Record(items...)
 	if rec == nil {
 		return

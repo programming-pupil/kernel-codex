@@ -1,0 +1,86 @@
+package kcodex
+
+import (
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/programming-pupil/kernel-codex/model/modeltest"
+	"github.com/programming-pupil/kernel-codex/rollout"
+	"github.com/programming-pupil/kernel-codex/threadstore"
+)
+
+// Where the sessions are kept: Config.Store. Lesson 43.
+
+// stores are the stores the tests of the Agent run on, each a new one.
+var stores = map[string]func(t *testing.T) threadstore.Store{
+	"local": func(t *testing.T) threadstore.Store {
+		s, err := threadstore.NewLocal(filepath.Join(t.TempDir(), "sessions"), threadstore.LocalOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	},
+}
+
+// TestStore: a session goes on from where the store kept it: ResumeID
+// reads back the first turn, and the model reads it with the second; the
+// store has both turns. The same, whatever the store.
+func TestStore(t *testing.T) {
+	for name, open := range stores {
+		t.Run(name, func(t *testing.T) {
+			store := open(t)
+			m := modeltest.New(t, modeltest.Answer("记住了。"), modeltest.Answer("蓝色。"))
+			a, err := New(Config{Model: m, ModelName: "gpt-6-luna", Store: store})
+			if err != nil {
+				t.Fatal(err)
+			}
+			s := a.Start(t.Context())
+			if _, err := s.Run(t.Context(), "我喜欢蓝色，记住。", nil); err != nil {
+				t.Fatal(err)
+			}
+			id := s.ID()
+			if err := s.Close(); err != nil {
+				t.Fatal(err)
+			}
+
+			s2, err := a.ResumeID(t.Context(), id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s2.Run(t.Context(), "我喜欢什么颜色？", nil); err != nil {
+				t.Fatal(err)
+			}
+			if err := s2.Close(); err != nil {
+				t.Fatal(err)
+			}
+			if got := modeltest.Snapshot(m.Prompts()[1:]); !strings.Contains(got, "我喜欢蓝色，记住。") ||
+				!strings.Contains(got, "记住了。") {
+				t.Errorf("the second turn's request does not carry the first turn:\n%s", got)
+			}
+			saved, err := store.Load(id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var turns []string
+			for _, l := range saved.Lines {
+				if l.Type == rollout.EventMsgLine && strings.Contains(string(l.Payload), `"task_started"`) {
+					turns = append(turns, string(l.Payload))
+				}
+			}
+			if len(turns) != 2 {
+				t.Errorf("the store keeps %d turns, want 2: %q", len(turns), turns)
+			}
+		})
+	}
+}
+
+// TestStoreOrSessionsDir: Config.Store and Config.SessionsDir are two
+// ways to say where the sessions go: give one.
+func TestStoreOrSessionsDir(t *testing.T) {
+	_, err := New(Config{Model: modeltest.New(t), ModelName: "gpt-6-luna",
+		Store: stores["local"](t), SessionsDir: t.TempDir()})
+	if err == nil || !strings.Contains(err.Error(), "one or the other") {
+		t.Errorf("New with Store and SessionsDir: %v, want an error", err)
+	}
+}

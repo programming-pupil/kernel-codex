@@ -9,6 +9,8 @@ import (
 
 	"github.com/programming-pupil/kernel-codex/ids"
 	"github.com/programming-pupil/kernel-codex/rollout"
+	"github.com/programming-pupil/kernel-codex/session"
+	"github.com/programming-pupil/kernel-codex/threadstore"
 )
 
 // Lesson 41: one process, many sessions. A program that serves several
@@ -135,41 +137,39 @@ func (s *Session) over() bool {
 
 // ResumeID opens again the session id, from its file under
 // Config.SessionsDir, to go on from it: Resume, but it finds the file,
-// and takes its writer lock, itself. A session open on the Agent under id
+// and takes its writer lock, itself. With Config.Store, from the store:
+// its Resume takes the session's writer, and reads back what it holds
+// (Lesson 43). A session open on the Agent under id
 // (Session) is not opened again: ResumeID returns it. One that is closing
 // is let close first, then opened anew. Two ResumeID of one session at
 // once open it once: the one that comes second waits for the first, and
 // gets the session it opened. With no file of the session, it returns
-// ErrNoSession; without Config.SessionsDir, an error.
+// ErrNoSession; without Config.SessionsDir or Config.Store, an error.
 //
 // The session lasts until Close, or until the ctx of the call that opened
 // it ends: give a ctx that lasts as long as the session is to. Codex's
 // ThreadManager resumes the same way: a thread running in the process is
 // handed back (resume_thread_with_history). Lesson 41.
 func (a *Agent) ResumeID(ctx context.Context, id string) (*Session, error) {
-	if a.sessionsDir == "" {
+	if a.store == nil {
 		return nil, errors.New("kcodex: ResumeID: no Config.SessionsDir to find the session in")
 	}
 	if !ids.Valid(id) {
 		return nil, fmt.Errorf("kcodex: ResumeID: %q is no session id", id)
 	}
 	return a.open(ctx, id, nil, func() (*Session, error) {
-		path, err := a.find(id) // by the index, if there is one (Lesson 42)
-		if err != nil {
-			return nil, err
-		}
-		if path == "" {
+		// The store finds the session (by the index, if there is one:
+		// Lesson 42), takes its writer, and reads it back. Lesson 43.
+		saved, t, err := a.store.Resume(id)
+		if errors.Is(err, threadstore.ErrNotFound) {
 			return nil, fmt.Errorf("%w: %s", ErrNoSession, id)
 		}
-		saved, err := rollout.Open(path, rollout.LockDir(a.sessionsDir))
 		if err != nil {
 			return nil, err
 		}
-		s, err := a.resume(ctx, saved)
-		if err != nil {
-			saved.Release()
-		}
-		return s, err
+		cfg := a.cfg
+		cfg.Restored, cfg.Rollout = session.Restore(saved), t
+		return a.start(ctx, cfg), nil
 	})
 }
 
