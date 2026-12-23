@@ -211,6 +211,11 @@ type Config struct {
 	// runs none leaves nothing. Session.RolloutPath says where it is. "":
 	// nothing is written. kcodex exec's is sessions in the kcodex home, as
 	// Codex's is in its own. Lesson 38.
+	//
+	// A session that writes its file holds its writer lock, from the
+	// moment it makes it to Close: another process that would write the
+	// same session, resuming it, is refused (rollout.Lock). The locks are
+	// in thread-writer-locks, beside SessionsDir. Lesson 39.
 	SessionsDir string
 	// SessionMeta is what the first line of each file says of where the
 	// session comes from: the program, as its requests name it, its
@@ -509,7 +514,7 @@ func (a *Agent) recorder(cfg *session.Config) *rollout.Recorder {
 		meta.Cwd, _ = os.Getwd() // where the session's commands run
 	}
 	// New fails without a folder or an id; the session has both.
-	rec, _ := rollout.New(a.sessionsDir, meta, rollout.Options{})
+	rec, _ := rollout.New(a.sessionsDir, meta, rollout.Options{LockDir: rollout.LockDir(a.sessionsDir)})
 	return rec
 }
 

@@ -100,6 +100,10 @@ type Options struct {
 	// Now tells the time: of the file's name, and of each line. nil:
 	// time.Now. A test sets a clock of its own.
 	Now func() time.Time
+	// LockDir, if not "", is where the session's writer lock goes
+	// (LockDir): the Recorder takes it before it makes the file, and
+	// holds it until Close. "": no lock. Lesson 39.
+	LockDir string
 }
 
 // Recorder writes the file of one session. It is safe for concurrent use:
@@ -123,6 +127,11 @@ type Options struct {
 type Recorder struct {
 	path string
 	now  func() time.Time
+	// id is the session's, lockDir where its writer lock goes, lock the
+	// lock, once taken (Lesson 39).
+	id      string
+	lockDir string
+	lock    *WriterLock
 
 	mu      sync.Mutex
 	meta    *SessionMeta // the first line, until it is written
@@ -166,7 +175,7 @@ func New(dir string, meta SessionMeta, opts Options) (*Recorder, error) {
 	t = t.Local()
 	name := fmt.Sprintf("rollout-%s-%s.jsonl", t.Format("2006-01-02T15-04-05"), meta.ID)
 	path := filepath.Join(dir, t.Format("2006"), t.Format("01"), t.Format("02"), name)
-	return &Recorder{path: path, now: now, meta: &meta}, nil
+	return &Recorder{path: path, now: now, meta: &meta, id: meta.ID, lockDir: opts.LockDir}, nil
 }
 
 // Path is where the file is, or is to be.
@@ -246,6 +255,7 @@ func (r *Recorder) Close() error {
 		err = errors.Join(err, r.f.Close())
 		r.f = nil
 	}
+	r.lock.Release() // once the file is closed: no one writes it after us
 	r.pending = nil
 	return err
 }
@@ -313,6 +323,13 @@ func (r *Recorder) writeLine(typ string, payload json.RawMessage) error {
 func (r *Recorder) open() error {
 	if r.f != nil {
 		return nil
+	}
+	if r.lock == nil && r.lockDir != "" { // the session's writer lock first (Lesson 39)
+		l, err := Lock(r.lockDir, r.id)
+		if err != nil {
+			return err
+		}
+		r.lock = l
 	}
 	if err := os.MkdirAll(filepath.Dir(r.path), 0o700); err != nil {
 		return err

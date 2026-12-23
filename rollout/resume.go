@@ -37,6 +37,9 @@ type Saved struct {
 	// a line of a file (no type, no payload). Half a line a write left
 	// is one.
 	Skipped int
+	// lock is the session's writer lock, if Open took it: Resume hands
+	// it to the Recorder, Release lets go of it.
+	lock *WriterLock
 }
 
 // ErrEmpty: the file has no line at all. Codex's words: "empty session
@@ -88,11 +91,53 @@ func Load(path string) (*Saved, error) {
 	return s, nil
 }
 
+// Open takes the writer lock of the session whose file is at path, in
+// lockDir (LockDir), then reads the file back (Load): what it reads, no
+// one else writes while it holds the lock. Held by another writer, it
+// returns ErrLocked, and reads nothing. The lock is the Saved's: Resume
+// hands it to the Recorder, which lets go of it as it closes; Release
+// lets go of it if no Recorder is made. lockDir "": no lock, Load alone.
+// Codex takes the lock before it reads the file the same way
+// (thread-store's local/live_writer.rs: resume_thread).
+func Open(path, lockDir string) (*Saved, error) {
+	id := IDFromPath(path)
+	if id == "" {
+		return nil, fmt.Errorf("rollout: %s: not the name of a session's file", path)
+	}
+	var lock *WriterLock
+	if lockDir != "" {
+		var err error
+		if lock, err = Lock(lockDir, id); err != nil {
+			return nil, err
+		}
+	}
+	s, err := Load(path)
+	if err == nil && s.Meta.ID != id {
+		err = fmt.Errorf("rollout: %s is named for session %s, its first line says %s", path, id, s.Meta.ID)
+	}
+	if err != nil {
+		lock.Release()
+		return nil, err
+	}
+	s.lock = lock
+	return s, nil
+}
+
+// Release lets go of the session's writer lock, if Open took it and no
+// Recorder took it over (Resume). Calling it again does nothing.
+func (s *Saved) Release() {
+	s.lock.Release()
+	s.lock = nil
+}
+
 // Resume makes the Recorder that writes on at the end of saved's file:
 // the file is there, the first line written, so each Append writes before
 // it returns, as after Persist. Its lines are numbered on from the last
 // one Load read: a half line at the end, which Load skipped, gets no
-// number, and the first write ends it with a newline (open). Codex opens a file to write on the same way
+// number, and the first write ends it with a newline (open). The Recorder
+// takes over the writer lock Open took, and lets go of it as it closes;
+// without one, it takes it in opts.LockDir, if set, at its first write.
+// Codex opens a file to write on the same way
 // (RolloutRecorderParams::Resume); it finds the last ordinal from the end
 // of the file instead (ordinal.rs), as it may not have read the rest.
 func Resume(saved *Saved, opts Options) (*Recorder, error) {
@@ -107,7 +152,10 @@ func Resume(saved *Saved, opts Options) (*Recorder, error) {
 	if n := len(saved.Lines); n > 0 {
 		next = saved.Lines[n-1].Ordinal + 1
 	}
-	return &Recorder{path: saved.Path, now: now, want: true, next: next}, nil
+	r := &Recorder{path: saved.Path, now: now, want: true, next: next,
+		id: saved.Meta.ID, lockDir: opts.LockDir, lock: saved.lock}
+	saved.lock = nil // the Recorder's now
+	return r, nil
 }
 
 // Cwd is where the session last ran: the working directory of the last
