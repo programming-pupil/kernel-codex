@@ -2,6 +2,7 @@ package kcodex
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -86,5 +87,47 @@ func TestStoreOrSessionsDir(t *testing.T) {
 		Store: stores["local"](t), SessionsDir: t.TempDir()})
 	if err == nil || !strings.Contains(err.Error(), "one or the other") {
 		t.Errorf("New with Store and SessionsDir: %v, want an error", err)
+	}
+}
+
+// TestTurns: the Agent pages a session's turns, newest first, from its
+// store, whatever it is: an open session too, as far as it has gone.
+func TestTurns(t *testing.T) {
+	for name, open := range stores {
+		t.Run(name, func(t *testing.T) {
+			m := modeltest.New(t, modeltest.Answer("一"), modeltest.Answer("二"), modeltest.Answer("三"))
+			a, err := New(Config{Model: m, ModelName: "gpt-6-luna", Store: open(t)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			s := a.Start(t.Context())
+			defer func() { _ = s.Close() }()
+			for _, q := range []string{"1", "2", "3"} {
+				if _, err := s.Run(t.Context(), q, nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var got []string
+			p := threadstore.TurnsParams{Limit: 2}
+			for {
+				page, err := a.Turns(s.ID(), p)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var ids []string
+				for _, tu := range page.Turns {
+					ids = append(ids, tu.ID+" "+tu.Status)
+				}
+				got = append(got, strings.Join(ids, ", "))
+				if page.Next == "" {
+					break
+				}
+				p.Cursor = page.Next
+			}
+			want := []string{"3 completed, 2 completed", "1 completed"}
+			if !slices.Equal(got, want) {
+				t.Errorf("pages %q, want %q", got, want)
+			}
+		})
 	}
 }
