@@ -59,6 +59,9 @@ type SessionMeta struct {
 	// Codex keeps the two apart for threads of the same session.
 	SessionID string `json:"session_id"`
 	ID        string `json:"id"`
+	// ForkedFromID is the session this one was forked from, if it was
+	// (Lesson 45): Codex's forked_from_id.
+	ForkedFromID string `json:"forked_from_id,omitempty"`
 	// Timestamp is when the session started, in UTC; New sets it if it
 	// is "".
 	Timestamp string `json:"timestamp"`
@@ -73,6 +76,10 @@ type SessionMeta struct {
 	Source string `json:"source"`
 	// ModelProvider is the id of the provider it asks: "openai", ...
 	ModelProvider string `json:"model_provider,omitempty"`
+	// HistoryBase, if set, is where this file's history starts: the
+	// beginning of another session's file, up to there, comes before its
+	// own lines (Lesson 45). Codex's history_base.
+	HistoryBase *HistoryPosition `json:"history_base,omitempty"`
 }
 
 // Item is a line to write: its kind, and what it says, which Append
@@ -90,6 +97,12 @@ type Line struct {
 	Ordinal   uint64          `json:"ordinal"`
 	Type      string          `json:"type"`
 	Payload   json.RawMessage `json:"payload"`
+	// File and End say where a line read back is, not written: the id
+	// of the file it is in, its session's, and the byte offset just past
+	// it there. A forked session's lines come from more than one file
+	// (Lesson 45).
+	File string `json:"-"`
+	End  uint64 `json:"-"`
 }
 
 // ErrClosed: the Recorder is closed.
@@ -185,7 +198,14 @@ func New(dir string, meta SessionMeta, opts Options) (*Recorder, error) {
 	t = t.Local()
 	name := fmt.Sprintf("rollout-%s-%s.jsonl", t.Format("2006-01-02T15-04-05"), meta.ID)
 	path := filepath.Join(dir, t.Format("2006"), t.Format("01"), t.Format("02"), name)
-	return &Recorder{path: path, now: now, meta: &meta, id: meta.ID, lockDir: opts.LockDir, written: opts.Written}, nil
+	r := &Recorder{path: path, now: now, meta: &meta, id: meta.ID, lockDir: opts.LockDir, written: opts.Written}
+	if b := meta.HistoryBase; b != nil {
+		// A fork's lines number on from what it takes of the other
+		// file: its first line has the number of the first line it
+		// leaves out. Codex's for_new_rollout (rollout's ordinal.rs).
+		r.next = b.EndOrdinalExclusive
+	}
+	return r, nil
 }
 
 // Path is where the file is, or is to be.

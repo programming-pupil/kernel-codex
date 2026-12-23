@@ -27,12 +27,15 @@ type Saved struct {
 	Path string
 	// Meta is what its first session_meta line says: whose session it
 	// is. A file can have more: a session forked from another copies
-	// the other's lines, its session_meta too (a later lesson). The
-	// first is the file's own, as in Codex (load_rollout_items).
+	// the other's lines, its session_meta too (Lesson 45). The first is
+	// the file's own, as in Codex (load_rollout_items).
 	Meta SessionMeta
 	// Lines are the lines read, the first one too, in the order of the
-	// file.
-	Lines []Line
+	// file. Read with LoadHistory, a forked session's start with those of
+	// the file it was forked from, up to where it was (Meta.HistoryBase):
+	// the first Inherited lines (Lesson 45).
+	Lines     []Line
+	Inherited int
 	// Skipped counts the lines that could not be read: not JSON, or not
 	// a line of a file (no type, no payload). Half a line a write left
 	// is one.
@@ -40,6 +43,7 @@ type Saved struct {
 	// lock is the session's writer lock, if Open took it: Resume hands
 	// it to the Recorder, Release lets go of it.
 	lock *WriterLock
+	seen bool // read found a line, good or not
 }
 
 // ErrEmpty: the file has no line at all. Codex's words: "empty session
@@ -63,12 +67,27 @@ func Load(path string) (*Saved, error) {
 	}
 	defer f.Close()
 	s := &Saved{Path: PlainPath(path)}
-	var meta, seen bool
-	r := bufio.NewReader(f)
+	if _, err := s.read(f, IDFromPath(path)); err != nil {
+		return nil, err
+	}
+	if err := s.check(path); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
+// read reads the lines of r, a file of session file, into s, each with
+// where it ends; and its first session_meta into s.Meta. It returns how
+// many bytes it read: up to the end of the last line, whole or not.
+func (s *Saved) read(r io.Reader, file string) (uint64, error) {
+	var meta bool
+	var off uint64
+	br := bufio.NewReader(r)
 	for {
-		b, err := r.ReadBytes('\n')
+		b, err := br.ReadBytes('\n')
+		off += uint64(len(b))
 		if len(bytes.TrimSpace(b)) > 0 {
-			seen = true
+			s.seen = true
 			var l Line
 			if json.Unmarshal(b, &l) != nil || l.Type == "" || len(l.Payload) == 0 {
 				s.Skipped++
@@ -76,23 +95,29 @@ func Load(path string) (*Saved, error) {
 				if !meta && l.Type == SessionMetaLine && json.Unmarshal(l.Payload, &s.Meta) == nil {
 					meta = true
 				}
+				l.File, l.End = file, off
 				s.Lines = append(s.Lines, l)
 			}
 		}
 		if errors.Is(err, io.EOF) {
-			break
+			return off, nil
 		}
 		if err != nil {
-			return nil, err
+			return off, err
 		}
 	}
-	if !seen {
-		return nil, fmt.Errorf("%w: %s", ErrEmpty, path)
+}
+
+// check says whether s, read from path, is a session's file: it has a
+// line, and a session_meta.
+func (s *Saved) check(path string) error {
+	if !s.seen {
+		return fmt.Errorf("%w: %s", ErrEmpty, path)
 	}
-	if !meta || s.Meta.ID == "" {
-		return nil, fmt.Errorf("rollout: %s: no session_meta line: no session to go on with", path)
+	if s.Meta.ID == "" {
+		return fmt.Errorf("rollout: %s: no session_meta line: no session to go on with", path)
 	}
-	return s, nil
+	return nil
 }
 
 // Open takes the writer lock of the session whose file is at path, in
