@@ -159,6 +159,11 @@ func TestPrewarmInterrupted(t *testing.T) {
 	next(t, s) // TurnStarted
 	submit(t, s, Interrupt{})
 	aborted(t, s, r.TurnID)
+	// The turn stops the warmup and goes on without waiting for it to end
+	// (Codex aborts the task the same way): it ends a moment later.
+	for deadline := time.Now().Add(5 * time.Second); !m.stopped.Load() && time.Now().Before(deadline); {
+		time.Sleep(time.Millisecond)
+	}
 	if !m.stopped.Load() {
 		t.Error("the warmup was not stopped")
 	}
