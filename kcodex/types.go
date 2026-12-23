@@ -42,6 +42,7 @@ type (
 	Preempted      = engine.Preempted
 	Retrying       = engine.Retrying
 	RetryPreempted = engine.RetryPreempted
+	Rerouted       = engine.Rerouted // Lesson 36
 )
 
 // Functions cannot be aliased, so these call through. A generic one could

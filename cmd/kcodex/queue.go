@@ -573,6 +573,8 @@ func describeMsg(msg session.Msg) string {
 				return "InputRecorded: configuration_update, effort " + it.Reasoning.Effort
 			}
 			return "InputRecorded: " + ev.Item.Type
+		case engine.Rerouted: // Lesson 36
+			return fmt.Sprintf("Rerouted: reply %d came from %s, not %s", ev.N, ev.To, ev.From)
 		}
 	case session.TurnComplete:
 		if m.Err != nil {

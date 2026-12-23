@@ -102,6 +102,10 @@ type Config struct {
 	// of its requests carries it, the retries and the one after input came
 	// in included (model.Prompt.TurnState). Lesson 30.
 	turnState *codexapi.TurnState
+
+	// notes is what the turn has told its caller once and will not tell
+	// again (a reroute). RunTurn makes one. Lesson 36.
+	notes *turnNotes
 }
 
 // ProcessMode says when a turn takes up the items of a reply. Codex has
@@ -296,6 +300,7 @@ type Result struct {
 // parallel.rs).
 func RunTurn(ctx context.Context, cfg Config, h History, userMessage string) (Result, error) {
 	cfg.turnState = &codexapi.TurnState{} // a turn of its own: no token yet (Lesson 30)
+	cfg.notes = &turnNotes{}              // and nothing told yet (Lesson 36)
 	if userMessage != "" {
 		h.Record(codexapi.UserMessage(userMessage)) // a user message starts a turn
 	}
@@ -502,6 +507,8 @@ func (r *round) take(ev codexapi.Event) {
 		if r.cfg.ModelsETag != nil {
 			r.cfg.ModelsETag(ev.ETag)
 		}
+	case codexapi.ServerModel: // Lesson 36
+		r.serverModel(ev.Model)
 	case codexapi.Created:
 		r.reply.ID = ev.ResponseID
 	case codexapi.OutputItemDone:
