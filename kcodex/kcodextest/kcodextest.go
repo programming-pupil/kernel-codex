@@ -27,6 +27,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/kcodex"
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
+	"github.com/programming-pupil/kernel-codex/rollout"
 )
 
 // Layer is where the fake sits.
@@ -73,6 +74,10 @@ type Options struct {
 	// Timeout ends a Run that takes longer, and fails the test; 0 means
 	// 10 seconds.
 	Timeout time.Duration
+	// Resume, if set, is a session's file read back (rollout.Open): the
+	// session goes on from it (Agent.Resume), instead of a new one.
+	// Lesson 39.
+	Resume *rollout.Saved
 }
 
 // Harness is one kcodex session, ready to run turns.
@@ -160,7 +165,13 @@ func NewWith(t testing.TB, o Options, script ...modeltest.Reply) *Harness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h.Session = a.Start(context.Background())
+	if o.Resume != nil {
+		if h.Session, err = a.Resume(context.Background(), o.Resume); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		h.Session = a.Start(context.Background())
+	}
 	t.Cleanup(func() { _ = h.Session.Close() })
 	return h
 }

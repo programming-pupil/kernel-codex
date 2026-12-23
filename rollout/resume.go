@@ -240,12 +240,14 @@ func Find(dir, id string) (string, error) {
 }
 
 // Latest is the file under dir, the sessions folder, written to last,
-// of a session that last ran in cwd (Saved.Cwd); any session if cwd is "".
-// "" if there is none. The files are tried newest first, by when they were
-// last written to, and the first that fits wins. Codex's exec resume
-// --last picks the same way: the thread updated last, whose last
+// of a session that last ran in cwd (Saved.Cwd), if cwd is not "", and
+// asked provider (SessionMeta.ModelProvider), if provider is not "". ""
+// if there is none. The files are tried newest first, by when they were
+// last written to, and the first that fits wins; one that cannot be read
+// back (Load) fits none. Codex's exec resume --last picks the same way:
+// the thread updated last, of the provider exec runs with, whose last
 // turn_context has the cwd exec runs in, unless --all.
-func Latest(dir, cwd string) (string, error) {
+func Latest(dir, cwd, provider string) (string, error) {
 	type file struct {
 		path string
 		mod  int64
@@ -275,14 +277,11 @@ func Latest(dir, cwd string) (string, error) {
 		return cmp.Compare(b.mod, a.mod) // newest first
 	})
 	for _, f := range files {
-		if cwd == "" {
-			return f.path, nil
-		}
 		s, err := Load(f.path)
 		if err != nil {
 			continue // not a session to go on with
 		}
-		if s.Cwd() == cwd {
+		if (cwd == "" || s.Cwd() == cwd) && (provider == "" || s.Meta.ModelProvider == provider) {
 			return f.path, nil
 		}
 	}

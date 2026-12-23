@@ -226,28 +226,45 @@ func TestFind(t *testing.T) {
 }
 
 // TestLatest: the file written to last; with a cwd, the last of a session
-// that ran there. No file, or none that ran there: "".
+// that ran there; with a provider, the last that asked it. No file, or none
+// that fits: "". A file that cannot be read back fits none.
 func TestLatest(t *testing.T) {
 	dir := t.TempDir()
-	if got, err := Latest(filepath.Join(dir, "none"), ""); err != nil || got != "" {
+	if got, err := Latest(filepath.Join(dir, "none"), "", ""); err != nil || got != "" {
 		t.Errorf("no folder: %q, %v", got, err)
 	}
-	a := written(t, dir, SessionMeta{ID: "019b4a2e-0000-7000-8000-00000000000a", Cwd: "/work/a"}, message("a"))
-	b := written(t, dir, SessionMeta{ID: "019b4a2e-0000-7000-8000-00000000000b", Cwd: "/work/b"}, message("b"))
+	a := written(t, dir, SessionMeta{ID: "019b4a2e-0000-7000-8000-00000000000a", Cwd: "/work/a",
+		ModelProvider: "openai"}, message("a"))
+	b := written(t, dir, SessionMeta{ID: "019b4a2e-0000-7000-8000-00000000000b", Cwd: "/work/b",
+		ModelProvider: "ollama"}, message("b"))
 	old := time.Now().Add(-time.Hour)
 	if err := os.Chtimes(a, old, old); err != nil {
 		t.Fatal(err)
 	}
-	for _, c := range []struct{ cwd, want string }{{"", b}, {"/work/a", a}, {"/work/b", b}, {"/elsewhere", ""}} {
-		if got, err := Latest(dir, c.cwd); err != nil || got != c.want {
-			t.Errorf("Latest(%q) = %q, %v; want %q", c.cwd, got, err, c.want)
+	for _, c := range []struct{ cwd, provider, want string }{
+		{"", "", b}, {"/work/a", "", a}, {"/work/b", "", b}, {"/elsewhere", "", ""},
+		{"", "openai", a}, {"/work/b", "openai", ""},
+	} {
+		if got, err := Latest(dir, c.cwd, c.provider); err != nil || got != c.want {
+			t.Errorf("Latest(%q, %q) = %q, %v; want %q", c.cwd, c.provider, got, err, c.want)
 		}
 	}
 	// a is written to now: it is the latest.
 	if err := os.Chtimes(a, time.Now().Add(time.Hour), time.Now().Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := Latest(dir, ""); got != a {
+	if got, _ := Latest(dir, "", ""); got != a {
 		t.Errorf("Latest after a write = %q, want %s", got, a)
+	}
+	// An empty file, the newest: not one to go on with.
+	empty := filepath.Join(filepath.Dir(a), "rollout-2026-12-23T17-00-00-019b4a2e-0000-7000-8000-00000000000c.jsonl")
+	if err := os.WriteFile(empty, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(empty, time.Now().Add(2*time.Hour), time.Now().Add(2*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := Latest(dir, "", ""); got != a {
+		t.Errorf("Latest with an empty file newest = %q, want %s", got, a)
 	}
 }

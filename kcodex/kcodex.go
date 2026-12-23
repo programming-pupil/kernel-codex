@@ -486,13 +486,19 @@ type Session struct {
 // turn still running is stopped, as Close does.
 func (a *Agent) Start(ctx context.Context) *Session {
 	cfg := a.cfg
+	cfg.Rollout = a.recorder(&cfg)
+	return a.start(ctx, cfg)
+}
+
+// start starts a session with cfg, the Agent's, its file set: Start's,
+// or Resume's.
+func (a *Agent) start(ctx context.Context, cfg session.Config) *Session {
 	var closer io.Closer
 	if a.newModel != nil {
 		m := a.newModel()
 		cfg.Engine.Model = m
 		closer, _ = m.(io.Closer)
 	}
-	cfg.Rollout = a.recorder(&cfg)
 	s := &Session{s: session.Start(ctx, cfg), a: a, reader: make(chan struct{}, 1), model: closer, rec: cfg.Rollout}
 	if a.prewarm {
 		_ = s.Prewarm(ctx) // the session has just started: it takes it

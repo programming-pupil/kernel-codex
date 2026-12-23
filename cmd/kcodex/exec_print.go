@@ -36,6 +36,9 @@ type execPrinter struct {
 	// session is the session's id, the last line of the header, as in
 	// Codex's: its file's name ends with it. Lesson 38.
 	session string
+	// workdir is where the turn runs, for the header: where a session
+	// resumed last ran (Lesson 39); "": the working directory.
+	workdir string
 
 	usage codexapi.Usage
 
@@ -74,7 +77,10 @@ func (p *execPrinter) style(s string, codes ...string) string {
 // model's catalog entry (p.model), it says its window too: the part of it
 // left for the input (Lesson 22).
 func (p *execPrinter) header(model, effort string, tools []codexapi.Tool, prompt string) {
-	wd, _ := os.Getwd()
+	wd := p.workdir
+	if wd == "" {
+		wd, _ = os.Getwd()
+	}
 	var names []string
 	for _, t := range tools {
 		names = append(names, t.Name)

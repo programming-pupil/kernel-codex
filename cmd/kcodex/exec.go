@@ -72,8 +72,11 @@ import (
 // the kcodex home (kcodex.Config.SessionsDir), unless -ephemeral, as with
 // codex exec --ephemeral. The header gives the session's id, which the
 // file's name ends with; a warning says when the file cannot be written.
+//
+// Lesson 39: kcodex exec resume goes on with a session (exec_resume.go).
 
 const execUsage = `Usage: kcodex exec [-m model] [-e effort] [-p profile] [-c key=value]... [-enable NAME]... [-disable NAME]... [-strict-config] [-trust] [-oss [-local-provider ollama|lmstudio]] [-cyber-access-program PROGRAM] [-color auto|always|never] [-ephemeral] [PROMPT | -]
+       kcodex exec resume [those flags, but -ephemeral] [-last [-all]] [SESSION_ID] [PROMPT | -]
 
 Run one turn: kcodex sends the prompt, runs the tools the model calls
 (read_file, list_dir, below the working directory), and goes on until the
@@ -106,6 +109,16 @@ one JSON line for each message, call and output, and for the turn's start,
 end and usage. Each is in the file before it shows here: killed halfway,
 kcodex leaves a file with all it showed. A file that cannot be written
 gets a warning, and the turn goes on. -ephemeral writes nothing.
+
+kcodex exec resume SESSION_ID goes on with that session: the model reads
+all that was said, the turn runs where the session last ran, and its
+lines go on in the same file. -last picks the session that ran here
+last, of the provider this run asks (-all: wherever it ran); if there is
+none, a new session starts. The model, the effort, the provider are this
+run's; the service tier and the reasoning summary, the session's last;
+daybreak, off unless -c daybreak= sets it. A tool the session was killed
+in the middle of is told "aborted": the model knows it may not have run.
+A session another kcodex is running cannot be resumed until it is done.
 
 -oss runs on a model server on this machine: Ollama, or LM Studio. Which
 one: -local-provider, else oss_provider in config.toml. Which model: -m,
@@ -161,6 +174,10 @@ const execInstructions = "你是 kcodex，一个编程助手，在用户的工�
 
 // runExec runs "kcodex exec".
 func runExec(args []string, stdout, stderr io.Writer) int {
+	resume := len(args) > 0 && args[0] == "resume" // Lesson 39: exec_resume.go
+	if resume {
+		args = args[1:]
+	}
 	fs := flag.NewFlagSet("exec", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.Usage = func() { fmt.Fprint(stderr, execUsage) }
@@ -174,8 +191,29 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	program := fs.String("cyber-access-program", "", "ask for an access program for this turn: "+strings.Join(codexapi.Programs, ", "))
 	colorMode := fs.String("color", "auto", "color the steps: auto (on a terminal), always or never")
 	ephemeral := fs.Bool("ephemeral", false, "write no file of the session in the kcodex home")
+	var last, all bool
+	if resume {
+		fs.BoolVar(&last, "last", false, "go on with the session that ran here last")
+		fs.BoolVar(&all, "all", false, "with -last: the session that ran last, wherever it ran")
+	}
 	if err := fs.Parse(args); err != nil {
 		return 2
+	}
+	words, resumeID := fs.Args(), "" // the prompt's words; the id of the session to go on with
+	if resume {
+		switch {
+		case *ephemeral:
+			fmt.Fprintln(stderr, "kcodex: exec resume: -ephemeral: a session resumed goes on in its file")
+			return 2
+		case all && !last:
+			fmt.Fprintln(stderr, "kcodex: exec resume: -all goes with -last")
+			return 2
+		case !last && len(words) == 0:
+			fmt.Fprintf(stderr, "kcodex: exec resume: give the session's id, or -last\n\n%s", execUsage)
+			return 2
+		case !last:
+			resumeID, words = words[0], words[1:]
+		}
 	}
 	if *program != "" && !slices.Contains(codexapi.Programs, *program) {
 		fmt.Fprintf(stderr, "kcodex: -cyber-access-program %s: want one of %s\n", *program, strings.Join(codexapi.Programs, ", "))
@@ -210,7 +248,7 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "kcodex: Daybreak requires the OpenAI model provider")
 		return 1
 	}
-	arg := strings.Join(fs.Args(), " ")
+	arg := strings.Join(words, " ")
 	// typed: the user types the prompt now, at the terminal (Lesson 33).
 	typed := arg == "-" && isTerminal(stdin)
 	var prompt string
@@ -234,6 +272,23 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 			config.Format(providerID), ossID)
 		return 1
 	}
+	// The session to go on with, read back, held: before anything is
+	// sent anywhere (Lesson 39).
+	var saved *rollout.Saved
+	if resume {
+		home, err := config.Home(os.Getenv("KCODEX_HOME"))
+		if err == nil {
+			saved, err = openSession(home, resumeID, last, all, providerID)
+		}
+		if err != nil {
+			fmt.Fprintln(stderr, "kcodex:", err)
+			return 1
+		}
+		if saved != nil {
+			defer saved.Release() // if no session took it over
+			resumeConfig(&cfg, saved, c.overrides)
+		}
+	}
 	m, err := dial(prov, os.LookupEnv)
 	if err != nil {
 		fmt.Fprintln(stderr, "kcodex:", err)
@@ -242,7 +297,11 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	if c, ok := m.(io.Closer); ok {
 		defer c.Close() // the WebSocket, with a close frame (Lesson 32)
 	}
-	root, err := os.OpenRoot(".") // the tools work below the working directory
+	cwd := "." // the tools work below the working directory
+	if saved != nil {
+		cwd = cmp.Or(saved.Cwd(), cwd) // where the session last ran (Lesson 39)
+	}
+	root, err := os.OpenRoot(cwd)
 	if err != nil {
 		fmt.Fprintln(stderr, "kcodex:", err)
 		return 1
@@ -269,6 +328,9 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	}
 
 	ac := agentConfig(cfg)
+	if saved != nil {
+		ac.Cwd = cwd // the session's commands run there
+	}
 	if ac.InstallationID, err = installationID(); err != nil {
 		fmt.Fprintln(stderr, "kcodex:", err)
 		return 1
@@ -337,7 +399,19 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "kcodex: warning:", w)
 	}
 	// The session lasts until exec is done: Ctrl+C stops only the turn.
-	sess := agent.Start(context.Background())
+	var sess *kc.Session
+	if saved != nil {
+		if saved.Skipped > 0 {
+			// Codex only logs them (load_rollout_items).
+			fmt.Fprintf(stderr, "kcodex: warning: skipped %d line(s) of the session's file that could not be read\n", saved.Skipped)
+		}
+		if sess, err = agent.Resume(context.Background(), saved); err != nil {
+			fmt.Fprintln(stderr, "kcodex:", err)
+			return 1
+		}
+	} else {
+		sess = agent.Start(context.Background())
+	}
 	defer func() { _ = sess.Close() }()
 	if ac.Models != nil {
 		// The session fit its settings to the server's entry as it
@@ -349,6 +423,9 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	params := info.Params(asked)
 	p := &execPrinter{w: stderr, color: color, model: info, params: params, provider: providerID,
 		hideReasoning: cfg.HideAgentReasoning, session: sess.ID()}
+	if saved != nil {
+		p.workdir = cwd
+	}
 	if typed {
 		if prompt, err = readTyped(ctx, stdin); err != nil {
 			if ctx.Err() != nil {
