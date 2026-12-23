@@ -29,6 +29,7 @@ const sessionsUsage = `Usage: kcodex sessions list [-archived] [-sort created|up
        kcodex sessions archive SESSION
        kcodex sessions unarchive SESSION
        kcodex sessions delete [-force] SESSION
+       kcodex sessions rollback [-turns N | -before TURN] SESSION
 
 The sessions kept in the kcodex home, newest first: each one's id, when
 it was last written to, where it last ran, its title: its name, else its
@@ -45,6 +46,12 @@ way, to archived_sessions in the kcodex home, unarchive back; neither
 while a kcodex runs it. delete removes its file, its name, all kcodex
 keeps of it, for good: it asks first, unless -force, which takes an id
 only.
+
+rollback drops the last turns of a session, the last one unless -turns
+says how many, or turn TURN and every one after it, -before: exec resume
+goes on from the turn before them, as if they had never been. It says
+which it dropped. What they did to your files stays done. Its files are
+kept as they were: a fork of it keeps all it took.
 `
 
 // runSessions runs "kcodex sessions …".
@@ -69,6 +76,8 @@ func runSessions(args []string, stdout, stderr io.Writer) int {
 		return runSessionsList(store, args[0], args[1:], stdout, stderr)
 	case "rename", "archive", "unarchive", "delete":
 		return runSessionsChange(store, args[0], args[1:], stdout, stderr)
+	case "rollback":
+		return runSessionsRollback(store, args[1:], stdout, stderr)
 	}
 	fmt.Fprintf(stderr, "kcodex: sessions: unknown command %q\n\n%s", args[0], sessionsUsage)
 	return 2

@@ -59,18 +59,33 @@ func RollbackCut(lines []rollout.Line, p RollbackParams) (int, error) {
 	if p.Before != "" {
 		return Cut(lines, ForkParams{Before: p.Before})
 	}
-	var starts []int // where each turn starts, its first task_started
+	starts := TurnStarts(lines)
+	if p.Turns > len(starts) {
+		return 0, fmt.Errorf("%w: %d to drop, it has %d", ErrTooFewTurns, p.Turns, len(starts))
+	}
+	return starts[len(starts)-p.Turns].At, nil
+}
+
+// TurnStart is where a turn starts in a session's lines: At, the index of
+// its first task_started.
+type TurnStart struct {
+	ID string
+	At int
+}
+
+// TurnStarts are the turns of lines, each once, in the order they start:
+// a turn recovered has a second task_started (Lesson 40), which starts
+// no other turn.
+func TurnStarts(lines []rollout.Line) []TurnStart {
+	var starts []TurnStart
 	seen := map[string]bool{}
 	for i, l := range lines {
 		if id, ok := startOf(l); ok && !seen[id] {
 			seen[id] = true
-			starts = append(starts, i)
+			starts = append(starts, TurnStart{id, i})
 		}
 	}
-	if p.Turns > len(starts) {
-		return 0, fmt.Errorf("%w: %d to drop, it has %d", ErrTooFewTurns, p.Turns, len(starts))
-	}
-	return starts[len(starts)-p.Turns], nil
+	return starts
 }
 
 // base is where a file that keeps the first n of lines points: just past
