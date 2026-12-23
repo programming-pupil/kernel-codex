@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"slices"
 
 	"github.com/programming-pupil/kernel-codex/rollout"
@@ -38,16 +37,28 @@ func (l *Local) Turns(id string, p TurnsParams) (*TurnPage, error) {
 	if err != nil {
 		return nil, err
 	}
-	f, err := os.Open(path)
+	f, err := rollout.OpenRead(path)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
-	info, err := f.Stat()
+	if f.Compressed {
+		// A compressed file cannot be read from the middle: it is read
+		// all, decompressed, and the page read from that. Its offsets are
+		// those of the file it replaced, so a cursor is good either way.
+		// Codex decompresses a compressed file once per call the same
+		// way. Lesson 43.
+		b, err := io.ReadAll(f)
+		if err != nil {
+			return nil, err
+		}
+		return pageFile(id, bytes.NewReader(b), int64(len(b)), c, p)
+	}
+	info, err := f.File.Stat()
 	if err != nil {
 		return nil, err
 	}
-	return pageFile(id, f, info.Size(), c, p)
+	return pageFile(id, f.File, info.Size(), c, p)
 }
 
 // pageFile is a page of turns of session id, from r, size bytes of its

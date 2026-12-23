@@ -3,6 +3,7 @@ package rollout
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -121,10 +122,14 @@ func Lock(dir, id string) (*WriterLock, error) {
 
 // waitShared takes the coordination lock shared, trying every 50ms, for
 // coordinationWait at most.
-func waitShared(c *os.File) error {
+func waitShared(c *os.File) error { return waitLock(c, false) }
+
+// waitLock takes the coordination lock, shared or exclusive, trying every
+// 50ms, for coordinationWait at most.
+func waitLock(c *os.File, exclusive bool) error {
 	deadline := time.Now().Add(coordinationWait)
 	for {
-		ok, err := tryLock(c, false)
+		ok, err := tryLock(c, exclusive)
 		if err != nil || ok {
 			return err
 		}
@@ -182,4 +187,43 @@ func (l *WriterLock) Release() {
 	}
 	_ = f.Close()
 	_ = os.Remove(l.path)
+}
+
+// holdWriters holds off the writers of the sessions whose locks are in
+// dir (LockDir), if no writer holds session id's lock: it takes the
+// coordination lock exclusively, so that no one can take a session's lock
+// meanwhile (Lock takes it shared first), then checks that no one holds
+// id's. ok is false if one does: release is nil. Else release lets the
+// writers in again. Compress holds them off while it swaps a file for its
+// compressed copy (Lesson 43). Codex's try_acquire_for_publication: "Holds
+// coordination through publication after probing that the thread is
+// idle. Every writer takes coordination before opening its thread lock,
+// so the probe itself can be released."
+func holdWriters(dir, id string) (release func(), ok bool, err error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, false, err
+	}
+	c, err := os.OpenFile(filepath.Join(dir, coordinationFile), os.O_RDWR|os.O_CREATE, 0o600)
+	if err != nil {
+		return nil, false, err
+	}
+	if err := waitLock(c, true); err != nil {
+		_ = c.Close()
+		return nil, false, err
+	}
+	f, err := os.OpenFile(filepath.Join(dir, id+".lock"), os.O_RDWR, 0)
+	if errors.Is(err, fs.ErrNotExist) {
+		return func() { _ = c.Close() }, true, nil // no one has it: no file
+	}
+	if err != nil {
+		_ = c.Close()
+		return nil, false, err
+	}
+	free, err := tryLock(f, true)
+	_ = f.Close() // lets go of the probe: the coordination lock keeps writers out
+	if err != nil || !free {
+		_ = c.Close()
+		return nil, false, err
+	}
+	return func() { _ = c.Close() }, true, nil
 }

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/programming-pupil/kernel-codex/rollout"
 )
@@ -85,7 +86,7 @@ func (x *Index) Latest(cwd, provider string) (string, error) {
 // false: the file is gone, and so is its row; or it is not the session's
 // any more.
 func (x *Index) fresh(r Row) (Row, bool) {
-	info, err := os.Stat(r.RolloutPath)
+	info, compressed, err := rollout.Stat(r.RolloutPath) // either file (Lesson 43)
 	if errors.Is(err, fs.ErrNotExist) {
 		_ = x.drop(r.ID, r.RolloutPath)
 		return r, false
@@ -93,7 +94,7 @@ func (x *Index) fresh(r Row) (Row, bool) {
 	if err != nil {
 		return r, false
 	}
-	if unchanged(r, info) {
+	if unchanged(r, info, compressed) {
 		return r, true
 	}
 	n := r
@@ -106,9 +107,11 @@ func (x *Index) fresh(r Row) (Row, bool) {
 
 // unchanged: the file r was read from has the size and the time it had
 // then. A line not yet ended at its end leaves r.Offset short of its size:
-// read again, each time, until it ends.
-func unchanged(r Row, info fs.FileInfo) bool {
-	return info.Size() == r.Offset && info.ModTime().UTC().Equal(r.UpdatedAt)
+// read again, each time, until it ends. A compressed file has the time of
+// the file it replaced, and is never written to: its time is enough
+// (Lesson 43).
+func unchanged(r Row, info fs.FileInfo, compressed bool) bool {
+	return (compressed || info.Size() == r.Offset) && info.ModTime().UTC().Equal(r.UpdatedAt)
 }
 
 // scan is Latest when no row of rows fits: rollout.Latest, the files of
@@ -117,7 +120,7 @@ func unchanged(r Row, info fs.FileInfo) bool {
 // written by a kcodex that does not keep the index, or changed behind its
 // back.
 func (x *Index) scan(rows []Row, cwd, provider string) (string, error) {
-	known := make(map[string]Row, len(rows))
+	known := make(map[string]Row, len(rows)) // by the .jsonl name
 	for _, r := range rows {
 		known[r.RolloutPath] = r
 	}
@@ -136,11 +139,15 @@ func (x *Index) scan(rows []Row, cwd, provider string) (string, error) {
 		if d.IsDir() || rollout.IDFromPath(path) == "" {
 			return nil
 		}
+		compressed := strings.HasSuffix(path, rollout.CompressedExt)
+		if compressed && exists(rollout.PlainPath(path)) {
+			return nil // the .jsonl is there too: it is read first (Lesson 43)
+		}
 		info, err := d.Info()
 		if err != nil {
 			return nil // gone since
 		}
-		if r, ok := known[path]; !ok || !unchanged(r, info) {
+		if r, ok := known[rollout.PlainPath(path)]; !ok || !unchanged(r, info, compressed) {
 			files = append(files, file{path, info})
 		}
 		return nil
@@ -160,7 +167,7 @@ func (x *Index) scan(rows []Row, cwd, provider string) (string, error) {
 		}
 		read = append(read, f.path)
 		if (cwd == "" || r.Cwd == cwd) && (provider == "" || r.ModelProvider == provider) {
-			found = f.path
+			found = r.RolloutPath
 			break
 		}
 	}
@@ -184,7 +191,9 @@ func (x *Index) drop(id, path string) error {
 		if r, ok := rows[id]; !ok || r.RolloutPath != path {
 			return false, nil
 		}
-		if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
+		// Neither file: looked for again, a file being swapped is found
+		// (Lesson 43).
+		if _, _, err := rollout.Resolve(path); !errors.Is(err, fs.ErrNotExist) {
 			return false, nil
 		}
 		delete(rows, id)
@@ -195,10 +204,16 @@ func (x *Index) drop(id, path string) error {
 // sameSession: the file at path is there, and its first line is of
 // session id.
 func sameSession(path, id string) bool {
-	f, err := os.Open(path)
+	f, err := rollout.OpenRead(path) // compressed or not (Lesson 43)
 	if err != nil {
 		return false
 	}
 	defer f.Close()
-	return firstID(f) == id
+	return lineID(f) == id
+}
+
+// exists: there is a file at path.
+func exists(path string) bool {
+	_, err := os.Stat(path)
+	return err == nil
 }

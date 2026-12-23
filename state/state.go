@@ -33,6 +33,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -208,7 +209,7 @@ func syncRow(rows map[string]Row, path string) (bool, error) {
 	}
 	old, had := rows[id]
 	r := old
-	if had && r.RolloutPath != path {
+	if had && r.RolloutPath != rollout.PlainPath(path) {
 		r = Row{}
 	}
 	if err := project(&r, path); err != nil {
@@ -238,6 +239,9 @@ func build(dir string, rows map[string]Row) (files, failed int, err error) {
 		}
 		if d.IsDir() || rollout.IDFromPath(path) == "" {
 			return nil
+		}
+		if strings.HasSuffix(path, rollout.CompressedExt) && exists(rollout.PlainPath(path)) {
+			return nil // the .jsonl is there too: it is read (Lesson 43)
 		}
 		files++
 		var r Row

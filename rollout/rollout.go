@@ -363,6 +363,11 @@ func (r *Recorder) open() error {
 	if err := os.MkdirAll(filepath.Dir(r.path), 0o700); err != nil {
 		return err
 	}
+	// A cold session's file may be compressed: put it back first, with
+	// the lock held (Lesson 43).
+	if err := decompress(r.path); err != nil {
+		return err
+	}
 	f, err := os.OpenFile(r.path, os.O_RDWR|os.O_CREATE|os.O_APPEND, 0o600)
 	if err != nil {
 		return err

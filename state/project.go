@@ -24,26 +24,38 @@ import (
 // The file r was read from may not be this one any more: shorter than
 // what was read of it, or with another session's first line. Then r is
 // read again, from the first line.
+//
+// The file may be compressed (Lesson 43): path its .jsonl name or its
+// .jsonl.gz, project reads whichever is there, and the row names the
+// .jsonl, the session's name. A compressed file is read all, from the
+// first line: it cannot be read from the middle, and it is cold, read
+// again only if it was put back, and written to.
 func project(r *Row, path string) error {
-	f, err := os.Open(path)
+	f, err := rollout.OpenRead(path)
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	info, err := f.Stat()
+	info, err := f.File.Stat()
 	if err != nil {
 		return err
 	}
-	size := info.Size()
-	if r.Offset > size || (r.Offset > 0 && firstID(f) != r.ID) {
-		*r = Row{} // not the file read: read it all
+	var src io.Reader = f
+	if f.Compressed {
+		*r = Row{}
+	} else {
+		size := info.Size()
+		if r.Offset > size || (r.Offset > 0 && firstID(f.File) != r.ID) {
+			*r = Row{} // not the file read: read it all
+		}
+		if _, err := f.File.Seek(r.Offset, io.SeekStart); err != nil {
+			return err
+		}
+		// Up to the size it had: what is written after Stat is for the
+		// next time, with the time it is written at.
+		src = io.LimitReader(f.File, size-r.Offset)
 	}
-	if _, err := f.Seek(r.Offset, io.SeekStart); err != nil {
-		return err
-	}
-	// Up to the size it had: what is written after Stat is for the next
-	// time, with the time it is written at.
-	br := bufio.NewReader(io.LimitReader(f, size-r.Offset))
+	br := bufio.NewReader(src)
 	for {
 		b, err := br.ReadBytes('\n')
 		if errors.Is(err, io.EOF) {
@@ -63,7 +75,7 @@ func project(r *Row, path string) error {
 		}
 		apply(r, l)
 	}
-	r.RolloutPath = path
+	r.RolloutPath = rollout.PlainPath(path)
 	r.UpdatedAt = info.ModTime().UTC()
 	return nil
 }
@@ -74,7 +86,13 @@ func firstID(f *os.File) string {
 	if _, err := f.Seek(0, io.SeekStart); err != nil {
 		return ""
 	}
-	b, err := bufio.NewReader(f).ReadBytes('\n')
+	return lineID(f)
+}
+
+// lineID is the session id the line r starts with says, "" if it says
+// none.
+func lineID(r io.Reader) string {
+	b, err := bufio.NewReader(r).ReadBytes('\n')
 	if err != nil {
 		return ""
 	}

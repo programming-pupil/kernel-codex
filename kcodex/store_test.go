@@ -1,10 +1,12 @@
 package kcodex
 
 import (
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
 	"github.com/programming-pupil/kernel-codex/rollout"
@@ -129,5 +131,55 @@ func TestTurns(t *testing.T) {
 				t.Errorf("pages %q, want %q", got, want)
 			}
 		})
+	}
+}
+
+// TestResumeCompressed: a session not written to for a week, its file
+// compressed (Lesson 43), goes on as any: ResumeID reads it, the model
+// reads the first turn with the second, and the file is the .jsonl again.
+func TestResumeCompressed(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "sessions")
+	m := modeltest.New(t, modeltest.Answer("记住了。"), modeltest.Answer("蓝色。"))
+	a, err := New(Config{Model: m, ModelName: "gpt-6-luna", SessionsDir: dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := a.Start(t.Context())
+	if _, err := s.Run(t.Context(), "我喜欢蓝色，记住。", nil); err != nil {
+		t.Fatal(err)
+	}
+	id, path := s.ID(), s.RolloutPath()
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	week := time.Now().Add(-8 * 24 * time.Hour)
+	if err := os.Chtimes(path, week, week); err != nil {
+		t.Fatal(err)
+	}
+	if rep, err := rollout.Compress(t.Context(), dir, rollout.CompressOptions{}); err != nil || rep.Compressed != 1 {
+		t.Fatalf("Compress: %+v, %v", rep, err)
+	}
+
+	s2, err := a.ResumeID(t.Context(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s2.Run(t.Context(), "我喜欢什么颜色？", nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := s2.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if got := modeltest.Snapshot(m.Prompts()[1:]); !strings.Contains(got, "我喜欢蓝色，记住。") {
+		t.Errorf("the second turn's request does not carry the first turn:\n%s", got)
+	}
+	if s2.RolloutPath() != path {
+		t.Errorf("RolloutPath = %s, want %s", s2.RolloutPath(), path)
+	}
+	if _, err := os.Stat(path + rollout.CompressedExt); err == nil {
+		t.Error("the .gz is still there")
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Error(err)
 	}
 }

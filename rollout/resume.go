@@ -52,13 +52,17 @@ var ErrEmpty = errors.New("rollout: empty session file")
 // (load_rollout_items). A file with no line at all is an error (ErrEmpty),
 // and so is one with no session_meta: there is no session in it to go on
 // with.
+//
+// The file may be compressed (Lesson 43): path its .jsonl name, or its
+// .jsonl.gz, Load reads whichever is there, and the Saved's Path is the
+// .jsonl name, where a Recorder writes on.
 func Load(path string) (*Saved, error) {
-	f, err := os.Open(path)
+	f, err := OpenRead(path)
 	if err != nil {
 		return nil, err
 	}
 	defer f.Close()
-	s := &Saved{Path: path}
+	s := &Saved{Path: PlainPath(path)}
 	var meta, seen bool
 	r := bufio.NewReader(f)
 	for {
@@ -204,10 +208,10 @@ func lineCwd(l Line) string {
 }
 
 // IDFromPath is the session id a file's name ends with:
-// rollout-2026-12-23T16-00-00-<id>.jsonl. "" if the name is not one New
-// makes.
+// rollout-2026-12-23T16-00-00-<id>.jsonl, or .jsonl.gz once compressed
+// (Lesson 43). "" if the name is not one New makes.
 func IDFromPath(path string) string {
-	name := filepath.Base(path)
+	name := strings.TrimSuffix(filepath.Base(path), CompressedExt)
 	const stamp = len("2006-01-02T15-04-05-")
 	rest, ok := strings.CutPrefix(name, "rollout-")
 	if !ok {
@@ -231,9 +235,15 @@ func Find(dir, id string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	for _, m := range matches {
+	// Compressed, the file has its .jsonl name and .gz (Lesson 43): the
+	// .jsonl is the session's name, which Load and Open read either way.
+	gz, err := filepath.Glob(filepath.Join(dir, "*", "*", "*", "rollout-*-"+id+".jsonl"+CompressedExt))
+	if err != nil {
+		return "", err
+	}
+	for _, m := range append(matches, gz...) {
 		if IDFromPath(m) == id {
-			return m, nil
+			return PlainPath(m), nil
 		}
 	}
 	return "", nil
@@ -263,11 +273,16 @@ func Latest(dir, cwd, provider string) (string, error) {
 		if d.IsDir() || IDFromPath(path) == "" {
 			return nil
 		}
+		if strings.HasSuffix(path, CompressedExt) {
+			if _, err := os.Stat(PlainPath(path)); err == nil {
+				return nil // the .jsonl is there too: read that one (Lesson 43)
+			}
+		}
 		info, err := d.Info()
 		if err != nil {
 			return nil // gone since
 		}
-		files = append(files, file{path, info.ModTime().UnixNano()})
+		files = append(files, file{PlainPath(path), info.ModTime().UnixNano()})
 		return nil
 	})
 	if err != nil {
