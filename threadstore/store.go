@@ -99,6 +99,13 @@ type Store interface {
 	// or it is archived. Codex's thread/fork: its store's prepare_fork,
 	// then create_thread with the history. Lesson 45.
 	Fork(p ForkParams) (*rollout.Saved, Thread, error)
+	// Rollback drops the turns p says from session p.ID's history, the
+	// last ones (RollbackCut), and reads back what it is left with: the
+	// session goes on from there. What else is kept of it stays: a fork
+	// of it keeps all it took. ErrNotFound if the store has no session
+	// p.ID, or it is archived; rollout.ErrLocked if a writer holds it.
+	// Codex's thread/revert: its store's revert_thread. Lesson 46.
+	Rollback(p RollbackParams) (*rollout.Saved, error)
 }
 
 // ErrNotFound: the store has no such session. Codex's ThreadNotFound.

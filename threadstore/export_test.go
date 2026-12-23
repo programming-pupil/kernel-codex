@@ -15,3 +15,11 @@ func SetForkStep(f func(step string) error) (restore func()) {
 	forkStep = f
 	return func() { forkStep = old }
 }
+
+// SetRollbackStep makes f called after each step of Local.Rollback
+// (Lesson 46), until the test is done.
+func SetRollbackStep(f func(step string) error) (restore func()) {
+	old := rollbackStep
+	rollbackStep = f
+	return func() { rollbackStep = old }
+}

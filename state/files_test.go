@@ -15,12 +15,23 @@ import (
 // after. It returns its path.
 func laterFile(t *testing.T, dir, id, first string, lines ...rollout.Item) string {
 	t.Helper()
+	return keeping(t, dir, first, 0, lines...)
+}
+
+// keeping writes a later file of the session whose first file is at
+// first, as a rollback does: it points at the first keep lines of it, all
+// if keep is 0, with lines of its own after. It returns its path.
+func keeping(t *testing.T, dir, first string, keep int, lines ...rollout.Item) string {
+	t.Helper()
 	s, err := rollout.Load(first)
 	if err != nil {
 		t.Fatal(err)
 	}
+	if keep == 0 {
+		keep = len(s.Lines)
+	}
 	m := s.Meta
-	base := rollout.After(s.Lines[len(s.Lines)-1])
+	base := rollout.After(s.Lines[keep-1])
 	m.HistoryBase = &base
 	time.Sleep(time.Millisecond) // a newer file id than the session's
 	rec, err := rollout.New(dir, m, rollout.Options{FileID: ids.NewV7()})
@@ -108,5 +119,19 @@ func TestRepoint(t *testing.T) {
 	}
 	if r := row(t, x, id); r.RolloutPath != first {
 		t.Errorf("row of %s, want it back on the old file", r.RolloutPath)
+	}
+}
+
+// TestRowOfRolledBack: the row of a file a rollback left, with no turn of
+// its own yet, has the folder, model and reasoning effort the history it
+// points at last ran with, its title; the tokens of its own turns only.
+func TestRowOfRolledBack(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "sessions")
+	items := append(turn("1", "/w", "gpt-6-luna", "hello", 5), turn("2", "/v", "gpt-6", "again", 7)...)
+	first, id := session(t, dir, "/w", items...)
+	newer := keeping(t, dir, first, 1+5) // the session_meta, turn 1
+	x, _ := open(t, dir)
+	if r := row(t, x, id); r.RolloutPath != newer || r.Cwd != "/w" || r.Model != "gpt-6-luna" || r.ReasoningEffort != "low" || r.Title != "hello" || r.TokensUsed != 0 {
+		t.Errorf("row = %+v, want that of turn 1, no tokens", r)
 	}
 }

@@ -207,10 +207,12 @@ func (x *Index) Sync(path string) error {
 // to, written meanwhile under another name, read, which the caller then
 // renames to: if the row is of from still. It reports whether it moved
 // it: not if there is no row of id, or the row is of another file now.
-// A rollback does this (Lesson 46), before the rename: until then, the
-// row names a file that is not there, and Find puts it back (search)
-// should the rename never come. Codex's replace_rollout_path_if_current,
-// "the only mutable cutover" of its revert.
+// A rollback does this (Lesson 46), before the rename, read its file
+// under the name it has until then (rollout.Stage): once the row names
+// it, the rollback is done, and whoever finds the row's file not there
+// renames it first (rollout.Settle). Codex's
+// replace_rollout_path_if_current, "the only mutable cutover" of its
+// revert.
 func (x *Index) Repoint(id, from, to, read string) (bool, error) {
 	moved := false
 	err := x.change(func(rows map[string]Row) (bool, error) {
@@ -247,7 +249,7 @@ func syncRow(rows map[string]Row, path, dir string) (bool, error) {
 		// Lesson 46: a row moves on to a newer file of its session, and
 		// back to an older one only if the newer is gone: a Sync of an
 		// older file is not the session going back.
-		if _, _, err := rollout.Stat(r.RolloutPath); err == nil && rollout.Newer(r.RolloutPath, path) {
+		if rollout.Settle(r.RolloutPath) && rollout.Newer(r.RolloutPath, path) {
 			return false, nil
 		}
 		r = Row{}

@@ -54,7 +54,8 @@ var ErrBroken = errors.New("rollout: broken fork history")
 // to there, and so on up the chain. The lines come oldest first; the
 // first Inherited of them are from the other files. The other files are
 // looked for in dir, the sessions folder, and in the archived one beside
-// it (FindAny): a fork can outlive its source's being archived.
+// it, by their file ids (FindFile, Lesson 46): a fork can outlive its
+// source's being archived.
 //
 // A chain that comes back to a file it went through, a file that is not
 // there, one shorter than the point, one whose line before the point is

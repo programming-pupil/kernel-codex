@@ -35,7 +35,7 @@ import (
 func (x *Index) Find(id string) (string, error) {
 	rows, err := x.read()
 	r, had := rows[id]
-	if err == nil && had && sameSession(r.RolloutPath, id) {
+	if err == nil && had && rollout.Settle(r.RolloutPath) && sameSession(r.RolloutPath, id) {
 		if r.Archived {
 			return "", nil
 		}
@@ -113,6 +113,8 @@ func (x *Index) Latest(cwd, provider string) (string, error) {
 // false: the file is gone, and so is its row; or it is not the session's
 // any more.
 func (x *Index) fresh(r Row) (Row, bool) {
+	// A rollback's rename left undone is done first (Lesson 46).
+	rollout.Settle(r.RolloutPath)
 	info, compressed, err := rollout.Stat(r.RolloutPath) // either file (Lesson 43)
 	if errors.Is(err, fs.ErrNotExist) {
 		_ = x.drop(r.ID, r.RolloutPath)

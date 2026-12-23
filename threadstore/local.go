@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -149,11 +150,54 @@ func (l *Local) Archive(id string) error {
 	if err != nil {
 		return err
 	}
-	moved, undo, err := rollout.Move(path, rollout.ArchivedDir(l.dir))
+	// All its files go (Lesson 46): the older first, its newest last, so
+	// that stopped half-way it is still the newest in the sessions folder
+	// that says what the session is. Codex moves every file of a thread
+	// too (archive_thread: owned_rollout_paths_from_index).
+	files, err := rollout.SessionFiles(l.dir, id)
+	if err != nil {
+		return err
+	}
+	moved, undo, err := moveAll(append(without(files, path), path), func(string) (string, error) {
+		return rollout.ArchivedDir(l.dir), nil
+	})
 	if err != nil {
 		return fmt.Errorf("threadstore: archive %s: %w", id, err)
 	}
-	return l.moved(id, "archive", moved, undo)
+	return l.moved(id, "archive", moved[len(moved)-1], undo)
+}
+
+// without is paths, but path.
+func without(paths []string, path string) []string {
+	return slices.DeleteFunc(slices.Clone(paths), func(p string) bool { return p == rollout.PlainPath(path) })
+}
+
+// moveAll moves the files at paths, each into the folder to says, in
+// their order (rollout.Move): where each is now, and undo, which moves
+// them all back. One that fails moves those before it back.
+func moveAll(paths []string, to func(path string) (string, error)) ([]string, func() error, error) {
+	var moved []string
+	var undos []func() error
+	undo := func() error {
+		var errs []error
+		for _, u := range slices.Backward(undos) {
+			errs = append(errs, u())
+		}
+		return errors.Join(errs...)
+	}
+	for _, path := range paths {
+		dir, err := to(path)
+		if err == nil {
+			var m string
+			var u func() error
+			if m, u, err = rollout.Move(path, dir); err == nil {
+				moved, undos = append(moved, m), append(undos, u)
+				continue
+			}
+		}
+		return nil, nil, undone(err, undo)
+	}
+	return moved, undo, nil
 }
 
 // Unarchive moves archived session id's file back into the folder of its
@@ -183,23 +227,27 @@ func (l *Local) Unarchive(id string) error {
 	if path == "" {
 		return fmt.Errorf("%w: no archived session %s", ErrNotFound, id)
 	}
-	day, err := rollout.DayDir(l.dir, path)
+	// All its files come back (Lesson 46), its newest first: the older
+	// may not be in the sessions folder without it.
+	files, err := rollout.Files(rollout.ArchivedDir(l.dir), id)
 	if err != nil {
 		return err
 	}
-	moved, undo, err := rollout.Move(path, day)
+	moved, undo, err := moveAll(append([]string{path}, without(files, path)...), func(p string) (string, error) {
+		return rollout.DayDir(l.dir, p)
+	})
 	if err != nil {
 		return fmt.Errorf("threadstore: unarchive %s: %w", id, err)
 	}
 	now := l.clock()
-	file, _, err := rollout.Resolve(moved)
+	file, _, err := rollout.Resolve(moved[0])
 	if err == nil {
 		err = os.Chtimes(file, now, now)
 	}
 	if err != nil {
 		return undone(fmt.Errorf("threadstore: unarchive %s: %w", id, err), undo)
 	}
-	return l.moved(id, "unarchive", moved, undo)
+	return l.moved(id, "unarchive", moved[0], undo)
 }
 
 // Delete removes session id, holding its writer lock, in Codex's order
@@ -209,7 +257,8 @@ func (l *Local) Unarchive(id string) error {
 //     turn it suspended (Lesson 40). Before anything else, so that if it
 //     fails, all is still there, and Delete can be tried again;
 //  2. its files, .jsonl and .gz, in the sessions folder and in the
-//     archived one: from now on it is no session;
+//     archived one, all of them, its newest last (Lesson 46): from now
+//     on it is no session;
 //  3. its names;
 //  4. its row, last: Codex's "Retain the complete retry graph until
 //     every rollout has been removed".
@@ -242,16 +291,21 @@ func (l *Local) Delete(id string) error {
 	if len(refs) > 0 {
 		return fmt.Errorf("threadstore: cannot delete thread %s: %w: %s", id, ErrReferenced, strings.Join(refs, ", "))
 	}
-	var files []string
-	for _, find := range []func(dir, id string) (string, error){rollout.Find, rollout.FindArchived} {
-		path, err := find(l.dir, id)
-		if err != nil {
-			return err
-		}
-		if path != "" {
-			files = append(files, path)
-		}
+	// All its files, in both folders (Lesson 46): the older first, so
+	// that stopped half-way the newest is still there, which says what
+	// the session is; Delete again removes it.
+	files, err := rollout.SessionFiles(l.dir, id)
+	if err != nil {
+		return err
 	}
+	archived, err := rollout.Files(rollout.ArchivedDir(l.dir), id)
+	if err != nil {
+		return err
+	}
+	files = append(files, archived...)
+	slices.SortStableFunc(files, func(a, b string) int {
+		return strings.Compare(rollout.FileIDFromPath(a), rollout.FileIDFromPath(b))
+	})
 	if _, _, err := rollout.TakeSuspended(rollout.SuspendedDir(l.dir), id); err != nil {
 		return fmt.Errorf("threadstore: delete %s: %w", id, err)
 	}

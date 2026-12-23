@@ -36,6 +36,10 @@ import (
 // there is one there, as a fork that copies the history has it. Codex
 // gives a fork its source's preview the same way. The other files are
 // looked for in dir, the sessions folder, and the archived one beside it.
+// So may a file a rollback left (Lesson 46), with no turn of its own yet:
+// the folder, model and reasoning effort are then those the history it
+// points at last ran with (inherit), as they were before the rollback;
+// the tokens, those of its own file's turns.
 func project(r *Row, path, dir string) error {
 	f, err := rollout.OpenRead(path)
 	if err != nil {
@@ -81,8 +85,8 @@ func project(r *Row, path, dir string) error {
 		}
 		first := r.ID == ""
 		apply(r, l)
-		if first && r.ID != "" && r.Title == "" {
-			r.Title = inheritedTitle(path, dir)
+		if first && r.ID != "" {
+			inherit(r, path, dir)
 		}
 	}
 	r.RolloutPath = rollout.PlainPath(path)
@@ -199,19 +203,24 @@ func userText(l rollout.Line) (string, bool) {
 	return strings.TrimSpace(strings.Join(text, "\n")), true
 }
 
-// inheritedTitle is the first message from the user in the history the
-// fork's file at path points at: "" if it points at none, or it has
-// none, or it cannot be read (the file it points at is gone, say: the
-// fork is still listed, with its own first message).
-func inheritedTitle(path, dir string) string {
+// inherit applies to r what the history the fork's file at path points
+// at says: its title, the first message from the user there; the folder,
+// model and reasoning effort it last ran with (Lesson 46); not its
+// tokens. Nothing if it points at none, or it cannot be read (the file
+// it points at is gone, say: the fork is still listed, with its own).
+func inherit(r *Row, path, dir string) {
 	lines, err := rollout.Inherited(path, dir)
 	if err != nil {
-		return ""
+		return
 	}
 	for _, l := range lines {
-		if t, ok := userText(l); ok {
-			return t
+		if t, ok := userText(l); ok && r.Title == "" {
+			r.Title = t
+		}
+		if l.Type == rollout.TurnContextLine || l.Type == rollout.EventMsgLine {
+			tokens := r.TokensUsed
+			apply(r, l)
+			r.TokensUsed = tokens
 		}
 	}
-	return ""
 }
