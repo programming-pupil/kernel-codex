@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -17,6 +18,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/features"
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/models"
+	"github.com/programming-pupil/kernel-codex/rollout"
 	// Named kc here: the tests of package main have a func kcodex.
 	kc "github.com/programming-pupil/kernel-codex/kcodex"
 )
@@ -65,8 +67,13 @@ import (
 // (kcodex.Config.Prewarm), so the answer starts sooner. A prompt in the
 // arguments or piped in is there at once: a warmup would only hold the
 // turn up, and exec sends none.
+//
+// Lesson 38: each run is written down as it goes, in the sessions folder of
+// the kcodex home (kcodex.Config.SessionsDir), unless -ephemeral, as with
+// codex exec --ephemeral. The header gives the session's id, which the
+// file's name ends with; a warning says when the file cannot be written.
 
-const execUsage = `Usage: kcodex exec [-m model] [-e effort] [-p profile] [-c key=value]... [-enable NAME]... [-disable NAME]... [-strict-config] [-trust] [-oss [-local-provider ollama|lmstudio]] [-cyber-access-program PROGRAM] [-color auto|always|never] [PROMPT | -]
+const execUsage = `Usage: kcodex exec [-m model] [-e effort] [-p profile] [-c key=value]... [-enable NAME]... [-disable NAME]... [-strict-config] [-trust] [-oss [-local-provider ollama|lmstudio]] [-cyber-access-program PROGRAM] [-color auto|always|never] [-ephemeral] [PROMPT | -]
 
 Run one turn: kcodex sends the prompt, runs the tools the model calls
 (read_file, list_dir, below the working directory), and goes on until the
@@ -91,6 +98,14 @@ this machine, with no key; or one of yours, [model_providers.<id>] in
 config.toml: its base_url, the variable its key is in (env_key), the
 headers and query parameters it wants, how often to try again. kcodex
 debug providers lists them.
+
+The run is written down as it goes, in sessions in the kcodex home: a
+file of its own, in the folder of the day, named with the time and the
+session id the header gives (sessions/2026/12/23/rollout-…-<id>.jsonl),
+one JSON line for each message, call and output, and for the turn's start,
+end and usage. Each is in the file before it shows here: killed halfway,
+kcodex leaves a file with all it showed. A file that cannot be written
+gets a warning, and the turn goes on. -ephemeral writes nothing.
 
 -oss runs on a model server on this machine: Ollama, or LM Studio. Which
 one: -local-provider, else oss_provider in config.toml. Which model: -m,
@@ -158,6 +173,7 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	local.add(fs)
 	program := fs.String("cyber-access-program", "", "ask for an access program for this turn: "+strings.Join(codexapi.Programs, ", "))
 	colorMode := fs.String("color", "auto", "color the steps: auto (on a terminal), always or never")
+	ephemeral := fs.Bool("ephemeral", false, "write no file of the session in the kcodex home")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -289,6 +305,16 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	// the requests may carry one (Lesson 37).
 	ac.AccessProgram = *program
 	ac.NoAccessPrograms = !prov.SupportsCyberAccessPrograms(providerID)
+	if !*ephemeral { // the session writes itself down (Lesson 38)
+		home, err := config.Home(os.Getenv("KCODEX_HOME"))
+		if err != nil {
+			fmt.Fprintln(stderr, "kcodex:", err)
+			return 1
+		}
+		ac.SessionsDir = filepath.Join(home, rollout.SubDir)
+		ac.SessionMeta = kc.SessionMeta{Originator: originator, CLIVersion: version, Source: "exec",
+			ModelProvider: providerID}
+	}
 	agent, err := kc.New(ac)
 	if err != nil {
 		fmt.Fprintln(stderr, "kcodex:", err)
@@ -322,7 +348,7 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	}
 	params := info.Params(asked)
 	p := &execPrinter{w: stderr, color: color, model: info, params: params, provider: providerID,
-		hideReasoning: cfg.HideAgentReasoning}
+		hideReasoning: cfg.HideAgentReasoning, session: sess.ID()}
 	if typed {
 		if prompt, err = readTyped(ctx, stdin); err != nil {
 			if ctx.Err() != nil {

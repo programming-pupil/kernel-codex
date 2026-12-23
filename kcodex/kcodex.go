@@ -23,6 +23,7 @@ import (
 	"io"
 	"maps"
 	"net/http"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -34,6 +35,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/ids"
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/models"
+	"github.com/programming-pupil/kernel-codex/rollout"
 	"github.com/programming-pupil/kernel-codex/session"
 	"github.com/programming-pupil/kernel-codex/tools"
 )
@@ -201,6 +203,21 @@ type Config struct {
 	// for none. Codex's RequiredCyberAccessPrograms, which its host sets
 	// on a thread. Lesson 37.
 	RequiredAccessPrograms []string
+	// SessionsDir, if not "", is where each session writes itself down as
+	// it goes: a file of its own, below the folder of the day it started,
+	// one JSON line for each item of its history and for each turn's
+	// start, end and usage, written before anyone hears of it (package
+	// rollout). The file is made as the first turn starts: a session that
+	// runs none leaves nothing. Session.RolloutPath says where it is. "":
+	// nothing is written. kcodex exec's is sessions in the kcodex home, as
+	// Codex's is in its own. Lesson 38.
+	SessionsDir string
+	// SessionMeta is what the first line of each file says of where the
+	// session comes from: the program, as its requests name it, its
+	// version, how it was started ("exec", ...), the provider's id. The
+	// rest is each session's own: its id, when it started, its working
+	// directory (Cwd, else the process's). Lesson 38.
+	SessionMeta SessionMeta
 }
 
 // Agent is what sessions share: the model, the tools, the instructions,
@@ -230,6 +247,10 @@ type Agent struct {
 	// prewarm is Config.Prewarm: Start warms each session up (Lesson 33).
 	prewarm          bool // noAccessPrograms is Config's: setFeatures reads it (Lesson 37).
 	noAccessPrograms bool
+	// sessionsDir and meta are Config's: Start gives each session a
+	// rollout.Recorder with them (Lesson 38).
+	sessionsDir string
+	meta        SessionMeta
 }
 
 // setFeatures sets what the features decide in c: the facade's
@@ -382,6 +403,8 @@ func New(cfg Config) (*Agent, error) {
 		newModel:         newModel,
 		prewarm:          cfg.Prewarm,
 		noAccessPrograms: cfg.NoAccessPrograms,
+		sessionsDir:      cfg.SessionsDir,
+		meta:             cfg.SessionMeta,
 	}
 	a.setFeatures(&a.cfg, on)
 	if cfg.MaxTurns > 0 {
@@ -434,6 +457,9 @@ type Session struct {
 	// model, if not nil, is the session's own model, closed with it: a
 	// WebSocket (Lesson 32).
 	model io.Closer
+	// rec writes the session down, if Config.SessionsDir says where
+	// (Lesson 38).
+	rec *rollout.Recorder
 
 	// reader holds a token while a Run reads the session's events: one
 	// reader at a time, or two would take each other's events.
@@ -460,11 +486,40 @@ func (a *Agent) Start(ctx context.Context) *Session {
 		cfg.Engine.Model = m
 		closer, _ = m.(io.Closer)
 	}
-	s := &Session{s: session.Start(ctx, cfg), a: a, reader: make(chan struct{}, 1), model: closer}
+	cfg.Rollout = a.recorder(&cfg)
+	s := &Session{s: session.Start(ctx, cfg), a: a, reader: make(chan struct{}, 1), model: closer, rec: cfg.Rollout}
 	if a.prewarm {
 		_ = s.Prewarm(ctx) // the session has just started: it takes it
 	}
 	return s
+}
+
+// recorder is the Recorder of a session about to start with cfg, which
+// gets its id here: nil without Config.SessionsDir. Lesson 38.
+func (a *Agent) recorder(cfg *session.Config) *rollout.Recorder {
+	if a.sessionsDir == "" {
+		return nil
+	}
+	cfg.ID = ids.NewV7()
+	meta := a.meta
+	meta.ID, meta.SessionID, meta.Timestamp = cfg.ID, "", ""
+	meta.Cwd = cfg.Cwd
+	if meta.Cwd == "" {
+		meta.Cwd, _ = os.Getwd() // where the session's commands run
+	}
+	// New fails without a folder or an id; the session has both.
+	rec, _ := rollout.New(a.sessionsDir, meta, rollout.Options{})
+	return rec
+}
+
+// RolloutPath is where the session writes itself down: its file, made as
+// the first turn starts. "" if it writes nothing (Config.SessionsDir).
+// Lesson 38.
+func (s *Session) RolloutPath() string {
+	if s.rec == nil {
+		return ""
+	}
+	return s.rec.Path()
 }
 
 // Prewarm gets the session's model ready for the next turn, while the
@@ -491,7 +546,8 @@ func (s *Session) ID() string { return s.s.ID() }
 // Close ends the session. A turn still running is stopped: it gets the
 // session's 100ms to stop on its own (Lesson 11). Close waits for the
 // session's goroutine to stop; closing it again does nothing. Codex's
-// shutdown_and_wait.
+// shutdown_and_wait. The error, if any, says the session's file is
+// missing its last lines: they could not be written (Lesson 38).
 func (s *Session) Close() error {
 	err := s.s.ShutdownAndWait(context.Background())
 	if s.model != nil {

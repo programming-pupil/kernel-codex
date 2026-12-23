@@ -8,6 +8,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/model"
+	"github.com/programming-pupil/kernel-codex/rollout"
 	"github.com/programming-pupil/kernel-codex/tools"
 )
 
@@ -49,6 +50,10 @@ type (
 	// Warning: Lesson 38.
 	Warning = engine.Warning
 )
+
+// SessionMeta is what the first line of a session's file says of it
+// (rollout.SessionMeta): Config.SessionMeta. Lesson 38.
+type SessionMeta = rollout.SessionMeta
 
 // Functions cannot be aliased, so these call through. A generic one could
 // not even be put in a variable: tools.New has no value until A is known.

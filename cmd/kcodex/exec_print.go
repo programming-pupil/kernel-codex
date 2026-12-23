@@ -33,6 +33,9 @@ type execPrinter struct {
 	hideReasoning bool
 	// provider is the id of the provider the requests go to. Lesson 26.
 	provider string
+	// session is the session's id, the last line of the header, as in
+	// Codex's: its file's name ends with it. Lesson 38.
+	session string
 
 	usage codexapi.Usage
 
@@ -90,6 +93,9 @@ func (p *execPrinter) header(model, effort string, tools []codexapi.Tool, prompt
 		lines = append(lines, [2]string{"service tier", t})
 	}
 	lines = append(lines, [2]string{"tools", strings.Join(names, ", ")})
+	if p.session != "" {
+		lines = append(lines, [2]string{"session id", p.session})
+	}
 	for _, kv := range lines {
 		fmt.Fprintf(p.w, "%s %s\n", p.style(kv[0]+":", bold), kv[1])
 	}
@@ -151,6 +157,8 @@ func (p *execPrinter) print(ev engine.Event) {
 		fmt.Fprintln(p.w, p.style(fmt.Sprintf("model rerouted: %s -> %s", ev.From, ev.To), yellow))
 	case engine.VerificationRecommended: // Lesson 36
 		fmt.Fprintln(p.w, p.style("verification recommended: "+strings.Join(ev.Programs, ", "), yellow))
+	case engine.Warning: // Lesson 38: in Codex's words, its colors
+		fmt.Fprintln(p.w, p.style("warning:", yellow, bold), ev.Message)
 	case engine.SafetyBuffering: // Lesson 36
 		if !p.buffering {
 			p.buffering = true

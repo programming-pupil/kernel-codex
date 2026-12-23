@@ -63,7 +63,8 @@ type SessionMeta struct {
 	Timestamp string `json:"timestamp"`
 	// Cwd is where the session runs.
 	Cwd string `json:"cwd"`
-	// Originator is the program that runs it: "kcodex_exec", ...
+	// Originator is the program that runs it, as its requests name it
+	// (Lesson 30): "kcodex". Codex's say codex_exec for codex exec.
 	Originator string `json:"originator"`
 	// CLIVersion is that program's version.
 	CLIVersion string `json:"cli_version"`
