@@ -132,3 +132,19 @@ func TestArchivedRow(t *testing.T) {
 		t.Errorf("row = %+v, want it not archived", r)
 	}
 }
+
+// TestForget: the row goes; there was one, or not.
+func TestForget(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "sessions")
+	_, a := session(t, dir, "/w", turn("1", "/w", "gpt-6-luna", "x", 1)...)
+	x, _ := open(t, dir)
+	if had, err := x.Forget(a); !had || err != nil {
+		t.Errorf("Forget = %v, %v; want there was a row", had, err)
+	}
+	if hasRow(t, x, a) {
+		t.Error("the row is still there")
+	}
+	if had, err := x.Forget(a); had || err != nil {
+		t.Errorf("Forget again = %v, %v; want none", had, err)
+	}
+}

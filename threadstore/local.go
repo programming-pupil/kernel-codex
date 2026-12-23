@@ -3,6 +3,7 @@ package threadstore
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"time"
@@ -187,6 +188,76 @@ func (l *Local) Unarchive(id string) error {
 	}
 	return l.moved(id, "unarchive", moved, undo)
 }
+
+// Delete removes session id, holding its writer lock, in Codex's order
+// (delete_thread):
+//
+//  1. what is kept of it elsewhere, which may fail: here, the note of a
+//     turn it suspended (Lesson 40). Before anything else, so that if it
+//     fails, all is still there, and Delete can be tried again;
+//  2. its files, .jsonl and .gz, in the sessions folder and in the
+//     archived one: from now on it is no session;
+//  3. its names;
+//  4. its row, last: Codex's "Retain the complete retry graph until
+//     every rollout has been removed".
+//
+// Stopped after any step, a crash say, the session is either all there,
+// its name too, or listed no more, what is left of it removed by Delete
+// again. In the other order, its name gone first, it would be listed
+// again with no name: what makes it a session is its file.
+func (l *Local) Delete(id string) error {
+	lock, err := rollout.Lock(l.locks, id)
+	if err != nil {
+		return err
+	}
+	defer lock.Release()
+	var files []string
+	for _, find := range []func(dir, id string) (string, error){rollout.Find, rollout.FindArchived} {
+		path, err := find(l.dir, id)
+		if err != nil {
+			return err
+		}
+		if path != "" {
+			files = append(files, path)
+		}
+	}
+	if _, _, err := rollout.TakeSuspended(rollout.SuspendedDir(l.dir), id); err != nil {
+		return fmt.Errorf("threadstore: delete %s: %w", id, err)
+	}
+	if err := deleteStep("cleanup"); err != nil {
+		return err
+	}
+	for _, path := range files {
+		for _, f := range []string{path, path + rollout.CompressedExt} {
+			if err := os.Remove(f); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return fmt.Errorf("threadstore: delete %s: %w", id, err)
+			}
+		}
+	}
+	if err := deleteStep("files"); err != nil {
+		return err
+	}
+	if err := rollout.RemoveNames(l.dir, id); err != nil {
+		return fmt.Errorf("threadstore: delete %s: the names: %w", id, err)
+	}
+	if err := deleteStep("names"); err != nil {
+		return err
+	}
+	had := false
+	if l.index != nil {
+		if had, err = l.index.Forget(id); err != nil {
+			return fmt.Errorf("threadstore: delete %s: the index: %w", id, err)
+		}
+	}
+	if len(files) == 0 && !had {
+		return fmt.Errorf("%w: %s", ErrNotFound, id)
+	}
+	return nil
+}
+
+// deleteStep is called after each step of Delete, by its name: an error
+// stops Delete there, as a crash would. A test sets it.
+var deleteStep = func(string) error { return nil }
 
 // moved tells the index, if there is one, that session id's file is at
 // path now; if it cannot, undo moves the file back.

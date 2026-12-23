@@ -267,3 +267,18 @@ func (t *memThread) keep() error {
 	t.pending = nil
 	return nil
 }
+
+// Delete forgets session id.
+func (m *Memory) Delete(id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s := m.sessions[id]
+	if s == nil {
+		return fmt.Errorf("%w: %s", ErrNotFound, id)
+	}
+	if s.writing {
+		return fmt.Errorf("thread %s %w", id, rollout.ErrLocked)
+	}
+	delete(m.sessions, id)
+	return nil
+}

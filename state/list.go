@@ -125,3 +125,15 @@ func RowOf(lines []rollout.Line) Row {
 	}
 	return r
 }
+
+// Forget drops the row of session id, whose files are gone: Delete's last
+// step (Lesson 44). It reports whether there was one.
+func (x *Index) Forget(id string) (bool, error) {
+	had := false
+	err := x.change(func(rows map[string]Row) (bool, error) {
+		_, had = rows[id]
+		delete(rows, id)
+		return had, nil
+	})
+	return had, err
+}

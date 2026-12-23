@@ -87,6 +87,10 @@ type Store interface {
 	// first in a list by UpdatedAt. ErrNotFound if it has no archived
 	// session id. Codex's unarchive_thread.
 	Unarchive(id string) error
+	// Delete removes session id, archived or not, for good: all that is
+	// kept of it, and of it alone. ErrNotFound if the store has none of
+	// it; rollout.ErrLocked if a writer holds it. Codex's delete_thread.
+	Delete(id string) error
 }
 
 // ErrNotFound: the store has no such session. Codex's ThreadNotFound.
