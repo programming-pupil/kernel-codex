@@ -24,6 +24,7 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -146,9 +147,9 @@ type Config struct {
 	MaxTurns int
 	// Features turn feature flags on and off, by key: package features
 	// lists them, with their defaults (features.All). A feature not in it
-	// has its default; a key that is no feature's is an error. Two of them
-	// are the facade's: instant_interrupt, unbounded_connection_retries.
-	// Lesson 19.
+	// has its default; a key that is no feature's is an error. All of
+	// them are the facade's: instant_interrupt, unbounded_connection_retries
+	// (Lesson 19), cli_daybreak, api_key_cyber_access_programs (Lesson 37).
 	Features map[string]bool
 	// ProcessMode says when the items of a reply are taken up:
 	// ProcessStreaming, or ProcessAfterCompleteResponse. "": streaming.
@@ -177,6 +178,29 @@ type Config struct {
 	// the turn goes on without. 0: 15 seconds, Codex's default for a
 	// provider's websocket_connect_timeout_ms, which it waits for. Lesson 33.
 	PrewarmWait time.Duration
+	// AccessProgram, if not "", is the access program each turn asks for
+	// by name: which set of the server's safety rules it runs under,
+	// "standard", "daybreak_blue" or "daybreak_red" (codexapi.Programs).
+	// It comes before Daybreak. "": none asked for by name. Lesson 37.
+	AccessProgram string
+	// Daybreak is the saved Daybreak choice. With cli_daybreak on, each
+	// turn without an AccessProgram works its program out from it and its
+	// model's catalog entry: on, the Daybreak program the model takes (an
+	// error if it takes none); off, standard, if the entry lists it. An
+	// entry that lists no programs, as none of the built-in catalog does:
+	// none, either way. Codex's config key daybreak. Lesson 37.
+	Daybreak bool
+	// NoAccessPrograms, set, says the provider takes no access programs
+	// (provider.Info.SupportsCyberAccessPrograms): a program asked for is
+	// left out of the requests, and Daybreak on is an error. Not set, the
+	// requests may carry one, as to OpenAI's API. Lesson 37.
+	NoAccessPrograms bool
+	// RequiredAccessPrograms, if not empty, are the programs the program
+	// requires of each request: a turn that would ask for none of them,
+	// or for none at all, sends nothing; no warmup goes, as a warmup asks
+	// for none. Codex's RequiredCyberAccessPrograms, which its host sets
+	// on a thread. Lesson 37.
+	RequiredAccessPrograms []string
 }
 
 // Agent is what sessions share: the model, the tools, the instructions,
@@ -204,13 +228,24 @@ type Agent struct {
 	// starts: a WebSocket, which is one session's (Lesson 32).
 	newModel func() model.Model
 	// prewarm is Config.Prewarm: Start warms each session up (Lesson 33).
-	prewarm bool
+	prewarm          bool // noAccessPrograms is Config's: setFeatures reads it (Lesson 37).
+	noAccessPrograms bool
 }
 
-// setFeatures sets what the features decide in c: the facade's two
-// (Config.Features), and the retries, which one of them decides in part.
+// setFeatures sets what the features decide in c: the facade's
+// (Config.Features), the retries, which one of them decides in part, and
+// what the access programs may do (Lesson 37).
 func (a *Agent) setFeatures(c *session.Config, on features.Set) {
 	c.InstantInterrupt = on.Enabled(features.InstantInterrupt)
+	c.Access.Auto = on.Enabled(features.CliDaybreak)
+	switch {
+	case a.noAccessPrograms:
+		c.Access.Provider = session.ProgramsUnsupported
+	case on.Enabled(features.APIKeyCyberAccessPrograms):
+		c.Access.Provider = session.ProgramsEnabled
+	default:
+		c.Access.Provider = session.ProgramsDisabled
+	}
 	retry := engine.Retry{Max: DefaultMaxRetries}
 	if on.Enabled(features.UnboundedConnectionRetries) {
 		retry.Offline = engine.WaitForNetwork
@@ -252,6 +287,14 @@ func New(cfg Config) (*Agent, error) {
 	}
 	if err := model.CheckExtra(cfg.Metadata); err != nil {
 		return nil, fmt.Errorf("kcodex: Config.Metadata: %w", err)
+	}
+	if p := cfg.AccessProgram; p != "" && !slices.Contains(codexapi.Programs, p) {
+		return nil, fmt.Errorf("kcodex: Config.AccessProgram is %q: want one of %s", p, strings.Join(codexapi.Programs, ", "))
+	}
+	for _, p := range cfg.RequiredAccessPrograms {
+		if !slices.Contains(codexapi.Programs, p) {
+			return nil, fmt.Errorf("kcodex: Config.RequiredAccessPrograms: %q: want one of %s", p, strings.Join(codexapi.Programs, ", "))
+		}
 	}
 	on := features.All.Resolve(cfg.Features)
 	process := engine.Streaming
@@ -329,13 +372,16 @@ func New(cfg Config) (*Agent, error) {
 			Metadata:       maps.Clone(cfg.Metadata),
 			PrewarmWait:    cfg.PrewarmWait,
 			Models:         cfg.Models,
+			Access: session.AccessPrograms{Program: cfg.AccessProgram, Daybreak: cfg.Daybreak,
+				Required: slices.Clone(cfg.RequiredAccessPrograms)},
 		},
-		specs:      reg.Specs(),
-		maxRetries: cfg.MaxRetries,
-		noRetries:  cfg.NoRetries,
-		model:      info,
-		newModel:   newModel,
-		prewarm:    cfg.Prewarm,
+		specs:            reg.Specs(),
+		maxRetries:       cfg.MaxRetries,
+		noRetries:        cfg.NoRetries,
+		model:            info,
+		newModel:         newModel,
+		prewarm:          cfg.Prewarm,
+		noAccessPrograms: cfg.NoAccessPrograms,
 	}
 	a.setFeatures(&a.cfg, on)
 	if cfg.MaxTurns > 0 {

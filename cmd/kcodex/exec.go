@@ -9,9 +9,12 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"slices"
 	"strings"
 
+	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/config"
+	"github.com/programming-pupil/kernel-codex/features"
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/models"
 	// Named kc here: the tests of package main have a func kcodex.
@@ -42,7 +45,8 @@ import (
 // Lesson 19: -p NAME layers the profile NAME.config.toml on top of the
 // user's config.toml. -enable NAME, -disable NAME turn a feature on or off
 // for this run. The features in force and [responses] process_mode go to
-// the facade: instant_interrupt, unbounded_connection_retries, and when
+// the facade: instant_interrupt, unbounded_connection_retries (and, from
+// Lesson 37, cli_daybreak, api_key_cyber_access_programs), and when
 // the items of a reply are taken up, were exec's own settings so far. A
 // key kcodex does not read is let through with a warning, or stops exec
 // with -strict-config, as codex exec --strict-config.
@@ -62,7 +66,7 @@ import (
 // arguments or piped in is there at once: a warmup would only hold the
 // turn up, and exec sends none.
 
-const execUsage = `Usage: kcodex exec [-m model] [-e effort] [-p profile] [-c key=value]... [-enable NAME]... [-disable NAME]... [-strict-config] [-trust] [-oss [-local-provider ollama|lmstudio]] [-color auto|always|never] [PROMPT | -]
+const execUsage = `Usage: kcodex exec [-m model] [-e effort] [-p profile] [-c key=value]... [-enable NAME]... [-disable NAME]... [-strict-config] [-trust] [-oss [-local-provider ollama|lmstudio]] [-cyber-access-program PROGRAM] [-color auto|always|never] [PROMPT | -]
 
 Run one turn: kcodex sends the prompt, runs the tools the model calls
 (read_file, list_dir, below the working directory), and goes on until the
@@ -95,6 +99,19 @@ model of config.toml is left aside. Before the turn, kcodex checks that
 the server runs, that an Ollama is new enough (0.13.4) and that it has
 the model; if not, Ollama pulls it, or LM Studio's lms downloads it. No
 key is sent. If the requirements set model_provider, -oss is an error.
+
+-cyber-access-program asks the server to run the turn under an access
+program, one set of its safety rules: standard, daybreak_blue or
+daybreak_red. Only openai's requests carry one, or a provider's whose
+[model_providers.<id>.capabilities] say cyber_access_programs = true.
+Without it, daybreak = true in config.toml asks for the Daybreak program
+the model's catalog entry offers, and is an error if it offers none;
+daybreak off asks for standard if the entry lists it. An entry that lists
+no programs, as none of the built-in catalog does: nothing is asked for,
+and the server treats the turn as it would anyway. A program the account
+may not use is the server's error, and the turn ends. The feature
+cli_daybreak off leaves daybreak aside; api_key_cyber_access_programs
+off makes any program asked for an error.
 
 A project's files are used only if you trust it: -trust adds it to your
 config.toml as trusted, for this run and the next ones. Even then, a
@@ -139,8 +156,13 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	trust := fs.Bool("trust", false, "trust this project: record it in your config.toml")
 	var local ossFlags
 	local.add(fs)
+	program := fs.String("cyber-access-program", "", "ask for an access program for this turn: "+strings.Join(codexapi.Programs, ", "))
 	colorMode := fs.String("color", "auto", "color the steps: auto (on a terminal), always or never")
 	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	if *program != "" && !slices.Contains(codexapi.Programs, *program) {
+		fmt.Fprintf(stderr, "kcodex: -cyber-access-program %s: want one of %s\n", *program, strings.Join(codexapi.Programs, ", "))
 		return 2
 	}
 	color, err := wantColor(*colorMode, stderr)
@@ -164,6 +186,12 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	cfg, rules, err := execConfig(c, *trust, stderr)
 	if err != nil {
 		fmt.Fprintln(stderr, "kcodex:", err)
+		return 1
+	}
+	if ossID != "" && cfg.Daybreak && features.All.Resolve(knownFeatures(cfg.Features)).Enabled(features.CliDaybreak) {
+		// Daybreak is OpenAI's: a model server on this machine has none.
+		// Codex stops here, in its words (Lesson 37).
+		fmt.Fprintln(stderr, "kcodex: Daybreak requires the OpenAI model provider")
 		return 1
 	}
 	arg := strings.Join(fs.Args(), " ")
@@ -257,6 +285,10 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	// While the user types, the session gets the model ready; the turn
 	// waits for it as long as for a handshake (Lesson 33).
 	ac.Prewarm, ac.PrewarmWait = typed, prov.ConnectTimeout()
+	// The access program asked for by name; the provider says whether
+	// the requests may carry one (Lesson 37).
+	ac.AccessProgram = *program
+	ac.NoAccessPrograms = !prov.SupportsCyberAccessPrograms(providerID)
 	agent, err := kc.New(ac)
 	if err != nil {
 		fmt.Fprintln(stderr, "kcodex:", err)
@@ -360,6 +392,7 @@ func agentConfig(cfg config.Values) kc.Config {
 		Features:       knownFeatures(cfg.Features),
 		ProcessMode:    cfg.Responses.ProcessMode,
 		Metadata:       cfg.ResponsesAPIMetadata,
+		Daybreak:       cfg.Daybreak,
 	}
 }
 

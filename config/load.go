@@ -315,6 +315,12 @@ type Values struct {
 	// HideAgentReasoning keeps exec from printing the reasoning summaries.
 	// Lesson 24.
 	HideAgentReasoning bool `toml:"hide_agent_reasoning"`
+	// Daybreak is the saved Daybreak choice: on, each turn asks for the
+	// Daybreak access program its model takes; off, standard, if the
+	// model's catalog entry lists it (Lesson 37). Codex's daybreak,
+	// "Default Daybreak preference for new threads and non-interactive
+	// turns"; not set, off.
+	Daybreak bool `toml:"daybreak"`
 	// OpenAIBaseURL is where requests go, if $OPENAI_BASE_URL is not set.
 	OpenAIBaseURL string `toml:"openai_base_url"`
 	// ModelProvider is the provider the requests go to, by id: one built
