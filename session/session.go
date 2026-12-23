@@ -123,6 +123,11 @@ type Config struct {
 	// history has them already. Rollout, if set, is to write on at the
 	// end of the same file (rollout.Resume). Lesson 39.
 	Restored *Restored
+	// Pinned, if its Model is set, is the effort the session's requests
+	// send at the top level from its first turn on, as if its first turn
+	// had pinned it: a fork takes over the pin of the session it forks,
+	// open in the process (Session.Pinned). Lesson 45.
+	Pinned Pinned
 }
 
 // Session is a conversation run by a goroutine of its own, the loop. A
@@ -308,6 +313,9 @@ func Start(ctx context.Context, cfg Config) *Session {
 		s.id = ids.NewV7()
 	}
 	s.cfg.Store(&cfg)
+	if cfg.Pinned.Model != "" {
+		s.pin.pinned(cfg.Pinned) // Lesson 45
+	}
 	if cfg.Restored != nil {
 		s.restore(cfg.Restored) // Lesson 39
 	} else if cfg.Instructions != "" {

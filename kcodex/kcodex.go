@@ -579,14 +579,7 @@ func (a *Agent) thread(cfg *session.Config) threadstore.Thread {
 	if a.store == nil {
 		return nil
 	}
-	cfg.ID = ids.NewV7()
-	meta := a.meta
-	meta.ID, meta.SessionID, meta.Timestamp = cfg.ID, "", ""
-	meta.Cwd = cfg.Cwd
-	if meta.Cwd == "" {
-		meta.Cwd, _ = os.Getwd() // where the session's commands run
-	}
-	t, err := a.store.Create(meta)
+	t, err := a.store.Create(a.newMeta(cfg))
 	if err != nil {
 		// Local fails without a folder or an id, and has both; another
 		// store may fail for its own reasons: the session runs, and
@@ -594,6 +587,19 @@ func (a *Agent) thread(cfg *session.Config) threadstore.Thread {
 		return nil
 	}
 	return t
+}
+
+// newMeta gives a session about to start with cfg its id, and is the first
+// line of its file: the Agent's, with its id and where it runs.
+func (a *Agent) newMeta(cfg *session.Config) SessionMeta {
+	cfg.ID = ids.NewV7()
+	meta := a.meta
+	meta.ID, meta.SessionID, meta.Timestamp = cfg.ID, "", ""
+	meta.Cwd = cfg.Cwd
+	if meta.Cwd == "" {
+		meta.Cwd, _ = os.Getwd() // where the session's commands run
+	}
+	return meta
 }
 
 // written is what a session's Recorder calls once all it wrote is in its
