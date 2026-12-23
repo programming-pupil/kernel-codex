@@ -60,6 +60,12 @@ type ResponsesRequest struct {
 	// model never sees it. Codex sends it with every request, to every
 	// provider, last in the body. Lesson 30.
 	ClientMetadata map[string]string `json:"client_metadata,omitempty"`
+	// AccessPrograms, if not nil, says which access program this request
+	// is to run under: which set of the server's safety rules (Lesson 37).
+	// Nil leaves the field out, and the server picks; it is never sent as
+	// null, which the API refuses. Codex leaves it out the same way
+	// (skip_serializing_if, codex-api/src/common.rs).
+	AccessPrograms *AccessPrograms `json:"access_programs,omitempty"`
 
 	// ResponsesLite sends the request header ResponsesLiteHeader, which
 	// is not part of the body. With it the server holds the request to
@@ -81,6 +87,29 @@ type ResponsesRequest struct {
 	// refused (ErrWarmupOverHTTP). Codex sends it at the start of a
 	// session (prewarm_websocket). Lesson 33.
 	Warmup bool `json:"-"`
+}
+
+// The access programs a request may ask for, under access_programs.cyber
+// (Lesson 37): the standard safety rules, or one of Daybreak's, for
+// cybersecurity work an account was approved for. The server decides
+// whether the account may: asking is not having. Codex's
+// CyberAccessProgram (protocol/src/turn_input.rs).
+const (
+	ProgramStandard     = "standard"
+	ProgramDaybreakBlue = "daybreak_blue"
+	ProgramDaybreakRed  = "daybreak_red"
+)
+
+// Programs are the access programs there are, in the order Codex lists
+// them.
+var Programs = []string{ProgramStandard, ProgramDaybreakBlue, ProgramDaybreakRed}
+
+// AccessPrograms is the "access_programs" request field. Codex's
+// AccessPrograms (codex-api/src/common.rs).
+type AccessPrograms struct {
+	// Cyber is the program for cybersecurity: one of Programs. The API
+	// refuses null here too, and kcodex never sends it empty.
+	Cyber string `json:"cyber"`
 }
 
 // TextControls is the "text" request field. Codex's TextControls

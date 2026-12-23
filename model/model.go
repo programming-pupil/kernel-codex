@@ -34,6 +34,11 @@ type Prompt struct {
 	// over Tools all the same: how they travel is the Model's business
 	// (Lesson 25).
 	ResponsesLite bool
+	// AccessProgram, if not "", is the access program the request asks
+	// to run under (codexapi.AccessPrograms); "" leaves it to the server.
+	// The engine passes on what the session picked for the turn. Lesson
+	// 37.
+	AccessProgram string
 	// Meta, if not nil, says who asks: which session, which turn. It
 	// goes with the request, for the server; the model never sees it. A
 	// fake model may ignore it. Lesson 30.

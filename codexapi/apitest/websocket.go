@@ -185,6 +185,9 @@ func (c *wsConn) answer(ctx context.Context, data []byte) bool {
 	rec := Request{Path: c.r.URL.Path, Query: c.r.URL.Query(), Header: c.r.Header.Clone(),
 		ClientMetadata: req.ClientMetadata, Websocket: c.n,
 		PreviousResponseID: req.PreviousResponseID, Input: req.Input, Warmup: warmup}
+	if a := req.AccessPrograms; a != nil { // Lesson 37
+		rec.AccessProgram = a.Cyber
+	}
 	last := c.last
 	c.last = nil // a request that fails leaves nothing to carry on from
 	if id := req.PreviousResponseID; id != "" {
@@ -197,6 +200,10 @@ func (c *wsConn) answer(ctx context.Context, data []byte) bool {
 		req.Input = append(slices.Clone(last.input), req.Input...)
 	}
 	lite := req.ClientMetadata[codexapi.LiteMetadataKey] == "true"
+	if ae := accessProgramsError(data); ae != nil { // Lesson 37
+		c.s.record(rec, nil)
+		return c.fail(ae)
+	}
 	if warmup {
 		return c.warmup(rec, req, lite)
 	}

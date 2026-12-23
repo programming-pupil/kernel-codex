@@ -28,6 +28,11 @@ type Config struct {
 	// the model's catalog entry says (Lesson 25). The Model does the
 	// rest; Tools stay as they are.
 	ResponsesLite bool
+	// AccessProgram, if not "", goes with each request of the turn, the
+	// retries included: the access program to run under
+	// (model.Prompt.AccessProgram). The session picks it as the turn
+	// starts (Lesson 37). "": none is sent.
+	AccessProgram string
 
 	// Tools are the descriptions the model sees. RunTool runs one call
 	// the model makes and returns its result. It must always return one,
@@ -148,14 +153,16 @@ type Event interface{ isEvent() }
 // RequestSent: request N is going out with Input, the whole history. Model
 // and Effort are what it asks for, Effort "" for none: the settings of
 // the turn, the same for each of its requests (Lesson 23). Summary and
-// ServiceTier too, "" for none (Lesson 24).
+// ServiceTier too, "" for none (Lesson 24), and AccessProgram (Lesson
+// 37).
 type RequestSent struct {
-	N           int
-	Input       []codexapi.Item
-	Model       string
-	Effort      string
-	Summary     string
-	ServiceTier string
+	N             int
+	Input         []codexapi.Item
+	Model         string
+	Effort        string
+	Summary       string
+	ServiceTier   string
+	AccessProgram string
 }
 
 // ReplyReceived: request N came back whole and its items are recorded.
@@ -314,7 +321,8 @@ func RunTurn(ctx context.Context, cfg Config, h History, userMessage string) (Re
 		recordPending(cfg, h) // after this round's results: they are all recorded
 		res.Requests++
 		input := h.ForPrompt()
-		sent := RequestSent{N: res.Requests, Input: input, Model: cfg.ModelName, ServiceTier: cfg.ServiceTier}
+		sent := RequestSent{N: res.Requests, Input: input, Model: cfg.ModelName, ServiceTier: cfg.ServiceTier,
+			AccessProgram: cfg.AccessProgram}
 		if cfg.Reasoning != nil {
 			sent.Effort, sent.Summary = cfg.Reasoning.Effort, cfg.Reasoning.Summary
 		}
@@ -375,6 +383,7 @@ func (cfg Config) prompt(input []codexapi.Item) model.Prompt {
 		ServiceTier:   cfg.ServiceTier,
 		Text:          cfg.Text,
 		ResponsesLite: cfg.ResponsesLite,
+		AccessProgram: cfg.AccessProgram,
 		Meta:          cfg.Meta,
 		TurnState:     cfg.turnState,
 	}

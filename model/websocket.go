@@ -198,14 +198,22 @@ func (c *wsConn) carryOn(req codexapi.ResponsesRequest) ([]codexapi.Item, bool) 
 }
 
 // sameSettings reports whether a and b are the same request but for
-// their input and who asks. Compared as JSON: a field added to
-// ResponsesRequest is compared too.
+// their input, who asks, and the access program. Compared as JSON: a
+// field added to ResponsesRequest is compared too.
+//
+// The access program is not (Lesson 37): the server checks it for each
+// reply, the one that carries on from another included, and it has
+// nothing to do with what the input was. Codex leaves it out of the same
+// check, for that reason ("Access programs are authorized per response,
+// including continuations, without replaying input",
+// responses_request_properties_mismatch in core/src/client.rs).
 func sameSettings(a, b codexapi.ResponsesRequest) bool {
 	if a.ResponsesLite != b.ResponsesLite {
 		return false
 	}
 	a.Input, b.Input = nil, nil
 	a.ClientMetadata, b.ClientMetadata = nil, nil
+	a.AccessPrograms, b.AccessPrograms = nil, nil
 	ja, erra := json.Marshal(a)
 	jb, errb := json.Marshal(b)
 	return erra == nil && errb == nil && bytes.Equal(ja, jb)

@@ -15,6 +15,9 @@ func request(p Prompt) (codexapi.ResponsesRequest, error) {
 		Reasoning:   p.Reasoning,
 		Text:        p.Text,
 	}
+	if p.AccessProgram != "" { // Lesson 37: none, not null
+		req.AccessPrograms = &codexapi.AccessPrograms{Cyber: p.AccessProgram}
+	}
 	if p.Meta != nil { // Lesson 30
 		req.ClientMetadata = p.Meta.ClientMetadata()
 		req.Header = p.Meta.Header()

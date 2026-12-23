@@ -14,7 +14,7 @@
 //
 // Codex fakes the model only at this layer: its core tests mount replies
 // on a wiremock server (core/tests/common/responses.rs), and every request
-// goes through validate_request_body_invariants.
+// goes through validate_request_fieldsinvariants.
 package apitest
 
 import (
@@ -22,6 +22,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math"
 	"net"
 	"net/http"
@@ -99,6 +100,9 @@ type Request struct {
 	// the server answers it itself, with an id and no output, and it
 	// takes no reply of the script; it is not among Prompts either.
 	Warmup bool
+	// AccessProgram is the body's access_programs.cyber, "" if it had
+	// none: a warmup's too, which is not among Prompts. Lesson 37.
+	AccessProgram string
 }
 
 // New starts a server that answers requests with the replies, in order,
@@ -231,7 +235,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req codexapi.ResponsesRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	body, err := io.ReadAll(r.Body)
+	if err == nil {
+		err = json.Unmarshal(body, &req)
+	}
+	if err != nil {
 		writeError(w, &codexapi.APIError{StatusCode: http.StatusBadRequest,
 			Type: "invalid_request_error", Message: "apitest: " + err.Error()})
 		return
@@ -241,10 +249,15 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	s.requests[at].ClientMetadata = req.ClientMetadata
 	s.requests[at].Input = req.Input
+	s.requests[at].AccessProgram = p.AccessProgram
 	s.prompts = append(s.prompts, p)
 	n := len(s.prompts)
 	s.mu.Unlock()
 
+	if ae := accessProgramsError(body); ae != nil { // Lesson 37
+		writeError(w, ae)
+		return
+	}
 	if lite {
 		if ae := liteError(req); ae != nil {
 			writeError(w, ae)
@@ -306,6 +319,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func prompt(req codexapi.ResponsesRequest, lite bool) model.Prompt {
 	p := model.Prompt{Model: req.Model, Input: req.Input, Tools: req.Tools, Reasoning: req.Reasoning,
 		ServiceTier: req.ServiceTier, Text: req.Text, ResponsesLite: lite}
+	if a := req.AccessPrograms; a != nil { // Lesson 37
+		p.AccessProgram = a.Cyber
+	}
 	if !lite || len(p.Input) == 0 || p.Input[0].Type != "additional_tools" {
 		return p
 	}
@@ -315,6 +331,46 @@ func prompt(req codexapi.ResponsesRequest, lite bool) model.Prompt {
 	}
 	p.Tools, p.Input = ns[0].Tools, p.Input[1:]
 	return p
+}
+
+// accessProgramsError is the 400 the API gives a request whose body has
+// access_programs, or its cyber, null, or a program it does not know; nil
+// for one that keeps to its terms. The API's guide says so ("Both
+// access_programs and cyber are optional. The API rejects null for either
+// field"; "invalid values ... fail validation"), not in what words: these
+// are apitest's own, and say so. Lesson 37.
+func accessProgramsError(body []byte) *codexapi.APIError {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(body, &fields) != nil {
+		return nil
+	}
+	raw, ok := fields["access_programs"]
+	if !ok {
+		return nil // not there: the server picks
+	}
+	refuse := func(why string) *codexapi.APIError {
+		return &codexapi.APIError{StatusCode: http.StatusBadRequest, Type: "invalid_request_error",
+			Param: "access_programs", Message: "apitest: " + why}
+	}
+	var a map[string]json.RawMessage
+	switch {
+	case string(raw) == "null":
+		return refuse("access_programs may not be null")
+	case json.Unmarshal(raw, &a) != nil:
+		return refuse("access_programs is not an object")
+	}
+	cyber, ok := a["cyber"]
+	if !ok {
+		return nil // optional too
+	}
+	var program string
+	switch {
+	case string(cyber) == "null":
+		return refuse("access_programs.cyber may not be null")
+	case json.Unmarshal(cyber, &program) != nil || !slices.Contains(codexapi.Programs, program):
+		return refuse("access_programs.cyber may not be " + string(cyber))
+	}
+	return nil
 }
 
 // liteError is the 400 the real API gives a request with the Responses
