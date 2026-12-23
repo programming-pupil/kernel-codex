@@ -323,7 +323,7 @@ func Start(ctx context.Context, cfg Config) *Session {
 	}
 	var tools []string
 	for _, t := range cfg.Engine.Tools {
-		tools = append(tools, t.Name)
+		tools = append(tools, t.QualifiedNames()...) // Lesson 47: a namespace's tools
 	}
 	s.deliver(Event{Msg: SessionConfigured{Model: cfg.Engine.ModelName, Tools: tools}})
 	if m := cfg.Models; m != nil { // Lesson 34

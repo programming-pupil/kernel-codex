@@ -1,11 +1,13 @@
 package tools
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/tools/jsonschema"
@@ -25,8 +27,26 @@ import (
 // different order every time; Go does that on purpose. Codex keeps its
 // tools in an IndexMap, a map that remembers the order of insertion.
 type Registry struct {
-	specs  []codexapi.Tool // in the order registered: the order the model sees
-	byName map[string]Tool
+	specs []codexapi.Tool // in the order registered: the order the model sees
+	tools map[key]entry
+}
+
+// key finds a tool: its namespace ("" for none) and its name. Two
+// sources' search tools are two keys (Lesson 47).
+type key struct{ namespace, name string }
+
+func keyOf(namespace, name string) key {
+	if namespace == codexapi.FunctionsNamespace {
+		namespace = ""
+	}
+	return key{namespace, name}
+}
+
+// entry is a tool and the function in its description: the description
+// itself, or the one function of its namespace.
+type entry struct {
+	tool Tool
+	fn   codexapi.Tool
 }
 
 // NewRegistry returns a registry of ts, in the order given. Each tool's
@@ -41,18 +61,48 @@ type Registry struct {
 // for, every request, though the tests (with a fake server) never notice:
 // a name it does not take (Check), and a tool that says strict whose
 // schema strict mode does not take (jsonschema.Strict).
+//
+// Lesson 47 also adds namespaces. A tool whose description is a namespace
+// (Namespaced) is found by its namespace and its name, so one name may be
+// in two namespaces; the namespaces of the same name become one, where
+// the first of them was, its tools in the order registered, its
+// description the first one that is not "". Codex merges them the same
+// way (merge_into_namespaces in core/src/tools/spec_plan.rs) but sorts the
+// tools inside by name.
 func NewRegistry(ts ...Tool) (*Registry, error) {
-	r := &Registry{byName: make(map[string]Tool, len(ts))}
+	r := &Registry{tools: make(map[key]entry, len(ts))}
+	merged := map[string]int{} // a namespace's place in r.specs
 	for _, t := range ts {
 		spec := t.Spec()
-		if err := Check(spec); err != nil {
+		fn, namespace := spec, ""
+		if spec.Type == "namespace" {
+			if len(spec.Tools) != 1 {
+				return nil, fmt.Errorf("tools: namespace %s: a tool is one function, not %d", spec.Name, len(spec.Tools))
+			}
+			if err := checkName(spec.Name); err != nil {
+				return nil, err
+			}
+			fn, namespace = spec.Tools[0], spec.Name
+		}
+		if err := Check(fn); err != nil {
 			return nil, err
 		}
-		if _, dup := r.byName[spec.Name]; dup {
-			return nil, fmt.Errorf("tools: tool %s registered twice", spec.Name)
+		k := keyOf(namespace, fn.Name)
+		if _, dup := r.tools[k]; dup {
+			return nil, fmt.Errorf("tools: tool %s registered twice", codexapi.QualifiedName(k.namespace, k.name))
 		}
-		r.byName[spec.Name] = t
-		r.specs = append(r.specs, spec)
+		r.tools[k] = entry{t, fn}
+		switch i, ok := merged[k.namespace]; {
+		case k.namespace == "":
+			r.specs = append(r.specs, fn)
+		case !ok:
+			merged[k.namespace] = len(r.specs)
+			r.specs = append(r.specs, codexapi.NamespaceTool(spec.Name, spec.Description, fn))
+		default:
+			ns := &r.specs[i]
+			ns.Tools = append(ns.Tools, fn)
+			ns.Description = cmp.Or(ns.Description, spec.Description)
+		}
 	}
 	return r, nil
 }
@@ -118,7 +168,11 @@ func MustRegistry(ts ...Tool) *Registry {
 // Specs returns the descriptions, in the order registered: the same list
 // every time. It goes into the request's tools.
 func (r *Registry) Specs() []codexapi.Tool {
-	return slices.Clone(r.specs)
+	specs := slices.Clone(r.specs)
+	for i := range specs {
+		specs[i].Tools = slices.Clone(specs[i].Tools)
+	}
+	return specs
 }
 
 // Run runs one function call and returns its result. It always returns
@@ -138,21 +192,21 @@ func (r *Registry) Specs() []codexapi.Tool {
 // A panic is recovered only in the goroutine that runs Handle; a tool
 // must not panic in goroutines of its own.
 func (r *Registry) Run(ctx context.Context, call codexapi.Item) (out string) {
-	t, ok := r.byName[call.Name]
+	e, ok := r.tools[keyOf(call.Namespace, call.Name)]
 	if !ok {
-		return "error: unknown tool " + call.Name
+		return "error: unknown tool " + call.QualifiedName()
 	}
-	if spec := t.Spec(); len(spec.Parameters) > 0 && json.Valid([]byte(call.Arguments)) {
-		if err := jsonschema.Validate(spec.Parameters, json.RawMessage(call.Arguments)); err != nil {
-			return "error: the arguments do not fit the schema of " + call.Name + ":\n" + err.Error()
+	if len(e.fn.Parameters) > 0 && json.Valid([]byte(call.Arguments)) {
+		if err := jsonschema.Validate(e.fn.Parameters, json.RawMessage(call.Arguments)); err != nil {
+			return "error: the arguments do not fit the schema of " + call.QualifiedName() + ":\n" + err.Error()
 		}
 	}
 	defer func() {
 		if v := recover(); v != nil {
-			out = fmt.Sprintf("error: %s panicked: %v", call.Name, v)
+			out = fmt.Sprintf("error: %s panicked: %v", call.QualifiedName(), v)
 		}
 	}()
-	res, err := t.Handle(ctx, Call{ID: call.CallID, Name: call.Name, Arguments: call.Arguments})
+	res, err := e.tool.Handle(ctx, Call{ID: call.CallID, Namespace: call.Namespace, Name: call.Name, Arguments: call.Arguments})
 	if err != nil {
 		return "error: " + err.Error()
 	}
@@ -162,8 +216,13 @@ func (r *Registry) Run(ctx context.Context, call codexapi.Item) (out string) {
 // Parallel says whether calls to the tool named may run alongside other
 // calls: whether the tool says so (Concurrent). A name not here runs
 // alone, as in Codex (tool_supports_parallel). Parallel fits
-// engine.Config's Parallel.
+// engine.Config's Parallel. The name is a call's QualifiedName:
+// "tickets.search" for a tool in a namespace (Lesson 47).
 func (r *Registry) Parallel(name string) bool {
-	c, ok := r.byName[name].(Concurrent)
+	namespace, fn, ok := strings.Cut(name, ".")
+	if !ok {
+		namespace, fn = "", name
+	}
+	c, ok := r.tools[keyOf(namespace, fn)].tool.(Concurrent)
 	return ok && c.SupportsParallel()
 }

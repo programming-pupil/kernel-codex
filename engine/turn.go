@@ -580,7 +580,7 @@ func (r *round) preempt(stopReading context.CancelFunc) {
 }
 
 func (r *round) add(item codexapi.Item) {
-	r.calls = append(r.calls, &call{item: item, parallel: r.cfg.Parallel != nil && r.cfg.Parallel(item.Name)})
+	r.calls = append(r.calls, &call{item: item, parallel: r.cfg.Parallel != nil && r.cfg.Parallel(item.QualifiedName())})
 }
 
 // admit starts the calls that may start now, in the order of the calls: a

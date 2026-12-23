@@ -122,7 +122,7 @@ func tryToolOrder(ctx context.Context, m model.Model, name string, reasoning *co
 		}
 		var names []string
 		for _, t := range try.tools {
-			names = append(names, t.Name)
+			names = append(names, t.QualifiedNames()...)
 		}
 		var in, cached int
 		if u := reply.Usage; u != nil {
@@ -167,7 +167,7 @@ func (p *turnPrinter) print(ev engine.Event) {
 				u.OutputTokens, u.OutputTokensDetails.ReasoningTokens)
 		}
 	case engine.ToolDone:
-		fmt.Fprintf(p.w, "    [%d] run %s %s → %s\n", p.next, ev.Call.Name, ev.Call.Arguments, summarize(ev.Output))
+		fmt.Fprintf(p.w, "    [%d] run %s %s → %s\n", p.next, ev.Call.QualifiedName(), ev.Call.Arguments, summarize(ev.Output))
 		p.next++
 	}
 }

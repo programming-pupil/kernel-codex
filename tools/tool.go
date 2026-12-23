@@ -40,6 +40,7 @@ type Tool interface {
 // Codex passes a struct for the same reason (ToolInvocation).
 type Call struct {
 	ID        string // the call_id its result must carry
+	Namespace string // the tool's namespace, if it is in one (Lesson 47)
 	Name      string
 	Arguments string // a JSON object, written by the model
 }
@@ -86,3 +87,39 @@ func Parallel(t Tool) Tool { return parallel{t} }
 type parallel struct{ Tool }
 
 func (parallel) SupportsParallel() bool { return true }
+
+// Lesson 47: tools in a namespace.
+
+// Namespaced puts ts in the namespace called namespace, described by
+// description: each one's description becomes that namespace holding its
+// function, and the model calls it as namespace's name. Tools of one
+// source (one service, one server) go in one namespace, so that a name
+// in two sources is no clash: crm's search and tickets' search. A
+// Registry merges the namespaces of one name into one. "" or "functions"
+// is no namespace: ts come back as they are.
+//
+// Codex does this to every MCP tool: each is a namespace, named after its
+// server, holding one function (create_tool_spec in
+// core/src/tools/handlers/mcp.rs), merged later.
+func Namespaced(namespace, description string, ts ...Tool) []Tool {
+	if namespace == "" || namespace == codexapi.FunctionsNamespace {
+		return ts
+	}
+	out := make([]Tool, len(ts))
+	for i, t := range ts {
+		n := inNamespace{Tool: t, spec: codexapi.NamespaceTool(namespace, description, t.Spec())}
+		if c, ok := t.(Concurrent); ok && c.SupportsParallel() {
+			out[i] = parallel{n} // what the tool says of itself still holds
+		} else {
+			out[i] = n
+		}
+	}
+	return out
+}
+
+type inNamespace struct {
+	Tool
+	spec codexapi.Tool
+}
+
+func (n inNamespace) Spec() codexapi.Tool { return n.spec }

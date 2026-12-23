@@ -152,6 +152,9 @@ func messages(input []codexapi.Item) ([]codexapi.ChatMessage, error) {
 			}
 			reply.ReasoningContent += text
 		case it.Type == "function_call":
+			if it.QualifiedName() != it.Name { // Lesson 47: Chat has no namespaces
+				return nil, &Unsupported{fmt.Sprintf("a call to a tool in a namespace (%s)", it.QualifiedName())}
+			}
 			if reply == nil {
 				reply = &codexapi.ChatMessage{Role: "assistant"}
 			}

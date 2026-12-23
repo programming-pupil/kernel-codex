@@ -363,13 +363,13 @@ func describe(ev kcodex.Event) string {
 		}
 		return fmt.Sprintf("request %d: reply complete%s", ev.N, more)
 	case kcodex.ToolStarted:
-		return fmt.Sprintf("tool %s started (%s)", ev.Call.Name, ev.Call.CallID)
+		return fmt.Sprintf("tool %s started (%s)", ev.Call.QualifiedName(), ev.Call.CallID)
 	case kcodex.ToolDone:
 		how := "done"
 		if ev.Aborted {
 			how = "aborted"
 		}
-		return fmt.Sprintf("tool %s %s (%s): %s", ev.Call.Name, how, ev.Call.CallID, clip(ev.Output))
+		return fmt.Sprintf("tool %s %s (%s): %s", ev.Call.QualifiedName(), how, ev.Call.CallID, clip(ev.Output))
 	case kcodex.Preempted:
 		return fmt.Sprintf("request %d preempted, %d items kept", ev.N, ev.Kept)
 	case kcodex.InputRecorded:
@@ -395,7 +395,7 @@ func item(it codexapi.Item) string {
 		}
 		return who + " " + clip(text.String())
 	case "function_call":
-		return fmt.Sprintf("function_call %s %s (%s)", it.Name, it.Arguments, it.CallID)
+		return fmt.Sprintf("function_call %s %s (%s)", it.QualifiedName(), it.Arguments, it.CallID)
 	}
 	return it.Type
 }

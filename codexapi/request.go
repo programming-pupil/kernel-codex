@@ -7,6 +7,7 @@ package codexapi
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 )
 
 // ResponsesRequest is the JSON body of POST /responses. The fields keep the
@@ -162,7 +163,14 @@ type Item struct {
 	CallID string `json:"call_id,omitempty"`
 	// Name and Arguments belong to "function_call". Arguments is a string
 	// that holds JSON, not a JSON object: the program parses it.
-	Name      string `json:"name,omitempty"`
+	Name string `json:"name,omitempty"`
+	// Namespace is the namespace of the tool called, when it is in one
+	// (NamespaceTool): "tickets" for tickets' search. It goes back into
+	// the history as it came: the server takes the call without it, but
+	// then nothing says which search it was. Calls to plain tools have
+	// none, and the "functions" of Responses Lite is not sent back either.
+	// Lesson 47.
+	Namespace string `json:"namespace,omitempty"`
 	Arguments string `json:"arguments,omitempty"`
 	// Output belongs to "function_call_output": the tool's result as text.
 	Output string `json:"output,omitempty"`
@@ -249,6 +257,24 @@ func inputMessage(role, text string) Item {
 	return Item{Type: "message", Role: role, Content: []ContentPart{{Type: "input_text", Text: text}}}
 }
 
+// QualifiedName is a call's tool as kcodex names it to people and in its
+// own lookups: "tickets.search" for a tool in a namespace, the bare name
+// otherwise. A dot cannot be in a name the server takes, so the two parts
+// can always be told apart. The "functions" namespace is no namespace.
+// Lesson 47.
+func (it Item) QualifiedName() string {
+	return QualifiedName(it.Namespace, it.Name)
+}
+
+// QualifiedName is namespace.name, or name alone when namespace is "" or
+// "functions".
+func QualifiedName(namespace, name string) string {
+	if namespace == "" || namespace == FunctionsNamespace {
+		return name
+	}
+	return namespace + "." + name
+}
+
 // FunctionCallOutput is the program's answer to the function_call labelled
 // callID. Every call needs exactly one, or the next request is rejected.
 func FunctionCallOutput(callID, output string) Item {
@@ -258,20 +284,68 @@ func FunctionCallOutput(callID, output string) Item {
 // Tool describes one function the model may call: its name, what it does,
 // and the JSON Schema of its arguments. Codex's version is ResponsesApiTool
 // (tools/src/responses_api.rs); the fields are in the same order.
+//
+// Since lesson 47 a Tool may also be a namespace: Type "namespace", a
+// Name and Description of its own, and the functions in it in Tools
+// (NamespaceTool). Codex's ToolSpec has both kinds, and more to come
+// (custom, web_search, tool_search: later lessons).
 type Tool struct {
-	Type        string `json:"type"` // "function"
+	Type        string `json:"type"` // "function" or "namespace"
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	// Strict makes the model's arguments follow Parameters exactly. It
 	// needs every property listed in "required" and
-	// "additionalProperties": false.
+	// "additionalProperties": false. Lesson 47 checks the rest of what it
+	// needs (tools/jsonschema).
 	Strict     bool            `json:"strict"`
 	Parameters json.RawMessage `json:"parameters"`
+	// Tools are a namespace's functions. Lesson 47.
+	Tools []Tool `json:"tools,omitempty"`
+}
+
+// MarshalJSON writes a function as it always was, and a namespace with
+// only the fields a namespace has: type, name, description (even "", as
+// Codex sends it) and tools.
+func (t Tool) MarshalJSON() ([]byte, error) {
+	if t.Type == "namespace" {
+		return json.Marshal(struct {
+			Type        string `json:"type"`
+			Name        string `json:"name"`
+			Description string `json:"description"`
+			Tools       []Tool `json:"tools"`
+		}{t.Type, t.Name, t.Description, t.Tools})
+	}
+	type function Tool // the same fields, without this method
+	f := function(t)
+	f.Tools = nil
+	return json.Marshal(f)
 }
 
 // FunctionTool returns a strict function tool.
 func FunctionTool(name, description string, parameters json.RawMessage) Tool {
 	return Tool{Type: "function", Name: name, Description: description, Strict: true, Parameters: parameters}
+}
+
+// NamespaceTool returns a namespace named name holding fns: tools of one
+// source under one name, as the function calling guide puts it ("crm",
+// "billing"), so that tickets' search and crm's search are not the same
+// "search". The model's call says which (Item.Namespace). Lesson 47.
+func NamespaceTool(name, description string, fns ...Tool) Tool {
+	return Tool{Type: "namespace", Name: name, Description: description, Tools: fns}
+}
+
+// QualifiedNames are the names of the functions t gives the model, as
+// Item.QualifiedName writes a call to them: one for a function, one for
+// each function in a namespace.
+func (t Tool) QualifiedNames() []string {
+	if t.Type != "namespace" {
+		return []string{t.Name}
+	}
+	var names []string
+	for _, f := range t.Tools {
+		names = append(names, QualifiedName(t.Name, f.Name))
+	}
+	return names
 }
 
 // FunctionsNamespace is the namespace that holds the plain functions in an
@@ -295,8 +369,28 @@ type Namespace struct {
 // leaves the request's tools field out. Codex builds it the same way
 // (create_tools_json_for_responses_lite in tools/src/tool_spec.rs).
 // Lesson 25.
+//
+// A namespace among tools stays a namespace of its own, where it was;
+// "functions" goes where the first plain function was, as Codex puts it.
+// Lesson 47.
 func AdditionalTools(tools []Tool) (Item, error) {
-	raw, err := json.Marshal([]Namespace{{Type: "namespace", Name: FunctionsNamespace, Tools: tools}})
+	var ns []Namespace
+	at := -1 // where "functions" goes
+	var plain []Tool
+	for _, t := range tools {
+		if t.Type == "namespace" {
+			ns = append(ns, Namespace{Type: "namespace", Name: t.Name, Description: t.Description, Tools: t.Tools})
+			continue
+		}
+		if at < 0 {
+			at = len(ns)
+		}
+		plain = append(plain, t)
+	}
+	if at >= 0 {
+		ns = slices.Insert(ns, at, Namespace{Type: "namespace", Name: FunctionsNamespace, Tools: plain})
+	}
+	raw, err := json.Marshal(ns)
 	if err != nil {
 		return Item{}, err
 	}

@@ -70,6 +70,18 @@ func FunctionTool(name, description string, parameters json.RawMessage) ToolSpec
 	return codexapi.FunctionTool(name, description, parameters)
 }
 
+// NamespaceTool describes a namespace of functions (codexapi.NamespaceTool).
+// Lesson 47.
+func NamespaceTool(name, description string, fns ...ToolSpec) ToolSpec {
+	return codexapi.NamespaceTool(name, description, fns...)
+}
+
+// Namespaced puts ts in a namespace: the model calls them as
+// namespace.name (tools.Namespaced). Lesson 47.
+func Namespaced(namespace, description string, ts ...Tool) []Tool {
+	return tools.Namespaced(namespace, description, ts...)
+}
+
 // Parallel says t's calls may run alongside other calls (tools.Parallel).
 func Parallel(t Tool) Tool { return tools.Parallel(t) }
 

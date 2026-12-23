@@ -1,0 +1,9 @@
+{
+  "arguments": "{\"query\":\"登录失败\"}",
+  "call_id": "call_9a9fcbc63e214f5eb2eab381f20f69e6",
+  "id": "fc_0726e0d290add6dc016b2c171e87c487d09b7e111e17ddf689",
+  "name": "search",
+  "namespace": "tickets",
+  "status": "completed",
+  "type": "function_call"
+}

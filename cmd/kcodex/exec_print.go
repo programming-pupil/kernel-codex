@@ -86,7 +86,7 @@ func (p *execPrinter) header(model, effort string, tools []codexapi.Tool, prompt
 	}
 	var names []string
 	for _, t := range tools {
-		names = append(names, t.Name)
+		names = append(names, t.QualifiedNames()...)
 	}
 	fmt.Fprintf(p.w, "kcodex %s\n--------\n", version)
 	lines := [][2]string{{"workdir", wd}, {"model", model}}
@@ -230,7 +230,7 @@ func (p *execPrinter) item(it codexapi.Item) {
 
 // call prints which tool a call runs, and with what.
 func (p *execPrinter) call(c codexapi.Item) {
-	fmt.Fprintf(p.w, "%s\n%s\n", p.style("tool", italic, magenta), p.style(c.Name+" "+c.Arguments, bold))
+	fmt.Fprintf(p.w, "%s\n%s\n", p.style("tool", italic, magenta), p.style(c.QualifiedName()+" "+c.Arguments, bold))
 	p.shown = c.CallID
 }
 

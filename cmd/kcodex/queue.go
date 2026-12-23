@@ -562,9 +562,9 @@ func describeMsg(msg session.Msg) string {
 			}
 			return fmt.Sprintf("ReplyReceived: reply %d, %s, %s%s", ev.N, plural(len(ev.Reply.Output), "item"), next, dropped(ev.Reply))
 		case engine.ToolStarted:
-			return fmt.Sprintf("ToolStarted: %s %s", ev.Call.Name, ev.Call.Arguments)
+			return fmt.Sprintf("ToolStarted: %s %s", ev.Call.QualifiedName(), ev.Call.Arguments)
 		case engine.ToolDone:
-			return fmt.Sprintf("ToolDone: %s, %s", ev.Call.Name, plural(strings.Count(strings.TrimRight(ev.Output, "\n"), "\n")+1, "line"))
+			return fmt.Sprintf("ToolDone: %s, %s", ev.Call.QualifiedName(), plural(strings.Count(strings.TrimRight(ev.Output, "\n"), "\n")+1, "line"))
 		case engine.InputRecorded:
 			if it := ev.Item; it.Type == "message" && len(it.Content) > 0 {
 				return fmt.Sprintf("InputRecorded: %s %q", it.Role, clip(it.Content[0].Text, 24))
