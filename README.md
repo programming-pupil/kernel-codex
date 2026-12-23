@@ -67,7 +67,8 @@
 | 45 | `course/45-fork` | 分叉：从一个会话岔出新会话，历史抄过去还是引用父会话的文件 |
 | 46 | `course/46-rollback` | 回滚对话：撤回最近几轮，切在哪、怎么回放 |
 | 47 | `course/47-tool-schema` | 工具定义：JSON Schema 怎么写才严格、工具名的命名空间、输出 schema |
-| 48 | 写作中 | 外部工具的 schema：别人写的 schema 怎么规整、删掉用不到的定义、太大时一级级压缩 |
+| 48 | `course/48-ext-schema` | 外部工具的 schema：别人写的 schema 怎么规整、删掉用不到的定义、太大时一级级压缩 |
+| 49 | 写作中 | 工具出错怎么告诉模型；tool_choice 与并行调用开关：什么时候强制调、禁止调、能不能一次调多个 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -96,35 +97,38 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 47 课 工具定义
+## 本分支：第 48 课 外部工具的 schema
 
 | | |
 |---|---|
-| 上一课 | `course/46-rollback` |
-| 下一课 | 第 48 课 外部工具的 schema（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/46-rollback..course/47-tool-schema` |
+| 上一课 | `course/47-tool-schema` |
+| 下一课 | 第 49 课 工具出错与调用开关（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/47-tool-schema..course/48-ext-schema` |
 
-给模型的工具是一个名字、一段说明、一个参数的 JSON Schema。这一课把这三样写对，再加上输出 schema。
+上一课的工具是自己写的 schema。这一课收别人写的：库的用户包一个现成服务，以后还有宿主程序交来的动态工具、MCP 服务器的工具。这些 schema 什么写法都有，有的大到一万多字节，每个请求都要带上。这一课照 Codex 的 `parse_tool_input_schema` 写三步：规整、删掉没人引用的定义、太大时一级级压缩。
 
-严格模式（`strict: true`）让模型的参数一定合 schema，但服务器只收一部分 schema：每个 object 写 `properties` 和 `"additionalProperties": false`，`properties` 全进 `required`（可选的写成能取 null），不支持 `oneOf`、`allOf`、`not`、`if`/`then`/`else`，根必须是 object。哪一条不合，整个请求回 400。kcodex 的工具默认带 strict，现在注册时在本机照这些规则查一遍，报错照服务器的原话（`At schema path /, additionalProperties must be false for a strict schema`），不用等到发请求。不严格的工具，模型只是尽量照 schema 填：调用前按 schema 查参数，缺的、类型不对的、不在 enum 里的，每一处都回给模型，工具不跑。
+规整：把 schema 写成一个小子集，键按固定顺序写出。没写 type 的按关键字补（有 properties 的是 object，有 items 的是 array，有 format 的是 string），`const` 换成只有一个值的 `enum`，object 补 `properties`，认不出的写成 `{}`，子集以外的键（`title`、`format`、`minimum` 这些）去掉；根总是 object，单个 null 类型不收。Codex 有三处会把 schema 收紧：布尔 schema 换成 string、数组补 string 的 items、不全是字符串的 enum 也猜成 string。kcodex 在调用前按 schema 查参数，收紧了会把本来合法的参数挡回去，所以这三处改成只放宽：布尔 schema 换成 `{}`，补的 items 是 `{}`，这样的 enum 不补 type。
 
-工具名只能是字母、数字、`_`、`-`，最长 128，注册时查。两处来的工具都叫 `search`，放进各自的命名空间（`tools.Namespaced`）：请求里是 `{"type":"namespace","name":"tickets","tools":[…]}`，模型的调用带回 `"namespace":"tickets"`，按命名空间加名字找工具，调用原样写回历史。同名的命名空间合成一个。Chat Completions 没有命名空间，`model.Chat` 遇到就报 `Unsupported`。
+删定义：从根出发顺着 `$ref` 找，到不了的 `$defs`、`definitions` 删掉。`$ref` 认全本 schema 里的 JSON Pointer，带百分号编码的先解码。
 
-输出 schema（`Tool.OutputSchema`）说工具返回的 JSON 长什么样，给读输出的程序看，不随请求发给模型；`tools.CheckOutput` 在测试里拿它核对工具真返回的东西。
+压缩：规整后超过 5000 字节（Codex 的 `DEFAULT_COMPACT_TOOL_SCHEMA_BYTES`），按顺序一级级压，每级之前先量，够了就停：去掉说明 → 去掉定义、指向定义的 `$ref` 换成 `{}` → 第 3 层以下还有 schema 的换成 `{}` → 带 anyOf、oneOf、allOf 的换成 `{}`。字节按规整后的写法算，和 Codex 一字不差。四级都压完还超，也照样发。Codex 测试里的 Notion 建页 schema：原样 14018 字节，规整后 9365，去说明后 6845，去定义后 343。
 
-- `tools/jsonschema`（新包）：`Strict` 查一个 schema 能不能带 strict 发；`Validate` 查一份 JSON 合不合 schema（type、enum、const、required、additionalProperties、items、anyOf、oneOf、allOf、文件内的 `$ref`），不合的每一处都报。
-- `tools`：`Check`（名字、strict 的 schema、输出 schema）、`Namespaced`、`CheckOutput`；`NewRegistry` 注册时查，按命名空间加名字登记，同名的命名空间合并；`Run` 调用前查参数；`Call.Namespace`。
-- `codexapi`：`Tool.Tools`、`Tool.OutputSchema`（不发）、`NamespaceTool`、`QualifiedName`、`Tool.QualifiedNames`；`Item.Namespace`；Responses Lite 的 `functions` 命名空间放在第一个普通函数的位置，别的命名空间照原样。
-- `model`：`Chat` 遇到命名空间里的工具或调用报 `Unsupported`。
-- `kcodex` 库：`NamespaceTool`、`Namespaced`、`CheckOutput`；事件和 `kcodex exec` 的输出里，命名空间里的工具写成 `tickets.search`。
-- 旧测试：`kcodex` 包里 5 个测试用的工具声明了 strict、schema 却过不了服务器，第 2 个提交单独改对了它们的 schema；别的旧测试没改。没加新的第三方依赖。
+发出去的是压缩版，查参数用压缩前的完整版：模型没看到的那部分填错了，错在哪照样回给它，它照着改。外部工具一律不严格地发。
+
+- `tools/jsonschema`：`Normalize`（返回规整后的 schema 和每一处改动 `Change`）、`Size`；`Compact`（返回每一级 `Pass` 的前后大小和去掉的东西）、`DefaultBudget`；`Validate` 的 `$ref` 跟着本 schema 里任何 JSON Pointer 走。Codex 测试里 6 份连接器的 schema 原样搬进 `testdata/json_schema_policy`，规整、压缩的结果和 Codex 的测试一致。
+- `tools`：`PrepareSchema` 交出 `ExternalSchema`（`Full` 查参数，`Sent` 发出去，`Changes`、`Passes`），`ExternalSchema.Spec` 做成不严格的工具；`Registry.Run` 有完整版时按完整版查参数。
+- `codexapi`：`Tool.FullParameters`（不发）。
+- `kcodex` 库：`ExternalSchema`、`PrepareSchema`。
+- `cmd/kcodex`：`kcodex debug schema [-budget n] [-v] FILE`，一份 schema 或 MCP `tools/list` 那样的工具列表，每一步多少字节、改了什么、最后发出去的 schema。
+- 旧测试一个没改，没加新的第三方依赖。
 
 ```bash
 make test
 go test -v ./tools/jsonschema
-go test -run 'Check|TwoSearches|Namespace|Output' -v ./tools
-go test -run 'Namespace|OutputSchema' -v ./codexapi ./model
-go test -run 'Namespaced' -v ./kcodex
+go test -run 'PrepareSchema|FullParameters|WholeSchema' -v ./tools
+go test -run 'ExternalTool' -v ./kcodex
+go test -run 'DebugSchema' -v ./cmd/kcodex
+go run ./cmd/kcodex debug schema tools/jsonschema/testdata/json_schema_policy/oversized_notion_create_page_input_schema.json
 ```
 
 ## 环境
