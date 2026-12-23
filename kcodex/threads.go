@@ -232,3 +232,75 @@ func (a *Agent) open(ctx context.Context, id string, saved *rollout.Saved, load 
 		return s, nil
 	}
 }
+
+// ShutdownReport says how Shutdown went, session by session: the ids in
+// each list, sorted. Codex's ThreadShutdownReport.
+type ShutdownReport struct {
+	// Closed sessions are over, and out of the Agent's table.
+	Closed []string
+	// Failed sessions are over, and out of the table, but their file is
+	// missing its last lines: they could not be written (Session.Close's
+	// error, Lesson 38).
+	Failed []string
+	// TimedOut sessions were still closing as ctx ended. They are in the
+	// table still, and go on closing on their own: Shutdown again waits
+	// for them.
+	TimedOut []string
+}
+
+// Shutdown closes every session open on the Agent, all at once, and waits
+// until they are all closed, or until ctx ends: one that is slow to close
+// keeps no other from closing, nor the caller waiting past ctx. Each one
+// closes as Close does: a turn running stops, its file is closed. The
+// report says which closed, and which did not in time.
+//
+// Sessions opened while Shutdown runs are not closed: a program that is
+// ending stops opening them first. Codex's shutdown_all_threads_bounded,
+// which app-server calls as it exits, with 10 seconds for each thread.
+// Lesson 41.
+func (a *Agent) Shutdown(ctx context.Context) ShutdownReport {
+	a.mu.Lock()
+	a.sweepLocked()
+	var open []*Session
+	for _, e := range a.sessions {
+		if e.s != nil {
+			open = append(open, e.s)
+		}
+	}
+	a.mu.Unlock()
+
+	type closed struct {
+		id  string
+		err error
+	}
+	// Room for every answer: a Close that ends after ctx does not wait
+	// for anyone to take it.
+	done := make(chan closed, len(open))
+	left := make(map[string]bool, len(open))
+	for _, s := range open {
+		left[s.ID()] = true
+		go func() { done <- closed{s.ID(), s.Close()} }()
+	}
+	var r ShutdownReport
+wait:
+	for range open {
+		select {
+		case c := <-done:
+			delete(left, c.id)
+			if c.err != nil {
+				r.Failed = append(r.Failed, c.id)
+			} else {
+				r.Closed = append(r.Closed, c.id)
+			}
+		case <-ctx.Done():
+			break wait
+		}
+	}
+	for id := range left {
+		r.TimedOut = append(r.TimedOut, id)
+	}
+	slices.Sort(r.Closed)
+	slices.Sort(r.Failed)
+	slices.Sort(r.TimedOut)
+	return r
+}
