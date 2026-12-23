@@ -100,3 +100,33 @@ func TestExecSafetyNotes(t *testing.T) {
 		}
 	}
 }
+
+// TestExecContentFilter: a content filter stops the first answer after
+// some of it came. exec says it goes again; the second request carries what
+// came and the note to the model, and its answer gets through.
+func TestExecContentFilter(t *testing.T) {
+	stopped := modeltest.Reply{
+		Events: []codexapi.Event{codexapi.Created{ResponseID: "resp_1"},
+			codexapi.OutputItemDone{Item: modeltest.Message("final_answer", "我可以")}},
+		End: &codexapi.StreamError{Event: "response.incomplete", Code: "content_filter"},
+	}
+	api := apitest.New(t, stopped, modeltest.Answer("换个说法。"))
+	code, stdout, stderr := execTo(t, strings.Replace(plainProvider, "%s", api.URL(), 1), nil)
+	if code != 0 || stdout != "换个说法。\n" {
+		t.Fatalf("exit %d, stdout %q, stderr: %s", code, stdout, stderr)
+	}
+	if !strings.Contains(stderr, "reconnecting 1/5 in ") || !strings.Contains(stderr, "content_filter") {
+		t.Errorf("stderr:\n%s", stderr)
+	}
+	p := api.Prompts()
+	if len(p) != 2 {
+		t.Fatalf("%d requests", len(p))
+	}
+	in := p[1].Input
+	if last := in[len(in)-1]; last.Role != "developer" || !strings.HasPrefix(last.Content[0].Text, "<content_filter_guidance>\n") {
+		t.Errorf("the second request ends with %+v", last)
+	}
+	if prev := in[len(in)-2]; prev.Role != "assistant" || prev.Content[0].Text != "我可以" {
+		t.Errorf("before the note: %+v", prev)
+	}
+}

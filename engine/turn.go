@@ -324,6 +324,11 @@ func RunTurn(ctx context.Context, cfg Config, h History, userMessage string) (Re
 			if ctx.Err() != nil {
 				return res, err
 			}
+			if model.ContentFiltered(err) { // Lesson 36: whether it goes again or not
+				it := contentFilterGuidance()
+				h.Record(it)
+				cfg.notify(InputRecorded{Item: it})
+			}
 			ev, at, ok := t.next(cfg.Retry, err)
 			if ok {
 				ev.N = res.Requests

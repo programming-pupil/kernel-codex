@@ -22,8 +22,9 @@ const (
 	// same way. The request is wrong (400), or the key (401, 403), or the
 	// model (404); no quota is left, a spend limit is reached; the
 	// conversation is too long for the model; a safety check stopped it
-	// (Lesson 36); the reply did end, only not whole (response.incomplete);
-	// the server's certificate is not one trusted; or the turn was stopped.
+	// (Lesson 36); the reply did end, only not whole (response.incomplete),
+	// but for a content filter; the server's certificate is not one
+	// trusted; or the turn was stopped.
 	Fatal Retry = iota
 	// Again: the trouble may pass. A stream that broke off or went quiet,
 	// a server error (5xx), a connection that dropped, a rate limit, an
@@ -147,10 +148,16 @@ var websocketCodes = map[string]bool{
 // classifyStream sorts an error that came inside the stream, after 200 OK.
 func classifyStream(e *codexapi.StreamError) Verdict {
 	switch {
+	case ContentFiltered(e):
+		// A content filter stopped the answer: sent again, after the turn
+		// has told the model so (engine.ContentFilterGuidance), it is not
+		// the same request, and the model may answer another way. Codex
+		// retries it with backoff (CodexErrorDetails::ContentFilter).
+		return Verdict{Retry: Again}
 	case e.Event == "response.incomplete":
-		// The reply did end, stopped by max_output_tokens or a content
-		// filter: asked again, it costs as much and stops the same way.
-		// Codex does not retry it either (ResponseIncomplete).
+		// The reply did end, stopped by max_output_tokens: asked again, it
+		// costs as much and stops the same way. Codex does not retry it
+		// either (ResponseIncomplete).
 		return Verdict{}
 	case fatalCodes[e.Code]:
 		return Verdict{}
@@ -160,6 +167,14 @@ func classifyStream(e *codexapi.StreamError) Verdict {
 	// A rate limit (with the wait its message names, if it names one), a
 	// server error, a code never seen before.
 	return Verdict{Retry: Again, At: e.RetryAt}
+}
+
+// ContentFiltered reports whether err says a content filter stopped the
+// answer the model was writing: the reply ended incomplete, for the reason
+// content_filter. Lesson 36.
+func ContentFiltered(err error) bool {
+	var se *codexapi.StreamError
+	return errors.As(err, &se) && se.Event == "response.incomplete" && se.Code == "content_filter"
 }
 
 // overloaded reports whether code says the server is too busy: all of
