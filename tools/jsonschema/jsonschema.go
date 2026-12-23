@@ -10,6 +10,9 @@
 //     model's arguments only try to fit; a tool's arguments, or its output,
 //     can be checked here before anyone relies on them.
 //
+// Lesson 48 adds the schemas someone else wrote (normalize.go): Normalize
+// makes one into the subset kcodex sends, the way Codex does.
+//
 // Both walk the schema as plain JSON, so its keys keep their order. Codex
 // reads tool schemas into a struct of the keywords it knows
 // (tools/src/json_schema/types.rs) and drops the rest; it sends every tool
