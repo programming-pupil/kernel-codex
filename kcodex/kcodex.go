@@ -245,7 +245,8 @@ type Agent struct {
 	// starts: a WebSocket, which is one session's (Lesson 32).
 	newModel func() model.Model
 	// prewarm is Config.Prewarm: Start warms each session up (Lesson 33).
-	prewarm          bool // noAccessPrograms is Config's: setFeatures reads it (Lesson 37).
+	prewarm bool
+	// noAccessPrograms is Config's: setFeatures reads it (Lesson 37).
 	noAccessPrograms bool
 	// sessionsDir and meta are Config's: Start gives each session a
 	// rollout.Recorder with them (Lesson 38).
