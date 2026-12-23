@@ -59,7 +59,8 @@
 | 37 | `course/37-daybreak` | 安全访问档（Daybreak）：告诉服务器这一轮按哪档安全规则跑 |
 | 38 | `course/38-rollout` | 先写盘再投递：rollout 记录器，进程崩了会话不丢 |
 | 39 | `course/39-resume` | 恢复与续跑：接着上次跑，没跑完的那一轮怎么办 |
-| 40 | 写作中 | 挂起与接回：进程要退出时把没跑完的一轮存下来，下次接着跑 |
+| 40 | `course/40-suspend` | 挂起与接回：进程要退出时把没跑完的一轮存下来，下次接着跑 |
+| 41 | 写作中 | 线程管理器：一个进程管多个线程，同一线程不能恢复两次 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -88,33 +89,29 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 39 课 恢复与续跑
+## 本分支：第 40 课 挂起与接回
 
 | | |
 |---|---|
-| 上一课 | `course/38-rollout` |
-| 下一课 | 第 40 课 挂起与接回（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/38-rollout..course/39-resume` |
+| 上一课 | `course/39-resume` |
+| 下一课 | 第 41 课 线程管理器（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/39-resume..course/40-suspend` |
 
-上一课会话边跑边写进自己的文件，这一课把它读回来接着跑：`kcodex exec resume 会话id "接着问"`，或者 `-last` 挑这个目录里最后跑的那个（`-all` 不看目录）。同一个会话 id、同一个文件，新的行接着写在末尾，行号、轮次编号接着往下编；模型读到的是之前说过的全部。读不了的行（比如磁盘写满时留下的半行）跳过并计数，和 Codex 一样。
+上一课进程死在一轮中间，接着跑只能开新的一轮、补一条 `"aborted"`，这一轮做到哪儿算哪儿。这一课处理「进程被请求退出」：服务管理器、容器停止、CI 发来 SIGTERM 时，`kcodex exec` 不扔掉这一轮，而是挂起它：停在原地，不写 `turn_aborted`、不写 `task_complete`，文件关好、写锁放开，再留一条挂起记录 `suspended-turns/<会话id>.json`，退出码 75（`EX_TEMPFAIL`）。下次 `kcodex exec resume 会话id` 不给提示词，就用原来的轮次 id 接着跑：不加新的用户输入，模型从文件里停下的地方接着答，这一轮开始时要的安全访问档也接着用，下一轮不带。
 
-进程是在一轮中间被杀的，文件里可能有函数调用没有结果，API 会拒绝之后的每个请求（"No tool output found for function call …"）。恢复时在这样的调用后面补一条 `"aborted"` 结果：只补在内存的历史里给模型看，文件不动，和 Codex 的 `ensure_call_outputs_present` 一样。
+挂起的顺序照 Codex 的 `suspend_turn_and_shutdown`：先把文件写到盘上（写不进去就不挂，这一轮接着跑）；再停这一轮，最多等 100ms，没停下就丢下它；任务还没来得及记的用户输入补记一笔；插队的输入丢掉；然后关文件，最后才回话。这一轮其实已经做完了的，就照常收尾，不算挂起。挂起记录在文件关好之后才写，所以看到记录就一定拿得到写锁。记录读一次就删，读不懂的也删，和 Codex 守护进程的 `loaded-threads.json` 一样。
 
-同一个会话同时只能一个进程写：写锁是 `thread-writer-locks/<id>.lock` 上的 flock，别人拿着就马上报 "thread … already has an active writer"（Codex 的原话）；进程死了锁跟着放掉，kill -9 之后马上就能接着跑。锁文件放掉时删掉，删之前先独占一把协调锁，免得删掉别人刚打开的，和 Codex 的 `writer_lock.rs` 一样。
+接着跑之前要核对：记录里的轮次必须还是文件里最后一个没收尾的轮次。给了提示词就开新的一轮，那一轮留着没做完，并发警告；记录过期也警告。Ctrl+C 不变：用户叫停的一轮就是结束了。
 
-接着跑用哪些设置：模型、推理强度、provider 用这次运行的配置；服务档、推理摘要用文件最后写下的；工具和命令在会话最后的目录里跑。模型和文件里最后一轮的不一样，第一轮开头发一条警告（Codex 的原话）。
-
-- 第 0 步：修第 37 课 `kcodex/kcodex.go` 里放错位置的一行注释，只动注释。
-- `rollout`：`Load`、`Open`（先拿锁再读）、`Resume`（接着原文件写）、`Find`、`Latest`、`Saved.Cwd`；写锁 `Lock`、`LockDir`、`ErrLocked`，`Options.LockDir`：新会话第一次写之前拿锁，`Close` 时放。
-- `session`：`Restore`、`Config.Restored`；历史、上一轮的模型和用量、最后写下的设置、轮次编号都回来，指令不再记一遍，设置变了写一条 `thread_settings_applied`。
-- `kcodex` 库：`Agent.Resume`、`SavedSettings`；有 `SessionsDir` 的会话都带写锁；`kcodextest.Options.Resume`。
-- `cmd/kcodex`：`exec resume [-last [-all]] [SESSION_ID] [PROMPT]`，表头的 workdir 写会话的目录；`-ephemeral` 不能和 resume 一起用。
+- `session`：`Suspend`（`SuspendOutcome`、`NotActive`、`UnsupportedTask`、`ErrNoRollout`、`TurnSuspended` 事件）；`RecoverTurn`、`ErrNotRecoverable`；`Restored.Open`；开轮选项 `startOptions` 只管这一轮。
+- `rollout`：`SaveSuspended`（先写临时文件再改名）、`TakeSuspended`（读一次就删）、`SuspendedDir`。
+- `kcodex` 库：`Session.Suspend`、`Session.Recover`、`OpenTurn`、`ErrSuspended`、`ErrNotRecoverable`；`Run` 的公共部分抽出来，行为不变。
+- `cmd/kcodex`：exec 收到 SIGTERM 挂起、退出码 75，第二个 SIGTERM 照常杀进程；`exec resume` 不给提示词就接回挂起的那一轮；`-ephemeral` 没有文件，收到 SIGTERM 当 Ctrl+C。
 - 旧测试没改，没加新的第三方依赖。
 
 ```bash
 make test
-go test -v ./rollout
-go test -run 'Restore|Resume|WriterLock' -v ./session ./kcodex ./cmd/kcodex
+go test -run 'Suspend|Recover' -v ./session ./rollout ./kcodex ./cmd/kcodex
 ```
 
 ## 环境
