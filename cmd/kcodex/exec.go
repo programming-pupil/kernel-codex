@@ -104,7 +104,9 @@ sees every variable of kcodex's environment, keys included, unless
 env shows which it sees.
 
 It gives the model apply_patch too, which changes files with a patch: any
-file you may change, not only those below the working directory.
+file you may change, not only those below the working directory. The
+commands it runs find an apply_patch in their PATH too, which is kcodex
+itself under another name.
 
 Commands run in your shell, $SHELL, with what its startup files (~/.zshrc,
 ~/.bashrc) set up: kcodex runs those once per session, in the background,
@@ -498,6 +500,15 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 		ac.SnapshotDir = filepath.Join(home, usershell.SubDir)
+		// apply_patch, for the commands (Lesson 55). They do without if
+		// it is not to be had.
+		exe, err := os.Executable()
+		if err == nil {
+			ac.CommandEnv.PathFirst, err = linkCommands(home, exe)
+		}
+		if err != nil {
+			fmt.Fprintln(stderr, "kcodex: warning: the commands have no apply_patch:", err)
+		}
 	}
 	if !*ephemeral { // the session writes itself down (Lesson 38)
 		home, err := config.Home(os.Getenv("KCODEX_HOME"))

@@ -46,6 +46,9 @@ Usage:
 `
 
 func main() {
+	if isPatchName(os.Args[0]) { // Lesson 55
+		os.Exit(runApplyPatch(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+	}
 	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
 }
 

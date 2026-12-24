@@ -19,7 +19,9 @@ package shellenv
 import (
 	"fmt"
 	"maps"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 )
@@ -125,12 +127,31 @@ type Env struct {
 	// the environment of the program kcodex runs in, as exec.Cmd gives it
 	// to a command when told nothing; kcodex reads none of it itself.
 	Base []string
+	// PathFirst, if not "", is a directory to put in front of the PATH a
+	// command gets, if it gets one: where the commands are that kcodex
+	// brings, apply_patch. It comes after the policy, which is about the
+	// program's variables. Lesson 55.
+	PathFirst string
 }
 
 // Set gives cmd, which has its Dir and is not started yet, the environment
 // of c.
 func (e Env) Set(cmd *exec.Cmd, c Command) {
-	cmd.Env = build(e.Explain(cmd, c))
+	cmd.Env = e.WithPathFirst(build(e.Explain(cmd, c)))
+}
+
+// WithPathFirst puts PathFirst in front of the PATH in env, KEY=value
+// lines, unless it is in there already: in a shell's snapshot, say, behind
+// what a startup file put in front. Lesson 55.
+func (e Env) WithPathFirst(env []string) []string {
+	const sep = string(os.PathListSeparator)
+	for i, line := range env {
+		if path, ok := strings.CutPrefix(line, "PATH="); ok && e.PathFirst != "" &&
+			!slices.Contains(filepath.SplitList(path), e.PathFirst) {
+			env[i] = "PATH=" + strings.TrimSuffix(e.PathFirst+sep+path, sep)
+		}
+	}
+	return env
 }
 
 // Explain says what Set would give cmd: Policy.Explain, on what cmd

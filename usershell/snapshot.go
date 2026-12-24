@@ -227,6 +227,8 @@ func (s *Snapshots) take(dir string) (*Snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
+	// A startup file may set PATH anew, not add to it (Lesson 55).
+	st.exports = s.o.Env.WithPathFirst(st.exports)
 	// 0700, 0600: what the files set up may hold keys. Codex's have the
 	// umask's, which others can read as a rule.
 	if err := os.MkdirAll(s.o.Dir, 0o700); err != nil {
