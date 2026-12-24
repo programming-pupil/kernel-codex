@@ -144,7 +144,7 @@ func (c *change) moveTo(dir string, f File, notes *[]string) error {
 	case to.path == from.path:
 		return nil // it stays where it is
 	case to.info == nil:
-	case os.SameFile(from.info, to.info) && links(to.info) == 1:
+	case os.SameFile(from.info, to.info) && !linked(to.info):
 		c.rename = to // one file, one name, spelled in two ways
 		return nil
 	case to.info.Mode()&fs.ModeSymlink != 0 && os.SameFile(c.write.info, follow(to)), os.SameFile(from.info, to.info):

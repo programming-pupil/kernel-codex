@@ -7,12 +7,10 @@ import (
 	"syscall"
 )
 
-// links is how many names the file has.
-func links(info fs.FileInfo) uint64 {
-	if st, ok := info.Sys().(*syscall.Stat_t); ok {
-		return uint64(st.Nlink)
-	}
-	return 1
+// linked says whether the file has more names than one: hard links.
+func linked(info fs.FileInfo) bool {
+	st, ok := info.Sys().(*syscall.Stat_t)
+	return ok && st.Nlink > 1
 }
 
 // sameOwner says whether the two files belong to the same user and group.

@@ -141,7 +141,7 @@ func (st *stage) prepare(c change) (path string, err error) {
 			return "", err
 		}
 		f.Close()
-		if links(old) > 1 {
+		if linked(old) {
 			return "", nil
 		}
 	} else if err := st.mkdir(dir); err != nil {
