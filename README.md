@@ -84,7 +84,8 @@
 | 62 | `course/62-ask-async` | 不等回答的提问：问完接着干，答案当新消息回来 |
 | 63 | `course/63-web-search` | 联网搜索：服务端执行的工具怎么接 |
 | 64 | `course/64-search-client` | 独立的联网搜索：自己发搜索请求，结果进历史 |
-| 65 | 写作中 | tool_search：工具太多时按需加载，又不打断缓存 |
+| 65 | `course/65-tool-search` | tool_search：工具太多时按需加载，又不打断缓存 |
+| 66 | 写作中 | 动态工具：宿主程序在运行时给模型加工具 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -113,50 +114,46 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 64 课 独立的联网搜索
+## 本分支：第 65 课 tool_search
 
 | | |
 |---|---|
-| 上一课 | `course/63-web-search` |
-| 下一课 | 第 65 课 tool_search（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/63-web-search..course/64-search-client` |
+| 上一课 | `course/64-search-client` |
+| 下一课 | 第 66 课 动态工具（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/64-search-client..course/65-tool-search` |
 
-上一课的搜索在服务器里做，搜到的网页只有那一封回信看得见。这一课 kcodex 自己发搜索请求：模型调用 `web.run`，kcodex 去问搜索接口 `POST /v1/alpha/search`，搜到的文字当工具结果交回去，下一轮、恢复以后都还在。
+工具有一百多个时，每个请求都带着一百多份说明书，模型一轮只用两三个。这一课 kcodex 只给一个 `tool_search`：模型说要做什么，kcodex 在本机搜，把找到的说明书记进历史末尾。工具表整个会话不变，前面缓存过的照样命中。
 
 ```
-$ kcodex exec -c web_search=live "SQLite 最新的稳定版是哪一版？"
-tools: read_file, list_dir, view_image, web.run
-web search: live
-web search: SQLite latest release (+1 more)
- succeeded in 1.3s:
-SQLite Release History (https://sqlite.org/chronology.html)
-Release Notes (https://sqlite.org/changes.html)
-kcodex
-3.55.0，2026-12-07 发布。
+$ kcodex debug tool-search examples/shop/catalog.json "refund an order"
+"refund an order": 8 of 120 tools, 2,728 bytes
+  1  4.89     reports.refund_rate
+  2  4.63     billing.create_refund
+  3  3.81     billing.retry_payment
+  …
 ```
 
-- 模型只写要做的事：搜哪几个词、打开哪一页、在哪一页里找。会话 id、哪些网站能去、最多要多少字、对话的最后几句，由会话填。
-- 走 Responses Lite 的模型用 `web.run`，别的模型用上一课的 `web_search`，一个请求里只有一种。开了联网，默认模型不用再离开 Lite。
-- 谁有这个接口：OpenAI 自己的地址直接算有；别的供应商在 `config.toml` 里写 `supports_standalone_web_search = true`（同 Codex）。没写，照上一课用 `web_search`。
-- 搜索请求只发给你配的那家供应商，带的是那一把钥匙。网页由服务器去开，本机不抓搜回来的网址。
-- 随搜索请求出去的对话：你最近两句话，和中间模型说的话。工具结果、图片、指令都不带。每句最多约 1000 token。
-- `turn0search0` 这种引用按会话 id 记在服务器上：恢复的会话认得，分叉的不认得，改用网址打开。
-- 结果最前面写一行今天几号。网页里全是「today」「last month」，不写，模型会挑错版本。
-- 限定了网站，打开网页也得在这些网站里：服务器只管搜索那一步，kcodex 在发请求之前自己查。
-- 服务器出错最多再试 4 次，一共不超过 1 分钟。钥匙不对、没有这个接口，不再试，也告诉模型别再试。
+- 哪些工具可以晚点给，由写工具的人说：`kcodex.Deferred(tools...)`。读文件、跑命令这类每次都要用的，不标。
+- 标了的说明书加起来到 10,000 字节才换成搜索，不到就照旧全给：搜一次多一个请求，工具少时不划算。`Config.ToolSearchFrom` 可以改，负数是从不。
+- 怎么搜：把名字、说明、参数切成词，用 BM25 打分，默认给 8 个，最多 20 个。不问模型，不连网。写了工具全名的，直接排最前。
+- `tool_search` 的说明里列着工具从哪几个来源来，一个来源一行。模型只知道这些，靠它判断该不该搜。
+- 找到的工具只记在历史里：恢复、分叉出来的会话接着能用，回滚到搜之前就要重新搜。
+- 没找到、出错、被叫停，模型都只读到一份空的清单，这是接口定的；原因给看的人。
+- 模型没搜就直接调一个没给它的工具，照样执行。
+- 模型目录里没写 `supports_search_tool` 的、走 Chat Completions 的，工具全给，历史里的搜索条目也不发给它。
 
-- `codexapi/search.go`（请求和回信）、`tools/web_run.go`（工具）、`session/search.go`（去搜）、`websearch/standalone.go`（设置，哪些网站能去）、`cmd/kcodex/websearch.go`（打印）。
-- `tools/codex/` 里 `web.run` 的说明和参数表来自 Codex，Apache-2.0，出处见那里的 README。
-- 自己的程序里用：设 `kcodex.Config.WebSearch`。用自己的 `Model` 或网关时，再把那家的 `*codexapi.Client` 设成 `Searcher`。
-- 和 Codex 不同：默认关；没有功能开关；写今天几号；限定网站也管打开网页；有总时限；引用不认时算失败，并告诉模型改用网址；供应商没有这个接口时退回 `web_search`。
-- `codexapi/apitest` 的假服务器会搜了：`ServeSearch` 加一个 `Web`，引用按会话 id 记。
-- 旧测试改了一处：`TestDebugToolsWebSearch` 换成不走 Responses Lite 的模型，单独一个提交，改前改后都过。
+- `toolsearch/`（切词、打分、`tool_search` 的说明）、`tools/tool_search.go`（工具）、`session/toolsearch.go`（哪些给、哪些要搜）、`codexapi/toolsearch.go`（线上格式）。
+- `examples/shop`：网店客服，120 个编的工具。`-all` 换成每个请求都带上全部，可以比 token。
+- `kcodex debug tool-search FILE [QUERY]…`：离线看一句话能搜出哪些工具，不要钥匙。
+- `kcodex exec` 自己的工具都是每次要用的，没有标。以后接外部工具时才用得上。
+- 和 Codex 不同：Codex 的 MCP 工具不管几个，一律要搜；词按 Unicode 切，下划线不切；没有点名优先；要多少给多少，没有上限；来源清单放在历史里的一条消息里，不在说明里；索引按会话缓存，kcodex 每次搜现建，120 个工具约 0.5 毫秒。
+- 旧测试一行没改。
 
 ```bash
 make test
-go test -v ./websearch ./tools -run 'Settings|Allows|DescribeCommands|WebRun'
-go test -race -run 'Search|WebRun' -v ./codexapi/... ./session ./kcodex ./provider ./cmd/kcodex
-kcodex debug tools -c web_search=live
+go test -v ./toolsearch
+go test -race -run 'ToolSearch|Deferred' -v ./codexapi ./engine ./tools ./session ./kcodex ./cmd/kcodex ./examples/shop
+kcodex debug tool-search -v examples/shop/catalog.json "give a customer their money back"
 ```
 
 ## 环境
