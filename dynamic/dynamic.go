@@ -80,6 +80,10 @@ var (
 	ErrNobody = errors.New("nobody here runs the tools of a host")
 	// ErrNotSent: the turn was stopped before the call went out.
 	ErrNotSent = errors.New("the call was not sent")
+	// ErrGone: the host took the tool away before the call went out.
+	// ErrChanged: it put another of that name in its place. Lesson 67.
+	ErrGone    = errors.New("the tool was taken away")
+	ErrChanged = errors.New("the tool was replaced by another of its name")
 )
 
 // TimeoutError: the host said nothing for as long as the call may take.

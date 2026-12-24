@@ -32,9 +32,13 @@ type Prewarmer interface {
 // the request the next one will carry on from. Then it keeps the
 // connection, as after any whole reply.
 //
-// A connection kept, open, whose last reply was whole, is ready as it is:
-// nothing is sent. Codex checks the same (is_websocket_prewarmed): a turn
-// that went well leaves the connection warm.
+// A connection kept, open, whose last reply was whole, is ready as it is,
+// if p goes on from that reply: nothing is sent. A turn that went well
+// leaves the connection warm. If p does not, because the tools are others
+// now (Lesson 67), or the model is, it is sent as a warmup over the same
+// connection. Codex looks at the connection alone (is_websocket_prewarmed):
+// got ready with the old tools, it stays so, and the next request finds
+// nothing to go on from.
 //
 // A server with no WebSocket, a warmup longer than it takes in a message:
 // the WebSocket is given up (FallBack), and Prewarm does what HTTP's does.
@@ -47,9 +51,11 @@ func (m *WebSocket) Prewarm(ctx context.Context, p Prompt) error {
 		return err
 	}
 	c := m.take()
-	if c != nil && c.reply != "" {
-		m.keep(c)
-		return nil
+	if c != nil {
+		if _, ok := c.carryOn(req); ok {
+			m.keep(c)
+			return nil
+		}
 	}
 	if c == nil {
 		var header http.Header

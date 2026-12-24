@@ -48,8 +48,9 @@ const DefaultToolSearchFrom = 10_000
 // A tool that tool_choice names is always there: the server looks for the
 // name among the request's tools, and refuses the request without.
 //
-// It goes by what is the same all session long, and the model: no search
-// and no turn moves a tool from one side to the other.
+// It goes by the tools there are and the model: no search and no turn moves
+// a tool from one side to the other. The host may, with other tools
+// (ReplaceHostTools, Lesson 67).
 func (c *Config) withToolSearch(ts []codexapi.Tool, m models.Info) (now, later []codexapi.Tool) {
 	is := func(t codexapi.Tool) bool { return t.Type == codexapi.ToolSearchTool }
 	finds := slices.ContainsFunc(ts, is)

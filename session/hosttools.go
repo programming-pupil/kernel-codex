@@ -1,0 +1,250 @@
+package session
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"sync"
+
+	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/dynamic"
+	"github.com/programming-pupil/kernel-codex/engine"
+	"github.com/programming-pupil/kernel-codex/rollout"
+	"github.com/programming-pupil/kernel-codex/tools"
+)
+
+// Lesson 67: the host replaces its tools while the session runs. It has
+// three places to happen in, and each gets it in its own way:
+//
+//   - the file gets a line with the new ones, before anything else: what a
+//     session resumed has is what this one had;
+//   - the config in force gets them: the turn running takes them from there
+//     for its next request, and the turns after it start with them;
+//   - a call on its way out is held back, if its tool is no longer what the
+//     model was told: the host has said so, and is not to be asked for it.
+//
+// What the host has been asked for already it finishes, and the model reads
+// the result as ever: the calls wait by their ids, not by their tools.
+
+// HostTools are the tools of a session's host, and with them all the
+// session has.
+type HostTools struct {
+	// Host are the host's own, as it described them: Config.HostTools.
+	Host []dynamic.Tool
+	// All are the session's, the host's among them, and what runs them.
+	All engine.Toolset
+}
+
+// replaceToolsOp is HostTools on their way to the loop, whose answer, on
+// reply, says whether they are in force.
+type replaceToolsOp struct {
+	HostTools
+	reply chan error // room for the one answer
+}
+
+func (replaceToolsOp) isOp() {}
+
+// ReplaceHostTools puts t in place of the tools the session has, and
+// returns once it is done: the next request, of the turn running or of the
+// next, has them. No turn starts for it, none is stopped. With an error,
+// nothing has changed: the session has the tools it had, and will have
+// them when it is resumed.
+//
+// A request on its way has the old ones, and its reply may call them. Such
+// a call is not sent to the host any more, if its tool is gone or is
+// another now: the model reads that, and that nothing was done. A call the
+// host has already (DynamicToolCall) stays its to answer.
+//
+// It goes through the submission queue, as Codex's
+// Op::ReplaceDynamicTools does, and so after what was submitted before.
+// Codex sends the host the old tools' calls all the same ("preserving
+// in-flight calls", core/src/codex_thread.rs).
+func (s *Session) ReplaceHostTools(ctx context.Context, t HostTools) error {
+	reply := make(chan error, 1)
+	if err := s.send(ctx, submission{id: s.nextID(), op: replaceToolsOp{t, reply}}); err != nil {
+		return err
+	}
+	refused, err := answer(s, reply)
+	if err != nil {
+		return err
+	}
+	return refused
+}
+
+// replaceHostTools does it, in the loop: the file first. The other way
+// round, a write that fails would leave a session that has one set of tools
+// now, and another when it is resumed; and the model may have used the new
+// ones by then.
+func (s *Session) replaceHostTools(ctx context.Context, t HostTools) error {
+	cur := s.cfg.Load()
+	if err := cur.Engine.ToolChoice.Check(t.All.Tools); err != nil {
+		return fmt.Errorf("session: the tools stay as they were: %w", err)
+	}
+	if err := s.writeHostTools(cur.HostTools, t.Host); err != nil {
+		return fmt.Errorf("session: the tools stay as they were: %w", err)
+	}
+	s.host.replace(func() { s.publishTools(t) })
+	s.warnings = nil // what there was to say of the tools it was opened with
+	if s.active == nil && s.warm != nil {
+		// Whoever had the model get ready for the next turn had it get
+		// ready with the old tools, at the head of the request: none of it
+		// would serve. Again, then (Lesson 33).
+		s.warm.stop()
+		s.prewarm(ctx)
+	}
+	return nil
+}
+
+// writeHostTools writes to the file, if there is one, that the host's
+// tools are ts from here on, and were old. If that fails, the line is not
+// lost: it waits in the Recorder, and goes to the file with the next one
+// that does. So the old ones go in line behind it, and whichever of the two
+// the file gets to have last is what the session has. Codex leaves the
+// line, and tells the host: "A persistence error can leave the durable
+// result indeterminate; retry the same replacement before continuing".
+func (s *Session) writeHostTools(old, ts []dynamic.Tool) error {
+	if s.rec == nil {
+		return nil
+	}
+	err := s.rec.Append(rollout.ToolsReplaced(s.id, ts))
+	if err != nil {
+		_ = s.rec.Append(rollout.ToolsReplaced(s.id, old))
+	}
+	return err
+}
+
+// publishTools puts in force a copy of the config in force with t's tools,
+// as publish does settings: a Refresh may come in between.
+func (s *Session) publishTools(t HostTools) {
+	for {
+		cur := s.cfg.Load()
+		next := *cur
+		next.Engine.SetToolset(t.All)
+		next.HostTools = t.Host
+		next.toolsets++
+		if s.cfg.CompareAndSwap(cur, &next) {
+			return
+		}
+	}
+}
+
+// hostGate stands between the calls of a turn and the host: a call goes
+// out, or the tools are replaced, one at a time. So once ReplaceHostTools
+// has returned, no call to a tool that went goes out.
+type hostGate struct {
+	mu sync.Mutex
+}
+
+func (g *hostGate) replace(publish func()) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	publish()
+}
+
+// pass lets call c out to the host, if its tool, described among given to
+// the model that made it, is there still, and the same: until release, it
+// stays so. release may be called more than once.
+func (g *hostGate) pass(c dynamic.Call, given []codexapi.Tool, now func() *Config) (release func(), err error) {
+	g.mu.Lock()
+	release = sync.OnceFunc(g.mu.Unlock)
+	was, is := toolOf(given, c.Namespace, c.Name), toolOf(now().Engine.Tools, c.Namespace, c.Name)
+	switch {
+	case is == nil:
+		err = dynamic.ErrGone
+	case was != nil && (!sameTool(*was, *is) || !bytes.Equal(was.FullParameters, is.FullParameters)):
+		err = dynamic.ErrChanged
+	}
+	if err != nil {
+		release()
+	}
+	return release, err
+}
+
+// toolOf is the function name of namespace among ts; nil: none.
+func toolOf(ts []codexapi.Tool, namespace, name string) *codexapi.Tool {
+	for i := range ts {
+		if ts[i].Type == "namespace" {
+			if ts[i].Name != namespace {
+				continue
+			}
+			if fn := toolOf(ts[i].Tools, "", name); fn != nil {
+				return fn
+			}
+		} else if namespace == "" && ts[i].Name == name {
+			return &ts[i]
+		}
+	}
+	return nil
+}
+
+// sameTool says whether a and b tell the model the same. Whether it has to
+// look for the tool is not part of that.
+func sameTool(a, b codexapi.Tool) bool {
+	a.DeferLoading, b.DeferLoading = false, false
+	x, err := json.Marshal(a)
+	y, err2 := json.Marshal(b)
+	return err == nil && err2 == nil && bytes.Equal(x, y)
+}
+
+// requestTools are the tools of the request a turn is at: what the views
+// of the history go by. Only the turn's goroutine touches them, and no call
+// runs while it changes them.
+type requestTools struct{ now []codexapi.Tool }
+
+// forTools is the history as a request with the tools of req reads it:
+// searchesView, then loadsView. The tools may change from one request of a
+// turn to the next, and the view with them.
+type forTools struct {
+	engine.History
+	req *requestTools
+}
+
+func (v forTools) ForPrompt() []codexapi.Item {
+	h := searchesView{History: v.History, tools: v.req.now}    // Lesson 63
+	return loadsView{History: h, tools: v.req.now}.ForPrompt() // Lesson 65
+}
+
+// retool is the engine.Config.Retool of a turn that started with the tools
+// of tc.cfg, req's: the tools of the config in force, if they were replaced
+// since it was last asked, made ready for the turn's model as those it
+// started with were. All else is the turn's own to its end (Lesson 23).
+func (tc *turnContext) retool(req *requestTools, warn func(error)) func() *engine.Toolset {
+	seen := tc.cfg.toolsets
+	return func() *engine.Toolset {
+		now := tc.inForce()
+		if now.toolsets == seen {
+			return nil
+		}
+		seen = now.toolsets
+		c := tc.cfg
+		c.Engine.SetToolset(now.Engine.Toolset())
+		cfg, later, err := c.requests(c.model())
+		warn(err)
+		req.now = cfg.Tools
+		tc.given = c.Engine.Tools
+		ts := knowing(cfg.Toolset(), later)
+		return &ts
+	}
+}
+
+// knowing is ts, whose calls know that the model was not given the tools
+// later (tools.Turn.Deferred): the turn's context says which it was not
+// given as the turn started.
+func knowing(ts engine.Toolset, later []codexapi.Tool) engine.Toolset {
+	in := func(ctx context.Context) context.Context {
+		t := tools.TurnOf(ctx)
+		t.Deferred = later
+		return tools.WithTurn(ctx, t)
+	}
+	if run := ts.RunTool; run != nil {
+		ts.RunTool = func(ctx context.Context, c codexapi.Item) string { return run(in(ctx), c) }
+	}
+	if run := ts.RunCall; run != nil {
+		ts.RunCall = func(ctx context.Context, c codexapi.Item) (string, bool) { return run(in(ctx), c) }
+	}
+	if run := ts.RunOutput; run != nil {
+		ts.RunOutput = func(ctx context.Context, c codexapi.Item) (codexapi.Result, bool) { return run(in(ctx), c) }
+	}
+	return ts
+}

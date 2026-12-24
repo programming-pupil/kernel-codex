@@ -148,6 +148,10 @@ func noResult(c dynamic.Call, err error) error {
 	stopped := errors.Is(err, context.Canceled)
 	var late *dynamic.TimeoutError
 	switch {
+	case errors.Is(err, dynamic.ErrGone): // Lesson 67, as the next
+		return fmt.Errorf(noLonger, c)
+	case errors.Is(err, dynamic.ErrChanged):
+		return fmt.Errorf("%s was changed after you called it, and was not run. Read its description again before you call it", c)
 	case errors.Is(err, dynamic.ErrNotSent) && stopped:
 		return fmt.Errorf("the turn was stopped before %s was called: nothing was done", c)
 	case errors.Is(err, dynamic.ErrNotSent), errors.Is(err, dynamic.ErrNobody):
@@ -159,3 +163,17 @@ func noResult(c dynamic.Call, err error) error {
 	}
 	return fmt.Errorf("%s was called, and gave no result: %w. %s", c, err, look)
 }
+
+// noLonger is what the model reads when it calls a tool the host had, and
+// took away since: it has no such tool any more, though it may find in the
+// history that it had, and nothing was done. "unknown tool" would say the
+// first only by contradicting the history, and leave the second open.
+//
+// What it says last was tried with gpt-6-luna and a till whose refund tool
+// had gone, another there in its stead. Told "do not call it again; see
+// whether another tool does", it gave up once in two tries, and told the
+// user it could not be done; told this, it used the other, the one time
+// it was asked; and so it did, twice of two, told "unknown tool". That is
+// too few to say which is best. Codex says "unsupported call: refund".
+// Lesson 67.
+const noLonger = "%s is no longer one of your tools, and was not run. Use the tools you have now"

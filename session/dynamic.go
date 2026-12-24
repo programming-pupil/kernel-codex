@@ -73,6 +73,9 @@ func (s *Session) RespondDynamicTool(ctx context.Context, r DynamicToolResponse)
 // turn's tools.Turn.Dynamic. The turn being stopped ends ctx, and the wait
 // at once: whatever the host is doing, it gives the user back their turn.
 // A result that came just before is taken all the same (waitlist).
+//
+// A tool the host took away, or put another in the place of, since the
+// request that has the call: then it does not go out (hostGate). Lesson 67.
 func (tc *turnContext) callHost(ctx context.Context, callID string, c dynamic.Call) (dynamic.Result, error) {
 	within := tc.cfg.DynamicToolTimeout
 	if within > 0 {
@@ -80,10 +83,19 @@ func (tc *turnContext) callHost(ctx context.Context, callID string, c dynamic.Ca
 		ctx, cancel = context.WithTimeoutCause(ctx, within, &dynamic.TimeoutError{After: within})
 		defer cancel()
 	}
+	release := func() {}
+	if tc.host != nil {
+		var err error
+		if release, err = tc.host.pass(c, tc.given, tc.inForce); err != nil {
+			return dynamic.Result{}, fmt.Errorf("%w: %w", dynamic.ErrNotSent, err)
+		}
+	}
+	defer release()
 	sent := false
 	r, err := tc.waits.dynamic.wait(ctx, callID, nil, func() {
 		sent = true
 		tc.emit(DynamicToolCall{CallID: callID, Call: c, Within: within})
+		release()
 	})
 	if err != nil && !sent {
 		return r, fmt.Errorf("%w: %w", dynamic.ErrNotSent, err)

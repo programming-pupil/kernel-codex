@@ -82,6 +82,13 @@ type turnContext struct {
 	// waits are what the turn waits for the client to answer; the loop has
 	// them in the slot. Lesson 61.
 	waits *waits
+	// inForce is the session's config in force, where new tools of the
+	// host's are found; host is what a call to one of them has to pass;
+	// given are the tools the request the turn is at was made with, from
+	// the config: its calls are to those. Lesson 67.
+	inForce func() *Config
+	host    *hostGate
+	given   []codexapi.Tool
 }
 
 // regularTask answers user input: one turn of the engine, whose events go
@@ -127,11 +134,16 @@ func (regularTask) run(ctx context.Context, tc *turnContext, _ string) (engine.R
 		}
 	}
 	cfg, later, err := tc.cfg.requests(m) // the turn's model decides (Lesson 24)
-	if err != nil {
+	var said string
+	warn := func(err error) {
 		// Its catalog entry asks for what cannot be. Codex fails the turn;
 		// the tools work as well without the words (Lesson 58).
-		tc.emit(TurnEvent{engine.Warning{Message: fmt.Sprintf("model catalog: %s: %v: none is used", tc.cfg.Engine.ModelName, err)}})
+		if err != nil && err.Error() != said {
+			said = err.Error()
+			tc.emit(TurnEvent{engine.Warning{Message: fmt.Sprintf("model catalog: %s: %v: none is used", tc.cfg.Engine.ModelName, err)}})
+		}
 	}
+	warn(err)
 	cfg.AccessProgram = program
 	h := tc.history
 	// The user's message starts what the turn records; a change of effort
@@ -152,8 +164,9 @@ func (regularTask) run(ctx context.Context, tc *turnContext, _ string) (engine.R
 		}
 		h = updatesView{History: h, reads: m.SupportsReasoningEffortUpdates}
 	}
-	h = searchesView{History: h, tools: cfg.Tools} // Lesson 63
-	h = loadsView{History: h, tools: cfg.Tools}    // Lesson 65
+	req := &requestTools{now: cfg.Tools}
+	h = forTools{History: h, req: req} // Lessons 63 and 65
+	cfg.Retool = tc.retool(req, warn)  // Lesson 67
 	cfg.Meta = tc.metadata()
 	// The model this turn asks, and the usage of its replies: what the
 	// next turn checks the history against (Lesson 35).

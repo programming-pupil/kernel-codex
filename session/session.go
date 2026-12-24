@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/dynamic"
 	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/history"
 	"github.com/programming-pupil/kernel-codex/ids"
@@ -88,6 +89,13 @@ type Config struct {
 	// as long as it takes, as Codex does, where a turn whose host lost the
 	// call hangs until it is stopped (its issue 68444). Lesson 66.
 	DynamicToolTimeout time.Duration
+	// HostTools are the host's tools the session starts with, as the host
+	// described them; those of Engine that run them are made of these.
+	// ReplaceHostTools puts others in their place. Lesson 67.
+	HostTools []dynamic.Tool
+	// toolsets counts how often it did: a turn sees by it that the tools
+	// of its next request are others.
+	toolsets int
 	// Warnings are what whoever started the session has to say of it, a
 	// tool it had that it does not have any more, say. Its first regular
 	// turn starts with them, a Warning event each: that is where a client
@@ -264,6 +272,8 @@ type Session struct {
 	// tells the loop why one could not be taken.
 	snapshots  *usershell.Snapshots
 	noSnapshot chan error
+	// host is what calls to the host's tools have to pass. Lesson 67.
+	host hostGate
 }
 
 // Op is an operation a client submits, other than user input: a control
@@ -762,6 +772,8 @@ func (s *Session) handle(ctx context.Context, sub submission) (exit bool) {
 		}
 	case dynamicToolOp: // Lesson 66
 		op.reply <- s.takeResult(op.DynamicToolResponse)
+	case replaceToolsOp: // Lesson 67
+		op.reply <- s.replaceHostTools(ctx, op.HostTools)
 	case suspendOp:
 		out, exit, err := s.suspend(sub.id) // Lesson 40
 		op.reply <- suspendAnswer{out: out, err: err}
@@ -922,6 +934,9 @@ func (s *Session) turnContext(id string, p *permit) *turnContext {
 		last:      turnLast{l: &s.last, h: &s.history, p: p},
 		terminals: s.terminals,
 		waits:     &waits{},
+		inForce:   s.cfg.Load, // Lesson 67, as the next two
+		host:      &s.host,
+		given:     cfg.Engine.Tools,
 	}
 	tc.diff = turndiff.New(tc.cfg.Cwd, func(d turndiff.Diff) { tc.emit(TurnEvent{engine.TurnDiff{Diff: d}}) })
 	return tc

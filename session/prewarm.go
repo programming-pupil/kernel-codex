@@ -83,8 +83,7 @@ func (s *Session) prewarm(ctx context.Context) {
 		}
 		h = updatesView{History: h, reads: m.SupportsReasoningEffortUpdates}
 	}
-	h = searchesView{History: h, tools: ecfg.Tools} // Lesson 63
-	h = loadsView{History: h, tools: ecfg.Tools}    // Lesson 65
+	h = forTools{History: h, req: &requestTools{now: ecfg.Tools}} // Lessons 63 and 65
 	ecfg.Meta = &model.Metadata{InstallationID: cfg.InstallationID, SessionID: s.id, ThreadID: s.id,
 		Kind: model.KindPrewarm, Extra: cfg.Metadata}
 	wctx, cancel := context.WithCancel(ctx)

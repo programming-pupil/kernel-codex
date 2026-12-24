@@ -106,6 +106,28 @@ func TestWebSocketPrewarmOtherSettings(t *testing.T) {
 	}
 }
 
+// A warmup for a request with other tools than the last one's: the
+// connection is there, and nothing on it is of use. It is warmed again,
+// and the next request goes on from that. With the same, nothing is sent.
+// Lesson 67.
+func TestWebSocketPrewarmOtherTools(t *testing.T) {
+	s := apitest.New(t, modeltest.Answer("hi"))
+	m := wsModel(t, s)
+	p := model.Prompt{Model: "m", Input: []codexapi.Item{rules}}
+	for _, name := range []string{"refund", "refund", "request_refund", "request_refund"} {
+		p.Tools = []codexapi.Tool{{Type: "function", Name: name, Parameters: []byte(`{}`)}}
+		prewarm(t, m, p)
+	}
+	if n := warmups(s); n != 2 {
+		t.Errorf("%d warmups for two sets of tools, want 2", n)
+	}
+	p.Input = append(p.Input, hello)
+	send(t, m, p)
+	if got, want := wire(s), []onWire{{1, false, 1}, {1, false, 1}, {1, true, 1}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("on the wire %+v, want %+v", got, want)
+	}
+}
+
 // A server with no WebSocket: the warmup gives it up at once, as a request
 // would, and gets the token ready for HTTP; the request goes as a POST.
 func TestWebSocketPrewarmRefused(t *testing.T) {
