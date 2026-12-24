@@ -69,7 +69,8 @@
 | 47 | `course/47-tool-schema` | 工具定义：JSON Schema 怎么写才严格、工具名的命名空间、输出 schema |
 | 48 | `course/48-ext-schema` | 外部工具的 schema：别人写的 schema 怎么规整、删掉用不到的定义、太大时一级级压缩 |
 | 49 | `course/49-tool-errors` | 工具出错怎么告诉模型；tool_choice 与并行调用开关：什么时候强制调、禁止调、能不能一次调多个 |
-| 50 | 写作中 | exec_command（上）：命令会话，长命令不卡住一整轮 |
+| 50 | `course/50-exec-command` | exec_command（上）：命令会话，长命令不卡住一整轮 |
+| 51 | 写作中 | exec_command（下）：伪终端，交互式命令 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -98,39 +99,38 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 49 课 工具出错与调用开关
+## 本分支：第 50 课 exec_command：命令会话
 
 | | |
 |---|---|
-| 上一课 | `course/48-ext-schema` |
-| 下一课 | 第 50 课 exec_command（上）：命令会话，长命令不卡住一整轮（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/48-ext-schema..course/49-tool-errors` |
+| 上一课 | `course/49-tool-errors` |
+| 下一课 | 第 51 课 exec_command（下）：伪终端，交互式命令（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/49-tool-errors..course/50-exec-command` |
 
-工具出错时，回给模型的只有一段文字。这一课讲这段文字以外的三件事：程序自己怎么知道一次调用成没成，被停的时候工具自己说做到了哪一步，还有请求里管调用的两个开关 `tool_choice` 和 `parallel_tool_calls`。
+模型要跑命令：`exec_command` 和 `write_stdin` 两个工具，同 Codex 的 unified exec。一条命令跑不完，不必等到底，也不杀掉：等够 `yield_time_ms`（默认 10 秒）就先把已有的输出交回去，命令留在一个会话里接着跑，回答里写「Process running with session ID N」。模型以后用 `write_stdin` 带这个会话号来轮询（`chars` 为空），拿到后面的输出和退出码。
 
-成败另记：Responses API 的 `function_call_output` 只有输出，没有成败字段，带上 `success` 回 400。Codex 把成败记在 `FunctionCallOutputPayload.success`，只在内存里，发请求、写会话文件都不写。kcodex 一样：`Registry.RunCall` 返回输出和成败，引擎在 `ToolDone.Success` 交给程序，`kcodex exec` 不再按输出是不是以 `error:` 开头去猜。模型看的还是输出本身，所以错误要写在文字里，还要写明怎么改：实测同一个错只写 `not found`，模型三次都告诉用户工单不存在；写明「编号只要数字，比如 42」，三次都自己改了再调。
+- 等待：到点才回，来了输出不提前回，免得一条话多的命令要调几十次；命令退出后输出还没关（后台子进程攥着管道），最多再等 50ms。等待时间 exec 限在 250ms–30s，空轮询 5s–5min，写字符 250ms–30s。
+- 输出：留头尾各 512KiB，中间丢掉的写明字节数；交给模型前再按 token（4 字节一个）截到 `max_output_tokens` 和模型目录的截断策略里小的那个，留头尾，开头写原来有多少 token。
+- 会话表 `tools/unifiedexec.Manager`：会话号从 1000 往上，不重用；最多 64 个，满了停一个：最近用过的 8 个不动，先停最久没用、已经退出的，再停最久没用的，有调用在等的不停。命令在自己的进程组里跑，停就停整组；没开 tty 时 stdin 是关着的，`write_stdin` 只认 Ctrl-C（`\u0003`，发 SIGINT）。环境变量加上 `NO_COLOR`、`TERM=dumb`、`PAGER=cat` 这些，同 Codex，`CODEX_CI` 改叫 `KCODEX_CI`。
+- 命令是会话的，不是一轮的：一轮被停，命令接着跑，回答写「aborted by user」加会话号，下一轮的中断标记多一句「可能还有命令在后台跑」；`CleanBackgroundTerminals` 和关会话才停它们。
+- 模型目录写 `shell_type = "disabled"` 的模型，这一轮不给这两个工具。
 
-被停时自己收尾：一轮被停，还在跑的调用一律记「aborted by user after N.Ns」。`tools.FinishOnCancel` 包住的工具不一样：引擎先等它交结果，记它自己的话（比如「还没发出去」）。同 Codex 的 `finishes_on_cancellation`。
-
-`tool_choice`：`codexapi.ToolChoice`，可以是 `auto`、`none`、`required`，可以点名一个函数，也可以用 `allowed_tools` 只许调其中几个，工具列表不动。发之前先查，服务器会拒的直接拒，见过的两种用服务器的原话。逼模型调用的那几种（`required`、点名函数、`allowed_tools` 加 `required`），回复里有了调用就丢掉：一直带着，模型只能接着调，答不了话（实测同一句答话重复了 49 次）。`none` 不用拿掉工具，请求开头不变，缓存照样命中。Codex 只发 `auto`。
-
-`parallel_tool_calls`：设成 false，一次回复最多一个调用。它和 `Parallel`（这些调用能不能同时跑）是两回事。它会改请求开头，换了值缓存就不命中，所以 kcodex 库里整个 Agent 一个值。
-
-- `tools`：`Registry.RunCall`；`Finisher`、`FinishOnCancel`、`Registry.FinishesOnCancel`，几个包装都能 `Unwrap`。
-- `engine`：`Config.RunCall`、`ToolDone.Success`；`Config.FinishesOnCancel`；`Config.ToolChoice`、`RequestSent.ToolChoice`；`Config.ParallelToolCalls`。
-- `codexapi`：`ToolChoice`（`Forces`、`Check`，JSON 两个方向都能转），`ResponsesRequest.ToolChoice`；`apitest` 用服务器的原话拒绝那两种 `tool_choice`。
-- `model`：`Prompt.ToolChoice`、`Prompt.ParallelToolCalls`；Responses Lite 照旧发 `parallel_tool_calls: false`；`Chat` 两个都拒。
-- `kcodex` 库：`Config.ToolChoice`、`Config.NoParallelToolCalls`、`ToolChoice`、`FinishOnCancel`。
-- `cmd/kcodex`：exec 按 `ToolDone.Success` 打印 succeeded、failed。
-- 旧测试一个没改，没加新的第三方依赖。另有一个提交给从 Codex 原样拷来的测试数据注明出处和许可。
+- `tools/unifiedexec`：`Manager`（`Exec`、`Write`、`List`、`TerminateAll`、`Close`），`Output`（`Text` 写成给模型的回答）。
+- `tools`：`ExecCommand`、`WriteStdin`、`IsShell`；`Call.Turn`、`WithTurn`、`TurnOf`：调用知道自己在哪一轮（目录、会话表、截断策略）。
+- `session`：每个会话一张命令表；`CleanBackgroundTerminals`、`BackgroundTerminals`。
+- `kcodex` 库：`ExecCommand`、`WriteStdin`、`BackgroundTerminal`；`Session.BackgroundTerminals`、`Session.CleanBackgroundTerminals`。
+- `cmd/kcodex`：`exec` 带 `-dangerously-bypass-approvals-and-sandbox`（别名 `-yolo`）才给这两个工具：还没有审批和沙箱，命令直接在本机跑。
+- 旧测试一个没改，没加新的第三方依赖。
 
 ```bash
 make test
-go test -run 'RunCallSays|FinishesOnCancel' -v ./tools
-go test -run 'ToolDoneSuccess|AbortWaitsForFinishers|ToolChoice|ParallelToolCalls' -v ./engine
-go test -run 'ToolChoice' -v ./codexapi ./codexapi/apitest
-go test -run 'ToolChoice|ParallelToolCalls' -v ./model ./kcodex
-go test -run 'ExecFailedAsTheRunnerSays' -v ./cmd/kcodex
+go test -run 'HeadTail|Truncate|Render|OutputBudget|OutputText|LineCount' -v ./tools/unifiedexec
+go test -run '^Test(Exec|Yield|Exited|Stopped|Write|SessionIDs|FullTable|Evict|TerminateAll)' -v ./tools/unifiedexec
+go test -run '^TestReal' -v ./tools/unifiedexec
+go test -run 'ExecCommand|WriteStdin|ExecTools' -v ./tools
+go test -run 'InterruptLeavesTheCommandRunning|ShutdownStopsTheCommands|NextTurnPollsTheCommand|ShellDisabledModelGetsNoShell' -v ./session
+go test -run 'AgentBackgroundTerminals' -v ./kcodex
+go test -run 'ExecShellOnlyWithTheFlag' -v ./cmd/kcodex
 ```
 
 ## 环境
