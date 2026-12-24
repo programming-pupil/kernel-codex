@@ -15,6 +15,8 @@ func request(p Prompt) (codexapi.ResponsesRequest, error) {
 		ToolChoice:  p.ToolChoice,
 		Reasoning:   p.Reasoning,
 		Text:        p.Text,
+		// Lesson 49: nil, left out; Lite's false comes below
+		ParallelToolCalls: p.ParallelToolCalls,
 	}
 	if p.AccessProgram != "" { // Lesson 37: none, not null
 		req.AccessPrograms = &codexapi.AccessPrograms{Cyber: p.AccessProgram}
@@ -36,6 +38,8 @@ func request(p Prompt) (codexapi.ResponsesRequest, error) {
 //   - the tools go into an additional_tools item at the head of the
 //     input, and the tools field is left out;
 //   - parallel_tool_calls is false, sent: left out, the server takes true;
+//     false whatever the prompt said, as in Codex (prompt.parallel_tool_calls
+//     && !use_responses_lite);
 //   - reasoning.context is all_turns: the model reads earlier turns'
 //     reasoning too (Lesson 3);
 //   - the request header says Responses Lite, and the server holds the

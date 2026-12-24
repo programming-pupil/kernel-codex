@@ -324,6 +324,9 @@ func prompt(req codexapi.ResponsesRequest, lite bool) model.Prompt {
 	p := model.Prompt{Model: req.Model, Input: req.Input, Tools: req.Tools, Reasoning: req.Reasoning,
 		ServiceTier: req.ServiceTier, Text: req.Text, ResponsesLite: lite,
 		ToolChoice: req.ToolChoice} // Lesson 49
+	if !lite { // Lite's false is the Model's, not the engine's
+		p.ParallelToolCalls = req.ParallelToolCalls
+	}
 	if a := req.AccessPrograms; a != nil { // Lesson 37
 		p.AccessProgram = a.Cyber
 	}

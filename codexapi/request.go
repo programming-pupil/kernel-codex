@@ -45,7 +45,9 @@ type ResponsesRequest struct {
 	ToolChoice *ToolChoice `json:"tool_choice,omitempty"`
 	// ParallelToolCalls says whether one reply may hold several calls.
 	// Nil leaves it out, and the server takes true. Responses Lite needs
-	// false, sent (Lesson 25).
+	// false, sent (Lesson 25). Codex sends true otherwise. It is not
+	// whether kcodex runs the calls at once: that is each tool's to say
+	// (Lesson 13). Lesson 49.
 	ParallelToolCalls *bool `json:"parallel_tool_calls,omitempty"`
 	// Reasoning sets how hard the model thinks before it answers or calls
 	// a tool. Nil leaves it to the model's default.

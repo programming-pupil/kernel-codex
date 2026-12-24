@@ -60,6 +60,15 @@ type Config struct {
 	// checks it against Tools before it records anything, and returns
 	// what the server would refuse. Codex sends "auto" always. Lesson 49.
 	ToolChoice *codexapi.ToolChoice
+	// ParallelToolCalls, if not nil, is sent as parallel_tool_calls:
+	// false, each reply holds one call at most. Nil leaves it out, and the
+	// server takes true. It says what the model may ask for in one reply;
+	// Parallel says which of the calls asked for may run at once. It
+	// changes the head of the request (OpenAI's prompt caching guide
+	// lists it), so the server's cache of an earlier request with the
+	// other value does not serve: keep it the same for a conversation.
+	// Lesson 49.
+	ParallelToolCalls *bool
 
 	// Process says when the turn takes up the items of a reply: once it
 	// is whole (AfterComplete, the zero value), or as each one comes in
@@ -429,6 +438,8 @@ func (cfg Config) prompt(input []codexapi.Item) model.Prompt {
 		AccessProgram: cfg.AccessProgram,
 		Meta:          cfg.Meta,
 		TurnState:     cfg.turnState,
+
+		ParallelToolCalls: cfg.ParallelToolCalls, // Lesson 49
 	}
 }
 

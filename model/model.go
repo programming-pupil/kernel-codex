@@ -29,6 +29,11 @@ type Prompt struct {
 	// this reply (codexapi.ToolChoice); nil leaves it to the server:
 	// "auto". Lesson 49.
 	ToolChoice *codexapi.ToolChoice
+	// ParallelToolCalls, if not nil, says whether one reply may hold
+	// several calls: false, one call at most. Nil leaves it out, and the
+	// server takes true. Responses Lite sends false whatever it says.
+	// Lesson 49.
+	ParallelToolCalls *bool
 	// ServiceTier and Text are what the model's catalog entry lets
 	// through of the settings: the tier, the verbosity (Lesson 24).
 	ServiceTier string

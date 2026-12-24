@@ -141,6 +141,13 @@ type Config struct {
 	// Codex sends. New refuses one the server would refuse with these
 	// Tools. Lesson 49.
 	ToolChoice *ToolChoice
+	// NoParallelToolCalls, set, sends parallel_tool_calls false: each
+	// reply holds one call at most, and the model makes the calls one
+	// reply after another. Not set, the field is left out, and the server
+	// takes true. It is the Agent's, for every session: changed between
+	// requests, the server's cache of the conversation so far would not
+	// serve. Lesson 49.
+	NoParallelToolCalls bool
 	// MaxRetries is how many times a request that failed for a reason that
 	// may pass goes out again (Lesson 15). 0: DefaultMaxRetries. Negative:
 	// never; then a server that cannot be reached ends the turn too.
@@ -480,6 +487,10 @@ func New(cfg Config) (*Agent, error) {
 		index:            cfg.Index,
 		store:            store,
 		sessions:         make(map[string]*entry),
+	}
+	if cfg.NoParallelToolCalls { // Lesson 49
+		no := false
+		a.cfg.Engine.ParallelToolCalls = &no
 	}
 	a.setFeatures(&a.cfg, on)
 	if cfg.MaxTurns > 0 {

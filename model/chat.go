@@ -41,7 +41,8 @@ func (m Chat) Stream(ctx context.Context, p Prompt) (Stream, error) {
 // summary of the reasoning, Responses Lite, a Responses server's
 // encrypted reasoning. Some of it OpenAI's Chat Completions has, and not
 // every server that speaks it does, and kcodex writes none of it yet: a
-// custom tool, an image, tool_choice. Sending the rest would leave it out
+// custom tool, an image, tool_choice, parallel_tool_calls. Sending the
+// rest would leave it out
 // with nobody told: a tool the model never sees, a summary that never
 // comes. Sending it again cannot help (Classify: Fatal).
 type Unsupported struct {
@@ -77,6 +78,8 @@ func chatRequest(p Prompt) (codexapi.ChatRequest, error) {
 		return req, &Unsupported{"which turns' reasoning the model reads (reasoning.context)"}
 	case p.ToolChoice != nil: // Lesson 49
 		return req, &Unsupported{"which tools the model may call (tool_choice)"}
+	case p.ParallelToolCalls != nil: // Lesson 49
+		return req, &Unsupported{"whether one reply may hold several calls (parallel_tool_calls)"}
 	}
 	if p.Reasoning != nil {
 		req.ReasoningEffort = p.Reasoning.Effort
