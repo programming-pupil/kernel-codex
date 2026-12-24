@@ -101,6 +101,10 @@ type Info struct {
 	// does not say, which is not the same as none. The catalog built into
 	// kcodex never says: it is the same for every account.
 	AvailableAccessPrograms *AccessPrograms `json:"available_access_programs,omitempty"`
+	// ModelMessages are words for this model (messages.go). The catalog
+	// built into kcodex has none about tools: they come from a server, or
+	// from a catalog the user writes (model_catalog_json). Lesson 58.
+	ModelMessages ModelMessages `json:"model_messages,omitzero"`
 
 	// Origin is where this entry came from. The catalog does not say it;
 	// Lookup does.

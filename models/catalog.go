@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 )
 
@@ -37,13 +38,14 @@ func BundledCatalog() Catalog {
 	return c
 }
 
-// clone is m with its own slices.
+// clone is m with its own slices and maps.
 func (m Info) clone() Info {
 	m.SupportedReasoningLevels = slices.Clone(m.SupportedReasoningLevels)
 	m.InputModalities = slices.Clone(m.InputModalities)
 	if a := m.AvailableAccessPrograms; a != nil { // Lesson 37
 		m.AvailableAccessPrograms = &AccessPrograms{Cyber: slices.Clone(a.Cyber), DaybreakAvailability: a.DaybreakAvailability}
 	}
+	m.ModelMessages.Tools.Prefixes = maps.Clone(m.ModelMessages.Tools.Prefixes) // Lesson 58
 	return m
 }
 

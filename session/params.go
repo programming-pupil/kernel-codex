@@ -23,22 +23,30 @@ func (c *Config) requested() models.Requested {
 	return models.Requested{Effort: st.Effort, Summary: st.Summary, Verbosity: c.Verbosity, ServiceTier: st.ServiceTier}
 }
 
-// forRequests is c.Engine as a turn's requests send it: with Lookup, the
+// forRequests is requests without what went wrong, for the warmup: the
+// turn says it.
+func (c *Config) forRequests(m models.Info) engine.Config {
+	cfg, _ := c.requests(m)
+	return cfg
+}
+
+// requests is c.Engine as a turn's requests send it: with Lookup, the
 // effort, the summary, the verbosity and the tier worked out from the
 // entry of the model, m, and Responses Lite if the entry says so (Lesson
 // 25), and no shell tools if the entry says shell_type "disabled"
-// (Lesson 50); without, c.Engine as it is. exec_command has the parameters
+// (Lesson 50), and the entry's prefixes on the tools' descriptions (Lesson
+// 58), or, with the error, no prefixes; without, c.Engine as it is. exec_command has the parameters
 // that go with NoTTY (Lesson 51), Shell and NoLoginShell (Lesson 54)
 // either way. It changes neither c nor what
 // c points to: the Reasoning is a new one, Context kept.
-func (c *Config) forRequests(m models.Info) engine.Config {
+func (c *Config) requests(m models.Info) (engine.Config, error) {
 	cfg := c.Engine
 	cfg.Tools = slices.Clone(cfg.Tools)
 	for i, t := range cfg.Tools {
 		cfg.Tools[i] = tools.Offer(t, c.NoTTY, c.commands(nil))
 	}
 	if c.Lookup == nil {
-		return cfg
+		return cfg, nil
 	}
 	p := m.Params(c.requested())
 	var context string
@@ -61,7 +69,9 @@ func (c *Config) forRequests(m models.Info) engine.Config {
 	if m.ShellType == models.ShellDisabled {
 		withoutShell(&cfg)
 	}
-	return cfg
+	var err error // last: the prefixes are for the tools as the model gets them
+	cfg.Tools, err = tools.WithPrefixes(cfg.Tools, m.ModelMessages.Tools.Prefixes)
+	return cfg, err
 }
 
 // freeform gives the tools that have two forms, apply_patch above all, the

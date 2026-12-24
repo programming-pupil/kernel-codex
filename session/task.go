@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/engine"
@@ -114,7 +115,12 @@ func (regularTask) run(ctx context.Context, tc *turnContext, input string) (engi
 			return engine.Result{}, err
 		}
 	}
-	cfg := tc.cfg.forRequests(m) // the turn's model decides (Lesson 24)
+	cfg, err := tc.cfg.requests(m) // the turn's model decides (Lesson 24)
+	if err != nil {
+		// Its catalog entry asks for what cannot be. Codex fails the turn;
+		// the tools work as well without the words (Lesson 58).
+		tc.emit(TurnEvent{engine.Warning{Message: fmt.Sprintf("model catalog: %s: %v: none is used", tc.cfg.Engine.ModelName, err)}})
+	}
 	cfg.AccessProgram = program
 	h := tc.history
 	if tc.cfg.Lookup != nil {

@@ -55,6 +55,18 @@ func gen(codex, out string) error {
 			if !ok {
 				continue
 			}
+			if k == "model_messages" { // tens of thousands of bytes: only what Info reads (Lesson 58)
+				var msgs models.ModelMessages
+				if err := json.Unmarshal(v, &msgs); err != nil {
+					return fmt.Errorf("%s: %w", k, err)
+				}
+				if v, err = json.Marshal(msgs); err != nil {
+					return err
+				}
+				if string(v) == "{}" {
+					continue
+				}
+			}
 			if n > 0 {
 				w.WriteString(",")
 			}
