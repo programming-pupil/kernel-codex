@@ -62,6 +62,9 @@ type Turn struct {
 	// wait: the answer is a message of theirs. nil: nobody would see them.
 	// Lesson 62.
 	Post func(callID string, qs []ask.Posted)
+	// Search looks something up on the web, for web.run, and returns what
+	// the model reads. nil: the session cannot. Lesson 64.
+	Search func(ctx context.Context, c codexapi.SearchCommands) (string, error)
 	// Images is how big a picture the turn's model takes from a tool. The
 	// zero Budget: it takes none, and NoImages is why, in words that end a
 	// sentence begun with "because". Lesson 59.

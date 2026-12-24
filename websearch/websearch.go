@@ -5,6 +5,10 @@
 // (web_search and [tools.web_search]), an admin may allow less, the
 // facade puts the tool in the requests. Lesson 63.
 //
+// Lesson 64 adds the same for a search kcodex asks for itself
+// (codexapi.Client.Search): Settings, and Allows, for what the server
+// does not hold the model to.
+//
 // Codex's are WebSearchMode and WebSearchConfig
 // (protocol/src/config_types.rs).
 package websearch
