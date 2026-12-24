@@ -1,9 +1,13 @@
 package session
 
 import (
+	"context"
+	"slices"
+
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/models"
+	"github.com/programming-pupil/kernel-codex/tools"
 )
 
 // Lesson 24: the settings say what the user asked for; the model's
@@ -22,7 +26,8 @@ func (c *Config) requested() models.Requested {
 // forRequests is c.Engine as a turn's requests send it: with Lookup, the
 // effort, the summary, the verbosity and the tier worked out from the
 // entry of the model, m, and Responses Lite if the entry says so (Lesson
-// 25); without, c.Engine as it is. It changes neither c
+// 25), and no shell tools if the entry says shell_type "disabled"
+// (Lesson 50); without, c.Engine as it is. It changes neither c
 // nor what c points to: the Reasoning is a new one, Context kept.
 func (c *Config) forRequests(m models.Info) engine.Config {
 	cfg := c.Engine
@@ -44,7 +49,38 @@ func (c *Config) forRequests(m models.Info) engine.Config {
 	}
 	cfg.ServiceTier = p.ServiceTier
 	cfg.ResponsesLite = m.UseResponsesLite
+	if m.ShellType == models.ShellDisabled {
+		withoutShell(&cfg)
+	}
 	return cfg
+}
+
+// withoutShell takes the tools that run commands out of cfg: the model
+// does not see them, and a call to one is to a tool it does not have.
+// A model whose catalog entry says shell_type "disabled" gets no shell
+// tool in Codex either (add_shell_tools, core/src/tools/spec_plan.rs);
+// Codex answers a call to one "unsupported call: exec_command", kcodex
+// what it answers a call to any tool it does not have. Lesson 50.
+func withoutShell(cfg *engine.Config) {
+	shell := func(namespace, name string) bool { return namespace == "" && tools.IsShell(name) }
+	cfg.Tools = slices.DeleteFunc(slices.Clone(cfg.Tools), func(t codexapi.Tool) bool { return t.Type == "function" && shell("", t.Name) })
+	refuse := func(call codexapi.Item) string { return "error: unknown tool " + call.QualifiedName() }
+	if run := cfg.RunCall; run != nil {
+		cfg.RunCall = func(ctx context.Context, call codexapi.Item) (string, bool) {
+			if shell(call.Namespace, call.Name) {
+				return refuse(call), false
+			}
+			return run(ctx, call)
+		}
+	}
+	if run := cfg.RunTool; run != nil {
+		cfg.RunTool = func(ctx context.Context, call codexapi.Item) string {
+			if shell(call.Namespace, call.Name) {
+				return refuse(call)
+			}
+			return run(ctx, call)
+		}
+	}
 }
 
 // model is the catalog's entry for the model c asks for; the zero Info

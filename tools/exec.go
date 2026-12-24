@@ -95,6 +95,11 @@ var (
 	}
 )
 
+// IsShell says whether name is one of the tools that run commands,
+// exec_command and write_stdin: the ones a model whose catalog entry says
+// shell_type "disabled" does not get.
+func IsShell(name string) bool { return name == "exec_command" || name == "write_stdin" }
+
 // errNoTerminals is what a call gets in a turn whose session runs no
 // commands.
 var errNoTerminals = errors.New("this session runs no commands")

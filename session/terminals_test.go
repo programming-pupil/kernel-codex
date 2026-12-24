@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
+	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/tools"
 	"github.com/programming-pupil/kernel-codex/tools/unifiedexec"
 )
@@ -170,5 +171,62 @@ func TestNextTurnPollsTheCommand(t *testing.T) {
 		!strings.Contains(outs[0], "Process running with session ID 1000\n") || !strings.HasSuffix(outs[0], "Output:\n"+real+"\n") ||
 		!strings.Contains(outs[1], "Process exited with code 0\n") || !strings.HasSuffix(outs[1], "Output:\ndone\n") {
 		t.Errorf("answers %q", outs)
+	}
+}
+
+// TestShellDisabledModelGetsNoShell: a model whose catalog entry says
+// shell_type "disabled" is sent no shell tool, and a call to one is to a
+// tool it does not have; the other tools stay. The same session's next
+// turn, on a model with a shell, has them again.
+func TestShellDisabledModelGetsNoShell(t *testing.T) {
+	m := modeltest.New(t,
+		modeltest.Calls(modeltest.Call("call_1", "exec_command", `{"cmd":"echo hi"}`)),
+		modeltest.Answer("没有 shell。"),
+		modeltest.Answer("有 shell。"))
+	cfg, _ := execConfig(t, m)
+	cfg.Engine.Tools = append(cfg.Engine.Tools, lookup)
+	cfg.Lookup = func(name string) models.Info {
+		info := models.Info{Slug: name, ShellType: models.ShellUnifiedExec}
+		if name == "no-shell" {
+			info.ShellType = models.ShellDisabled
+		}
+		return info
+	}
+	cfg.Engine.ModelName = "no-shell"
+	s := Start(t.Context(), cfg)
+	defer shutdown(s)
+	next(t, s)
+	start, err := s.StartTurn(t.Context(), "跑一下")
+	if err != nil {
+		t.Fatal(err)
+	}
+	complete(t, s, start.TurnID)
+	luna := "gpt-6-luna"
+	start, err = s.StartTurnWith(t.Context(), "现在呢", SettingsUpdate{Model: &luna})
+	if err != nil {
+		t.Fatal(err)
+	}
+	complete(t, s, start.TurnID)
+
+	names := func(p int) (out []string) {
+		for _, tool := range m.Prompts()[p].Tools {
+			out = append(out, tool.Name)
+		}
+		return out
+	}
+	if got := names(0); !slices.Equal(got, []string{"lookup"}) {
+		t.Errorf("no-shell is sent %v, want lookup alone", got)
+	}
+	if got := names(2); !slices.Equal(got, []string{"exec_command", "write_stdin", "lookup"}) {
+		t.Errorf("gpt-6-luna is sent %v", got)
+	}
+	var out string
+	for _, it := range m.Prompts()[1].Input {
+		if it.Type == "function_call_output" {
+			out = it.Output
+		}
+	}
+	if out != "error: unknown tool exec_command" {
+		t.Errorf("the call's answer %q", out)
 	}
 }
