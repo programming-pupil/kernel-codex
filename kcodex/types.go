@@ -6,6 +6,7 @@ import (
 	"os"
 	"slices"
 
+	"github.com/programming-pupil/kernel-codex/ask"
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/images"
@@ -68,6 +69,11 @@ type (
 	// PlanUpdate: Lesson 58. PlanStep is a step of it (plan.Step).
 	PlanUpdate = engine.PlanUpdate
 	PlanStep   = plan.Step
+	// QuestionsPosted: Lesson 62. PostedQuestion is a question in it
+	// (ask.Posted), QuestionReply what the user says to one (ask.Reply).
+	QuestionsPosted = engine.QuestionsPosted
+	PostedQuestion  = ask.Posted
+	QuestionReply   = ask.Reply
 
 	// ExternalSchema is the schema of a tool someone else wrote, made
 	// ready to send (tools.ExternalSchema). Lesson 48.

@@ -157,9 +157,10 @@ func interruptWhenDone(ctx context.Context, sess *session.Session) (stop func())
 
 // Steer adds text to the turn a Run is running. The turn's next request
 // carries it, and the reply on its way is dropped for it at once (instant
-// interrupt, Lessons 12 and 14). With no Run running, it returns ErrNoTurn;
-// if the turn ends before the text gets to it, an error says so, and the
-// text goes nowhere. Codex's steer_turn names the turn the same way.
+// interrupt, Lessons 12 and 14). With no Run running, or if the turn ends
+// before the text gets to it, it returns ErrNoTurn, and the text went
+// nowhere: Run it, if it is worth a turn of its own. Codex's steer_turn
+// names the turn the same way.
 //
 // A Run starting its turn counts as running: the turn may be under way
 // before Run knows its id, and Steer waits for the id (or for ctx). Till
@@ -190,10 +191,18 @@ func (s *Session) SteerInput(ctx context.Context, in Input) error {
 	if err != nil {
 		return err
 	}
-	if r.NotStarted != "" {
+	switch r.NotStarted {
+	case "":
+		return nil
+	case session.NoActiveTurn, session.ExpectedTurnMismatch:
+		// The turn ended after we looked. For the caller it is as if it
+		// had come a moment later: the words are theirs still, to start a
+		// turn with. Till Lesson 62 the error was not ErrNoTurn, and an
+		// answer that came with the turn's last word had nowhere to go.
+		return fmt.Errorf("%w: turn %s ended first", ErrNoTurn, id)
+	default:
 		return fmt.Errorf("kcodex: not steered: %s", r.NotStarted)
 	}
-	return nil
 }
 
 // setTurn notes the turn Run is reading, and whether one is starting.

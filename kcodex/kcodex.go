@@ -181,6 +181,18 @@ type Config struct {
 	// and the model is told that nobody answered. ctx has the deadline. 0:
 	// as long as it takes. Set it where the user may be away. Lesson 61.
 	AskTimeout time.Duration
+	// AskAsync lets the model ask without waiting, with
+	// request_user_input_async, if its catalog entry lists the tool. Set
+	// it if the program shows the questions of a QuestionsPosted event,
+	// and brings the answers back: ReplyMessage makes them a message,
+	// which goes to Steer while a Run is running, and to a Run of its own
+	// when none is (Steer says ErrNoTurn). OpenQuestions are those left
+	// from before, in a session about to be resumed.
+	//
+	// A model has one way to ask: with both this and Ask set, one that
+	// may ask without waiting does so, and Ask gets the questions of the
+	// others. Lesson 62.
+	AskAsync bool
 	// ToolChoice, if not nil, says which of Tools the model may call:
 	// each turn sends it until a reply has calls in it, then drops one
 	// that makes the model call (engine.Config.ToolChoice). nil: the
@@ -488,6 +500,9 @@ func New(cfg Config) (*Agent, error) {
 	if cfg.Ask != nil { // Lesson 61
 		cfg.Tools = append(slices.Clip(cfg.Tools), tools.RequestUserInput())
 	}
+	if cfg.AskAsync { // Lesson 62
+		cfg.Tools = append(slices.Clip(cfg.Tools), tools.RequestUserInputAsync())
+	}
 	reg, err := tools.NewRegistry(cfg.Tools...)
 	if err != nil {
 		return nil, fmt.Errorf("kcodex: %w", err)
@@ -606,8 +621,9 @@ func (a *Agent) Model() models.Info {
 }
 
 // ToolSpecs are the descriptions of the tools, as each tool gives its own,
-// in the order of Config.Tools, and request_user_input last if there is a
-// Config.Ask. What a model is sent is ToolsFor.
+// in the order of Config.Tools, and last request_user_input if there is a
+// Config.Ask, then request_user_input_async if Config.AskAsync is set.
+// What a model is sent is ToolsFor.
 func (a *Agent) ToolSpecs() []ToolSpec {
 	return append([]ToolSpec(nil), a.specs...)
 }
