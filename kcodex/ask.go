@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"time"
 
 	"github.com/programming-pupil/kernel-codex/ask"
 	"github.com/programming-pupil/kernel-codex/engine"
@@ -31,18 +32,13 @@ type AskRequest struct {
 	Questions                 []Question
 }
 
-// asking is the questions of the turn a Run is reading: each is put to
-// Config.Ask in a goroutine of its own, so that Run goes on reading the
-// turn's events meanwhile.
+// asking puts the questions of the turn a Run is reading to Config.Ask,
+// each in a goroutine of its own, so that Run goes on reading the turn's
+// events meanwhile.
 type asking struct {
+	*openCalls
 	s   *Session
-	ctx context.Context // Run's
 	ask func(context.Context, AskRequest) (Answers, error)
-
-	open map[string]context.CancelFunc // by call; only Run's goroutine touches it
-
-	mu    sync.Mutex
-	notes []string // for Run to report, in its own goroutine
 }
 
 // put has the program ask the user. Its ctx ends when the question is
@@ -54,17 +50,7 @@ func (k *asking) put(turnID string, m session.UserInputRequested) {
 		k.answer(turnID, m.CallID, nil)
 		return
 	}
-	var ctx context.Context
-	var cancel context.CancelFunc
-	if m.Within > 0 {
-		ctx, cancel = context.WithTimeout(k.ctx, m.Within)
-	} else {
-		ctx, cancel = context.WithCancel(k.ctx)
-	}
-	if k.open == nil {
-		k.open = map[string]context.CancelFunc{}
-	}
-	k.open[m.CallID] = cancel
+	ctx := k.begin(m.CallID, m.Within)
 	go func() {
 		a, err := k.ask(ctx, AskRequest{SessionID: k.s.ID(), TurnID: turnID, CallID: m.CallID, Questions: m.Questions})
 		if ctx.Err() != nil {
@@ -87,8 +73,37 @@ func (k *asking) answer(turnID, callID string, a Answers) {
 	_, _ = k.s.s.Submit(context.Background(), session.UserInputAnswer{TurnID: turnID, CallID: callID, Answers: a})
 }
 
-// closed ends the ctx of the question call asked, if it asked one.
-func (k *asking) closed(callID string) {
+// openCalls are the calls of the turn a Run is reading that wait for the
+// program: a question to the user, or a tool of the host's (Lesson 66).
+type openCalls struct {
+	ctx context.Context // Run's
+
+	open map[string]context.CancelFunc // by call; only Run's goroutine touches it
+
+	mu    sync.Mutex
+	notes []string // for Run to report, in its own goroutine
+}
+
+// begin is the ctx for the program to work on call callID with, for within
+// at most; 0: as long as it takes. It ends once the call is over (closed),
+// or Run's does.
+func (k *openCalls) begin(callID string, within time.Duration) context.Context {
+	var ctx context.Context
+	var cancel context.CancelFunc
+	if within > 0 {
+		ctx, cancel = context.WithTimeout(k.ctx, within)
+	} else {
+		ctx, cancel = context.WithCancel(k.ctx)
+	}
+	if k.open == nil {
+		k.open = map[string]context.CancelFunc{}
+	}
+	k.open[callID] = cancel
+	return ctx
+}
+
+// closed ends the ctx of call callID, if it has one.
+func (k *openCalls) closed(callID string) {
 	if cancel := k.open[callID]; cancel != nil {
 		cancel()
 		delete(k.open, callID)
@@ -96,22 +111,22 @@ func (k *asking) closed(callID string) {
 }
 
 // close ends them all: the turn is over.
-func (k *asking) close() {
+func (k *openCalls) close() {
 	for id := range k.open {
 		k.closed(id)
 	}
 }
 
-func (k *asking) note(message string) {
+func (k *openCalls) note(message string) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	k.notes = append(k.notes, message)
 }
 
-// report hands on what there is to say of the questions, a Warning each. A
+// report hands on what there is to say of the calls, a Warning each. A
 // note is there before the answer it goes with is submitted, so it comes
 // before the call's ToolDone.
-func (k *asking) report(on func(Event)) {
+func (k *openCalls) report(on func(Event)) {
 	k.mu.Lock()
 	notes := k.notes
 	k.notes = nil

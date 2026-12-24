@@ -99,8 +99,10 @@ func (s *Session) run(ctx context.Context, startTurn func(context.Context) (sess
 		return Result{}, fmt.Errorf("kcodex: turn not started: %s", start.NotStarted)
 	}
 	defer interruptWhenDone(ctx, s.s)()
-	questions := &asking{s: s, ctx: ctx, ask: s.a.ask} // Lesson 61
-	defer questions.close()
+	open := &openCalls{ctx: ctx}
+	defer open.close()
+	questions := &asking{open, s, s.a.ask}      // Lesson 61
+	hosted := &hosting{open, s, s.a.runDynamic} // Lesson 66
 
 	res := Result{TurnID: start.TurnID}
 	for {
@@ -112,13 +114,15 @@ func (s *Session) run(ctx context.Context, startTurn func(context.Context) (sess
 		if ev.ID != start.TurnID {
 			continue // SessionConfigured, or the answer to some other submission
 		}
-		questions.report(on)
+		open.report(on)
 		switch m := ev.Msg.(type) {
 		case session.UserInputRequested: // Lesson 61
 			questions.put(ev.ID, m)
+		case session.DynamicToolCall: // Lesson 66
+			hosted.put(ev.ID, m)
 		case session.TurnEvent:
 			if done, ok := m.Event.(ToolDone); ok {
-				questions.closed(done.Call.CallID)
+				open.closed(done.Call.CallID)
 			}
 			if on != nil {
 				on(m.Event)

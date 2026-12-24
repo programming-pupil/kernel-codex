@@ -16,6 +16,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -114,6 +115,16 @@ func Each(ts []Tool, f func(namespace, fn Tool)) {
 			f(t, fn)
 		}
 	}
+}
+
+// Clone is a copy of ts that later changes to ts do not reach.
+func Clone(ts []Tool) []Tool {
+	out := slices.Clone(ts)
+	for i := range out {
+		out[i].InputSchema = slices.Clone(out[i].InputSchema)
+		out[i].Tools = Clone(out[i].Tools)
+	}
+	return out
 }
 
 // CheckNamespace says what is wrong with t, a namespace, itself: its

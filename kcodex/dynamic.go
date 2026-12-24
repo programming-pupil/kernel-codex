@@ -1,0 +1,131 @@
+package kcodex
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/dynamic"
+	"github.com/programming-pupil/kernel-codex/session"
+	"github.com/programming-pupil/kernel-codex/tools"
+)
+
+// Lesson 66: tools the program that embeds kcodex describes as a session
+// starts, for that session, and runs itself (Config.RunDynamicTool).
+
+// StartOptions are what one session starts with that the others of its
+// Agent do not have.
+type StartOptions struct {
+	// DynamicTools are tools of the program's own, for the model to call
+	// besides Config.Tools: plain data, which may come from anywhere. They
+	// come after Config.Tools in the requests, so that sessions with
+	// different ones still share the start of the server's cache.
+	DynamicTools []DynamicTool
+}
+
+// DynamicToolCall is a call of the model's to one of DynamicTools. Its
+// arguments fit the tool's schema.
+type DynamicToolCall struct {
+	SessionID, TurnID string
+	// CallID is the call's own, and the history has it too: a program that
+	// writes it down with what it did can tell, later, what became of a
+	// call that never got its result.
+	CallID string
+	dynamic.Call
+}
+
+// StartWith is Start for a session with something of its own. Anything
+// wrong with o is an error, all of it at once, a line for each tool, and
+// no session starts: the program is there to put it right, and the model
+// would only find a tool missing, or not even that. Lesson 66.
+func (a *Agent) StartWith(ctx context.Context, o StartOptions) (*Session, error) {
+	cfg := a.cfg
+	ts := dynamic.Clone(o.DynamicTools)
+	if len(ts) > 0 {
+		if a.runDynamic == nil {
+			return nil, errors.New("kcodex: StartWith: DynamicTools, and no Config.RunDynamicTool to run them")
+		}
+		reg, err := a.with(ts)
+		if err != nil {
+			return nil, fmt.Errorf("kcodex: StartWith:\n%w", err)
+		}
+		useTools(&cfg.Engine, reg)
+	}
+	cfg.Rollout = a.thread(&cfg)
+	s := a.start(ctx, cfg)
+	s.dynamic = ts
+	a.add(s)
+	return s, nil
+}
+
+// with is the registry of the Agent's tools and ts, and what is wrong with
+// ts: then the registry has those nothing is wrong with.
+func (a *Agent) with(ts []DynamicTool) (*tools.Registry, error) {
+	hosted, wrong := tools.Dynamic(ts, func(namespace, name string) bool {
+		return a.reg.Has(namespace, name) || namespace == "" && name == codexapi.ToolSearchTool
+	})
+	reg, err := registry(append(a.tools[:len(a.tools):len(a.tools)], hosted...))
+	if err != nil {
+		return a.reg, errors.Join(wrong, err)
+	}
+	return reg, wrong
+}
+
+// DynamicTools are the tools the session was started with
+// (StartOptions.DynamicTools).
+func (s *Session) DynamicTools() []DynamicTool { return dynamic.Clone(s.dynamic) }
+
+// hosting has Config.RunDynamicTool run the calls of the turn a Run is
+// reading, each in a goroutine of its own.
+type hosting struct {
+	*openCalls
+	s   *Session
+	run func(context.Context, DynamicToolCall) (ToolResult, error)
+}
+
+// put has the program run a call. Its ctx ends when nobody waits for the
+// result any more.
+func (k *hosting) put(turnID string, m session.DynamicToolCall) {
+	if k.run == nil { // a tool of tools.Dynamic among Config.Tools
+		k.answer(turnID, m, ToolResult{}, dynamic.ErrNobody)
+		return
+	}
+	ctx := k.begin(m.CallID, m.Within)
+	go func() {
+		r, err := k.call(ctx, DynamicToolCall{SessionID: k.s.ID(), TurnID: turnID, CallID: m.CallID, Call: m.Call})
+		if err != nil && ctx.Err() != nil {
+			// Told to stop, it did. Its error, "context canceled" say, is
+			// no news: that the call was cut short, and may be half done,
+			// is what the session says of it.
+			return
+		}
+		// A result it has is worth handing in even now: whether the call
+		// still waits is the session's to say.
+		k.answer(turnID, m, r, err)
+	}()
+}
+
+// call calls the program. A panic of its is a tool's: the model reads it,
+// as it does for a tool of Config.Tools.
+func (k *hosting) call(ctx context.Context, c DynamicToolCall) (r ToolResult, err error) {
+	defer func() {
+		if v := recover(); v != nil {
+			err = fmt.Errorf("%s panicked: %v", c, v)
+		}
+	}()
+	return k.run(ctx, c)
+}
+
+func (k *hosting) answer(turnID string, m session.DynamicToolCall, r ToolResult, failed error) {
+	res := session.DynamicToolResponse{TurnID: turnID, CallID: m.CallID, Result: dynamic.Result{Result: r}}
+	if failed != nil {
+		res.Result = dynamic.Result{Result: ToolResult{Text: failed.Error()}, Failed: true}
+	}
+	// Not k.ctx: what the tool did is worth knowing though Run's ctx has
+	// ended, if the turn has not yet.
+	err := k.s.s.RespondDynamicTool(context.Background(), res)
+	if errors.Is(err, session.ErrNotWaiting) {
+		k.note(fmt.Sprintf("Config.RunDynamicTool: %s is done, but nobody waits for it any more: the model was told that it may have been", m.Call))
+	}
+}

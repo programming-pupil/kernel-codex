@@ -8,6 +8,7 @@ import (
 
 	"github.com/programming-pupil/kernel-codex/ask"
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/dynamic"
 	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/images"
 	"github.com/programming-pupil/kernel-codex/model"
@@ -89,6 +90,10 @@ type (
 	// ExternalSchema is the schema of a tool someone else wrote, made
 	// ready to send (tools.ExternalSchema). Lesson 48.
 	ExternalSchema = tools.ExternalSchema
+
+	// DynamicTool is a tool, or a namespace of them, that the program
+	// describes and runs itself (dynamic.Tool): StartOptions. Lesson 66.
+	DynamicTool = dynamic.Tool
 
 	// ToolChoice says which tools the model may call
 	// (codexapi.ToolChoice): Config.ToolChoice. Lesson 49.
@@ -226,6 +231,19 @@ func Namespaced(namespace, description string, ts ...Tool) []Tool {
 // sees them (tools.Deferred, Config.ToolSearchFrom): for tools that come in
 // numbers, most of which most sessions do not need. Lesson 65.
 func Deferred(ts ...Tool) []Tool { return tools.Deferred(ts...) }
+
+// DynamicFunction describes a tool of the program's own for one session
+// (dynamic.Function); schema is the JSON Schema of its arguments, made
+// ready to send as PrepareSchema does. Lesson 66.
+func DynamicFunction(name, description, schema string) DynamicTool {
+	return dynamic.Function(name, description, schema)
+}
+
+// DynamicNamespace puts such tools in a namespace (dynamic.Namespace).
+// Lesson 66.
+func DynamicNamespace(name, description string, fns ...DynamicTool) DynamicTool {
+	return dynamic.Namespace(name, description, fns...)
+}
 
 // CheckOutput says how output, what t returned, does not fit the output
 // schema t declares (tools.CheckOutput). Lesson 47.

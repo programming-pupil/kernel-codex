@@ -79,6 +79,9 @@ type Options struct {
 	// session goes on from it (Agent.Resume), instead of a new one.
 	// Lesson 39.
 	Resume *rollout.Saved
+	// Start is what the session starts with besides (Agent.StartWith); a
+	// session resumed has its own. Lesson 66.
+	Start kcodex.StartOptions
 }
 
 // Harness is one kcodex session, ready to run turns.
@@ -170,8 +173,8 @@ func NewWith(t testing.TB, o Options, script ...modeltest.Reply) *Harness {
 		if h.Session, err = a.Resume(context.Background(), o.Resume); err != nil {
 			t.Fatal(err)
 		}
-	} else {
-		h.Session = a.Start(context.Background())
+	} else if h.Session, err = a.StartWith(context.Background(), o.Start); err != nil {
+		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = h.Session.Close() })
 	return h

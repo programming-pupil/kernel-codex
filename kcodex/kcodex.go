@@ -197,6 +197,33 @@ type Config struct {
 	// may ask without waiting does so, and Ask gets the questions of the
 	// others. Lesson 62.
 	AskAsync bool
+	// RunDynamicTool, if set, runs the tools a session was given as it
+	// started (StartOptions.DynamicTools), all of them: c says which one
+	// the model called, and in which session. nil: no session can be
+	// given any. Lesson 66.
+	//
+	// It is for tools that are not Go functions in this program: they run
+	// in a program at the other end of a pipe or a socket, which says as
+	// it connects what it has. One that is a function here is simpler as
+	// one of Tools.
+	//
+	// Each call runs in a goroutine of its own, the calls of one reply
+	// side by side; the program decides which may. An error is what the
+	// model reads of a tool that failed: "error: ", then its words.
+	//
+	// ctx ends once nobody waits for the call any more: the turn is
+	// stopped, or DynamicToolTimeout is up. RunDynamicTool should return
+	// then, but the turn waits for it in no case: the model is told that
+	// the tool was called, and may have done what it was called for. What
+	// is returned too late goes nowhere; while the Run is on, a Warning
+	// event says so.
+	//
+	// What the tools do, they do with the rights of whoever runs them:
+	// kcodex cannot hold them to anything, no sandbox, no approval.
+	RunDynamicTool func(ctx context.Context, c DynamicToolCall) (ToolResult, error)
+	// DynamicToolTimeout is how long a call of RunDynamicTool may take,
+	// ctx's deadline. 0: as long as it takes, as with Codex. Lesson 66.
+	DynamicToolTimeout time.Duration
 	// ToolChoice, if not nil, says which of Tools the model may call:
 	// each turn sends it until a reply has calls in it, then drops one
 	// that makes the model call (engine.Config.ToolChoice). nil: the
@@ -409,6 +436,12 @@ type Agent struct {
 	snapshotDir string
 	// ask is Config.Ask: a Run calls it (Lesson 61).
 	ask func(context.Context, AskRequest) (Answers, error)
+	// tools are the tools of every session, tool_search left out, and reg
+	// the registry of them: a session with DynamicTools has one of its own
+	// (Lesson 66). runDynamic is Config.RunDynamicTool: a Run calls it.
+	tools      []Tool
+	reg        *tools.Registry
+	runDynamic func(context.Context, DynamicToolCall) (ToolResult, error)
 
 	// mu guards sessions, the Agent's table: each session open on it,
 	// under its id (Lesson 41).
@@ -463,6 +496,9 @@ func New(cfg Config) (*Agent, error) {
 	}
 	if cfg.AskTimeout < 0 {
 		return nil, fmt.Errorf("kcodex: Config.AskTimeout is %s", cfg.AskTimeout)
+	}
+	if cfg.DynamicToolTimeout < 0 {
+		return nil, fmt.Errorf("kcodex: Config.DynamicToolTimeout is %s", cfg.DynamicToolTimeout)
 	}
 	if cfg.MaxTurns < 0 {
 		return nil, fmt.Errorf("kcodex: Config.MaxTurns is %d", cfg.MaxTurns)
@@ -568,10 +604,7 @@ func New(cfg Config) (*Agent, error) {
 	if search.On() && cfg.Searcher != nil { // Lesson 64: last, as web_search is
 		cfg.Tools = append(slices.Clip(cfg.Tools), tools.WebRun())
 	}
-	reg, err := tools.NewRegistry(cfg.Tools...)
-	if err == nil && slices.ContainsFunc(reg.Specs(), codexapi.Tool.MayWait) { // Lesson 65
-		reg, err = tools.NewRegistry(append(slices.Clip(cfg.Tools), tools.ToolSearch())...)
-	}
+	reg, err := registry(cfg.Tools)
 	if err != nil {
 		return nil, fmt.Errorf("kcodex: %w", err)
 	}
@@ -604,16 +637,8 @@ func New(cfg Config) (*Agent, error) {
 				ModelName:   cfg.ModelName,
 				Reasoning:   reasoning,
 				ServiceTier: cfg.ServiceTier,
-				Tools:       reg.Specs(),
-				RunTool:     reg.Run,
-				RunCall:     reg.RunCall,   // Lesson 49: and says whether each succeeded
-				RunOutput:   reg.RunOutput, // Lesson 59: runs the calls, whatever is in their results
 				Process:     process,
-				Parallel:    reg.Parallel,
-				Watch:       reg.Watch, // Lesson 56: what a call is about, while the model writes it
-				// Lesson 49: a tool that finishes its calls itself when the turn is stopped
-				FinishesOnCancel: reg.FinishesOnCancel,
-				ToolChoice:       cloneChoice(cfg.ToolChoice), // Lesson 49
+				ToolChoice:  cloneChoice(cfg.ToolChoice), // Lesson 49
 			},
 			Instructions:   cfg.Instructions,
 			Approval:       approval,
@@ -634,6 +659,8 @@ func New(cfg Config) (*Agent, error) {
 			WebSearch:      search,             // Lesson 63
 			Searcher:       cfg.Searcher,       // Lesson 64
 			ToolSearchFrom: cfg.ToolSearchFrom, // Lesson 65
+
+			DynamicToolTimeout: cfg.DynamicToolTimeout, // Lesson 66
 		},
 		specs:            slices.DeleteFunc(reg.Specs(), isToolSearch),
 		maxRetries:       cfg.MaxRetries,
@@ -648,8 +675,12 @@ func New(cfg Config) (*Agent, error) {
 		store:            store,
 		snapshotDir:      cfg.SnapshotDir,
 		ask:              cfg.Ask,
+		tools:            slices.Clone(cfg.Tools),
+		reg:              reg,
+		runDynamic:       cfg.RunDynamicTool,
 		sessions:         make(map[string]*entry),
 	}
+	useTools(&a.cfg.Engine, reg)
 	if cfg.NoParallelToolCalls { // Lesson 49
 		no := false
 		a.cfg.Engine.ParallelToolCalls = &no
@@ -660,6 +691,28 @@ func New(cfg Config) (*Agent, error) {
 		a.cfg.Admit = a.admit
 	}
 	return a, nil
+}
+
+// registry is the tools ts, and after them tool_search, if the model may
+// have to look for any of them (Lesson 65).
+func registry(ts []Tool) (*tools.Registry, error) {
+	reg, err := tools.NewRegistry(ts...)
+	if err == nil && slices.ContainsFunc(reg.Specs(), codexapi.Tool.MayWait) {
+		return tools.NewRegistry(append(slices.Clip(ts), tools.ToolSearch())...)
+	}
+	return reg, err
+}
+
+// useTools gives c the tools of reg, and has it run them.
+func useTools(c *engine.Config, reg *tools.Registry) {
+	c.Tools = reg.Specs()
+	c.RunTool = reg.Run
+	c.RunCall = reg.RunCall     // Lesson 49: and says whether each succeeded
+	c.RunOutput = reg.RunOutput // Lesson 59: runs the calls, whatever is in their results
+	c.Parallel = reg.Parallel
+	c.Watch = reg.Watch // Lesson 56: what a call is about, while the model writes it
+	// Lesson 49: a tool that finishes its calls itself when the turn is stopped
+	c.FinishesOnCancel = reg.FinishesOnCancel
 }
 
 // admit waits for room for a turn, among the turns of all the sessions of
@@ -729,6 +782,8 @@ type Session struct {
 	// rec writes the session down, if the Agent has a store (Lessons 38,
 	// 43).
 	rec threadstore.Thread
+	// dynamic are the tools it was started with (Lesson 66).
+	dynamic []DynamicTool
 
 	// reader holds a token while a Run reads the session's events: one
 	// reader at a time, or two would take each other's events.
