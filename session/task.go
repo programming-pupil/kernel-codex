@@ -200,12 +200,12 @@ func (regularTask) run(ctx context.Context, tc *turnContext, _ string) (engine.R
 	// 59), how to ask the user (Lessons 61 and 62), how to search the web
 	// (Lesson 64), which tools there are to look for (Lesson 65), how to
 	// call the host's (Lesson 66), which of those there were (Lesson 67),
-	// and what time it is (Lesson 68).
+	// what time it is, and when something comes in (Lesson 68).
 	turn := tools.Turn{Cwd: tc.cfg.Cwd, Terminals: tc.terminals, Truncation: m.TruncationPolicy,
 		NoTTY: tc.cfg.NoTTY, Env: tc.cfg.CommandEnv, ThreadID: tc.sessionID, Shell: tc.shell, Diff: tc.diff,
 		Plan:   func(u plan.Update) { tc.emit(TurnEvent{engine.PlanUpdate{Update: u}}) },
 		Images: tc.images, NoImages: tc.noImages, Ask: tc.ask, Deferred: later, Dynamic: tc.callHost, Gone: tc.gone,
-		Clock: tc.cfg.Clock,
+		Clock: tc.cfg.Clock, Came: tc.pending.came,
 		Post: func(callID string, qs []ask.Posted) {
 			tc.emit(TurnEvent{engine.QuestionsPosted{CallID: callID, Questions: qs}})
 		}}

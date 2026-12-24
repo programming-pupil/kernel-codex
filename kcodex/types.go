@@ -302,3 +302,11 @@ func ViewImage(root *os.Root) Tool { return tools.ViewImage(root) }
 // by Config.Clock. A model whose catalog entry does not list clock is not
 // given it. Lesson 68.
 func CurrTime() Tool { return tools.CurrTime() }
+
+// Sleep is the tool clock.sleep (tools.Sleep): the turn waits as long as the
+// model says, 12 hours at most, or until something comes in: what Steer
+// brings, an answer to a question the model did not wait for. It waits by
+// Config.Clock. The turn holds its room meanwhile (Config.MaxTurns), and
+// may end hours after it began. A model whose catalog entry does not list
+// clock is not given it. Lesson 68.
+func Sleep() Tool { return tools.Sleep() }

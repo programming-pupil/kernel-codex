@@ -36,10 +36,17 @@ type pendingInput struct {
 	// outlives the items it is for. If it did, the turn's next request,
 	// which carries them, would be cut short for nothing.
 	arrived chan struct{}
+
+	// waiting is closed while items wait, and only then: put closes it, take
+	// makes a new one, both under mu. arrived is no use to a tool that
+	// sleeps: it holds one value, for one reader, the engine, and whoever
+	// else took it would leave the engine waiting for a reply the user has
+	// spoken over. Lesson 68.
+	waiting chan struct{}
 }
 
 func newPendingInput() *pendingInput {
-	return &pendingInput{arrived: make(chan struct{}, 1)}
+	return &pendingInput{arrived: make(chan struct{}, 1), waiting: make(chan struct{})}
 }
 
 // put adds it at the end, and says whether it could: not once the buffer
@@ -52,6 +59,9 @@ func (p *pendingInput) put(it codexapi.Item) bool {
 		return false
 	}
 	p.items = append(p.items, it)
+	if len(p.items) == 1 {
+		close(p.waiting)
+	}
 	select {
 	case p.arrived <- struct{}{}:
 	default:
@@ -70,7 +80,25 @@ func (p *pendingInput) take() []codexapi.Item {
 	}
 	items := p.items
 	p.items = nil
+	if len(items) > 0 {
+		p.waiting = make(chan struct{})
+	}
 	return items
+}
+
+// came returns a channel that is closed once something waits for the turn's
+// next request: closed already, if something does now. So whoever sleeps
+// asks once: what came before and what comes after are one question, and
+// nothing falls between the two. In Codex they are two, and their order
+// matters: subscribe first, then look (subscribe_activity,
+// core/src/session/input_queue.rs).
+//
+// The channel is for one wait. It stays closed when the items are taken:
+// ask again for the next. Lesson 68.
+func (p *pendingInput) came() <-chan struct{} {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.waiting
 }
 
 // finish is the turn's last look, before it lets go of its room and

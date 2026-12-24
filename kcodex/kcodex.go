@@ -224,7 +224,8 @@ type Config struct {
 	// DynamicToolTimeout is how long a call of RunDynamicTool may take,
 	// ctx's deadline. 0: as long as it takes, as with Codex. Lesson 66.
 	DynamicToolTimeout time.Duration
-	// Clock is what CurrTime tells the time by. nil: the system's. A
+	// Clock is what CurrTime tells the time by, and Sleep waits by. nil: the
+	// system's. A
 	// program sets one if its sessions live in another time: a simulation
 	// that plays a week in a minute, a test. Sessions may ask it at the
 	// same time. If it fails, the model is told that the time cannot be

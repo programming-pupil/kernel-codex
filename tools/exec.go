@@ -85,6 +85,10 @@ type Turn struct {
 	// Clock is what the turn's tools tell the time by. nil: the system's.
 	// Lesson 68.
 	Clock clock.Clock
+	// Came returns a channel that is closed once something waits for the
+	// turn's next request, what the user steered in, say; closed already,
+	// if something does now. nil: nothing ever comes. Lesson 68.
+	Came func() <-chan struct{}
 }
 
 type turnKey struct{}
