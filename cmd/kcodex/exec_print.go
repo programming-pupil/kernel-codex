@@ -218,6 +218,7 @@ func (p *execPrinter) print(ev engine.Event) {
 		// Calls that run side by side end in any order: say which one
 		// this is, unless its name is just above.
 		_, script := scriptOf(ev.Call)
+		_, _, _, waits := waited(ev.Call)
 		if p.shown != ev.Call.CallID {
 			if script { // Lesson 70: the script itself is further up
 				fmt.Fprintln(p.w, p.style(tools.CodeModeName, bold))
@@ -236,11 +237,16 @@ func (p *execPrinter) print(ev engine.Event) {
 				fmt.Fprintln(p.w, p.style(harmless(ev.Output), red))
 				return
 			}
-			if script {
+			if script || waits {
 				p.lines(harmless(showed(readable(ev))), shownLines, red)
 				return
 			}
 			p.lines(readable(ev), 3, red)
+			return
+		}
+		if id, on := tools.StillRuns(ev.Output); on && (script || waits) { // Lesson 72
+			fmt.Fprintln(p.w, p.style(fmt.Sprintf(" script %d still runs after %s:", id, took), yellow))
+			p.lines(harmless(showed(readable(ev))), shownLines, dim)
 			return
 		}
 		fmt.Fprintln(p.w, p.style(" succeeded in "+took+":", green))
@@ -249,7 +255,7 @@ func (p *execPrinter) print(ev engine.Event) {
 			fmt.Fprintln(p.w, d)
 			return
 		}
-		if script {
+		if script || waits {
 			p.lines(harmless(showed(readable(ev))), shownLines, dim)
 			return
 		}
@@ -341,6 +347,10 @@ func (p *execPrinter) call(c codexapi.Item) {
 	}
 	if source, ok := scriptOf(c); ok { // Lesson 70
 		p.script(c, source)
+		return
+	}
+	if id, most, stop, ok := waited(c); ok { // Lesson 72
+		p.waiting(c, id, most, stop)
 		return
 	}
 	if d := asleep(c); d > 0 { // Lesson 68

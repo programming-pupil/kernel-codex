@@ -17,8 +17,8 @@ import (
 
 // Lesson 70: scripts, for kcodex exec.
 
-// giveCodeMode gives ac the tool exec, if the feature code_mode is on, or
-// code_mode_only, which is no use without it. Beside the other tools or
+// giveCodeMode gives ac the tools exec and wait (Lesson 72), if the feature
+// code_mode is on, or code_mode_only, which is no use without it. Beside the other tools or
 // alone, the model catalog says, unless code_mode_only does (Lesson 71).
 // code_mode set to false is the last word: an administrator may have set it.
 func giveCodeMode(ac *kc.Config, cfg config.Values) {
@@ -27,7 +27,7 @@ func giveCodeMode(ac *kc.Config, cfg config.Values) {
 	if on, set := set[features.CodeMode]; !on && (set || !only) {
 		return
 	}
-	ac.Tools = append(slices.Clip(ac.Tools), kc.CodeMode())
+	ac.Tools = append(slices.Clip(ac.Tools), kc.CodeModeWait(), kc.CodeMode())
 	switch {
 	case only:
 		ac.ToolMode = kc.ToolModeCodeModeOnly
@@ -47,6 +47,49 @@ func scriptOf(c codexapi.Item) (string, bool) {
 	var args struct{ Code string }
 	err := json.Unmarshal([]byte(c.Arguments), &args)
 	return args.Code, err == nil
+}
+
+// waited is what c, a call of wait, asks for: which script, how long to wait
+// for it at most, 0 if it does not say, and whether to stop it. Lesson 72.
+func waited(c codexapi.Item) (id string, most time.Duration, stop, ok bool) {
+	var args struct {
+		CellID    string `json:"cell_id"`
+		Yield     int64  `json:"yield_time_ms"`
+		Terminate bool   `json:"terminate"`
+	}
+	if c.QualifiedName() != tools.CodeModeWaitName || json.Unmarshal([]byte(c.Arguments), &args) != nil {
+		return "", 0, false, false
+	}
+	return harmless(args.CellID), time.Duration(args.Yield) * time.Millisecond, args.Terminate, true
+}
+
+// waiting prints a call of wait as it starts.
+func (p *execPrinter) waiting(c codexapi.Item, id string, most time.Duration, stop bool) {
+	what := "waiting for script " + id
+	if stop {
+		what = "stopping script " + id
+	} else if most > 0 {
+		what += ", " + most.String() + " at most"
+	}
+	fmt.Fprintln(p.w, p.style(what, bold))
+	p.shown = c.CallID
+}
+
+// leftRunning says that the model's scripts ids still ran when it was done,
+// and that they do not any more: its answer may count on what they were to
+// do. Lesson 72.
+func (p *execPrinter) leftRunning(ids []int) {
+	if len(ids) == 0 {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	which, were := "script", "was"
+	if len(ids) > 1 {
+		which, were = "scripts", "were"
+	}
+	fmt.Fprintf(p.w, "%s %s %s %s still running, and stopped with the session: what the answer says of it may not be done\n", p.style("warning:", yellow, bold),
+		which, strings.Trim(strings.ReplaceAll(fmt.Sprint(ids), " ", ", "), "[]"), were)
 }
 
 const (

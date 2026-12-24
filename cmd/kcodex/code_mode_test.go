@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -127,6 +128,7 @@ func TestExecToolModes(t *testing.T) {
 			if err := json.Unmarshal([]byte(out.String()), &ts); err != nil {
 				t.Fatal(err)
 			}
+			ts = slices.DeleteFunc(ts, func(t struct{ Name, Description string }) bool { return t.Name == "wait" }) // it comes with exec, since lesson 72
 			got := without
 			switch last := ts[len(ts)-1].Name; {
 			case last == "exec" && len(ts) == 1:

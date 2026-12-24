@@ -292,6 +292,9 @@ and no environment of its own. Each call it makes is printed below it. One
 that computes for more than 5 seconds, without the time its calls take, is
 stopped, and so is one that asks for more than 500 calls, or takes 256 MB,
 more or less: it runs in kcodex itself, where memory has no strict bound.
+One that is not over after 10 seconds, or as long as it asks for, hands back
+what it has shown, and runs on; with wait the model looks in again, or stops
+it. Ctrl+C stops every script; so does the end of kcodex exec, which says so.
 
 A project's files are used only if you trust it: -trust adds it to your
 config.toml as trusted, for this run and the next ones. Even then, a
@@ -797,6 +800,9 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	}
 	if asker != nil {
 		p.leftOpen(asker.close(), !*ephemeral)
+	}
+	if err == nil {
+		p.leftRunning(sess.RunningScripts()) // Lesson 72
 	}
 	turn, serr := suspended()
 	if serr != nil {

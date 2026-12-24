@@ -155,16 +155,20 @@ func runsOn(id int, out codemode.Outcome, took time.Duration, policy models.Trun
 // next.
 const runningCell = "Script running with cell ID "
 
+// StillRuns is the cell ID in output, what a call of exec or wait gave, if
+// the script was not over then.
+func StillRuns(output string) (id int, ok bool) {
+	_, err := fmt.Sscanf(output, runningCell+"%d", &id)
+	return id, err == nil
+}
+
 // LastCell is the highest cell ID that items, a history, tell of; 0 if none
 // does (NewCells).
 func LastCell(items []codexapi.Item) int {
 	last := 0
 	for _, it := range items {
-		if !it.IsToolOutput() {
-			continue
-		}
-		var id int
-		if _, err := fmt.Sscanf(it.Result().String(), runningCell+"%d", &id); err == nil {
+		if it.IsToolOutput() {
+			id, _ := StillRuns(it.Result().String())
 			last = max(last, id)
 		}
 	}
