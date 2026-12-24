@@ -44,6 +44,11 @@ type Call struct {
 	Name      string
 	Arguments string // a JSON object, written by the model
 	Turn      Turn   // the turn the call runs in (Lesson 50)
+
+	// Freeform says the model called the tool as a custom one: Input is
+	// what it wrote, as it wrote it, and Arguments is "". Lesson 56.
+	Freeform bool
+	Input    string
 }
 
 // New makes a Tool out of a description and a function that gets the

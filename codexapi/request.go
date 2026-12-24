@@ -373,6 +373,10 @@ type Tool struct {
 	OutputSchema json.RawMessage `json:"-"`
 	// Format says what text a custom tool takes; nil: any. Lesson 56.
 	Format *ToolFormat `json:"format,omitempty"`
+	// Freeform, on a function, is the same tool as a custom one, for the
+	// models that take it so: a request has one of the two. It is not
+	// sent as part of the function. Lesson 56.
+	Freeform *Tool `json:"-"`
 }
 
 // ToolFormat is the "format" of a custom tool: a grammar its input keeps

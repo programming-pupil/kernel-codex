@@ -117,13 +117,29 @@ func NewRegistry(ts ...Tool) (*Registry, error) {
 //   - with Strict, its parameters: strict mode takes only some schemas,
 //     and refuses the request when one is not (jsonschema.Strict);
 //   - without Strict, its parameters must still be JSON, and so must its
-//     full parameters (Lesson 48).
+//     full parameters (Lesson 48);
+//   - a custom tool's grammar, what of it can be told without the server
+//     (checkFormat, Lesson 56), and that of a function's Freeform.
 func Check(spec codexapi.Tool) error {
 	if spec.Name == "" {
 		return errors.New("tools: a tool without a name")
 	}
 	if err := checkName(spec.Name); err != nil {
 		return err
+	}
+	if spec.Type == "custom" {
+		if err := checkFormat(spec.Format); err != nil {
+			return fmt.Errorf("tools: %s: %w", spec.Name, err)
+		}
+		return nil
+	}
+	if f := spec.Freeform; f != nil {
+		if f.Type != "custom" || f.Name != spec.Name {
+			return fmt.Errorf("tools: %s: its freeform is %s %s, not a custom tool of its name", spec.Name, f.Type, f.Name)
+		}
+		if err := Check(*f); err != nil {
+			return err
+		}
 	}
 	if spec.Strict {
 		if errs := jsonschema.Strict(spec.Parameters); errs != nil {
@@ -227,6 +243,10 @@ func (r *Registry) Specs() []codexapi.Tool {
 // the whole of it, its FullParameters: the model did not see the parts
 // cut, and what it got wrong there comes back to it the same way.
 //
+// A custom tool's call (Lesson 56) has no arguments and no schema: its
+// text goes to the tool as it is. A tool called the other way than it
+// takes, text for a function, arguments for a custom tool, does not run.
+//
 // A panic is recovered only in the goroutine that runs Handle; a tool
 // must not panic in goroutines of its own.
 func (r *Registry) Run(ctx context.Context, call codexapi.Item) string {
@@ -251,6 +271,13 @@ func (r *Registry) RunCall(ctx context.Context, call codexapi.Item) (out string,
 	if !ok {
 		return "error: unknown tool " + call.QualifiedName(), false
 	}
+	freeform := call.Type == "custom_tool_call" // Lesson 56
+	switch {
+	case freeform && e.fn.Type != "custom" && e.fn.Freeform == nil:
+		return "error: " + call.QualifiedName() + " takes JSON arguments, not text: call it as a function", false
+	case !freeform && e.fn.Type == "custom":
+		return "error: " + call.QualifiedName() + " takes text, not JSON arguments: call it as a custom tool", false
+	}
 	schema := e.fn.Parameters
 	if len(e.fn.FullParameters) > 0 {
 		schema = e.fn.FullParameters // Lesson 48: the whole schema, not the cut-down one sent
@@ -266,7 +293,8 @@ func (r *Registry) RunCall(ctx context.Context, call codexapi.Item) (out string,
 		}
 	}()
 	res, err := e.tool.Handle(ctx, Call{ID: call.CallID, Namespace: call.Namespace, Name: call.Name, Arguments: call.Arguments,
-		Turn: TurnOf(ctx)}) // Lesson 50: what the session put in the turn's context
+		Turn:     TurnOf(ctx), // Lesson 50: what the session put in the turn's context
+		Freeform: freeform, Input: call.Input})
 	if err != nil {
 		return "error: " + err.Error(), false
 	}

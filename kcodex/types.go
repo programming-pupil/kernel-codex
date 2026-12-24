@@ -62,6 +62,10 @@ type (
 	// (codexapi.ToolChoice): Config.ToolChoice. Lesson 49.
 	ToolChoice = codexapi.ToolChoice
 
+	// ToolFormat is the grammar of a custom tool's input
+	// (codexapi.ToolFormat). Lesson 56.
+	ToolFormat = codexapi.ToolFormat
+
 	// CommandEnv is where the environment of the commands comes from
 	// (shellenv.Env): Config.CommandEnv. EnvPolicy says what of it they
 	// see (shellenv.Policy). Lesson 53.
@@ -111,6 +115,19 @@ func NewTool[A any](spec ToolSpec, run func(ctx context.Context, args A) (string
 // (codexapi.FunctionTool).
 func FunctionTool(name, description string, parameters json.RawMessage) ToolSpec {
 	return codexapi.FunctionTool(name, description, parameters)
+}
+
+// NewFreeform makes a Tool of a custom tool's description (CustomTool) and
+// a function that gets the text the model wrote, as it wrote it
+// (tools.Freeform). Lesson 56.
+func NewFreeform(spec ToolSpec, run func(ctx context.Context, input string) (string, error)) Tool {
+	return tools.Freeform(spec, run)
+}
+
+// CustomTool describes a custom tool, whose input is text that keeps to
+// format, or any text if format is nil (codexapi.CustomTool). Lesson 56.
+func CustomTool(name, description string, format *ToolFormat) ToolSpec {
+	return codexapi.CustomTool(name, description, format)
 }
 
 // NamespaceTool describes a namespace of functions (codexapi.NamespaceTool).
