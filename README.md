@@ -78,7 +78,8 @@
 | 56 | `course/56-freeform` | apply_patch 改成 freeform 工具：补丁不再塞进 JSON 字符串 |
 | 57 | `course/57-turn-diff` | 本轮 diff：这一轮到底改了什么 |
 | 58 | `course/58-tool-descriptions` | 工具说明怎么写：从 update_plan 看说明、参数和代码各管什么 |
-| 59 | 写作中 | view_image：让模型看一张本机图片 |
+| 59 | `course/59-view-image` | view_image：让模型看一张本机图片 |
+| 60 | 写作中 | 附件与图片输入：用户发来的文件和图片怎么进请求 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -107,40 +108,42 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 58 课 工具说明怎么写
+## 本分支：第 59 课 view_image
 
 | | |
 |---|---|
-| 上一课 | `course/57-turn-diff` |
-| 下一课 | 第 59 课 view_image（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/57-turn-diff..course/58-tool-descriptions` |
+| 上一课 | `course/58-tool-descriptions` |
+| 下一课 | 第 60 课 附件与图片输入（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/58-tool-descriptions..course/59-view-image` |
 
-模型对一个工具知道多少，全看请求里那几行字：说明、参数、参数的说明。这一课加一个只有说明和参数、代码几乎什么都不做的工具 `update_plan`，拿它看清三样东西各管什么，再让说明能按模型加几句话。
+前面各课的工具交回来的都是一段文字。图片塞不进文字：一张 6 KB 的 PNG 用 base64 写成字，要五千多个 token，模型还看不出画的是什么；当图片交回去，73 个 token，看得懂。这一课让工具的结果可以带图，再加一个 `view_image`。
 
 ```
-$ kcodex exec -c tools.update_plan.enabled=true "把 greet 改名成 hello"
-plan
-  ✓ 找到用法
-  → 改名
-  • 跑测试
+$ kcodex exec "chart.png 里红的那根是星期几？"
+tool
+view_image {"path":"chart.png"}
+ succeeded in 0ms:
+[image: PNG, 320x192, 6.0 KB]
 ```
 
-- 说明管「什么时候用、怎么用」，参数的 schema 管「能写出什么」，代码管前两样拦不住的。`update_plan` 的三种状态写成 enum；「同一时间最多一步在做」schema 写不出来，由代码查，不合格退回给模型。
-- 工具不改任何东西，回答永远是 `Plan updated`。有用的是参数：每调一次发一个 `PlanUpdate` 事件，人看得到做到哪步，程序数得出几步做完了。
-- 默认不给模型，`[tools.update_plan] enabled = true` 打开：说明每个请求都要付 token，单独调一次还多一个来回。
-- 换个模型，可能要换一句说明。目录里一个模型的条目可以给工具说明加前缀（`model_messages.tools.functions_namespace_functions_description_prefixes`），合计不超过 256 字节，换了模型就跟着换。
-- `kcodex debug tools [模型]`：模型拿到的工具是什么样、每个占多少字节、哪个参数没写说明。不发请求。
+- 工具的结果是一段文字，或者几段文字和图片（`codexapi.Result`），写成 JSON 都叫 `output`。从注册表、引擎、历史、会话文件到请求都认；旧会话文件里的字符串照样读得出来。
+- 发出去之前看内容不看扩展名，先读文件头里的宽高再解码：一个 75 字节的 PNG 可以自称 60000x60000。读不了的说清楚是什么。
+- 太大的缩小：最长边、32x32 的小块数各有上限，按模型分两档。缩过的后面跟一句从多大缩到多大。
+- 这些在写进历史的那一刻做，只做一次。历史每次请求都要重发，一张服务器读不了的图，会让后面每一个请求都失败。
+- 模型不收图、走 Chat Completions，模型读到的是为什么没有图。
 
-- `plan`：计划的类型和检查；`tools.UpdatePlan`；`engine.PlanUpdate` 事件，不单独写进会话文件（调用本身在历史里）。
-- `tools.WithPrefixes`；`models.ModelMessages`；`kcodex.Agent.ToolsFor`：某个模型的一轮会带哪些工具。
-- 和 Codex 不同：两步同时在做，Codex 只在说明里写不许，不查；前缀超过 256 字节，Codex 让这一轮失败，这里不加前缀、给一条警告、照常跑。工具说明和参数的原文照抄 Codex。
-- 旧测试一行没改。
+- `images`：查、缩、转正、算 token、缓存，只用标准库。能读 PNG、JPEG、GIF；WebP 读不了，如实报。
+- `tools.PartsTool`、`tools.NewParts`、`tools.ViewImage`；`Registry.RunOutput`；`engine.Config.RunOutput`、`ToolDone.Parts`；会话里的 `session/images.go`。
+- 自己写带图的工具：`kcodex.NewPartsTool`、`kcodex.ImagePart`。
+- 功能开关 `view_image`，默认开。没开 shell 时只能看工作目录里的图。
+- 和 Codex 不同：报错说清楚文件是什么，Codex 一律说 invalid or unsupported image data；缩过就说一句，Codex 这个开关默认关；带 EXIF 方向的照片先转正。没缩过的图原样发，里面的元数据也一起发出去，这一点和 Codex 默认时一样。
+- 旧测试里改了 4 个文件写死的表：多一个工具、多一个开关。
 
 ```bash
 make test
-go test -run 'Plan' -v ./plan ./tools ./kcodex ./cmd/kcodex
-go test -run 'Prefix|ModelMessages|ToolsFor|DebugTools' -v ./models ./tools ./session ./kcodex ./cmd/kcodex
-kcodex debug tools -yolo -c tools.update_plan.enabled=true gpt-6-luna
+go test -v ./images
+go test -run 'Parts|RunOutput|ViewImage|Pictures?|ResultJSON|ItemReadBack' -v ./codexapi ./tools ./engine ./session ./kcodex ./cmd/kcodex
+kcodex features list
 ```
 
 ## 环境
