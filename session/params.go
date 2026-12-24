@@ -57,11 +57,13 @@ func (c *Config) DeferredFor(m models.Info) []codexapi.Tool {
 // as it is. exec_command has the parameters that go with NoTTY (Lesson
 // 51), Shell and NoLoginShell (Lesson 54), and one way to search the web
 // if WebSearch says so (withSearch), either way. later is the tools left
-// out, for the model to look for (withToolSearch, Lesson 65). It changes
+// out, for the model to look for (withToolSearch, Lesson 65). exec, the
+// tool that runs scripts, tells of them all (Lesson 70). It changes
 // neither c nor what c points to: the Reasoning is a new one, Context kept.
 func (c *Config) requests(m models.Info) (cfg engine.Config, later []codexapi.Tool, err error) {
 	cfg, err = c.allRequests(m)
 	cfg.Tools, later = c.withToolSearch(cfg.Tools, m)
+	cfg.Tools = tools.ForScripts(cfg.Tools, later)
 	return cfg, later, err
 }
 

@@ -34,7 +34,8 @@ type DynamicToolCall struct {
 	SessionID, TurnID string
 	// CallID is the call's own, and the history has it too: a program that
 	// writes it down with what it did can tell, later, what became of a
-	// call that never got its result.
+	// call that never got its result. Of a call that a script made it has
+	// only the script's call: that ID, "-", and a number (Lesson 70).
 	CallID string
 	dynamic.Call
 }

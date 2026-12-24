@@ -318,6 +318,16 @@ func ViewImage(root *os.Root) Tool { return tools.ViewImage(root) }
 // anywhere. Lesson 69.
 func ImageGen(root *os.Root) Tool { return tools.ImageGen(root) }
 
+// CodeMode is the tool exec (tools.CodeMode): it runs a script of the
+// model's, in JavaScript, that calls the other tools of the turn, twenty in
+// one call of the model's, say, which reads only what the script shows. A
+// script can do what those tools do, and nothing else: it has no file, no
+// network, no environment. Its calls go the way of the model's own, and the
+// events have them (ToolStarted.Parent). It takes a while to stop a script
+// that runs wild, and there is no strict bound on its memory: it runs in
+// this process. Lesson 70.
+func CodeMode() Tool { return tools.CodeMode() }
+
 // CurrTime is the tool clock.curr_time (tools.CurrTime): the time, in UTC,
 // by Config.Clock. A model whose catalog entry does not list clock is not
 // given it. Lesson 68.

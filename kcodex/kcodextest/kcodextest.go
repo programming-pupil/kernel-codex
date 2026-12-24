@@ -353,6 +353,14 @@ func (h *Harness) note(format string, args ...any) {
 	h.mu.Unlock()
 }
 
+// madeBy says that a call was made by another, the call parent. Lesson 70.
+func madeBy(parent string) string {
+	if parent == "" {
+		return ""
+	}
+	return parent + " > "
+}
+
 // describe is one event on a line.
 func describe(ev kcodex.Event) string {
 	switch ev := ev.(type) {
@@ -369,13 +377,13 @@ func describe(ev kcodex.Event) string {
 	case kcodex.ToolWriting: // Lesson 56
 		return fmt.Sprintf("the model is writing %s: %s", ev.Call.QualifiedName(), ev.News)
 	case kcodex.ToolStarted:
-		return fmt.Sprintf("tool %s started (%s)", ev.Call.QualifiedName(), ev.Call.CallID)
+		return fmt.Sprintf("tool %s started (%s)", madeBy(ev.Parent)+ev.Call.QualifiedName(), ev.Call.CallID)
 	case kcodex.ToolDone:
 		how := "done"
 		if ev.Aborted {
 			how = "aborted"
 		}
-		return fmt.Sprintf("tool %s %s (%s): %s", ev.Call.QualifiedName(), how, ev.Call.CallID, clip(ev.Output))
+		return fmt.Sprintf("tool %s %s (%s): %s", madeBy(ev.Parent)+ev.Call.QualifiedName(), how, ev.Call.CallID, clip(ev.Output))
 	case kcodex.TurnDiff: // Lesson 57
 		return fmt.Sprintf("the turn changed %v", ev.Files)
 	case kcodex.PlanUpdate: // Lesson 58

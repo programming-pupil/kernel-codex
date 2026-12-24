@@ -268,12 +268,12 @@ func (tc *turnContext) gone(namespace, name string) bool {
 }
 
 // knowing is ts, whose calls know that the model was not given the tools
-// later (tools.Turn.Deferred): the turn's context says which it was not
-// given as the turn started.
+// later (tools.Turn.Deferred), and was given these (Scriptable): the turn's
+// context says how that was as the turn started.
 func knowing(ts engine.Toolset, later []codexapi.Tool) engine.Toolset {
 	in := func(ctx context.Context) context.Context {
 		t := tools.TurnOf(ctx)
-		t.Deferred = later
+		t.Scriptable, t.Deferred = ts.Tools, later
 		return tools.WithTurn(ctx, t)
 	}
 	if run := ts.RunTool; run != nil {
