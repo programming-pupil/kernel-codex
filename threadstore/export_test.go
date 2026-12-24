@@ -23,3 +23,7 @@ func SetRollbackStep(f func(step string) error) (restore func()) {
 	rollbackStep = f
 	return func() { rollbackStep = old }
 }
+
+// NewerFileID is newerFileID, the file id Local.Rollback gives the new
+// file (Lesson 46).
+var NewerFileID = newerFileID

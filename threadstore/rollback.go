@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"time"
 
 	"github.com/programming-pupil/kernel-codex/ids"
 	"github.com/programming-pupil/kernel-codex/rollout"
@@ -168,7 +169,7 @@ func (l *Local) Rollback(p RollbackParams) (*rollout.Saved, error) {
 	b := base(src.Lines, n)
 	meta.HistoryBase = &b
 	opts := l.options()
-	opts.FileID = ids.NewV7()
+	opts.FileID = newerFileID(path)
 	staged, err := rollout.Stage(l.dir, meta, opts)
 	if err != nil {
 		return nil, err
@@ -195,6 +196,19 @@ func (l *Local) Rollback(p RollbackParams) (*rollout.Saved, error) {
 		return nil, errors.Join(fmt.Errorf("threadstore: rollback %s: %w", p.ID, err), staged.Discard())
 	}
 	return rollout.LoadHistory(staged.Path, l.dir)
+}
+
+// newerFileID is an id for a file newer than the one at path. Ids made in
+// the same millisecond sort at random, so an id that does not sort after
+// path's is made again a millisecond later. After a few tries the clock
+// went back: the id is no newer, and Rollback says so.
+func newerFileID(path string) string {
+	old, id := rollout.FileIDFromPath(path), ids.NewV7()
+	for try := 0; id <= old && try < 5; try++ {
+		time.Sleep(time.Millisecond)
+		id = ids.NewV7()
+	}
+	return id
 }
 
 // rollbackStep is called after each step of Local.Rollback, by its name:

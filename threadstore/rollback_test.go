@@ -367,3 +367,23 @@ func TestRollbackDoneByReader(t *testing.T) {
 		}
 	}
 }
+
+// TestNewerFileID: an id made in the same millisecond as the file's sorts
+// before it half the time; NewerFileID's never does, 200 times over. Only
+// a clock that went back is given up on, and Rollback says so.
+func TestNewerFileID(t *testing.T) {
+	session := ids.NewV7()
+	named := func(file string) string {
+		return "rollout-2026-01-02T03-04-05-" + session + "_" + file + ".jsonl"
+	}
+	for range 200 {
+		old := ids.NewV7()
+		if id := threadstore.NewerFileID(named(old)); id <= old {
+			t.Fatalf("NewerFileID after %s = %s, want one that sorts after it", old, id)
+		}
+	}
+	ahead := "ffffffff-ffff-7fff-bfff-ffffffffffff"
+	if id := threadstore.NewerFileID(named(ahead)); id >= ahead {
+		t.Errorf("NewerFileID after %s = %s, want a UUID of now", ahead, id)
+	}
+}
