@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 )
 
 // MaxQuestions is how many questions one call may ask. Codex says so to
@@ -73,6 +74,22 @@ func Check(qs []Question) error {
 		seen[q.ID] = true
 	}
 	return nil
+}
+
+// Why no answer came, besides the turn being stopped, for whoever waited:
+// the tool tells the model.
+var (
+	// ErrNewInput: the user sent a message instead of answering.
+	ErrNewInput = errors.New("ask: the user sent a message instead of answering")
+	// ErrNobody: there is nobody to ask: no client answers questions.
+	ErrNobody = errors.New("ask: nobody here can be asked")
+)
+
+// TimeoutError: no answer came in the time there was for one.
+type TimeoutError struct{ After time.Duration }
+
+func (e *TimeoutError) Error() string {
+	return fmt.Sprintf("ask: no answer within %s", e.After)
 }
 
 // ErrUnknownQuestion: an answer is for a question that was not asked.

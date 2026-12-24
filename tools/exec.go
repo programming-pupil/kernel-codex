@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/programming-pupil/kernel-codex/ask"
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/images"
 	"github.com/programming-pupil/kernel-codex/models"
@@ -53,6 +54,10 @@ type Turn struct {
 	// Plan is told of each plan the model gives with update_plan; nil:
 	// nobody is. Lesson 58.
 	Plan func(plan.Update)
+	// Ask puts questions to the user, under the id of the call that asks,
+	// and waits for the answers; the error says why none came. nil: there
+	// is nobody to ask. Lesson 61.
+	Ask func(ctx context.Context, callID string, qs []ask.Question) (ask.Answers, error)
 	// Images is how big a picture the turn's model takes from a tool. The
 	// zero Budget: it takes none, and NoImages is why, in words that end a
 	// sentence begun with "because". Lesson 59.
