@@ -44,6 +44,7 @@ var viewImageSpec = codexapi.Tool{
 	Parameters: json.RawMessage(`{"type":"object","properties":{` +
 		`"path":{"type":"string","description":"Local filesystem path to an image file."}` +
 		`},"required":["path"],"additionalProperties":false}`),
+	OutputSchema: json.RawMessage(pictureSchema), // Lesson 70
 }
 
 func (viewImage) Spec() codexapi.Tool { return viewImageSpec }

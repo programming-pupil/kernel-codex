@@ -336,6 +336,10 @@ func (r *Registry) RunOutput(ctx context.Context, call codexapi.Item) (out codex
 	} else {
 		out.Text, err = e.tool.Handle(ctx, c)
 	}
+	var told *Failure
+	if errors.As(err, &told) { // Lesson 70
+		return told.Result, false
+	}
 	if err != nil {
 		return fail("%v", err)
 	}

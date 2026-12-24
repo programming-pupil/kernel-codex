@@ -1,0 +1,434 @@
+package tools
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/programming-pupil/kernel-codex/ask"
+	"github.com/programming-pupil/kernel-codex/codemode"
+	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/models"
+	"github.com/programming-pupil/kernel-codex/tools/unifiedexec"
+)
+
+// Lesson 70: code mode. The model writes a script that calls the other
+// tools, all in one call of its own, and reads what the script shows.
+
+// CodeModeName is the name of the tool that runs scripts. Codex's
+// (PUBLIC_TOOL_NAME, code-mode-protocol/src/lib.rs): its models were
+// trained to write a script when they see it.
+const CodeModeName = "exec"
+
+// CodeMode is exec: it runs a script of the model's, in JavaScript, whose
+// calls of the turn's other tools go through the engine (Turn.Nested), as
+// the model's own do. It is a custom tool, for a program is text already;
+// for a model or an API that takes none, a function with one argument.
+//
+// It runs alone: its calls have a queue of their own, and two such queues
+// at once, or one beside the model's own calls, would run together what may
+// not. Stopped with the turn, it says itself how far it got.
+func CodeMode() Tool { return FinishOnCancel(codeMode{}) }
+
+type codeMode struct{}
+
+// codeModeDescription says first when to write a script, and when not to.
+// The tools a script finds come after it (ForScripts).
+const codeModeDescription = `Runs a script you write, in JavaScript, which calls your other tools. Use it when a job takes many calls, or when you need only part of what they return: go through a list, filter, compare, add up, feed one result into the next call. The script does it all in one go, and you read only what it shows. For a single call, or when you must read one result to know what to do next, call the tool itself.
+
+The script is the body of an async function: write it as it is, no JSON or code fence around it.
+- await tools.NAME(args) makes a call and gives its result. args is the object the tool itself takes. Several at once: await Promise.all(items.map(x => tools.NAME({...}))).
+- A call that fails throws an Error that says why; catch it to go on without it. A command that exits with a code other than 0 has not failed: look at its exit_code.
+- text(value) shows you a value: a string as it is, anything else as JSON. image(result) shows you a picture. What the script returns is shown too. You see nothing else, so show what you need: totals, the odd ones out, not every item.
+- exit() ends the script. Nothing is kept for the next one.
+- There is no import, require, console, fetch, file or timer: what a script needs, it gets from tools.
+
+What it can call, and what each gives:
+`
+
+// As the function, the script is one string in the arguments' JSON: every
+// line end and quote in it escaped.
+var (
+	codeModeSpec = codexapi.Tool{
+		Type: "function", Name: CodeModeName, Strict: false, Description: codeModeDescription,
+		Parameters: json.RawMessage(`{"type":"object","properties":{"code":{"type":"string","description":"The script."}},"required":["code"],"additionalProperties":false}`),
+		Freeform:   &codeModeFreeform,
+	}
+	codeModeFreeform = codexapi.Tool{Type: "custom", Name: CodeModeName, Description: codeModeDescription}
+)
+
+func (codeMode) Spec() codexapi.Tool { return codeModeSpec }
+
+// isCodeMode says whether t is exec, and ours: a program may have a tool of
+// that name.
+func isCodeMode(t codexapi.Tool) bool {
+	return t.Name == CodeModeName && strings.Contains(t.Description, codeModeDescription)
+}
+
+// ForScripts is ts, the tools of a request, with exec's description ending
+// in what a script finds: a line for each of ts it may call. later are the
+// tools the model has to look for (tool_search): a script may call those
+// too, under the names scriptNames gives them, once the model has found
+// them and knows what they take. With nothing to call, exec is left out. ts
+// is the caller's own, and is changed.
+func ForScripts(ts, later []codexapi.Tool) []codexapi.Tool {
+	i := slices.IndexFunc(ts, isCodeMode)
+	if i < 0 {
+		return ts
+	}
+	fns := scriptable(ts, later)
+	if len(fns) == 0 {
+		return slices.Delete(ts, i, i+1)
+	}
+	var b strings.Builder
+	for _, f := range fns[:len(scriptable(ts, nil))] {
+		in, out := "args", "string"
+		if f.fn.Type == "custom" {
+			in = "string"
+		}
+		if len(f.fn.OutputSchema) > 0 {
+			out = codemode.Type(f.fn.OutputSchema)
+		}
+		fmt.Fprintf(&b, "- tools.%s(%s): %s\n", f.name, in, out)
+	}
+	if len(later) > 0 {
+		b.WriteString("- the tools tool_search finds, too: shop.get_order is tools.shop__get_order\n")
+	}
+	ts[i].Description += strings.TrimSuffix(b.String(), "\n")
+	return ts
+}
+
+// scriptFn is a tool as a script has it.
+type scriptFn struct {
+	name      string // tools.name
+	namespace string
+	fn        codexapi.Tool
+}
+
+// scriptable are the tools of ts and later that a script may call, with
+// their names there. Not among them:
+//
+//   - exec: a script in a script;
+//   - what the server runs, and tool_search: a script cannot make those
+//     calls, or do anything with the answer;
+//   - questions to the user and clock.sleep: a turn that waits for someone,
+//     or for time to pass, should be seen to. Codex keeps them to the model
+//     as well (ToolExposure::DirectModelOnly).
+func scriptable(ts, later []codexapi.Tool) []scriptFn {
+	var fns []scriptFn
+	add := func(namespace string, t codexapi.Tool) {
+		switch {
+		case isCodeMode(t), t.Hosted(), t.Type == codexapi.ToolSearchTool:
+		case namespace == "" && (t.Name == requestUserInputSpec.Name || t.Name == ask.AsyncTool):
+		case namespace == clockNamespace && t.Name == sleepSpec.Name:
+		default:
+			fns = append(fns, scriptFn{namespace: namespace, fn: t})
+		}
+	}
+	for _, t := range slices.Concat(ts, later) {
+		if t.Type != "namespace" {
+			add("", t)
+			continue
+		}
+		for _, fn := range t.Tools {
+			add(t.Name, fn)
+		}
+	}
+	names := make([]string, len(fns))
+	for i, f := range fns {
+		names[i] = codexapi.QualifiedName(f.namespace, f.fn.Name)
+	}
+	for i, name := range codemode.Names(names) {
+		fns[i].name = name
+	}
+	return fns
+}
+
+func (t codeMode) Handle(ctx context.Context, call Call) (string, error) {
+	r, err := t.HandleParts(ctx, call)
+	return r.String(), err
+}
+
+func (codeMode) HandleParts(ctx context.Context, call Call) (codexapi.Result, error) {
+	source := call.Input
+	if !call.Freeform {
+		var args struct{ Code string }
+		if err := decodeArguments(call.Arguments, &args); err != nil {
+			return codexapi.Result{}, err
+		}
+		source = args.Code
+	}
+	if call.Turn.Nested == nil {
+		return codexapi.Result{}, errors.New("a script cannot call tools here: the turn is not a session's")
+	}
+	s := codemode.Script{Source: source}
+	for _, f := range scriptable(call.Turn.Scriptable, call.Turn.Deferred) {
+		s.Tools = append(s.Tools, codemode.Tool{Name: f.name, Text: f.fn.Type == "custom",
+			Call: func(ctx context.Context, input string) func() codemode.Reply { return f.call(ctx, call.Turn, input) }})
+	}
+	start := time.Now()
+	out := codemode.Run(ctx, s)
+	r := told(out, time.Since(start), call.Turn.Truncation)
+	if out.Err != nil {
+		return codexapi.Result{}, &Failure{r}
+	}
+	return r, nil
+}
+
+// call makes a call for a script.
+func (f scriptFn) call(ctx context.Context, turn Turn, input string) func() codemode.Reply {
+	it := codexapi.Item{Type: "function_call", Namespace: f.namespace, Name: f.fn.Name, Arguments: input}
+	if f.fn.Type == "custom" {
+		it.Type, it.Arguments, it.Input = "custom_tool_call", "", input
+	}
+	wait, err := turn.Nested(ctx, it)
+	if err != nil {
+		return func() codemode.Reply { return codemode.Reply{Text: err.Error(), Failed: true} }
+	}
+	return func() codemode.Reply {
+		r, ok := wait()
+		return f.reply(r, ok)
+	}
+}
+
+// reply is a call's result as the script gets it: a value if the tool has
+// data for it (codexapi.Result.Data) or its output is JSON and it says so
+// (OutputSchema); a picture as something image() takes; else the text the
+// model would have read.
+func (f scriptFn) reply(r codexapi.Result, ok bool) codemode.Reply {
+	if !ok {
+		return codemode.Reply{Text: strings.TrimPrefix(r.String(), "error: "), Failed: true}
+	}
+	data := r.Data
+	if data == nil && r.HasImage() {
+		data = pictures(r)
+	}
+	if data != nil {
+		if b, err := json.Marshal(data); err == nil {
+			return codemode.Reply{Data: b}
+		}
+	}
+	if len(f.fn.OutputSchema) > 0 && json.Valid([]byte(r.Text)) {
+		return codemode.Reply{Data: json.RawMessage(r.Text)}
+	}
+	return codemode.Reply{Text: r.String()}
+}
+
+// pictured is a result with pictures in it, for a script: one picture is
+// image_url, as with Codex, several are images.
+type pictured struct {
+	ImageURL string      `json:"image_url,omitempty"`
+	Images   []pictureOf `json:"images,omitempty"`
+	Text     string      `json:"text,omitempty"`
+}
+
+type pictureOf struct {
+	ImageURL string `json:"image_url"`
+}
+
+// pictureSchema is that of a result with one picture.
+const pictureSchema = `{"type":"object","properties":{` +
+	`"image_url":{"type":"string","description":"the picture: for image()"},"text":{"type":"string"}},"required":["image_url"]}`
+
+func pictures(r codexapi.Result) pictured {
+	var p pictured
+	var text []string
+	for _, part := range r.Parts {
+		if part.Type == "input_image" {
+			p.Images = append(p.Images, pictureOf{part.ImageURL})
+		} else {
+			text = append(text, part.Text)
+		}
+	}
+	p.Text = strings.Join(text, "\n")
+	if len(p.Images) == 1 {
+		p.ImageURL, p.Images = p.Images[0].ImageURL, nil
+	}
+	return p
+}
+
+// Failure is an error whose words the model is to read as they are, not
+// after "error: ": a Registry gives its Result for the call's, and says that
+// the call failed.
+type Failure struct{ Result codexapi.Result }
+
+func (f *Failure) Error() string { return f.Result.String() }
+
+// told is what the model reads of a script: how it went, what it showed,
+// and what it cannot know from that: calls that failed, calls the script did
+// not wait for, errors it did not look at. The first three lines are Codex's
+// (core/src/tools/code_mode/output.rs).
+func told(out codemode.Outcome, took time.Duration, policy models.TruncationPolicy) codexapi.Result {
+	stopped := errors.Is(out.Err, context.Canceled) || errors.Is(out.Err, context.DeadlineExceeded)
+	status := "Script completed"
+	switch {
+	case stopped:
+		status = "Script aborted by user"
+	case out.Err != nil:
+		status = "Script failed"
+	}
+	parts := []codexapi.ContentPart{codexapi.TextPart(fmt.Sprintf("%s\nWall time %.1f seconds\nOutput:", status, took.Seconds()))}
+	say := func(text string) { // with the text before it, if that is text
+		if text == "" {
+			return
+		}
+		if last := &parts[len(parts)-1]; last.Type == "input_text" {
+			last.Text += "\n" + text
+		} else {
+			parts = append(parts, codexapi.TextPart(text))
+		}
+	}
+	for _, p := range fit(out.Shown, policy) {
+		if p.Type == "input_text" {
+			say(p.Text)
+		} else {
+			parts = append(parts, p)
+		}
+	}
+	if out.Omitted > 0 {
+		say(fmt.Sprintf("(%d more bytes were shown, too many to keep: show less.)", out.Omitted))
+	}
+	if out.Err != nil && !stopped {
+		say("Script error:\n" + clip(out.Err.Error(), 4000))
+	}
+	if made := calls(out.Calls); out.Err != nil && made != "" {
+		say("Calls it had made, which are not undone: " + made)
+	}
+	if late := late(out.Calls); late != "" {
+		if stopped {
+			say("Calls still running then:\n" + late)
+		} else {
+			say("The script ended without waiting for these calls (await them); they ran to their end:\n" + late)
+		}
+	}
+	if out.Err == nil && len(out.Unseen) == 0 {
+		say(caught(out.Calls))
+	}
+	if len(out.Unseen) > 0 {
+		say("Errors the script did not look at:\n- " + clip(strings.Join(out.Unseen, "\n- "), 4000))
+	}
+	if len(parts) == 1 && strings.HasSuffix(parts[0].Text, "\nOutput:") {
+		say("(The script showed nothing: text(value) shows you a value.)")
+	}
+	if len(parts) == 1 {
+		return codexapi.Result{Text: parts[0].Text}
+	}
+	return codexapi.Result{Parts: parts}
+}
+
+// fit is shown with its text cut to policy, what the model keeps of a
+// tool's output, all of it together: the pictures between do not count.
+func fit(shown []codexapi.ContentPart, policy models.TruncationPolicy) []codexapi.ContentPart {
+	var parts []codexapi.ContentPart
+	for _, p := range shown { // texts that follow each other are one
+		if n := len(parts); n > 0 && p.Type == "input_text" && parts[n-1].Type == "input_text" {
+			parts[n-1].Text += "\n" + p.Text
+		} else {
+			parts = append(parts, p)
+		}
+	}
+	if policy.Limit <= 0 {
+		policy = models.TruncationPolicy{Mode: models.Tokens, Limit: unifiedexec.DefaultMaxOutputTokens}
+	}
+	texts := int64(0)
+	for _, p := range parts {
+		if p.Type == "input_text" {
+			texts++
+		}
+	}
+	policy.Limit /= max(texts, 1)
+	for i, p := range parts {
+		if p.Type == "input_text" {
+			parts[i].Text = unifiedexec.Truncate(p.Text, policy)
+		}
+	}
+	return parts
+}
+
+// calls says how many calls of which tools there were, and how many failed:
+// "get_order ×6 (1 failed), add_note".
+func calls(made []codemode.Called) string {
+	type count struct {
+		name      string
+		n, failed int
+	}
+	var counts []count
+	for _, c := range made {
+		i := slices.IndexFunc(counts, func(k count) bool { return k.name == c.Name })
+		if i < 0 {
+			i, counts = len(counts), append(counts, count{name: c.Name})
+		}
+		counts[i].n++
+		if c.Failed {
+			counts[i].failed++
+		}
+	}
+	var said []string
+	for _, k := range counts {
+		s := k.name
+		if k.n > 1 {
+			s += fmt.Sprintf(" ×%d", k.n)
+		}
+		if k.failed > 0 {
+			s += fmt.Sprintf(" (%d failed)", k.failed)
+		}
+		said = append(said, s)
+	}
+	return strings.Join(said, ", ")
+}
+
+// caught says that calls failed and the script went on, "" if none did. A
+// script that catches an error and does not say so gives a wrong answer
+// that looks right: a total over eighteen orders of twenty. gpt-6-luna wrote
+// such a one the first time it was asked. Codex says nothing here.
+func caught(made []codemode.Called) string {
+	failed, first := 0, ""
+	for _, c := range made {
+		if c.Failed && !c.Late {
+			if failed++; failed == 1 {
+				first = c.Name + ": " + clip(c.Text, 500)
+			}
+		}
+	}
+	if failed == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%d of its %d calls failed, and the script went on without. The first: %s", failed, len(made), first)
+}
+
+// late are the calls the script did not see the end of, a line for each,
+// and what the tool said: the first few.
+func late(made []codemode.Called) string {
+	const most = 10
+	var said []string
+	n := 0
+	for _, c := range made {
+		if !c.Late {
+			continue
+		}
+		if n++; n <= most {
+			name := c.Name
+			if c.Failed {
+				name += " failed"
+			}
+			said = append(said, "- "+name+": "+strings.ReplaceAll(clip(cmp.Or(c.Text, "no output"), 500), "\n", "\n  "))
+		}
+	}
+	if n > most {
+		said = append(said, fmt.Sprintf("- and %d more", n-most))
+	}
+	return strings.Join(said, "\n")
+}
+
+// clip is the first n bytes of s.
+func clip(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return strings.ToValidUTF8(s[:n], "") + "…"
+}

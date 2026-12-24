@@ -91,6 +91,12 @@ type Turn struct {
 	// Deferred are the tools the turn's model was not given, for
 	// tool_search to find. nil: it was given all there are. Lesson 65.
 	Deferred []codexapi.Tool
+	// Scriptable are the tools of the turn's requests, for exec's scripts to
+	// call, those of Deferred too; and Nested has the engine run such a
+	// call: it returns once the engine has it, and wait waits for the
+	// result (engine.Nested). nil: no scripts. Lesson 70.
+	Scriptable []codexapi.Tool
+	Nested     func(ctx context.Context, call codexapi.Item) (wait func() (out codexapi.Result, success bool), err error)
 	// Clock is what the turn's tools tell the time by. nil: the system's.
 	// Lesson 68.
 	Clock clock.Clock
@@ -155,6 +161,7 @@ var (
 			`"yield_time_ms":{"type":"number","description":"Wait before yielding output. Non-empty writes default to 250 ms and cap at 30000 ms; empty polls wait 5000-300000 ms by default."},` +
 			`"max_output_tokens":{"type":"number","description":"Output token budget. Defaults to 10000 tokens; larger requests may be capped by policy."}` +
 			`},"required":["session_id"],"additionalProperties":false}`),
+		OutputSchema: json.RawMessage(unifiedexec.DataSchema), // Lesson 70
 	}
 )
 
@@ -185,6 +192,7 @@ func execCommandTool(p execParams) codexapi.Tool {
 			`"yield_time_ms":{"type":"number","description":"Wait before yielding output. Defaults to 10000 ms; effective range is 250-30000 ms."},` +
 			`"max_output_tokens":{"type":"number","description":"Output token budget. Defaults to 10000 tokens; larger requests may be capped by policy."}` +
 			`},"required":["cmd"],"additionalProperties":false}`),
+		OutputSchema: json.RawMessage(unifiedexec.DataSchema), // Lesson 70
 	}
 }
 
@@ -225,7 +233,15 @@ type execCommand struct{}
 
 func (execCommand) Spec() codexapi.Tool { return execCommandSpec }
 
-func (execCommand) Handle(ctx context.Context, call Call) (string, error) {
+func (t execCommand) Handle(ctx context.Context, call Call) (string, error) {
+	r, err := t.HandleParts(ctx, call)
+	return r.Text, err
+}
+
+// HandleParts gives the answer twice: as the text the model reads, and as
+// data for a script (Lesson 70).
+func (execCommand) HandleParts(ctx context.Context, call Call) (codexapi.Result, error) {
+	var none codexapi.Result
 	start := time.Now()
 	var args struct {
 		Cmd             string  `json:"cmd"`
@@ -237,30 +253,31 @@ func (execCommand) Handle(ctx context.Context, call Call) (string, error) {
 		MaxOutputTokens *uint   `json:"max_output_tokens"`
 	}
 	if err := decodeArguments(call.Arguments, &args); err != nil {
-		return "", err
+		return none, err
 	}
 	m := call.Turn.Terminals
 	if m == nil {
-		return "", errNoTerminals
+		return none, errNoTerminals
 	}
 	if args.TTY && call.Turn.NoTTY {
-		return "", errNoTTY
+		return none, errNoTTY
 	}
 	sh, login, err := call.Turn.Shell.ForCall(args.Shell, args.Login) // Lesson 54
 	if err != nil {
-		return "", err
+		return none, err
 	}
 	// A relative workdir is the turn's cwd's; an absolute one replaces
 	// it. Codex: resolve_cwd (core/src/tools/handlers/unified_exec.rs).
 	dir := within(call.Turn.Cwd, args.Workdir)
 	if patch.Bare(args.Cmd) {
-		return "", patch.ErrBare
+		return none, patch.ErrBare
 	}
 	// A command that only applies a patch needs no shell: done here, the
 	// turn's diff has it (Lesson 57). That there is no such directory is
 	// for the shell to say.
 	if text, cd, ok := patch.FromShell(args.Cmd); ok && isDir(within(dir, cd)) {
-		return runPatch(ctx, call.Turn, within(dir, cd), text)
+		out, err := runPatch(ctx, call.Turn, within(dir, cd), text)
+		return codexapi.Result{Text: out, Data: unifiedexec.Data{Output: out, ExitCode: new(int), WallTimeSeconds: time.Since(start).Seconds()}}, err
 	}
 	c := unifiedexec.Command{Line: args.Cmd, Dir: dir, TTY: args.TTY,
 		Env: call.Turn.Env, ThreadID: call.Turn.ThreadID, CallID: call.ID, // Lesson 53
@@ -272,12 +289,24 @@ func (execCommand) Handle(ctx context.Context, call Call) (string, error) {
 	out, err := m.Run(ctx, c, yieldOf(args.YieldTimeMS, unifiedexec.DefaultExecYield))
 	done(out.SessionID != 0)
 	if ctx.Err() != nil {
-		return stopped(time.Since(start), out.SessionID), nil
+		return codexapi.Result{Text: stopped(time.Since(start), out.SessionID)}, nil
 	}
 	if err != nil {
-		return "", fmt.Errorf("exec_command failed: %w", err)
+		return none, fmt.Errorf("exec_command failed: %w", err)
 	}
-	return out.Text(maxTokensOf(args.MaxOutputTokens), call.Turn.Truncation), nil
+	return answer(out, args.MaxOutputTokens, call.Turn), nil
+}
+
+// answer is out for the model, and for a script.
+func answer(out unifiedexec.Output, maxTokens *uint, turn Turn) codexapi.Result {
+	limit := maxTokensOf(maxTokens)
+	r := codexapi.Result{Text: out.Text(limit, turn.Truncation)}
+	if maxTokens == nil {
+		r.Data = out.Data(nil)
+	} else {
+		r.Data = out.Data(&limit)
+	}
+	return r
 }
 
 // within is the directory name stands for, in dir; dir itself for "".
@@ -315,7 +344,13 @@ type writeStdin struct{}
 
 func (writeStdin) Spec() codexapi.Tool { return writeStdinSpec }
 
-func (writeStdin) Handle(ctx context.Context, call Call) (string, error) {
+func (t writeStdin) Handle(ctx context.Context, call Call) (string, error) {
+	r, err := t.HandleParts(ctx, call)
+	return r.Text, err
+}
+
+func (writeStdin) HandleParts(ctx context.Context, call Call) (codexapi.Result, error) {
+	var none codexapi.Result
 	var args struct {
 		SessionID       int     `json:"session_id"`
 		Chars           string  `json:"chars"`
@@ -323,17 +358,17 @@ func (writeStdin) Handle(ctx context.Context, call Call) (string, error) {
 		MaxOutputTokens *uint   `json:"max_output_tokens"`
 	}
 	if err := decodeArguments(call.Arguments, &args); err != nil {
-		return "", err
+		return none, err
 	}
 	m := call.Turn.Terminals
 	if m == nil {
-		return "", errNoTerminals
+		return none, errNoTerminals
 	}
 	out, err := m.Write(ctx, args.SessionID, args.Chars, yieldOf(args.YieldTimeMS, unifiedexec.DefaultWriteYield))
 	if err != nil {
-		return "", fmt.Errorf("write_stdin failed: %w", err)
+		return none, fmt.Errorf("write_stdin failed: %w", err)
 	}
-	return out.Text(maxTokensOf(args.MaxOutputTokens), call.Turn.Truncation), nil
+	return answer(out, args.MaxOutputTokens, call.Turn), nil
 }
 
 // yieldOf is ms milliseconds, or def if the model did not say.

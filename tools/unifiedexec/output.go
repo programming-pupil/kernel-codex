@@ -253,6 +253,38 @@ type Output struct {
 	omitted int
 }
 
+// Data is the answer for a script (Lesson 70): what Text says in its
+// header is in fields, and the output is whole, as far as it was kept, or
+// maxTokens tokens of it if the script asks for that many. Nothing is saved
+// by cutting it: a script takes what it needs of it, and the model reads
+// only that. Codex: code_mode_result (core/src/tools/context.rs).
+func (o Output) Data(maxTokens *int) Data {
+	d := Data{Output: o.text, SessionID: o.SessionID, WallTimeSeconds: o.Wall.Seconds()}
+	if o.SessionID == 0 {
+		d.ExitCode = &o.ExitCode
+	}
+	if maxTokens != nil {
+		d.Output = truncate(o.text, budget{tokens: true, limit: *maxTokens})
+	}
+	return d
+}
+
+// Data is an Output as a script gets it; DataSchema describes it.
+type Data struct {
+	Output          string  `json:"output"`
+	ExitCode        *int    `json:"exit_code,omitempty"`  // nil: it is still running
+	SessionID       int     `json:"session_id,omitempty"` // the session to poll then
+	WallTimeSeconds float64 `json:"wall_time_seconds"`
+}
+
+// DataSchema is the JSON schema of Data.
+const DataSchema = `{"type":"object","properties":{` +
+	`"output":{"type":"string"},` +
+	`"exit_code":{"type":"integer","description":"not there while the command runs"},` +
+	`"session_id":{"type":"integer","description":"there while it runs: for write_stdin"},` +
+	`"wall_time_seconds":{"type":"number"}` +
+	`},"required":["output","wall_time_seconds"]}`
+
 // Text is the answer the model reads: a header, then the output, cut to
 // maxTokens tokens or to what model, the model's policy, keeps of a
 // tool's output, whichever is less. The format and the words are Codex's

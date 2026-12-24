@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	_ "embed" // the tool's description and schema
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -114,6 +115,7 @@ var (
 	imageGenSpec = codexapi.Tool{
 		Type: "function", Name: ImageGenName, Strict: false,
 		Description: strings.TrimSpace(imageGenDescription), Parameters: oneLine(imageGenSchema),
+		OutputSchema: json.RawMessage(pictureSchema), // Lesson 70
 	}
 )
 

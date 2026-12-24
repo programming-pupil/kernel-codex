@@ -18,10 +18,17 @@ import (
 // functions, for the model to call from here on. Its Text, if it has one,
 // says for people why there are none; the model does not get it (ToolResult).
 // Lesson 65.
+//
+// Data is the same result for a program that reads it as data, a script
+// (Lesson 70): what is a sentence in Text, "Process exited with code 1", is
+// a field there. nil: Text or Parts is all there is. It is written as JSON,
+// as the tool's OutputSchema says, and never sent. Codex: ToolOutput's
+// code_mode_result, beside to_response_item.
 type Result struct {
 	Text  string
 	Parts []ContentPart
 	Tools []Tool
+	Data  any
 }
 
 // TextPart is a piece of text in a Result.
