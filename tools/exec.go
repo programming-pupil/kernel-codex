@@ -1,0 +1,195 @@
+package tools
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"time"
+
+	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/models"
+	"github.com/programming-pupil/kernel-codex/tools/unifiedexec"
+)
+
+// Lesson 50: tools that run commands, and what a call knows of its turn.
+
+// Turn is what a call gets to know of the turn it runs in. The session
+// puts it in the turn's context (WithTurn); Registry.RunCall hands it to
+// the tool, in Call.Turn. The engine, between the two, knows nothing of
+// it. Codex hands each call its turn the same way (ToolInvocation's
+// turn).
+type Turn struct {
+	Cwd string // the turn's working directory: where commands run
+	// Terminals are the session's command sessions: commands started in
+	// one turn can be polled in the next. nil if the session has none.
+	Terminals *unifiedexec.Manager
+	// Truncation is how much of a tool's output the turn's model keeps:
+	// the most a command's output may take (Lesson 22's catalog).
+	Truncation models.TruncationPolicy
+}
+
+type turnKey struct{}
+
+// WithTurn returns ctx carrying t, for the calls run under it.
+func WithTurn(ctx context.Context, t Turn) context.Context {
+	return context.WithValue(ctx, turnKey{}, t)
+}
+
+// TurnOf returns the Turn ctx carries; the zero Turn if none.
+func TurnOf(ctx context.Context) Turn {
+	t, _ := ctx.Value(turnKey{}).(Turn)
+	return t
+}
+
+// ExecCommand is exec_command: it runs a shell command line, waits a
+// while for it, and returns what it wrote. A command still running by
+// then runs on, in a session of the turn's Terminals; the answer says
+// which, and write_stdin polls it. The model need not guess how long a
+// command takes: a build of an hour does not hold up the turn, nor is it
+// killed after some minutes.
+//
+// Its calls may run alongside others, as Codex lets them
+// (supports_parallel_tool_calls): two commands run at once, each in its
+// own process. That they might write the same files is the model's to
+// keep apart, as it is a person's at two terminals.
+//
+// When the turn is stopped, a call finishes itself (Lesson 49): the
+// command goes on, and the answer says so, with its session.
+func ExecCommand() Tool { return FinishOnCancel(Parallel(execCommand{})) }
+
+// WriteStdin is write_stdin: it polls a session ExecCommand started, and
+// returns what the command wrote since. It writes nothing else than an
+// interrupt, "\u0003": the command's stdin is closed (writing comes in
+// the next lesson). Stopped with the turn, a call gets the engine's
+// "aborted by user", as in Codex; the session goes on.
+func WriteStdin() Tool { return Parallel(writeStdin{}) }
+
+// The descriptions are Codex's (core/src/tools/handlers/shell_spec.rs),
+// but for "in a PTY": kcodex runs a command with pipes until the next
+// lesson. The parameters are the ones Codex keeps with no PTY, no choice
+// of shell, no sandbox and one environment: cmd, workdir, yield_time_ms
+// and max_output_tokens. strict is false, as in Codex: the optional
+// parameters may be left out.
+var (
+	execCommandSpec = codexapi.Tool{
+		Type: "function", Name: "exec_command", Strict: false,
+		Description: "Runs a command, returning output or a session ID for ongoing interaction.",
+		Parameters: json.RawMessage(`{"type":"object","properties":{` +
+			`"cmd":{"type":"string","description":"Shell command to execute."},` +
+			`"workdir":{"type":"string","description":"Working directory for the command. Defaults to the turn cwd."},` +
+			`"yield_time_ms":{"type":"number","description":"Wait before yielding output. Defaults to 10000 ms; effective range is 250-30000 ms."},` +
+			`"max_output_tokens":{"type":"number","description":"Output token budget. Defaults to 10000 tokens; larger requests may be capped by policy."}` +
+			`},"required":["cmd"],"additionalProperties":false}`),
+	}
+	writeStdinSpec = codexapi.Tool{
+		Type: "function", Name: "write_stdin", Strict: false,
+		Description: "Writes characters to an existing unified exec session and returns recent output.",
+		Parameters: json.RawMessage(`{"type":"object","properties":{` +
+			`"session_id":{"type":"number","description":"Identifier of the running unified exec session."},` +
+			`"chars":{"type":"string","description":"Bytes to write to stdin. Defaults to empty, which polls without writing."},` +
+			`"yield_time_ms":{"type":"number","description":"Wait before yielding output. Non-empty writes default to 250 ms and cap at 30000 ms; empty polls wait 5000-300000 ms by default."},` +
+			`"max_output_tokens":{"type":"number","description":"Output token budget. Defaults to 10000 tokens; larger requests may be capped by policy."}` +
+			`},"required":["session_id"],"additionalProperties":false}`),
+	}
+)
+
+// errNoTerminals is what a call gets in a turn whose session runs no
+// commands.
+var errNoTerminals = errors.New("this session runs no commands")
+
+type execCommand struct{}
+
+func (execCommand) Spec() codexapi.Tool { return execCommandSpec }
+
+func (execCommand) Handle(ctx context.Context, call Call) (string, error) {
+	start := time.Now()
+	var args struct {
+		Cmd             string  `json:"cmd"`
+		Workdir         string  `json:"workdir"`
+		YieldTimeMS     *uint64 `json:"yield_time_ms"`
+		MaxOutputTokens *uint   `json:"max_output_tokens"`
+	}
+	if err := decodeArguments(call.Arguments, &args); err != nil {
+		return "", err
+	}
+	m := call.Turn.Terminals
+	if m == nil {
+		return "", errNoTerminals
+	}
+	// A relative workdir is the turn's cwd's; an absolute one replaces
+	// it. Codex: resolve_cwd (core/src/tools/handlers/unified_exec.rs).
+	dir := call.Turn.Cwd
+	if args.Workdir != "" {
+		if filepath.IsAbs(args.Workdir) {
+			dir = args.Workdir
+		} else {
+			dir = filepath.Join(dir, args.Workdir)
+		}
+	}
+	out, err := m.Exec(ctx, args.Cmd, dir, yieldOf(args.YieldTimeMS, unifiedexec.DefaultExecYield))
+	if ctx.Err() != nil {
+		return stopped(time.Since(start), out.SessionID), nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("exec_command failed: %w", err)
+	}
+	return out.Text(maxTokensOf(args.MaxOutputTokens), call.Turn.Truncation), nil
+}
+
+// stopped is what a call answers when the turn is stopped while it waits.
+// The first two lines are Codex's; the engine writes them for it, telling
+// exec_command from the other tools by name (stopped_response in
+// core/src/tools/parallel.rs). kcodex adds the session, when the
+// command still runs: Codex leaves it out, and the model then knows of a
+// command it cannot poll nor stop.
+func stopped(took time.Duration, session int) string {
+	s := fmt.Sprintf("Wall time: %.1f seconds\naborted by user", took.Seconds())
+	if session != 0 {
+		s += fmt.Sprintf("\nProcess running with session ID %d", session)
+	}
+	return s
+}
+
+type writeStdin struct{}
+
+func (writeStdin) Spec() codexapi.Tool { return writeStdinSpec }
+
+func (writeStdin) Handle(ctx context.Context, call Call) (string, error) {
+	var args struct {
+		SessionID       int     `json:"session_id"`
+		Chars           string  `json:"chars"`
+		YieldTimeMS     *uint64 `json:"yield_time_ms"`
+		MaxOutputTokens *uint   `json:"max_output_tokens"`
+	}
+	if err := decodeArguments(call.Arguments, &args); err != nil {
+		return "", err
+	}
+	m := call.Turn.Terminals
+	if m == nil {
+		return "", errNoTerminals
+	}
+	out, err := m.Write(ctx, args.SessionID, args.Chars, yieldOf(args.YieldTimeMS, unifiedexec.DefaultWriteYield))
+	if err != nil {
+		return "", fmt.Errorf("write_stdin failed: %w", err)
+	}
+	return out.Text(maxTokensOf(args.MaxOutputTokens), call.Turn.Truncation), nil
+}
+
+// yieldOf is ms milliseconds, or def if the model did not say.
+func yieldOf(ms *uint64, def time.Duration) time.Duration {
+	if ms == nil {
+		return def
+	}
+	return time.Duration(min(*ms, uint64(time.Hour/time.Millisecond))) * time.Millisecond // clamped later anyway
+}
+
+// maxTokensOf is n, or the default if the model did not say. 0 is 0: an
+// answer with no output, only the header.
+func maxTokensOf(n *uint) int {
+	if n == nil {
+		return unifiedexec.DefaultMaxOutputTokens
+	}
+	return int(min(*n, 1<<31))
+}

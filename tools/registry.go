@@ -265,7 +265,8 @@ func (r *Registry) RunCall(ctx context.Context, call codexapi.Item) (out string,
 			out, success = fmt.Sprintf("error: %s panicked: %v", call.QualifiedName(), v), false
 		}
 	}()
-	res, err := e.tool.Handle(ctx, Call{ID: call.CallID, Namespace: call.Namespace, Name: call.Name, Arguments: call.Arguments})
+	res, err := e.tool.Handle(ctx, Call{ID: call.CallID, Namespace: call.Namespace, Name: call.Name, Arguments: call.Arguments,
+		Turn: TurnOf(ctx)}) // Lesson 50: what the session put in the turn's context
 	if err != nil {
 		return "error: " + err.Error(), false
 	}

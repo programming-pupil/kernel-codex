@@ -43,6 +43,7 @@ type Call struct {
 	Namespace string // the tool's namespace, if it is in one (Lesson 47)
 	Name      string
 	Arguments string // a JSON object, written by the model
+	Turn      Turn   // the turn the call runs in (Lesson 50)
 }
 
 // New makes a Tool out of a description and a function that gets the
@@ -63,10 +64,19 @@ func (t *typed[A]) Spec() codexapi.Tool { return t.spec }
 
 func (t *typed[A]) Handle(ctx context.Context, call Call) (string, error) {
 	var args A
-	if err := json.Unmarshal([]byte(call.Arguments), &args); err != nil {
-		return "", fmt.Errorf("arguments are not valid JSON: %w", err)
+	if err := decodeArguments(call.Arguments, &args); err != nil {
+		return "", err
 	}
 	return t.run(ctx, args)
+}
+
+// decodeArguments decodes a call's arguments into v, with the one answer
+// every tool gives when that fails.
+func decodeArguments(arguments string, v any) error {
+	if err := json.Unmarshal([]byte(arguments), v); err != nil {
+		return fmt.Errorf("arguments are not valid JSON: %w", err)
+	}
+	return nil
 }
 
 // Lesson 13: a tool says whether its calls may run alongside others.
