@@ -71,7 +71,8 @@
 | 49 | `course/49-tool-errors` | 工具出错怎么告诉模型；tool_choice 与并行调用开关：什么时候强制调、禁止调、能不能一次调多个 |
 | 50 | `course/50-exec-command` | exec_command（上）：命令会话，长命令不卡住一整轮 |
 | 51 | `course/51-pty` | exec_command（下）：伪终端，交互式命令 |
-| 52 | 写作中 | 用户 shell 命令与 shell 快照：用户自己跑的命令怎么让模型看到 |
+| 52 | `course/52-user-shell` | 用户 shell 命令：用户自己跑的命令怎么让模型看到 |
+| 53 | 写作中 | 命令的环境变量：shell_environment_policy 怎么造命令看到的环境 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -100,37 +101,34 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 51 课 exec_command：伪终端，交互式命令
+## 本分支：第 52 课 用户 shell 命令
 
 | | |
 |---|---|
-| 上一课 | `course/50-exec-command` |
-| 下一课 | 第 52 课 用户 shell 命令与 shell 快照（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/50-exec-command..course/51-pty` |
+| 上一课 | `course/51-pty` |
+| 下一课 | 第 53 课 命令的环境变量（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/51-pty..course/52-user-shell` |
 
-有的命令要问一句才往下走，有的看见输出不是终端就换一种样子。`exec_command` 多了参数 `tty`：给命令一个伪终端，命令当自己是在人的终端里跑，模型用 `write_stdin` 往里打字，同 Codex。不写 `tty` 时照旧用管道。
+用户在输入框里敲 `!ls`，命令不经过模型，直接跑；跑了什么、退出码、输出，记进历史，模型下一次请求就看得到。第 10 课做了空闲时的那一半：命令自己占一轮。这一课补上轮次在跑的时候，和命令本身的几处毛病，同 Codex 的 `Op::RunUserShellCommand`。
 
-- 开终端：24 行 80 列，只用标准库 `syscall`，macOS 和 Linux 各一份，没加第三方依赖；其他系统编得过，`tty=true` 时报不支持。命令领一个新会话，从端是它的控制终端。
-- 打字：字节原样写进主端。Ctrl-C（`\u0003`）由终端变成 SIGINT 发给前台那一组，Ctrl-D（`\u0004`）是输入到头。命令不读输入，终端只收得下一点：回答里写收了多少字节；Codex 不说。这时 Ctrl-C 也写不进去，100ms 后 kcodex 直接给前台组发 SIGINT。
-- 停命令：先挂断（关主端），最多等 200ms，再杀整组。交互的 shell 里用 `&` 起的后台任务各在自己的进程组，只杀 shell 那一组停不掉，挂断时 shell 会通知它们；Codex 直接杀，它们会留下。
-- 不带终端的命令也领新会话（上一课只开了新进程组）：命令写 `/dev/tty`，不会再印到用户的屏幕上。
-- kcodex 自己忽略着 SIGINT、SIGHUP（脚本用 `&` 起它，或者 `nohup`），命令不跟着忽略，Ctrl-C 照样停得下来。
-- 开关 `unified_exec_tty`（稳定，默认开）：关了，发给模型的工具说明里没有 `tty`，模型照样传就回一句不能用。
-- 没做的：改终端尺寸；一行超过终端的上限（macOS 1024 字节）会被终端丢掉；往提过权限的终端打字要重新审批（还没有审批）。
+- 轮次在跑，命令马上在旁边跑，不开新轮次。跑完时有轮次在跑，记录就交给它，它多请求一次模型带上；没有，直接记进历史，等下一轮，不为它开新的一轮。
+- 中断轮次，它旁边的命令一起停，记「command aborted by user」，放在中断标记前面；轮次自己结束，命令接着跑。关会话全停。
+- 命令领一个新会话：写 `/dev/tty`（`ssh`、`sudo` 问密码）不会印到用户的屏幕上；kcodex 忽略着的 SIGINT、SIGHUP，命令不跟着忽略。
+- 超时默认一小时（`RunUserShellCommand.Timeout`），到点杀整组，退出码 124，输出前写明跑了多少毫秒。Codex 这时记的是一段 Rust 的 Debug 输出。
+- 输出最多留 1 MiB，头尾各一半（Codex 只留开头）；记进历史的那份按模型的 `truncation_policy` 截，没有目录时 10,000 token。客户端拿到的不按模型的上限截。
+- 没做的：用用户自己的登录 shell 跑（现在是 `/bin/sh -c`，不读 `.zshrc`），留给讲 shell 快照的那一课；边跑边把输出发给客户端；TUI 的 `!`。
 
-- `tools/unifiedexec`：`Manager.ExecTTY`、`InputNotTakenError`；`openPTY`、`attach`、`startCommand`。
-- `tools`：`exec_command` 的 `tty` 参数、`WithoutTTY`、`Turn.NoTTY`。`session`：`Config.NoTTY`。`features`：`UnifiedExecTTY`。
-- 旧测试改了 3 处期望：`write_stdin` 报错的后半句补全（第 6 步）；`features list` 的整张表多一行，两个文件（第 7 步）。
-- CI 多一个 macOS 任务：伪终端两个系统开法不同。
+- `session`：`runBeside`、`besideOver`、`stopBesides`；`ShellStarted`、`ShellDone` 多一个 `Submission`，说是哪次提交要的，事件的 id 是它所在的轮次。
+- `tools/unifiedexec`：`StartDetached`、`Capture`。
+- `cmd/kcodex`：`debug queue -x beside`。
+- 去掉了 `session.ErrNotIdle`：轮次在跑时命令也能跑，再没有地方返回它。
+- 旧测试改了 2 个（第 2 步）：`TestUserShellNotIdle` 测的是「轮次在跑时命令不跑」，改写成 `TestUserShellBeside`；`TestSlowAdmission` 换了探针，测的东西没变。
 
 ```bash
 make test
-go test -run 'PTY|Foreground|OwnSession|OurTerminal|IgnoresNoSignal' -v ./tools/unifiedexec
-go test -run 'WriteTypes|WriteSays|WriteAt|HangsUp' -v ./tools/unifiedexec
-go test -run '^TestRealTTY' -v ./tools/unifiedexec
-go test -run 'TTY|WriteStdin' -v ./tools
-go test -run 'NoTTY' -v ./session
-go test -run 'UnifiedExecTTY' -v ./kcodex
+go test -run 'UserShell' -v ./session
+go test -run 'Capture' -v ./tools/unifiedexec
+go test -run 'DebugQueueBeside' -v ./cmd/kcodex
 ```
 
 ## 环境
