@@ -104,6 +104,17 @@ type Config struct {
 	// Codex's create_diff_consumer. Lesson 56.
 	Watch func(tool string) func(piece string) string
 
+	// Retool, if set, is asked before each request which tools it is to
+	// have: nil, those of the one before; else these, from this request on
+	// (Toolset). So the tools change between two requests, never within
+	// one: the calls of a reply, those still waiting for their turn too,
+	// are run by the tools its request described. No call runs while
+	// Retool is asked. Codex captures the tools of each step the same way
+	// (capture_step_context, built_tools: core/src/session/turn.rs), but
+	// a request sent again after an error has those of the first try; here
+	// it is a request like any other. Lesson 67.
+	Retool func() *Toolset
+
 	// Notify, if set, hears what the turn does as it does it. It must not
 	// change what it is given.
 	Notify func(Event)
@@ -318,7 +329,8 @@ type Result struct {
 
 // RunTurn runs one turn. It records the user's message, then goes round:
 //
-//  0. record what came in while the turn ran (Config.Pending), if any;
+//  0. record what came in while the turn ran (Config.Pending), if any,
+//     and take the tools the request is to have (Config.Retool, Lesson 67);
 //  1. send the whole history as the next request;
 //  2. record the reply's items, all of them, in the order they came;
 //  3. run the function calls and record their results, in the order of
@@ -391,6 +403,11 @@ func RunTurn(ctx context.Context, cfg Config, h History, userMessage string) (Re
 			return res, err // stopped: a request now would only fail
 		}
 		recordPending(cfg, h) // after this round's results: they are all recorded
+		// Lesson 67: after what came in. Whoever puts in new tools and then
+		// says "now you can" means a request that has both.
+		if err := cfg.retool(); err != nil {
+			return res, err
+		}
 		res.Requests++
 		input := h.ForPrompt()
 		sent := RequestSent{N: res.Requests, Input: input, Model: cfg.ModelName, ServiceTier: cfg.ServiceTier,
