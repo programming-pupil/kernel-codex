@@ -237,14 +237,27 @@ func TestStopsWithTheTurn(t *testing.T) {
 	}
 }
 
-// TestShownLimit: so much text, and what goes beyond is counted.
+// TestShownLimit: so much text; what goes beyond is left out of the middle,
+// and counted. Lesson 72: before it, only the start was kept.
 func TestShownLimit(t *testing.T) {
-	out := codemode.Run(t.Context(), codemode.Script{
-		Source: "text('四个字啊'); text('x'); for (let i = 0; i < 5; i++) text('abc')",
-		Limits: codemode.Limits{Shown: 8},
-	})
-	if got := shown(out); got != "四个" || out.Omitted != 12-6+1+15 || out.Err != nil {
-		t.Errorf("showed %q, omitted %d, %v", got, out.Omitted, out.Err)
+	const pic = "data:image/png;base64,AA=="
+	for src, want := range map[string]struct {
+		shown           string
+		omitted, unkept int
+	}{
+		"text('1234'); text('678')": {"1234\n678", 0, 0}, // as much as there may be
+		"text('123456789')":         {"1234\n[… 1 bytes left out …]\n6789", 1, 0},
+		"text('四个字啊'); text('x'); for (let i = 0; i < 5; i++) text('abc')": {"四\n[… 26 bytes left out …]\nc\nabc", 26, 0},
+		"text('四'.repeat(9))":                                                              {"四\n[… 21 bytes left out …]\n四", 21, 0},
+		"for (let i = 0; i < 100000; i++) text(i % 10)":                                    {"0\n1\n\n[… 199991 bytes left out …]\n\n8\n9", 199991, 0},
+		"for (let i = 0; i < 100000; i++) text('')":                                        {"\n\n\n\n\n[… 99991 bytes left out …]\n\n\n\n\n", 99991, 0},
+		"text('123456789'); image('" + pic + "'); text('123456789')":                       {"1234\n[… 10 bytes left out …]\n" + pic + "\n6789", 10, 0},
+		"text('ab'); for (let i = 0; i < 22; i++) image('" + pic + "'); text('123456789')": {"ab\n" + strings.Repeat(pic+"\n", 20) + "12\n[… 3 bytes left out …]\n6789", 3, 2},
+	} {
+		out := codemode.Run(t.Context(), codemode.Script{Source: src, Limits: codemode.Limits{Shown: 8}})
+		if got := shown(out); got != want.shown || out.Omitted != want.omitted || out.Unkept != want.unkept || out.Err != nil {
+			t.Errorf("%.70s\nshowed %q, omitted %d, %d pictures, %v; want %+v", src, got, out.Omitted, out.Unkept, out.Err, want)
+		}
 	}
 }
 

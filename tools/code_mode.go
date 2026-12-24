@@ -326,7 +326,10 @@ func told(out codemode.Outcome, took time.Duration, policy models.TruncationPoli
 		}
 	}
 	if out.Omitted > 0 {
-		say(fmt.Sprintf("(%d more bytes were shown, too many to keep: show less.)", out.Omitted))
+		say(fmt.Sprintf("(%d bytes in the middle of what was shown are left out, too many to keep: show less.)", out.Omitted))
+	}
+	if out.Unkept > 0 {
+		say(fmt.Sprintf("(%d more pictures were shown, too many to keep: show fewer.)", out.Unkept))
 	}
 	if out.Err != nil && !stopped {
 		say("Script error:\n" + clip(out.Err.Error(), 4000))

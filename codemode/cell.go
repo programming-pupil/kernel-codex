@@ -27,6 +27,7 @@ func Start(ctx context.Context, s Script) *Cell {
 	ctx, stop := context.WithCancelCause(ctx)
 	r := &run{ctx: ctx, vm: goja.New(), last: lastLine(s.Source), tools: s.Tools, limits: s.Limits.orDefault(),
 		arrived: make(chan struct{}, 1), yield: make(chan struct{}, 1), stuck: make(chan struct{}), timers: map[int]*timer{}}
+	r.shown.limit = r.limits.Shown
 	r.watch = &watch{limits: r.limits, stop: r.stop}
 	c := &Cell{r: r, stop: stop, over: make(chan struct{}), gone: make(chan struct{})}
 	done := make(chan error, 1)
@@ -109,8 +110,7 @@ func (c *Cell) Take() (out Outcome, over bool) {
 	r := c.r
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	out = Outcome{Shown: r.out.Shown, Omitted: r.out.Omitted}
-	r.out.Shown, r.out.Omitted = nil, 0
+	out.Shown, out.Omitted, out.Unkept = r.shown.take()
 	select {
 	case <-r.yield: // whatever it was to be looked at for, is in out
 	default:

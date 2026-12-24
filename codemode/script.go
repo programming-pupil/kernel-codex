@@ -36,8 +36,10 @@ type Outcome struct {
 	// Shown is what it gave text() and image(), in order, and last what it
 	// returned, if anything: all the model gets to read of it.
 	Shown []codexapi.ContentPart
-	// Omitted is how many bytes of text it showed beyond Limits.Shown.
-	Omitted int
+	// Omitted is how many bytes of text it showed beyond Limits.Shown. They
+	// are not in Shown, where a line says so: what is, is the start and the
+	// end (Lesson 72). Unkept is how many pictures are not, beyond twenty.
+	Omitted, Unkept int
 	// Calls are the calls it made, in order.
 	Calls []Called
 	// Unseen are the errors nobody looked at: a call that failed, or
@@ -112,7 +114,8 @@ type run struct {
 	running sync.WaitGroup // the calls that have no reply yet
 
 	mu      sync.Mutex // guards what is below: others may look, and go on without the script
-	out     Outcome    // Shown and Omitted: since they were last taken
+	out     Outcome    // what is known of it at the end: Err, Unseen
+	shown   shown      // since it was last taken
 	calls   []*call
 	came    []arrival // what the script has not got yet, in the order it came
 	waiting int       // how many calls have no reply
@@ -240,36 +243,20 @@ func (r *run) thrown(v goja.Value) error {
 	return &ScriptError{Message: said.String(), Lines: places(stack.String(), r.last)}
 }
 
-// show adds text to what the script shows, as far as there is room.
+// show adds text to what the script shows.
 func (r *run) show(text string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.closed {
-		return
+	if !r.closed {
+		r.shown.text(text)
 	}
-	room := r.limits.Shown
-	for _, p := range r.out.Shown {
-		room -= len(p.Text)
-	}
-	if r.out.Omitted > 0 { // no hole in the middle: what is there is the start
-		room = 0
-	}
-	if len(text) > room {
-		cut := strings.ToValidUTF8(text[:max(room, 0)], "")
-		r.out.Omitted += len(text) - len(cut)
-		text = cut
-		if text == "" {
-			return
-		}
-	}
-	r.out.Shown = append(r.out.Shown, codexapi.TextPart(text))
 }
 
 func (r *run) picture(dataURL string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if !r.closed {
-		r.out.Shown = append(r.out.Shown, codexapi.ImagePart(dataURL))
+		r.shown.picture(dataURL)
 	}
 }
 

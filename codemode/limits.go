@@ -29,8 +29,8 @@ type Limits struct {
 	Depth int
 	// Calls is how many calls of tools a script may make.
 	Calls int
-	// Shown is how many bytes of text a script may show; what goes beyond
-	// is dropped, and counted.
+	// Shown is how many bytes of text a script may show before somebody
+	// looks; what goes beyond is dropped, from the middle, and counted.
 	Shown int
 }
 
