@@ -41,16 +41,21 @@ func findForkSource(dir string, index *state.Index, from, provider string, ephem
 }
 
 // memory is a store in memory holding the session forked: an ephemeral
-// fork is forked there, copying its history, and nothing is written.
+// fork is forked there, copying its history, and nothing is written. The
+// lines of a session rolled back come from more than one file, and here
+// they are all its own: the tools its host gave it (Lesson 67) go into the
+// first line, and the lines that replaced them are left out.
 func (src *forkSource) memory() (*threadstore.Memory, error) {
 	m := threadstore.NewMemory(nil)
-	th, err := m.Create(src.saved.Meta)
+	meta := src.saved.Meta
+	meta.SetDynamicTools(src.saved.HostTools())
+	th, err := m.Create(meta)
 	if err != nil {
 		return nil, err
 	}
 	var items []rollout.Item
 	for _, l := range src.saved.Lines {
-		if l.Type != rollout.SessionMetaLine { // the first is Create's
+		if l.Type != rollout.SessionMetaLine && l.Type != rollout.DynamicToolsLine { // the first is Create's
 			items = append(items, rollout.Item{Type: l.Type, Payload: l.Payload})
 		}
 	}

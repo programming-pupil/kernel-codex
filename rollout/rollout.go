@@ -31,8 +31,8 @@ import (
 )
 
 // The kinds of line: the "type" of each. Codex's RolloutItem has these
-// and nine more (compacted, token_usage_record, world_state, ...), for
-// what kcodex has not built yet.
+// and more (compacted, token_usage_record, world_state, ...), for what
+// kcodex has not built yet. DynamicToolsLine is in tools.go.
 const (
 	// SessionMetaLine is the first line of every file: SessionMeta.
 	SessionMetaLine = "session_meta"
@@ -86,6 +86,7 @@ type SessionMeta struct {
 	// (Lesson 66): the session resumed, or forked, has them again, though
 	// the host is not there yet to say so. nil: none. A pointer, so that
 	// two SessionMetas can be compared with ==. Codex's dynamic_tools.
+	// The host may replace them later: Saved.HostTools (Lesson 67).
 	DynamicTools *[]dynamic.Tool `json:"dynamic_tools,omitempty"`
 }
 

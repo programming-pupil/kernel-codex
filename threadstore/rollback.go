@@ -22,6 +22,13 @@ import (
 // fork's: Local points at the lines it keeps, in a new file of the
 // session, and leaves the old files as they are; Memory keeps a copy of
 // them.
+//
+// What is dropped is conversation. The tools the session's host gave it are
+// not: it keeps those it has now, though the turns dropped be older than
+// they are (Lesson 67). A host that took a tool away does not want it back
+// because the user went back three turns. Codex's thread/revert goes back to
+// the tools of the line it cuts at (local/revert_thread.rs); its old
+// rollback, a mark in the file, leaves the tools alone, as here.
 
 // RollbackParams say which turns a rollback drops: the last Turns, or
 // turn Before and every one after it. One of the two.
@@ -168,6 +175,7 @@ func (l *Local) Rollback(p RollbackParams) (*rollout.Saved, error) {
 	meta := src.Meta // the file's own first line: whose session, since when
 	b := base(src.Lines, n)
 	meta.HistoryBase = &b
+	meta.SetDynamicTools(src.HostTools()) // Lesson 67
 	opts := l.options()
 	opts.FileID = newerFileID(path)
 	staged, err := rollout.Stage(l.dir, meta, opts)
@@ -236,7 +244,19 @@ func (m *Memory) Rollback(p RollbackParams) (*rollout.Saved, error) {
 	if err != nil {
 		return nil, err
 	}
+	ts := saved(p.ID, s.lines).HostTools()
+	dropped := s.lines[n:]
 	s.lines = slices.Clone(s.lines[:n])
 	s.touched = m.now()
+	if slices.ContainsFunc(dropped, func(l rollout.Line) bool { return l.Type == rollout.DynamicToolsLine }) {
+		// There is no new first line to say what tools it has: a line at
+		// the end does. Lesson 67.
+		it := rollout.ToolsReplaced(p.ID, ts)
+		payload, err := rollout.Payload(it.Payload)
+		if err != nil {
+			return nil, err
+		}
+		s.lines = append(s.lines, rollout.Line{Timestamp: rollout.Stamp(s.touched), Ordinal: uint64(n), Type: it.Type, Payload: payload})
+	}
 	return saved(p.ID, s.lines), nil
 }

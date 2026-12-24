@@ -76,9 +76,9 @@ func (a *Agent) with(ts []DynamicTool) (*tools.Registry, error) {
 }
 
 // goOn starts the session that goes on from r, saved's history, and is
-// written by t: Resume's, Fork's or Rollback's. It has the tools it was
-// started with, which its file's first line keeps; what its host has now,
-// the host may say later, or never.
+// written by t: Resume's, Fork's or Rollback's. It has the tools its host
+// gave it last, which its file keeps (rollout.Saved.HostTools); what its
+// host has now, the host may say later, or never.
 //
 // Of these, one that cannot be used here is left out, with a Warning event
 // as the first turn starts, where StartWith refuses to start: a session's
@@ -86,10 +86,7 @@ func (a *Agent) with(ts []DynamicTool) (*tools.Registry, error) {
 // all, for the next time.
 func (a *Agent) goOn(ctx context.Context, cfg session.Config, saved *rollout.Saved, r *session.Restored, t threadstore.Thread) *Session {
 	cfg.Restored, cfg.Rollout = r, t
-	var ts []DynamicTool
-	if kept := saved.Meta.DynamicTools; kept != nil {
-		ts = *kept
-	}
+	ts := saved.HostTools()
 	switch {
 	case len(ts) == 0:
 	case a.runDynamic == nil:

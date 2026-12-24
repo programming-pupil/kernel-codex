@@ -7,9 +7,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/programming-pupil/kernel-codex/dynamic"
 	kc "github.com/programming-pupil/kernel-codex/kcodex"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
 	"github.com/programming-pupil/kernel-codex/rollout"
+	"github.com/programming-pupil/kernel-codex/threadstore"
+	"github.com/programming-pupil/kernel-codex/threadstore/storetest"
 )
 
 // TestExecResumeHostsSession: a session some program started with tools of
@@ -54,6 +57,64 @@ func TestExecResumeHostsSession(t *testing.T) {
 			if tool.Name == "till" {
 				t.Error("the model has the till")
 			}
+		}
+	}
+}
+
+// TestForkMemoryTools: the copy in memory an ephemeral fork is forked from
+// has the tools the session has now, not those of its first line; also if
+// it was rolled back since they were replaced, and its lines, from two
+// files, say more than one thing. Lesson 67.
+func TestForkMemoryTools(t *testing.T) {
+	tool := func(name string) []dynamic.Tool {
+		return []dynamic.Tool{dynamic.Function(name, "", `{"type":"object"}`)}
+	}
+	for _, back := range []bool{false, true} {
+		dir := filepath.Join(t.TempDir(), rollout.SubDir)
+		st, err := threadstore.NewLocal(dir, threadstore.LocalOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		meta := storetest.Meta("019b4a2e-0000-7000-8000-000000000001")
+		meta.SetDynamicTools(tool("first"))
+		th, err := st.Create(meta)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := th.Persist(); err != nil {
+			t.Fatal(err)
+		}
+		for n, name := range []string{"second", "third"} {
+			if err := th.Append(rollout.ToolsReplaced(meta.ID, tool(name))); err != nil {
+				t.Fatal(err)
+			}
+			storetest.Turn(t, th, n+1, "task_complete")
+		}
+		if err := th.Append(rollout.ToolsReplaced(meta.ID, tool("fourth"))); err != nil {
+			t.Fatal(err)
+		}
+		if err := th.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if back {
+			if _, err := st.Rollback(threadstore.RollbackParams{ID: meta.ID, Turns: 1}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		src, err := findForkSource(dir, nil, meta.ID, "", true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		m, err := src.memory()
+		if err != nil {
+			t.Fatal(err)
+		}
+		saved, err := m.Load(meta.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ts := saved.HostTools(); len(ts) != 1 || ts[0].Name != "fourth" {
+			t.Errorf("rolled back %v: in memory it has %+v, want fourth", back, ts)
 		}
 	}
 }
