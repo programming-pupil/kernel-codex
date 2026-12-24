@@ -68,6 +68,7 @@
         "multi_agent_v2_in_code_mode"
       ],
       "supports_search_tool": true,
+      "tool_mode": "code_mode_only",
       "use_responses_lite": true
     },
     {
@@ -138,6 +139,7 @@
         "multi_agent_v2_in_code_mode"
       ],
       "supports_search_tool": true,
+      "tool_mode": "code_mode_only",
       "use_responses_lite": true
     },
     {
@@ -205,6 +207,7 @@
         "clock"
       ],
       "supports_search_tool": true,
+      "tool_mode": "code_mode_only",
       "use_responses_lite": true
     },
     {
@@ -272,6 +275,7 @@
         "clock"
       ],
       "supports_search_tool": true,
+      "tool_mode": "code_mode_only",
       "use_responses_lite": true
     },
     {
@@ -339,6 +343,7 @@
         "clock"
       ],
       "supports_search_tool": true,
+      "tool_mode": "code_mode_only",
       "use_responses_lite": true
     },
     {
@@ -405,6 +410,7 @@
         "clock"
       ],
       "supports_search_tool": true,
+      "tool_mode": "code_mode_only",
       "use_responses_lite": true
     },
     {
@@ -467,6 +473,7 @@
         "clock"
       ],
       "supports_search_tool": true,
+      "tool_mode": "code_mode_only",
       "use_responses_lite": true
     },
     {
@@ -531,6 +538,7 @@
       "apply_patch_tool_type": "freeform",
       "experimental_supported_tools": [],
       "supports_search_tool": true,
+      "tool_mode": "code_mode_only",
       "use_responses_lite": true
     },
     {
@@ -595,6 +603,7 @@
       "apply_patch_tool_type": "freeform",
       "experimental_supported_tools": [],
       "supports_search_tool": true,
+      "tool_mode": "code_mode_only",
       "use_responses_lite": true
     },
     {
@@ -655,6 +664,7 @@
       "apply_patch_tool_type": "freeform",
       "experimental_supported_tools": [],
       "supports_search_tool": true,
+      "tool_mode": "code_mode_only",
       "use_responses_lite": true
     },
     {
@@ -711,6 +721,7 @@
       "apply_patch_tool_type": "freeform",
       "experimental_supported_tools": [],
       "supports_search_tool": true,
+      "tool_mode": "code_mode_only",
       "use_responses_lite": true
     },
     {
@@ -767,6 +778,7 @@
       "apply_patch_tool_type": "freeform",
       "experimental_supported_tools": [],
       "supports_search_tool": true,
+      "tool_mode": "code_mode_only",
       "use_responses_lite": true
     },
     {
@@ -823,6 +835,7 @@
       "apply_patch_tool_type": "freeform",
       "experimental_supported_tools": [],
       "supports_search_tool": true,
+      "tool_mode": null,
       "use_responses_lite": false
     },
     {
@@ -883,6 +896,7 @@
       "apply_patch_tool_type": "freeform",
       "experimental_supported_tools": [],
       "supports_search_tool": true,
+      "tool_mode": "code_mode_only",
       "use_responses_lite": true
     }
   ]

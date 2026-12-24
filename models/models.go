@@ -105,6 +105,11 @@ type Info struct {
 	// calls the tools it finds with it: those from GPT-5.4 on do. False
 	// unless said. Lesson 65.
 	SupportsSearchTool bool `json:"supports_search_tool"`
+	// ToolMode is how the model gets its tools: ToolModeDirect,
+	// ToolModeCodeMode or ToolModeCodeModeOnly; "": the entry does not
+	// say. A mode this kcodex does not know is as if there were none: a
+	// catalog from the server may be newer than the program. Lesson 71.
+	ToolMode string `json:"tool_mode,omitempty"`
 	// UseResponsesLite reports whether requests take the Responses API's
 	// lighter form for this model.
 	UseResponsesLite bool `json:"use_responses_lite"`
@@ -160,6 +165,19 @@ const (
 	ShellDisabled    = "disabled"
 )
 
+// How a model gets its tools (Info.ToolMode), Codex's ToolMode
+// (protocol/src/openai_models.rs). It matters only if there is exec, the
+// tool that runs scripts (tools.CodeMode, Lesson 70).
+const (
+	// ToolModeDirect: every tool by itself, and no scripts.
+	ToolModeDirect = "direct"
+	// ToolModeCodeMode: every tool by itself, and exec beside them.
+	ToolModeCodeMode = "code_mode"
+	// ToolModeCodeModeOnly: exec, and in it all the tools a script can
+	// call. 13 of the 14 models in Codex's list have this one.
+	ToolModeCodeModeOnly = "code_mode_only"
+)
+
 // ApplyPatchFreeform is the one apply_patch tool type there is: a custom
 // tool, its input the patch. Codex had "function" too, until May 2026.
 // Lesson 56.
@@ -210,6 +228,11 @@ func (m *Info) UnmarshalJSON(b []byte) error {
 	switch p.ShellType {
 	case "default", "local", "shell_command":
 		p.ShellType = ShellUnifiedExec
+	}
+	switch p.ToolMode {
+	case ToolModeDirect, ToolModeCodeMode, ToolModeCodeModeOnly:
+	default:
+		p.ToolMode = ""
 	}
 	*m = Info(p)
 	return nil

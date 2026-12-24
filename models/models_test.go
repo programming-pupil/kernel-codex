@@ -187,3 +187,30 @@ func TestAutoCompactThreshold(t *testing.T) {
 		}
 	}
 }
+
+// TestToolMode: an entry says how its model gets its tools; one that does
+// not, or says it in a way this kcodex does not know, says nothing. All of
+// Codex's own but one say exec alone. Lesson 71.
+func TestToolMode(t *testing.T) {
+	for more, want := range map[string]string{
+		``: "", `, "tool_mode": null`: "", `, "tool_mode": "direct"`: ToolModeDirect, `, "tool_mode": "code_mode"`: ToolModeCodeMode,
+		`, "tool_mode": "code_mode_only"`: ToolModeCodeModeOnly, `, "tool_mode": "of a later release"`: "",
+	} {
+		c, err := ParseCatalog([]byte(`{"models": [` + entryJSON(more) + `]}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := c.Models[0].ToolMode; got != want {
+			t.Errorf("%s: %q, want %q", more, got, want)
+		}
+	}
+	var not []string
+	for _, m := range BundledCatalog().Models {
+		if m.ToolMode != ToolModeCodeModeOnly {
+			not = append(not, m.Slug+" "+m.ToolMode)
+		}
+	}
+	if !slices.Equal(not, []string{"gpt-5.5 "}) {
+		t.Errorf("not code_mode_only: %q", not)
+	}
+}
