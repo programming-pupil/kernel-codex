@@ -69,6 +69,9 @@ type entry struct {
 // description the first one that is not "". Codex merges them the same
 // way (merge_into_namespaces in core/src/tools/spec_plan.rs) but sorts the
 // tools inside by name.
+//
+// The descriptions of tools the model may have to look for (Deferred) are
+// among the others, marked DeferLoading. Lesson 65.
 func NewRegistry(ts ...Tool) (*Registry, error) {
 	r := &Registry{tools: make(map[key]entry, len(ts))}
 	merged := map[string]int{} // a namespace's place in r.specs
@@ -280,12 +283,21 @@ func (r *Registry) RunOutput(ctx context.Context, call codexapi.Item) (out codex
 	fail := func(format string, args ...any) (codexapi.Result, bool) {
 		return codexapi.Result{Text: "error: " + fmt.Sprintf(format, args...)}, false
 	}
-	e, ok := r.tools[keyOf(call.Namespace, call.Name)]
+	name := call.Name
+	if call.Type == "tool_search_call" { // Lesson 65: it says in its type what it calls
+		name = codexapi.ToolSearchTool
+	}
+	e, ok := r.tools[keyOf(call.Namespace, name)]
 	if !ok {
 		return fail("unknown tool %s", call.QualifiedName())
 	}
 	freeform := call.Type == "custom_tool_call" // Lesson 56
 	switch {
+	case (call.Type == "tool_search_call") != (e.fn.Type == codexapi.ToolSearchTool):
+		// A server that does not know the tool may have the model call it
+		// as a function, whose result cannot give it tools. Codex fails the
+		// turn there (issue 20574).
+		return fail("%s was called as a %s, which it is not", call.QualifiedName(), call.Type)
 	case freeform && e.fn.Type != "custom" && e.fn.Freeform == nil:
 		return fail("%s takes JSON arguments, not text: call it as a function", call.QualifiedName())
 	case !freeform && e.fn.Type == "custom":
@@ -305,7 +317,7 @@ func (r *Registry) RunOutput(ctx context.Context, call codexapi.Item) (out codex
 			out, success = fail("%s panicked: %v", call.QualifiedName(), v)
 		}
 	}()
-	c := Call{ID: call.CallID, Namespace: call.Namespace, Name: call.Name, Arguments: call.Arguments,
+	c := Call{ID: call.CallID, Namespace: call.Namespace, Name: name, Arguments: call.Arguments,
 		Turn:     TurnOf(ctx), // Lesson 50: what the session put in the turn's context
 		Freeform: freeform, Input: call.Input}
 	var err error

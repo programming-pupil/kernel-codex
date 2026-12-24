@@ -70,6 +70,9 @@ type Turn struct {
 	// sentence begun with "because". Lesson 59.
 	Images   images.Budget
 	NoImages string
+	// Deferred are the tools the turn's model was not given, for
+	// tool_search to find. nil: it was given all there are. Lesson 65.
+	Deferred []codexapi.Tool
 }
 
 type turnKey struct{}
