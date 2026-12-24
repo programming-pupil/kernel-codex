@@ -18,6 +18,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/patch"
 	"github.com/programming-pupil/kernel-codex/plan"
 	"github.com/programming-pupil/kernel-codex/turndiff"
+	"github.com/programming-pupil/kernel-codex/websearch"
 )
 
 // execPrinter shows a turn to the person who ran kcodex exec, on stderr,
@@ -117,6 +118,9 @@ func (p *execPrinter) header(model, effort string, tools []codexapi.Tool, prompt
 		lines = append(lines, [2]string{"service tier", t})
 	}
 	lines = append(lines, [2]string{"tools", strings.Join(names, ", ")})
+	if s := searchLine(tools); s != "" { // Lesson 63
+		lines = append(lines, [2]string{"web search", s})
+	}
 	if p.session != "" {
 		lines = append(lines, [2]string{"session id", p.session})
 	}
@@ -255,8 +259,9 @@ func retrying(ev engine.Retrying) string {
 	return fmt.Sprintf("reconnecting %d/%d in %s: %v", ev.Try, ev.Max, duration(ev.Wait), ev.Err)
 }
 
-// item prints what the model said: a reasoning summary, or a message. The
-// calls are printed when they start, each next to its result.
+// item prints what the model said: a reasoning summary, or a message; and
+// what the server searched for it. The calls are printed when they start,
+// each next to its result.
 func (p *execPrinter) item(it codexapi.Item) {
 	switch it.Type {
 	case "reasoning":
@@ -268,6 +273,8 @@ func (p *execPrinter) item(it codexapi.Item) {
 		}
 	case "message":
 		fmt.Fprintf(p.w, "%s\n%s\n", p.style("kcodex", italic, magenta), messageText(it))
+	case "web_search_call": // Lesson 63: in Codex exec's words
+		fmt.Fprintln(p.w, p.style("web search:", bold), websearch.Describe(it))
 	default:
 		return
 	}

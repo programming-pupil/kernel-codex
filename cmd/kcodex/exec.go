@@ -249,6 +249,18 @@ may not use is the server's error, and the turn ends. The feature
 cli_daybreak off leaves daybreak aside; api_key_cyber_access_programs
 off makes any program asked for an error.
 
+The model does not search the web unless web_search says so, in
+config.toml or as -c web_search=live: "cached" searches what the server
+has kept of the web, "indexed" and "live" fetch pages as they are now,
+"indexed" only those the server knows of. [tools.web_search] says on which
+sites (allowed_domains), how much of what is found the model reads
+(context_size), and where you are (location). The server does the search,
+and OpenAI takes money for each one, besides the tokens; the header says
+if the model may, and each search shows as it is done. What a page says
+goes to the model, whoever wrote it. Ollama and LM Studio get no search,
+nor does a provider whose capabilities say web_search = false; with
+external_web_access = false, "live" and "indexed" become "cached".
+
 A project's files are used only if you trust it: -trust adds it to your
 config.toml as trusted, for this run and the next ones. Even then, a
 project cannot set where requests go (openai_base_url, model_provider,
@@ -256,8 +268,9 @@ model_providers) and a few other keys.
 
 An admin's /etc/kcodex/requirements.toml has the last word: the models
 one may use (allowed_models), where requests go (openai_base_url,
-model_provider, [model_providers.<id>], each one whole), which features
-are on or off ([features]). A value of yours it replaces gets a
+model_provider, [model_providers.<id>], each one whole), how far the
+model may search (allowed_web_search_modes), which features are on or off
+([features]). A value of yours it replaces gets a
 warning; kcodex debug config shows the requirements and where each comes
 from. It may name a config server ([config_server] base_url): kcodex
 fetches its fragments as it starts, defaults below your config.toml and
@@ -561,6 +574,10 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	// the requests may carry one (Lesson 37).
 	ac.AccessProgram = *program
 	ac.NoAccessPrograms = !prov.SupportsCyberAccessPrograms(providerID)
+	var less string // Lesson 63
+	if ac.WebSearch, less = webSearch(cfg, rules, providerID, prov); less != "" {
+		fmt.Fprintln(stderr, "kcodex: warning:", less)
+	}
 	if *shell { // the model runs commands: run the startup files once (Lesson 54)
 		home, err := config.Home(os.Getenv("KCODEX_HOME"))
 		if err != nil {

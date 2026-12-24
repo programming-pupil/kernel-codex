@@ -12,6 +12,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/history"
+	"github.com/programming-pupil/kernel-codex/websearch"
 )
 
 // Lesson 13: debug pipeline shows when each call of a turn starts and
@@ -134,6 +135,8 @@ func describeItem(it codexapi.Item) string {
 		return it.Name + " " + arguments(it)
 	case "message":
 		return "message (" + it.Phase + ")"
+	case "web_search_call": // Lesson 63
+		return "web_search_call " + websearch.Describe(it)
 	}
 	return it.Type
 }

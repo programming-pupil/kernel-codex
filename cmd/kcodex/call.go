@@ -13,6 +13,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/images"
 	"github.com/programming-pupil/kernel-codex/model"
+	"github.com/programming-pupil/kernel-codex/websearch"
 )
 
 const callInstructions = "你是 kcodex，一个编程助手。回答只用一句话。需要看文件时调用 read_file，要看的文件一次全要齐。"
@@ -210,6 +211,8 @@ func describe(it codexapi.Item) string {
 		return fmt.Sprintf("%-21s %-9s %-34s %s", "custom_tool_call", it.Name, plural(len(it.Input), "byte"), shortID(it.CallID))
 	case "custom_tool_call_output":
 		return fmt.Sprintf("%-23s %-42s %s", "custom_tool_call_output", resultSize(it), shortID(it.CallID))
+	case "web_search_call": // Lesson 63
+		return fmt.Sprintf("%-21s %s", "web_search_call", websearch.Describe(it))
 	}
 	return it.Type
 }

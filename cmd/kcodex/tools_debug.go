@@ -68,16 +68,24 @@ func runDebugTools(args []string, stdout, stderr io.Writer) int {
 
 // toolsFor makes the Agent exec would, and asks it what it gives name.
 func toolsFor(c configFlags, name string, shell bool, stderr io.Writer) (string, []codexapi.Tool, error) {
-	_, cfg, err := loadConfig(c, stderr)
+	stack, cfg, err := loadConfig(c, stderr)
+	if err != nil {
+		return "", nil, err
+	}
+	rules, err := stack.Requirements.Rules()
 	if err != nil {
 		return "", nil, err
 	}
 	cfg.Model = cmp.Or(name, cfg.Model)
-	_, prov, err := selectProvider(cfg, false, io.Discard)
+	id, prov, err := selectProvider(cfg, false, io.Discard)
 	if err != nil {
 		return "", nil, err
 	}
 	ac := agentConfig(cfg)
+	var less string // Lesson 63
+	if ac.WebSearch, less = webSearch(cfg, rules, id, prov); less != "" {
+		fmt.Fprintln(stderr, "kcodex: warning:", less)
+	}
 	// The API decides too: one with no custom tools has apply_patch as a
 	// function. No request goes to it, so it needs no key.
 	if ac.Model, err = dial(prov, func(name string) (string, bool) {
@@ -121,6 +129,10 @@ func printTools(w io.Writer, model string, ts []codexapi.Tool) {
 	fmt.Fprintf(w, "%s gets %s, %s bytes in every request\n", model, plural(len(ts), "tool"), thousands(all))
 	for _, t := range ts {
 		fmt.Fprintf(w, "\n%s (%s, %s bytes)\n", t.Name, t.Type, thousands(toolSize(t)))
+		if t.Hosted() { // Lesson 63
+			fmt.Fprintf(w, "  the server's own: it runs it, and describes it to the model, in tokens you pay for\n  %s\n", searchLine([]codexapi.Tool{t}))
+			continue
+		}
 		for _, line := range strings.Split(strings.TrimSpace(cmp.Or(t.Description, "(no description)")), "\n") {
 			fmt.Fprintln(w, strings.TrimRight("  "+line, " "))
 		}
