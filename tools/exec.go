@@ -67,6 +67,15 @@ type Turn struct {
 	// Search looks something up on the web, for web.run, and returns what
 	// the model reads. nil: the session cannot. Lesson 64.
 	Search func(ctx context.Context, c codexapi.SearchCommands) (string, error)
+	// Draw has a picture made, for the call callID of imagegen. The error
+	// says why there is none, and whether to try again. nil: the session
+	// makes none. Lesson 69.
+	Draw func(ctx context.Context, callID string, d Drawing) (Drawn, error)
+	// Shown returns the pictures of the conversation as the model has them,
+	// oldest first, and Pictures is the directory with the ones made in this
+	// session; "": they are not kept. Lesson 69.
+	Shown    func() []Picture
+	Pictures string
 	// Dynamic hands a call to the host whose tool it is, under the call's
 	// id, and waits for what came of it; the error says why nothing did.
 	// nil: there is no host. Lesson 66.

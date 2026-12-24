@@ -9,6 +9,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"path/filepath"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/images"
@@ -62,7 +63,7 @@ func (v viewImage) HandleParts(_ context.Context, call Call) (codexapi.Result, e
 	if err := decodeArguments(call.Arguments, &args); err != nil {
 		return none, err
 	}
-	b, err := v.read(args.Path, call.Turn.Cwd)
+	b, err := v.readFor(call.Turn, args.Path)
 	if err != nil {
 		return none, err
 	}
@@ -70,6 +71,31 @@ func (v viewImage) HandleParts(_ context.Context, call Call) (codexapi.Result, e
 		return none, fmt.Errorf("unable to process image: %w", err)
 	}
 	return codexapi.Result{Parts: []codexapi.ContentPart{codexapi.ImagePart(images.FileURL(b))}}, nil
+}
+
+// readFor returns the file at path as a call in turn may read it. The
+// pictures kcodex made in this session it may read wherever they are kept,
+// below root or not: the model has had them already. Lesson 69.
+func (v viewImage) readFor(turn Turn, path string) ([]byte, error) {
+	if rel, ok := below(turn.Pictures, path); ok && v.root != nil {
+		dir, err := os.OpenRoot(turn.Pictures)
+		if err != nil {
+			return nil, fmt.Errorf("unable to locate image at `%s`: %w", path, reason(err))
+		}
+		defer dir.Close()
+		return viewImage{dir}.read(rel, "")
+	}
+	return v.read(path, turn.Cwd)
+}
+
+// below is path as it is called from dir, if it is in it by its name; that
+// it stays there, links and all, is for an os.Root to see to.
+func below(dir, path string) (rel string, ok bool) {
+	if dir == "" {
+		return "", false
+	}
+	rel, err := filepath.Rel(dir, path)
+	return rel, err == nil && filepath.IsLocal(rel)
 }
 
 // read returns the file at path. It looks before it opens: opening a named
