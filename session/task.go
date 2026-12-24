@@ -126,7 +126,7 @@ func (regularTask) run(ctx context.Context, tc *turnContext, _ string) (engine.R
 			return engine.Result{}, err
 		}
 	}
-	cfg, err := tc.cfg.requests(m) // the turn's model decides (Lesson 24)
+	cfg, later, err := tc.cfg.requests(m) // the turn's model decides (Lesson 24)
 	if err != nil {
 		// Its catalog entry asks for what cannot be. Codex fails the turn;
 		// the tools work as well without the words (Lesson 58).
@@ -153,6 +153,7 @@ func (regularTask) run(ctx context.Context, tc *turnContext, _ string) (engine.R
 		h = updatesView{History: h, reads: m.SupportsReasoningEffortUpdates}
 	}
 	h = searchesView{History: h, tools: cfg.Tools} // Lesson 63
+	h = loadsView{History: h, tools: cfg.Tools}    // Lesson 65
 	cfg.Meta = tc.metadata()
 	// The model this turn asks, and the usage of its replies: what the
 	// next turn checks the history against (Lesson 35).
@@ -183,12 +184,12 @@ func (regularTask) run(ctx context.Context, tc *turnContext, _ string) (engine.R
 	// (Lesson 50), which environment its commands get (Lesson 53), in which
 	// shell (Lesson 54), where it adds up its changes (Lesson 57), who is
 	// told of its plan (Lesson 58), what pictures its model takes (Lesson
-	// 59), how to ask the user (Lessons 61 and 62), and how to search the
-	// web (Lesson 64).
+	// 59), how to ask the user (Lessons 61 and 62), how to search the web
+	// (Lesson 64), and which tools there are to look for (Lesson 65).
 	turn := tools.Turn{Cwd: tc.cfg.Cwd, Terminals: tc.terminals, Truncation: m.TruncationPolicy,
 		NoTTY: tc.cfg.NoTTY, Env: tc.cfg.CommandEnv, ThreadID: tc.sessionID, Shell: tc.shell, Diff: tc.diff,
 		Plan:   func(u plan.Update) { tc.emit(TurnEvent{engine.PlanUpdate{Update: u}}) },
-		Images: tc.images, NoImages: tc.noImages, Ask: tc.ask,
+		Images: tc.images, NoImages: tc.noImages, Ask: tc.ask, Deferred: later,
 		Post: func(callID string, qs []ask.Posted) {
 			tc.emit(TurnEvent{engine.QuestionsPosted{CallID: callID, Questions: qs}})
 		}}

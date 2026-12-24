@@ -54,6 +54,20 @@ func Split(tools []codexapi.Tool) (now, later []codexapi.Tool) {
 	return now, later
 }
 
+// All is tools with none of them to look for: every request has them all.
+// tools is left as it was.
+func All(tools []codexapi.Tool) []codexapi.Tool {
+	all := slices.Clone(tools)
+	for i := range all {
+		all[i].DeferLoading = false
+		all[i].Tools = slices.Clone(all[i].Tools)
+		for j := range all[i].Tools {
+			all[i].Tools[j].DeferLoading = false
+		}
+	}
+	return all
+}
+
 // Size is how many bytes tools take in a request.
 func Size(tools []codexapi.Tool) int {
 	b, err := json.Marshal(tools)

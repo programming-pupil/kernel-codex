@@ -101,6 +101,10 @@ type Info struct {
 	// model, by name: each was tried with it. kcodex has one of them
 	// (AsksWithoutWaiting). Lesson 62.
 	ExperimentalSupportedTools []string `json:"experimental_supported_tools,omitempty"`
+	// SupportsSearchTool reports whether the model knows tool_search, and
+	// calls the tools it finds with it: those from GPT-5.4 on do. False
+	// unless said. Lesson 65.
+	SupportsSearchTool bool `json:"supports_search_tool"`
 	// UseResponsesLite reports whether requests take the Responses API's
 	// lighter form for this model.
 	UseResponsesLite bool `json:"use_responses_lite"`

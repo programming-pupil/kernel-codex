@@ -150,6 +150,12 @@ type Config struct {
 	// Searcher is who searches for web.run: a server with that service.
 	// nil: the session has no web.run. Lesson 64.
 	Searcher Searcher
+	// ToolSearchFrom is how many bytes the descriptions of the tools that
+	// may wait (tools.Deferred) must take together for the model to look
+	// for them, with tools.ToolSearch, among Engine's tools, instead of
+	// having them in every request. 0: DefaultToolSearchFrom. Below 0: it
+	// never has to. Lesson 65.
+	ToolSearchFrom int
 	// Rollout, if set, is where the session writes itself down: the items
 	// of its history and a few of its events, each before anyone hears of
 	// it. The file is made as the first turn starts; the session closes

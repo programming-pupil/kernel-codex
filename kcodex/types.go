@@ -222,6 +222,11 @@ func Namespaced(namespace, description string, ts ...Tool) []Tool {
 	return tools.Namespaced(namespace, description, ts...)
 }
 
+// Deferred says of ts that the model may have to look for them before it
+// sees them (tools.Deferred, Config.ToolSearchFrom): for tools that come in
+// numbers, most of which most sessions do not need. Lesson 65.
+func Deferred(ts ...Tool) []Tool { return tools.Deferred(ts...) }
+
 // CheckOutput says how output, what t returned, does not fit the output
 // schema t declares (tools.CheckOutput). Lesson 47.
 func CheckOutput(t Tool, output string) error { return tools.CheckOutput(t, output) }

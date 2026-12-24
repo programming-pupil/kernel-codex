@@ -294,6 +294,7 @@ func printModel(w io.Writer, found, m models.Info, cfg config.Values) {
 		{"input", strings.Join(m.InputModalities, ", ")},
 		{"shell", m.ShellType},
 		{"apply_patch", or(m.ApplyPatchToolType, "-")},
+		{"tool search", fmt.Sprint(m.SupportsSearchTool)}, // Lesson 65
 		{"responses lite", fmt.Sprint(m.UseResponsesLite)},
 	} {
 		fmt.Fprintf(w, "%-18s %s\n", kv[0]+":", kv[1])

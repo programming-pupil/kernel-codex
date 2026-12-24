@@ -47,6 +47,10 @@ import (
 // Config.MaxRetries is 0: Codex's stream_max_retries.
 const DefaultMaxRetries = 5
 
+// DefaultToolSearchFrom is Config.ToolSearchFrom when it is 0
+// (session.DefaultToolSearchFrom). Lesson 65.
+const DefaultToolSearchFrom = session.DefaultToolSearchFrom
+
 // The values of Config.ProcessMode, Codex's [responses] process_mode.
 const (
 	// ProcessStreaming takes up the items of a reply as they come in, and
@@ -238,6 +242,16 @@ type Config struct {
 	// between. nil: OpenAI's own API if the Agent asks it (Model nil and
 	// BaseURL ""), else nobody. Lesson 64.
 	Searcher Searcher
+	// ToolSearchFrom is how many bytes the descriptions of the Deferred
+	// among Tools must take together for them to be left out of the
+	// requests: the model then looks for the ones it needs with
+	// tool_search. Fewer are in every request, as the other tools are. 0:
+	// DefaultToolSearchFrom. 1: any at all. Negative: they are never left
+	// out; say so if BaseURL is a server that does not know tool_search. A
+	// model whose catalog entry does not say supports_search_tool, or a
+	// Model whose API has no such thing, Chat Completions, gets them all in
+	// any case. Lesson 65.
+	ToolSearchFrom int
 	// MaxRetries is how many times a request that failed for a reason that
 	// may pass goes out again (Lesson 15). 0: DefaultMaxRetries. Negative:
 	// never; then a server that cannot be reached ends the turn too.
@@ -555,6 +569,9 @@ func New(cfg Config) (*Agent, error) {
 		cfg.Tools = append(slices.Clip(cfg.Tools), tools.WebRun())
 	}
 	reg, err := tools.NewRegistry(cfg.Tools...)
+	if err == nil && slices.ContainsFunc(reg.Specs(), codexapi.Tool.MayWait) { // Lesson 65
+		reg, err = tools.NewRegistry(append(slices.Clip(cfg.Tools), tools.ToolSearch())...)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("kcodex: %w", err)
 	}
@@ -614,10 +631,11 @@ func New(cfg Config) (*Agent, error) {
 			Models:         cfg.Models,
 			Access: session.AccessPrograms{Program: cfg.AccessProgram, Daybreak: cfg.Daybreak,
 				Required: slices.Clone(cfg.RequiredAccessPrograms)},
-			WebSearch: search,       // Lesson 63
-			Searcher:  cfg.Searcher, // Lesson 64
+			WebSearch:      search,             // Lesson 63
+			Searcher:       cfg.Searcher,       // Lesson 64
+			ToolSearchFrom: cfg.ToolSearchFrom, // Lesson 65
 		},
-		specs:            reg.Specs(),
+		specs:            slices.DeleteFunc(reg.Specs(), isToolSearch),
 		maxRetries:       cfg.MaxRetries,
 		noRetries:        cfg.NoRetries,
 		model:            info,
@@ -677,7 +695,7 @@ func (a *Agent) Model() models.Info {
 // in the order of Config.Tools, and last request_user_input if there is a
 // Config.Ask, then request_user_input_async if Config.AskAsync is set.
 // What a model is sent is ToolsFor: web_search is there only, for it is
-// the server's.
+// the server's, and so is tool_search, which tells of the others.
 func (a *Agent) ToolSpecs() []ToolSpec {
 	return append([]ToolSpec(nil), a.specs...)
 }
@@ -690,6 +708,15 @@ func (a *Agent) ToolSpecs() []ToolSpec {
 func (a *Agent) ToolsFor(name string) ([]ToolSpec, error) {
 	return a.cfg.ToolsFor(a.cfg.Lookup(name))
 }
+
+// DeferredFor are the tools the requests of a turn with the named model do
+// not describe: those it has to look for, with tool_search, which is then
+// among ToolsFor's. nil: it is given them all. Lesson 65.
+func (a *Agent) DeferredFor(name string) []ToolSpec {
+	return a.cfg.DeferredFor(a.cfg.Lookup(name))
+}
+
+func isToolSearch(t ToolSpec) bool { return t.Type == codexapi.ToolSearchTool }
 
 // Session is one conversation: its own history, its own queues, its own
 // turn ids. Its turns run one at a time (Run). Codex's CodexThread.

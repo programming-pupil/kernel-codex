@@ -28,7 +28,7 @@ func (c *Config) requested() models.Requested {
 // forRequests is requests without what went wrong, for the warmup: the
 // turn says it.
 func (c *Config) forRequests(m models.Info) engine.Config {
-	cfg, _ := c.requests(m)
+	cfg, _, _ := c.requests(m)
 	return cfg
 }
 
@@ -36,8 +36,15 @@ func (c *Config) forRequests(m models.Info) engine.Config {
 // describe them; with an error, m's entry has words for them that cannot
 // be used, and the tools are without. Lesson 58.
 func (c *Config) ToolsFor(m models.Info) ([]codexapi.Tool, error) {
-	cfg, err := c.requests(m)
+	cfg, _, err := c.requests(m)
 	return cfg.Tools, err
+}
+
+// DeferredFor is the tools a turn with the model m does not describe, for
+// the model to look for: nil if ToolsFor has them all. Lesson 65.
+func (c *Config) DeferredFor(m models.Info) []codexapi.Tool {
+	_, later, _ := c.requests(m)
+	return later
 }
 
 // requests is c.Engine as a turn's requests send it: with Lookup, the
@@ -49,9 +56,19 @@ func (c *Config) ToolsFor(m models.Info) ([]codexapi.Tool, error) {
 // the entry's words cannot be used, and are not. Without, it is c.Engine
 // as it is. exec_command has the parameters that go with NoTTY (Lesson
 // 51), Shell and NoLoginShell (Lesson 54), and one way to search the web
-// if WebSearch says so (withSearch), either way. It changes neither c
-// nor what c points to: the Reasoning is a new one, Context kept.
-func (c *Config) requests(m models.Info) (engine.Config, error) {
+// if WebSearch says so (withSearch), either way. later is the tools left
+// out, for the model to look for (withToolSearch, Lesson 65). It changes
+// neither c nor what c points to: the Reasoning is a new one, Context kept.
+func (c *Config) requests(m models.Info) (cfg engine.Config, later []codexapi.Tool, err error) {
+	cfg, err = c.allRequests(m)
+	cfg.Tools, later = c.withToolSearch(cfg.Tools, m)
+	return cfg, later, err
+}
+
+// allRequests is requests with all the tools there are, those that may
+// wait marked (codexapi.Tool.DeferLoading): what is done to a tool for the
+// model it is done to those too, before they are left out.
+func (c *Config) allRequests(m models.Info) (engine.Config, error) {
 	cfg := c.Engine
 	cfg.Tools = slices.Clone(cfg.Tools)
 	for i, t := range cfg.Tools {
@@ -133,6 +150,7 @@ func freeform(ts []codexapi.Tool) {
 			freeform(ts[i].Tools)
 		} else if t.Freeform != nil {
 			ts[i] = *t.Freeform
+			ts[i].DeferLoading = t.DeferLoading // Lesson 65: the same tool, which may wait or not
 		}
 	}
 }

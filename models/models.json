@@ -67,6 +67,7 @@
         "literature_search_query",
         "multi_agent_v2_in_code_mode"
       ],
+      "supports_search_tool": true,
       "use_responses_lite": true
     },
     {
@@ -136,6 +137,7 @@
         "literature_search_query",
         "multi_agent_v2_in_code_mode"
       ],
+      "supports_search_tool": true,
       "use_responses_lite": true
     },
     {
@@ -202,6 +204,7 @@
         "send_user_message_async",
         "clock"
       ],
+      "supports_search_tool": true,
       "use_responses_lite": true
     },
     {
@@ -268,6 +271,7 @@
         "send_user_message_async",
         "clock"
       ],
+      "supports_search_tool": true,
       "use_responses_lite": true
     },
     {
@@ -334,6 +338,7 @@
         "send_user_message_async",
         "clock"
       ],
+      "supports_search_tool": true,
       "use_responses_lite": true
     },
     {
@@ -399,6 +404,7 @@
         "send_user_message_async",
         "clock"
       ],
+      "supports_search_tool": true,
       "use_responses_lite": true
     },
     {
@@ -460,6 +466,7 @@
         "send_user_message_async",
         "clock"
       ],
+      "supports_search_tool": true,
       "use_responses_lite": true
     },
     {
@@ -523,6 +530,7 @@
       "shell_type": "shell_command",
       "apply_patch_tool_type": "freeform",
       "experimental_supported_tools": [],
+      "supports_search_tool": true,
       "use_responses_lite": true
     },
     {
@@ -586,6 +594,7 @@
       "shell_type": "shell_command",
       "apply_patch_tool_type": "freeform",
       "experimental_supported_tools": [],
+      "supports_search_tool": true,
       "use_responses_lite": true
     },
     {
@@ -645,6 +654,7 @@
       "shell_type": "shell_command",
       "apply_patch_tool_type": "freeform",
       "experimental_supported_tools": [],
+      "supports_search_tool": true,
       "use_responses_lite": true
     },
     {
@@ -700,6 +710,7 @@
       "shell_type": "shell_command",
       "apply_patch_tool_type": "freeform",
       "experimental_supported_tools": [],
+      "supports_search_tool": true,
       "use_responses_lite": true
     },
     {
@@ -755,6 +766,7 @@
       "shell_type": "shell_command",
       "apply_patch_tool_type": "freeform",
       "experimental_supported_tools": [],
+      "supports_search_tool": true,
       "use_responses_lite": true
     },
     {
@@ -810,6 +822,7 @@
       "shell_type": "shell_command",
       "apply_patch_tool_type": "freeform",
       "experimental_supported_tools": [],
+      "supports_search_tool": true,
       "use_responses_lite": false
     },
     {
@@ -869,6 +882,7 @@
       "shell_type": "shell_command",
       "apply_patch_tool_type": "freeform",
       "experimental_supported_tools": [],
+      "supports_search_tool": true,
       "use_responses_lite": true
     }
   ]

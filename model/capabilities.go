@@ -36,11 +36,14 @@ type Capabilities struct {
 	// WebSearch: the server has a web_search tool of its own to run.
 	// Lesson 63.
 	WebSearch bool
+	// ToolSearch: the model may look for tools with tool_search, and a
+	// tool_search_output gives them to it. Lesson 65.
+	ToolSearch bool
 }
 
 // AllCapabilities are the Responses API's: all of them.
 var AllCapabilities = Capabilities{API: "Responses", ReasoningSummaries: true, ResponsesLite: true, EffortUpdates: true,
-	CustomTools: true, ToolImages: true, WebSearch: true}
+	CustomTools: true, ToolImages: true, WebSearch: true, ToolSearch: true}
 
 // Capable is a Model that says what its API carries.
 type Capable interface {
@@ -62,14 +65,16 @@ func (Chat) Capabilities() Capabilities { return Capabilities{API: "Chat Complet
 // Limit is info as far as c allows: what the catalog says the model
 // takes and c does not carry is turned off. The session follows the
 // entry it gets, so it never asks for it: no summary in the request,
-// tools in the tools field and not Responses Lite's item, a change of
-// effort in the request's effort and not in an item, apply_patch as a
-// function. (Codex does the last for Google's Vertex, whose Responses API
-// has no custom tools: there the model gets no apply_patch at all.)
+// tools in the tools field and not Responses Lite's item, all of them and
+// no tool_search, a change of effort in the request's effort and not in an
+// item, apply_patch as a function. (Codex does the last for Google's
+// Vertex, whose Responses API has no custom tools: there the model gets no
+// apply_patch at all.)
 func (c Capabilities) Limit(info models.Info) models.Info {
 	info.SupportsReasoningSummaryParameter = info.SupportsReasoningSummaryParameter && c.ReasoningSummaries
 	info.UseResponsesLite = info.UseResponsesLite && c.ResponsesLite
 	info.SupportsReasoningEffortUpdates = info.SupportsReasoningEffortUpdates && c.EffortUpdates
+	info.SupportsSearchTool = info.SupportsSearchTool && c.ToolSearch // Lesson 65
 	if !c.CustomTools {
 		info.ApplyPatchToolType = ""
 	}

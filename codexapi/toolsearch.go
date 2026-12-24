@@ -113,6 +113,12 @@ func (t Tool) deferred() Tool {
 	return t
 }
 
+// MayWait says whether t, or a function in it, is one the model may have
+// to look for (DeferLoading).
+func (t Tool) MayWait() bool {
+	return t.DeferLoading || slices.ContainsFunc(t.Tools, func(fn Tool) bool { return fn.DeferLoading })
+}
+
 // foundTools says for a person which tools r gives.
 func (r Result) foundTools() string {
 	var names []string
