@@ -171,34 +171,32 @@ func (f finisher) Unwrap() Tool    { return f.Tool }
 func (p parallel) Unwrap() Tool    { return p.Tool }
 func (n inNamespace) Unwrap() Tool { return n.Tool }
 
-// supportsParallel says whether t, or a tool it wraps, is Concurrent and
-// says so: FinishOnCancel(Parallel(t)) still runs alongside others.
-func supportsParallel(t Tool) bool {
+// as is t, or the first tool it wraps, that is a T.
+func as[T Tool](t Tool) (T, bool) {
 	for t != nil {
-		if c, ok := t.(Concurrent); ok {
-			return c.SupportsParallel()
+		if c, ok := t.(T); ok {
+			return c, true
 		}
 		u, ok := t.(interface{ Unwrap() Tool })
 		if !ok {
-			return false
+			break
 		}
 		t = u.Unwrap()
 	}
-	return false
+	var none T
+	return none, false
+}
+
+// supportsParallel says whether t, or a tool it wraps, is Concurrent and
+// says so: FinishOnCancel(Parallel(t)) still runs alongside others.
+func supportsParallel(t Tool) bool {
+	c, ok := as[Concurrent](t)
+	return ok && c.SupportsParallel()
 }
 
 // finishesOnCancel says whether t, or a tool it wraps, is a Finisher
 // that says so.
 func finishesOnCancel(t Tool) bool {
-	for t != nil {
-		if f, ok := t.(Finisher); ok {
-			return f.FinishesOnCancel()
-		}
-		u, ok := t.(interface{ Unwrap() Tool })
-		if !ok {
-			return false
-		}
-		t = u.Unwrap()
-	}
-	return false
+	f, ok := as[Finisher](t)
+	return ok && f.FinishesOnCancel()
 }

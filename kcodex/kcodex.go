@@ -497,6 +497,7 @@ func New(cfg Config) (*Agent, error) {
 				RunCall:     reg.RunCall, // Lesson 49: runs the calls, and says whether each succeeded
 				Process:     process,
 				Parallel:    reg.Parallel,
+				Watch:       reg.Watch, // Lesson 56: what a call is about, while the model writes it
 				// Lesson 49: a tool that finishes its calls itself when the turn is stopped
 				FinishesOnCancel: reg.FinishesOnCancel,
 				ToolChoice:       cloneChoice(cfg.ToolChoice), // Lesson 49

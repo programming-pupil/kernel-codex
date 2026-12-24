@@ -79,6 +79,15 @@ type applyPatch struct{}
 
 func (applyPatch) Spec() codexapi.Tool { return applyPatchSpec }
 
+// Watch says which files the patch is about, each as the model gets to it:
+// "M api.py". Lesson 56.
+func (applyPatch) Watch() func(piece string) string {
+	var s patch.Stream
+	return func(piece string) string {
+		return (&patch.Patch{Files: s.Write(piece)}).String()
+	}
+}
+
 func (applyPatch) Handle(ctx context.Context, call Call) (string, error) {
 	start := time.Now()
 	text := call.Input // Lesson 56: the patch as the model wrote it

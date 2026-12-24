@@ -306,6 +306,24 @@ func Summarized(parts []string, items ...codexapi.Item) Reply {
 	return Reply{Events: append(events, codexapi.Completed{ResponseID: id})}
 }
 
+// Written is a reply with one custom call, whose input comes as the API
+// sends it, in pieces while the model writes them, here of size
+// characters:
+// OutputItemAdded, the CustomToolCallInputDeltas, then the call whole.
+// Lesson 56.
+func Written(call codexapi.Item, size int) Reply {
+	id := nextID("resp")
+	began := call
+	began.Input, began.Status = "", "in_progress"
+	events := []codexapi.Event{codexapi.Created{ResponseID: id}, codexapi.OutputItemAdded{Item: began}}
+	for r := []rune(call.Input); len(r) > 0; {
+		n := min(len(r), size)
+		events = append(events, codexapi.CustomToolCallInputDelta{ItemID: call.ID, Delta: string(r[:n])})
+		r = r[n:]
+	}
+	return Reply{Events: append(events, codexapi.OutputItemDone{Item: call}, codexapi.Completed{ResponseID: id})}
+}
+
 // Answer is a reply with nothing but the answer.
 func Answer(text string) Reply { return Items(Message("final_answer", text)) }
 

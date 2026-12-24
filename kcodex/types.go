@@ -41,6 +41,7 @@ type (
 	RequestSent    = engine.RequestSent
 	ReplyReceived  = engine.ReplyReceived
 	ItemReceived   = engine.ItemReceived
+	ToolWriting    = engine.ToolWriting
 	ToolStarted    = engine.ToolStarted
 	ToolDone       = engine.ToolDone
 	InputRecorded  = engine.InputRecorded

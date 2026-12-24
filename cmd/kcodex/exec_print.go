@@ -142,6 +142,9 @@ func (p *execPrinter) print(ev engine.Event) {
 				p.item(it)
 			}
 		}
+	case engine.ToolWriting: // Lesson 56
+		fmt.Fprintln(p.w, p.style("writing "+ev.Call.QualifiedName()+": "+ev.News, dim))
+		p.shown = ""
 	case engine.ToolStarted:
 		if p.started == nil {
 			p.started = map[string]time.Time{}

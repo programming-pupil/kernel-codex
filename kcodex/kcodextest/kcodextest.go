@@ -362,6 +362,8 @@ func describe(ev kcodex.Event) string {
 			more = ", another request to come"
 		}
 		return fmt.Sprintf("request %d: reply complete%s", ev.N, more)
+	case kcodex.ToolWriting: // Lesson 56
+		return fmt.Sprintf("the model is writing %s: %s", ev.Call.QualifiedName(), ev.News)
 	case kcodex.ToolStarted:
 		return fmt.Sprintf("tool %s started (%s)", ev.Call.QualifiedName(), ev.Call.CallID)
 	case kcodex.ToolDone:

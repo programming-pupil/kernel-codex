@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
@@ -119,5 +120,54 @@ func TestCustomCallsStopped(t *testing.T) {
 	}
 	if err := modeltest.PairingError(items); err != nil {
 		t.Error(err)
+	}
+}
+
+// TestToolWriting: what a tool can tell of a call while the model writes
+// it is reported at once, before the call is whole, let alone run; each
+// call is followed by a function of its own; a tool with nothing to say,
+// and a function's call, bring nothing.
+func TestToolWriting(t *testing.T) {
+	first, other := modeltest.CustomCall("call_1", "note", "ab;cd;ef"), modeltest.CustomCall("call_2", "quiet", "x;y;")
+	events := slices.Concat(modeltest.Written(first, 1).Events[:len("ab;cd;ef")+3], // all but Completed
+		modeltest.Written(other, 1).Events[1:7], modeltest.Written(modeltest.CustomCall("call_3", "note", "gh;"), 2).Events[1:])
+	// A piece of some other item's: nobody's news.
+	events = slices.Insert(events, 3, codexapi.Event(codexapi.CustomToolCallInputDelta{ItemID: "ctc_other", Delta: "zz;"}))
+	m := modeltest.New(t, modeltest.Reply{Events: events}, modeltest.Answer("好。"))
+	cfg, _ := newTurn(m)
+	cfg.Process = engine.Streaming
+	cfg.RunTool = func(context.Context, codexapi.Item) string { return "noted" }
+	cfg.Watch = func(tool string) func(string) string {
+		if tool != "note" {
+			return nil
+		}
+		var line string
+		return func(piece string) string { // tells each word once its ; is there
+			line += piece
+			word, rest, ok := strings.Cut(line, ";")
+			if !ok {
+				return ""
+			}
+			line = rest
+			return word
+		}
+	}
+	var got []string
+	cfg.Notify = func(ev engine.Event) {
+		switch ev := ev.(type) {
+		case engine.ToolWriting:
+			got = append(got, ev.Call.CallID+" "+ev.News)
+		case engine.ItemReceived:
+			if ev.Item.IsToolCall() {
+				got = append(got, ev.Item.CallID+" whole")
+			}
+		}
+	}
+	if _, err := engine.RunTurn(context.Background(), cfg, newHistory(), "记三笔。"); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"call_1 ab", "call_1 cd", "call_1 whole", "call_2 whole", "call_3 gh", "call_3 whole"}
+	if !slices.Equal(got, want) {
+		t.Errorf("got  %q\nwant %q", got, want)
 	}
 }

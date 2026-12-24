@@ -92,6 +92,14 @@ type Config struct {
 	// finishes_on_cancellation. Lesson 49.
 	FinishesOnCancel func(tool string) bool
 
+	// Watch, if set, follows the calls of custom tools while the model
+	// writes them: for a call to the tool named it returns a function
+	// that is given the input piece by piece, and returns what there is
+	// to say of it ("" for nothing), which ToolWriting reports; nil: the
+	// tool has nothing to say. It must return soon: the reply waits.
+	// Codex's create_diff_consumer. Lesson 56.
+	Watch func(tool string) func(piece string) string
+
 	// Notify, if set, hears what the turn does as it does it. It must not
 	// change what it is given.
 	Notify func(Event)
@@ -219,6 +227,15 @@ type ItemReceived struct {
 	Item codexapi.Item
 }
 
+// ToolWriting: the model is still writing Call, a custom tool's, and News
+// is what can be told of it so far, in the tool's words: the file a patch
+// has got to. Nothing has run, and the call may never come whole: it is
+// for whoever is waiting to see. Lesson 56.
+type ToolWriting struct {
+	Call codexapi.Item // as it began: no input yet
+	News string
+}
+
 // ToolStarted: a call is about to run; ToolDone follows once it has.
 // Lesson 8 adds it for the people watching: a tool may take a while (a
 // build, a test suite), and without it a caller can say what ran only
@@ -267,6 +284,7 @@ func (RequestSent) isEvent()   {}
 func (ReplyReceived) isEvent() {}
 func (ItemReceived) isEvent()  {}
 func (Preempted) isEvent()     {}
+func (ToolWriting) isEvent()   {}
 func (ToolStarted) isEvent()   {}
 func (ToolDone) isEvent()      {}
 func (InputRecorded) isEvent() {}
@@ -546,6 +564,9 @@ type round struct {
 	whole     bool // the reply is in, or cut short: no more calls will come
 	preempted bool // input came in before the reply was whole (Lesson 14)
 
+	writing codexapi.Item             // the custom call the model is writing (Lesson 56)
+	watch   func(piece string) string // what follows it; nil: nothing does
+
 	calls    []*call // in the order the model made them
 	next     int     // calls[next] is the first that has not started
 	recorded int     // calls[:recorded] have their results recorded
@@ -585,6 +606,17 @@ func (r *round) take(ev codexapi.Event) {
 		r.cfg.notify(SafetyBuffering{N: r.n, Model: r.cfg.ModelName, SafetyBuffering: ev})
 	case codexapi.Created:
 		r.reply.ID = ev.ResponseID
+	case codexapi.OutputItemAdded: // Lesson 56
+		r.writing, r.watch = ev.Item, nil
+		if r.cfg.Watch != nil && ev.Item.Type == "custom_tool_call" {
+			r.watch = r.cfg.Watch(ev.Item.QualifiedName())
+		}
+	case codexapi.CustomToolCallInputDelta: // Lesson 56
+		if r.watch != nil && ev.ItemID == r.writing.ID {
+			if news := r.watch(ev.Delta); news != "" {
+				r.cfg.notify(ToolWriting{Call: r.writing, News: news})
+			}
+		}
 	case codexapi.OutputItemDone:
 		r.reply.Output = append(r.reply.Output, ev.Item)
 		if r.cfg.Process == Streaming {

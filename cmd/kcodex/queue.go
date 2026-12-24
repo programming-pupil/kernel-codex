@@ -614,6 +614,8 @@ func describeMsg(msg session.Msg) string {
 				next = "follow-up"
 			}
 			return fmt.Sprintf("ReplyReceived: reply %d, %s, %s%s", ev.N, plural(len(ev.Reply.Output), "item"), next, dropped(ev.Reply))
+		case engine.ToolWriting:
+			return fmt.Sprintf("ToolWriting: %s: %s", ev.Call.QualifiedName(), ev.News)
 		case engine.ToolStarted:
 			return fmt.Sprintf("ToolStarted: %s %s", ev.Call.QualifiedName(), arguments(ev.Call))
 		case engine.ToolDone:

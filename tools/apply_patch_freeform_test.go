@@ -62,3 +62,44 @@ func TestApplyPatchGrammar(t *testing.T) {
 		t.Errorf("without the rule eof_line: %v", err)
 	}
 }
+
+// TestWatch: apply_patch tells the files of a patch as the model gets to
+// them, through its wrappers; a tool that has nothing to tell, or is not
+// here, has no function; a function that panics says nothing more.
+func TestWatch(t *testing.T) {
+	r := tools.MustRegistry(append(tools.Namespaced("ns", "", tools.Parallel(tools.ApplyPatch())),
+		tools.ApplyPatch(), tools.Freeform(calcSpec, calc), moody{tools.Freeform(codexapi.CustomTool("moody", "", nil), calc)})...)
+	for _, name := range []string{"apply_patch", "ns.apply_patch"} {
+		watch := r.Watch(name)
+		if watch == nil {
+			t.Fatalf("%s: nothing watches it", name)
+		}
+		var got []string
+		for _, piece := range []string{"*** Begin Patch\n*** Upd", "ate File: a.py", "\n@@\n-1\n", "+2\n*** Add File: b\n+x\n*** Delete File: c\n"} {
+			got = append(got, watch(piece))
+		}
+		if want := "||M a.py|A b, D c"; strings.Join(got, "|") != want {
+			t.Errorf("%s: %q, want %q", name, strings.Join(got, "|"), want)
+		}
+	}
+	for _, name := range []string{"calc", "nobody", "ns.calc"} {
+		if r.Watch(name) != nil {
+			t.Errorf("%s is watched", name)
+		}
+	}
+	if watch := r.Watch("moody"); watch("a") != "a" || watch("panic") != "" || watch("b") != "" {
+		t.Error("a function that panicked is asked again")
+	}
+}
+
+// moody's Watch says back what it hears, and does not take "panic" well.
+type moody struct{ tools.Tool }
+
+func (moody) Watch() func(string) string {
+	return func(piece string) string {
+		if piece == "panic" {
+			panic(piece)
+		}
+		return piece
+	}
+}
