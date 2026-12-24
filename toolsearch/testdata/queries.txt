@@ -1,0 +1,50 @@
+# Lesson 65: what a model may look for, and the tool it should find, of the
+# 120 in ../../examples/shop/catalog.json. Written before the search was,
+# and not changed to suit it. First by what the tool does:
+give a customer their money back|billing.create_refund
+refunds|billing.create_refund
+partial refund for damaged item|billing.create_refund
+invoices sent to customers by email|billing.send_invoice
+outstanding balance|billing.get_balance
+failed payments retry|billing.retry_payment
+look up order details by order number|orders.get_order
+cancelling orders|orders.cancel_order
+update delivery address on an order|orders.change_address
+when will the package arrive|shipping.get_shipping_eta
+tracking package status|shipping.track_parcel
+lost package claim|shipping.report_lost_parcel
+print shipping labels|shipping.create_label
+find customer by phone number|customers.search_customers
+customer purchase history|customers.get_history
+ban a customer|customers.block_customer
+duplicate customer records|customers.merge_customers
+open a support ticket|tickets.create_ticket
+assign ticket to a coworker|tickets.assign_ticket
+mark ticket as urgent|tickets.set_priority
+inventory level for sku|stock.get_stock
+items running low|stock.list_low_stock
+reorder from supplier|stock.order_supplies
+transfer inventory between warehouses|stock.move_stock
+schedule a meeting|calendar.create_event
+reschedule meeting|calendar.move_event
+find a slot when everybody is available|calendar.find_free_time
+reserve conference room|calendar.book_room
+create promo code|coupons.create_coupon
+deactivate coupon|coupons.disable_coupon
+change product price|coupons.set_price
+negative reviews one star|reviews.list_reviews
+respond to a product review|reviews.reply_review
+best selling products|reports.top_products
+sales for last month|reports.monthly_sales
+how many orders were refunded|reports.refund_rate
+who is working tomorrow|staff.get_shift
+vacation request|staff.request_leave
+convert file to pdf|files.convert_document
+share file with colleague|files.share_document
+# then by its name, one way or another:
+get_order|orders.get_order
+orders.get_order|orders.get_order
+orders__get_order|orders.get_order
+createRefund|billing.create_refund
+get_order get_customer get_ticket get_stock get_coupon get_payment get_invoice get_shift get_history|orders.get_order
+the get_shipping_eta tool|shipping.get_shipping_eta
