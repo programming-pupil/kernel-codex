@@ -113,20 +113,22 @@ func TestExecWebSearchProvider(t *testing.T) {
 }
 
 // TestDebugToolsWebSearch: debug tools shows web_search as exec sends it,
-// with the few bytes it is there: its description is the server's.
+// with the few bytes it is there: its description is the server's. The
+// model is one that is not asked over Responses Lite: the server's own
+// tools are for those.
 func TestDebugToolsWebSearch(t *testing.T) {
 	configHome(t, "web_search = \"cached\"\n", "")
 	workDir(t)
-	out, _ := execOut(t, "debug", "tools", "gpt-6-luna")
-	for _, want := range []string{"gpt-6-luna gets 4 tools", "\nweb_search (web_search, 49 bytes)\n  the server's own: ", "in tokens you pay for\n  cached\n"} {
+	out, _ := execOut(t, "debug", "tools", "gpt-5.5")
+	for _, want := range []string{"gpt-5.5 gets 4 tools", "\nweb_search (web_search, 49 bytes)\n  the server's own: ", "in tokens you pay for\n  cached\n"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q:\n%s", want, out)
 		}
 	}
 	m := modeltest.New(t, modeltest.Answer("好。"))
 	useModel(t, m)
-	execOut(t, "exec", "-m", "gpt-6-luna", "你好")
-	js, _ := execOut(t, "debug", "tools", "-json", "gpt-6-luna")
+	execOut(t, "exec", "-m", "gpt-5.5", "你好")
+	js, _ := execOut(t, "debug", "tools", "-json", "gpt-5.5")
 	if sent := m.Prompts()[0].Tools; !strings.Contains(js, `"external_web_access": false`) || !sent[len(sent)-1].Hosted() {
 		t.Errorf("debug tools -json:\n%s\nexec sends %+v", js, sent)
 	}
