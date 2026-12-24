@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -183,6 +184,20 @@ func openLabel(n int, path string) string {
 		return openPrefix + Name(n) + ">"
 	}
 	return fmt.Sprintf("%s%s path=%q>", openPrefix, Name(n), path)
+}
+
+// LabelPath is the path in the label a picture has before it; "" if p is no
+// such label, or has no path. Lesson 69.
+func LabelPath(p codexapi.ContentPart) string {
+	if !isOpen(p) {
+		return ""
+	}
+	_, quoted, ok := strings.Cut(p.Text, "] path=")
+	if !ok {
+		return ""
+	}
+	path, _ := strconv.Unquote(strings.TrimSuffix(quoted, ">")) // "" if it is not quoted
+	return path
 }
 
 func isOpen(p codexapi.ContentPart) bool {

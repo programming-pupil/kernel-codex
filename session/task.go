@@ -172,11 +172,15 @@ func (regularTask) run(ctx context.Context, tc *turnContext, _ string) (engine.R
 	// next turn checks the history against (Lesson 35).
 	tc.last.asked(cfg.ModelName)
 	search := tc.newSearch(m, cfg.Meta) // Lesson 64
+	drawing := tc.newDrawing(cfg.Meta)  // Lesson 69
 	cfg.Notify = func(ev engine.Event) {
 		switch ev := ev.(type) {
 		case engine.RequestSent:
 			if search != nil {
 				search.asked(ev.Input)
+			}
+			if drawing != nil {
+				drawing.asked(ev.Input)
 			}
 		case engine.ReplyReceived:
 			if ev.Reply.Usage != nil {
@@ -201,7 +205,8 @@ func (regularTask) run(ctx context.Context, tc *turnContext, _ string) (engine.R
 	// 59), how to ask the user (Lessons 61 and 62), how to search the web
 	// (Lesson 64), which tools there are to look for (Lesson 65), how to
 	// call the host's (Lesson 66), which of those there were (Lesson 67),
-	// what time it is, and when something comes in (Lesson 68).
+	// what time it is, and when something comes in (Lesson 68), who draws,
+	// and which pictures there are (Lesson 69).
 	turn := tools.Turn{Cwd: tc.cfg.Cwd, Terminals: tc.terminals, Truncation: m.TruncationPolicy,
 		NoTTY: tc.cfg.NoTTY, Env: tc.cfg.CommandEnv, ThreadID: tc.sessionID, Shell: tc.shell, Diff: tc.diff,
 		Plan:   func(u plan.Update) { tc.emit(TurnEvent{engine.PlanUpdate{Update: u}}) },
@@ -212,6 +217,10 @@ func (regularTask) run(ctx context.Context, tc *turnContext, _ string) (engine.R
 		}}
 	if search != nil {
 		turn.Search = search.search
+	}
+	turn.Pictures = tc.cfg.ImageGen.SessionDir(tc.sessionID)
+	if drawing != nil {
+		turn.Draw, turn.Shown = drawing.draw, drawing.pictures
 	}
 	ctx = tools.WithTurn(ctx, turn)
 	return engine.RunTurn(ctx, cfg, h, "") // the message is recorded: it may be more than a string

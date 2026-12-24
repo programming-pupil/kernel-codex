@@ -15,6 +15,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/history"
 	"github.com/programming-pupil/kernel-codex/ids"
+	"github.com/programming-pupil/kernel-codex/imagegen"
 	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/rollout"
 	"github.com/programming-pupil/kernel-codex/shellenv"
@@ -177,6 +178,12 @@ type Config struct {
 	// Searcher is who searches for web.run: a server with that service.
 	// nil: the session has no web.run. Lesson 64.
 	Searcher Searcher
+	// ImageGen is how the model has pictures made, with tools.ImageGen,
+	// among Engine's tools, and Drawer who makes them: a server with that
+	// service. With a nil Drawer the model does not get the tool, nor in a
+	// turn whose model takes no pictures. Lesson 69.
+	ImageGen imagegen.Config
+	Drawer   Drawer
 	// ToolSearchFrom is how many bytes the descriptions of the tools that
 	// may wait (tools.Deferred) must take together for the model to look
 	// for them, with tools.ToolSearch, among Engine's tools, instead of

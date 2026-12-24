@@ -75,7 +75,7 @@ func (c *Config) allRequests(m models.Info) (engine.Config, error) {
 		cfg.Tools[i] = tools.Offer(t, c.NoTTY, c.commands(nil))
 	}
 	if c.Lookup == nil {
-		cfg.Tools = c.withSearch(cfg.Tools, cfg.ResponsesLite)
+		cfg.Tools = c.withSearch(c.withDrawing(cfg.Tools, m), cfg.ResponsesLite)
 		return cfg, nil
 	}
 	p := m.Params(c.requested())
@@ -102,6 +102,7 @@ func (c *Config) allRequests(m models.Info) (engine.Config, error) {
 	if !m.TellsTime() { // Lesson 68
 		cfg.Tools = tools.WithoutClock(cfg.Tools)
 	}
+	cfg.Tools = c.withDrawing(cfg.Tools, m) // Lesson 69
 	var badMessage, badPrefixes error
 	cfg.Tools, badMessage = oneQuestionTool(cfg.Tools, m) // Lesson 62
 	// last: the prefixes are for the tools as the model gets them

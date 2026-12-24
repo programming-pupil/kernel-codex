@@ -144,6 +144,16 @@ func (s *turnSearch) ask(ctx context.Context, req codexapi.SearchRequest) (*code
 // server or the key, and not about what was asked, it says that asking
 // again is no use: nothing else keeps a model from trying.
 func searchError(err error) error {
+	msg := shortError(err)
+	var ae *codexapi.APIError
+	if errors.As(err, &ae) && slices.Contains([]int{http.StatusUnauthorized, http.StatusPaymentRequired, http.StatusForbidden, http.StatusNotFound}, ae.StatusCode) {
+		msg += "\nEvery search will fail this way: do not try again, and tell the user that the web could not be searched."
+	}
+	return fmt.Errorf("the web search failed: %s", msg)
+}
+
+// shortError is what err says, cut to maxSearchError.
+func shortError(err error) string {
 	const cut = "… [truncated]"
 	msg := err.Error()
 	if len(msg) > maxSearchError {
@@ -153,11 +163,7 @@ func searchError(err error) error {
 		}
 		msg = msg[:end] + cut
 	}
-	var ae *codexapi.APIError
-	if errors.As(err, &ae) && slices.Contains([]int{http.StatusUnauthorized, http.StatusPaymentRequired, http.StatusForbidden, http.StatusNotFound}, ae.StatusCode) {
-		msg += "\nEvery search will fail this way: do not try again, and tell the user that the web could not be searched."
-	}
-	return fmt.Errorf("the web search failed: %s", msg)
+	return msg
 }
 
 // forModel is what was found, as the model reads it.

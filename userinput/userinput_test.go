@@ -201,3 +201,19 @@ func TestReplies(t *testing.T) {
 		}
 	}
 }
+
+// TestLabelPath: the path comes back as it was given, whatever is in it;
+// words that only look like a label have none.
+func TestLabelPath(t *testing.T) {
+	for _, path := range []string{"cup.png", `C:\a "b"> path=.png`, "a\nb.png", "杯子.png", ""} {
+		in := Input{Part{Path: path, Image: []byte("x")}}
+		if got := LabelPath(in.Message().Content[0]); got != path {
+			t.Errorf("%q: %q", path, got)
+		}
+	}
+	for _, text := range []string{"cup.png", `<image name=[Image #1] path=cup.png>`, `<image name=[Image #1] path="cup.png`, `say path="cup.png">`} {
+		if got := LabelPath(codexapi.TextPart(text)); got != "" {
+			t.Errorf("%q: %q", text, got)
+		}
+	}
+}
