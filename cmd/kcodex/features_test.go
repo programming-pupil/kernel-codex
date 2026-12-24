@@ -20,6 +20,7 @@ func TestFeaturesList(t *testing.T) {
 		{"defaults", "", "", nil, `api_key_cyber_access_programs   stable             true
 cli_daybreak                    stable             true
 code_mode                       under development  false
+code_mode_only                  under development  false
 current_time_reminder           under development  false
 image_generation                stable             false
 instant_interrupt               under development  true
@@ -34,6 +35,7 @@ view_image                      stable             true
 			[]string{"-p", "deep"}, `api_key_cyber_access_programs   stable             true
 cli_daybreak                    stable             true
 code_mode                       under development  false
+code_mode_only                  under development  false
 current_time_reminder           under development  false
 image_generation                stable             false
 instant_interrupt               under development  false
@@ -49,6 +51,7 @@ view_image                      stable             true
 			`api_key_cyber_access_programs   stable             true
 cli_daybreak                    stable             true
 code_mode                       under development  false
+code_mode_only                  under development  false
 current_time_reminder           under development  false
 image_generation                stable             false
 instant_interrupt               under development  true
@@ -62,6 +65,7 @@ view_image                      stable             true
 		{"last wins", "", "", []string{"-disable", "instant_interrupt", "-enable", "instant_interrupt"}, `api_key_cyber_access_programs   stable             true
 cli_daybreak                    stable             true
 code_mode                       under development  false
+code_mode_only                  under development  false
 current_time_reminder           under development  false
 image_generation                stable             false
 instant_interrupt               under development  true

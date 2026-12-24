@@ -23,6 +23,10 @@
           "description": "Let the model write scripts that call its tools. Under development; off by default.",
           "type": "boolean"
         },
+        "code_mode_only": {
+          "description": "Give the model its tools in scripts alone; not set, the model catalog says. Under development; off by default.",
+          "type": "boolean"
+        },
         "current_time_reminder": {
           "description": "Tell the model the time, once a minute at most. Under development; off by default.",
           "type": "boolean"

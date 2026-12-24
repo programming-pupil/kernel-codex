@@ -156,3 +156,47 @@ func TestCodeModeOnlyToolsReplaced(t *testing.T) {
 		t.Errorf("of the second, %q", out)
 	}
 }
+
+// TestToolModeOfModel: with nothing said, the model's entry in the catalog
+// says how it gets its tools, and a session that goes from one model to the
+// other goes from one way to the other. The history stays as it is: what
+// the one called by itself, and what the other called in a script. Only
+// what a search found is left out for the model that has no tool_search,
+// and is there again for the one that has.
+func TestToolModeOfModel(t *testing.T) {
+	for _, l := range kcodextest.Layers {
+		s := &shop{}
+		h := kcodextest.NewWith(t, kcodextest.Options{Layer: l, Config: kcodex.Config{ModelName: "gpt-5.5",
+			Tools: append(s.tools(), kcodex.CodeMode()), ToolSearchFrom: 1}},
+			modeltest.Calls(lookForRefund("call_1")), modeltest.Calls(refundCall("call_2")), modeltest.Answer("退了。"),
+			modeltest.Calls(scriptCall("gpt-6-luna", "call_3", `text(await tools.note({}))`)), modeltest.Answer("记了。"),
+			modeltest.Answer("是。"))
+		for _, turn := range []struct{ model, input string }{{"gpt-5.5", "O-1 退款"}, {"gpt-6-luna", "记一笔"}, {"gpt-5.5", "都好了？"}} {
+			if _, err := h.Session.UpdateSettings(t.Context(), kcodex.SettingsUpdate{Model: &turn.model}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := h.Run(turn.input); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if want := []string{"create_refund", "note"}; !slices.Equal(s.ran, want) {
+			t.Errorf("%s: ran %q, want %q", l, s.ran, want)
+		}
+		beside := []string{"note", "exec", "tool_search"}
+		for i, want := range [][]string{beside, beside, beside, {"exec"}, {"exec"}, beside} {
+			p := h.Prompts()[i]
+			if got := given(t, p); !slices.Equal(got, want) {
+				t.Errorf("%s: request %d has the tools %q, want %q", l, i+1, got, want)
+			}
+			var calls []string
+			for _, it := range p.Input {
+				if it.IsToolCall() {
+					calls = append(calls, it.CallID)
+				}
+			}
+			if want := []string{"", "call_1", "call_1 call_2", "call_2", "call_2 call_3", "call_1 call_2 call_3"}[i]; strings.Join(calls, " ") != want {
+				t.Errorf("%s: request %d has the calls %q, want %s", l, i+1, calls, want)
+			}
+		}
+	}
+}

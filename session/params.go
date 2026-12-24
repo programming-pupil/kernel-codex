@@ -55,10 +55,14 @@ func (c *Config) DeferredFor(m models.Info) []codexapi.Tool {
 // model gets in exec, or beside it.
 type besides struct{ later, scripts []codexapi.Tool }
 
-// toolMode is how a model gets its tools, if it can write scripts at all
-// (tools.CodeMode is among them). Lesson 71.
-func (c *Config) toolMode() string {
-	return cmp.Or(c.ToolMode, models.ToolModeCodeMode)
+// toolMode is how the model m gets its tools, if it can write scripts at
+// all (tools.CodeMode is among them): as the program says; else as m's
+// entry does, for the model was trained one way and not the other; else
+// with exec beside them. In Codex the entry goes before the config: a
+// feature there cannot give gpt-6-luna its tools beside exec
+// (requested_tool_mode, core/src/tools/mod.rs). Lesson 71.
+func (c *Config) toolMode(m models.Info) string {
+	return cmp.Or(c.ToolMode, m.ToolMode, models.ToolModeCodeMode)
 }
 
 // requests is c.Engine as a turn's requests send it: with Lookup, the
@@ -77,7 +81,7 @@ func (c *Config) toolMode() string {
 // neither c nor what c points to: the Reasoning is a new one, Context kept.
 func (c *Config) requests(m models.Info) (cfg engine.Config, b besides, err error) {
 	cfg, err = c.allRequests(m)
-	mode := c.toolMode()
+	mode := c.toolMode(m)
 	if mode == models.ToolModeDirect {
 		cfg.Tools = tools.WithoutScripts(cfg.Tools)
 	}

@@ -311,11 +311,12 @@ type Config struct {
 	// any case. Lesson 65.
 	ToolSearchFrom int
 	// ToolMode is how the model gets its tools, if CodeMode is among Tools:
-	// ToolModeCodeMode, exec beside the others, which "" is too;
-	// ToolModeCodeModeOnly, exec alone, whose description tells of the
-	// others, and beside it only what no script can call (DirectOnly);
-	// ToolModeDirect, without exec. The first two without CodeMode are an
-	// error. Lesson 71.
+	// ToolModeCodeMode, exec beside the others; ToolModeCodeModeOnly, exec
+	// alone, whose description tells of the others, and beside it only what
+	// no script can call (DirectOnly); ToolModeDirect, without exec. The
+	// first two without CodeMode are an error. "": as the catalog says of
+	// the turn's model, exec alone for all of Codex's but gpt-5.5; beside
+	// the others if it does not say. Lesson 71.
 	ToolMode string
 	// MaxRetries is how many times a request that failed for a reason that
 	// may pass goes out again (Lesson 15). 0: DefaultMaxRetries. Negative:

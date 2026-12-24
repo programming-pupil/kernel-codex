@@ -192,8 +192,8 @@ type Config struct {
 	ToolSearchFrom int
 	// ToolMode is how the model gets its tools, if tools.CodeMode is among
 	// Engine's: models.ToolModeDirect, without it; ToolModeCodeMode, with
-	// it beside them; ToolModeCodeModeOnly, in it. "": beside them.
-	// Lesson 71.
+	// it beside them; ToolModeCodeModeOnly, in it. "": as the model's
+	// catalog entry says, else beside them (toolMode). Lesson 71.
 	ToolMode string
 	// Rollout, if set, is where the session writes itself down: the items
 	// of its history and a few of its events, each before anyone hears of

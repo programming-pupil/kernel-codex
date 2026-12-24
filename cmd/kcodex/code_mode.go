@@ -17,10 +17,22 @@ import (
 
 // Lesson 70: scripts, for kcodex exec.
 
-// giveCodeMode gives ac the tool exec, if the feature code_mode is on.
+// giveCodeMode gives ac the tool exec, if the feature code_mode is on, or
+// code_mode_only, which is no use without it. Beside the other tools or
+// alone, the model catalog says, unless code_mode_only does (Lesson 71).
+// code_mode set to false is the last word: an administrator may have set it.
 func giveCodeMode(ac *kc.Config, cfg config.Values) {
-	if features.All.Resolve(knownFeatures(cfg.Features)).Enabled(features.CodeMode) {
-		ac.Tools = append(slices.Clip(ac.Tools), kc.CodeMode())
+	set := knownFeatures(cfg.Features)
+	only, said := set[features.CodeModeOnly]
+	if on, set := set[features.CodeMode]; !on && (set || !only) {
+		return
+	}
+	ac.Tools = append(slices.Clip(ac.Tools), kc.CodeMode())
+	switch {
+	case only:
+		ac.ToolMode = kc.ToolModeCodeModeOnly
+	case said:
+		ac.ToolMode = kc.ToolModeCodeMode
 	}
 }
 

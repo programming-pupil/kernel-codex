@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -97,5 +98,48 @@ func TestPrintMade(t *testing.T) {
 		"  fetch aborted after 120s\n" +
 		"  imagegen {\"prompt\":\"a mug\"}\n  saved to\n  " + filepath.Join("pictures", "a.png") + "\n"; got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
+	}
+}
+
+// TestExecToolModes: which tools the model gets with the features set one
+// way and another: with neither, all of them by themselves; with code_mode,
+// as the catalog says of the model; with code_mode_only set, as it says.
+// kcodex debug tools has the same. Lesson 71.
+func TestExecToolModes(t *testing.T) {
+	configHome(t, "", "")
+	const beside, alone, without = "read_file and exec", "exec alone", "read_file and no exec"
+	for _, tc := range []struct {
+		args []string
+		want map[string]string // by model
+	}{
+		{nil, map[string]string{"gpt-5.5": without, "gpt-6-luna": without}},
+		{[]string{"-enable", "code_mode"}, map[string]string{"gpt-5.5": beside, "gpt-6-luna": alone, "unheard-of": beside}},
+		{[]string{"-enable", "code_mode_only"}, map[string]string{"gpt-5.5": alone, "gpt-6-luna": alone, "unheard-of": alone}},
+		{[]string{"-enable", "code_mode", "-disable", "code_mode_only"}, map[string]string{"gpt-5.5": beside, "gpt-6-luna": beside}},
+		{[]string{"-disable", "code_mode", "-enable", "code_mode_only"}, map[string]string{"gpt-6-luna": without}},
+	} {
+		for model, want := range tc.want {
+			var out, errs strings.Builder
+			if code := runDebug(append(append([]string{"tools", "-json"}, tc.args...), model), &out, &errs); code != 0 {
+				t.Fatalf("%q: %s", tc.args, errs.String())
+			}
+			var ts []struct{ Name, Description string }
+			if err := json.Unmarshal([]byte(out.String()), &ts); err != nil {
+				t.Fatal(err)
+			}
+			got := without
+			switch last := ts[len(ts)-1].Name; {
+			case last == "exec" && len(ts) == 1:
+				got = alone
+			case last == "exec" && ts[0].Name == "read_file":
+				got = beside
+			}
+			if got != want {
+				t.Errorf("%q, %s: %s; want %s", tc.args, model, got, want)
+			}
+			if got == alone && !strings.Contains(ts[0].Description, "\ntools.read_file(args: { ") {
+				t.Errorf("%s: exec does not tell of read_file:\n%s", model, ts[0].Description)
+			}
+		}
 	}
 }

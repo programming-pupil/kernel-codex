@@ -117,10 +117,16 @@ const (
 	ImageGeneration = "image_generation"
 	// CodeMode: kcodex exec gives the model exec, which runs scripts that
 	// call its other tools (Lesson 70). Off by default, as in Codex. There
-	// the catalog turns it on all the same, for the models trained on it,
-	// which then get exec alone; here it comes beside the other tools, and
-	// costs its description in every request.
+	// the catalog turns it on all the same, for the models trained on it.
+	// Here it stays off until the user says so: a script that runs wild
+	// may take kcodex with it. On, the catalog says whether the model gets
+	// exec alone or beside its tools (Lesson 71).
 	CodeMode = "code_mode"
+	// CodeModeOnly: exec alone, whatever the catalog says, and CodeMode
+	// with it; set to false: exec beside the other tools, whatever the
+	// catalog says. Codex's has no such false: its catalog goes before the
+	// config. Lesson 71.
+	CodeModeOnly = "code_mode_only"
 )
 
 // All is kcodex's features. Their stages and defaults are Codex's, but
@@ -174,6 +180,10 @@ var All = Registry{
 	{
 		Key: CodeMode, Stage: UnderDevelopment, Default: false,
 		Doc: "let the model write scripts that call its tools",
+	},
+	{
+		Key: CodeModeOnly, Stage: UnderDevelopment, Default: false,
+		Doc: "give the model its tools in scripts alone; not set, the model catalog says",
 	},
 }
 
