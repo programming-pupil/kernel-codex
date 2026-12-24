@@ -14,9 +14,11 @@ import (
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/images"
+	kc "github.com/programming-pupil/kernel-codex/kcodex"
 	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/patch"
 	"github.com/programming-pupil/kernel-codex/plan"
+	"github.com/programming-pupil/kernel-codex/tools"
 	"github.com/programming-pupil/kernel-codex/turndiff"
 	"github.com/programming-pupil/kernel-codex/websearch"
 )
@@ -47,6 +49,8 @@ type execPrinter struct {
 	// session is the session's id, the last line of the header, as in
 	// Codex's: its file's name ends with it. Lesson 38.
 	session string
+	// search is how the model may search the web, for the header. Lesson 64.
+	search kc.WebSearch
 	// workdir is where the turn runs, for the header: where a session
 	// resumed last ran (Lesson 39); "": the working directory.
 	workdir string
@@ -118,7 +122,7 @@ func (p *execPrinter) header(model, effort string, tools []codexapi.Tool, prompt
 		lines = append(lines, [2]string{"service tier", t})
 	}
 	lines = append(lines, [2]string{"tools", strings.Join(names, ", ")})
-	if s := searchLine(tools); s != "" { // Lesson 63
+	if s := searchHeader(tools, p.search); s != "" { // Lessons 63 and 64
 		lines = append(lines, [2]string{"web search", s})
 	}
 	if p.session != "" {
@@ -208,7 +212,7 @@ func (p *execPrinter) print(ev engine.Event) {
 		}
 		if failed {
 			fmt.Fprintln(p.w, p.style(" failed in "+took+":", red))
-			p.lines(ev.Output, 3, red)
+			p.lines(readable(ev), 3, red)
 			return
 		}
 		fmt.Fprintln(p.w, p.style(" succeeded in "+took+":", green))
@@ -283,6 +287,11 @@ func (p *execPrinter) item(it codexapi.Item) {
 
 // call prints which tool a call runs, and with what.
 func (p *execPrinter) call(c codexapi.Item) {
+	if what, ok := webRun(c); ok { // Lesson 64: the same words, whoever searches
+		fmt.Fprintln(p.w, p.style("web search:", bold), what)
+		p.shown = c.CallID
+		return
+	}
 	fmt.Fprintf(p.w, "%s\n%s\n", p.style("tool", italic, magenta), p.style(c.QualifiedName()+" "+arguments(c), bold))
 	p.shown = c.CallID
 }
@@ -339,6 +348,9 @@ func arguments(c codexapi.Item) string {
 // better. Lesson 59.
 func readable(ev engine.ToolDone) string {
 	if ev.Parts == nil {
+		if tools.IsWebRun(ev.Call.Namespace, ev.Call.Name) {
+			return foundPages(ev.Output) // Lesson 64
+		}
 		return ev.Output
 	}
 	var lines []string

@@ -204,6 +204,9 @@ func describe(it codexapi.Item) string {
 		}
 		return s
 	case "function_call":
+		if what, ok := webRun(it); ok { // Lesson 64
+			return fmt.Sprintf("%-21s %-9s %-34s %s", "function_call", it.QualifiedName(), what, shortID(it.CallID))
+		}
 		return fmt.Sprintf("%-21s %-9s %-34s %s", "function_call", it.Name, it.Arguments, shortID(it.CallID))
 	case "function_call_output":
 		return fmt.Sprintf("%-21s %-44s %s", "function_call_output", resultSize(it), shortID(it.CallID))

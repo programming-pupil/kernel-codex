@@ -134,15 +134,24 @@ func printTools(w io.Writer, model string, ts []codexapi.Tool) {
 			fmt.Fprintf(w, "  the server's own: it runs it, and describes it to the model, in tokens you pay for\n  %s\n", searchLine([]codexapi.Tool{t}))
 			continue
 		}
-		for _, line := range strings.Split(strings.TrimSpace(cmp.Or(t.Description, "(no description)")), "\n") {
-			fmt.Fprintln(w, strings.TrimRight("  "+line, " "))
+		printTool(w, t)
+		for _, fn := range t.Tools { // a namespace's own (Lesson 64)
+			fmt.Fprintf(w, "\n%s.%s (%s)\n", t.Name, fn.Name, fn.Type)
+			printTool(w, fn)
 		}
-		if f := t.Format; f != nil {
-			fmt.Fprintf(w, "  input: text, by a %s %s of %s bytes\n", f.Syntax, f.Type, thousands(len(f.Definition)))
-		}
-		for _, p := range parametersOf(t.Parameters) {
-			fmt.Fprintln(w, "  -", p)
-		}
+	}
+}
+
+// printTool prints what t says of itself, and its parameters.
+func printTool(w io.Writer, t codexapi.Tool) {
+	for _, line := range strings.Split(strings.TrimSpace(cmp.Or(t.Description, "(no description)")), "\n") {
+		fmt.Fprintln(w, strings.TrimRight("  "+line, " "))
+	}
+	if f := t.Format; f != nil {
+		fmt.Fprintf(w, "  input: text, by a %s %s of %s bytes\n", f.Syntax, f.Type, thousands(len(f.Definition)))
+	}
+	for _, p := range parametersOf(t.Parameters) {
+		fmt.Fprintln(w, "  -", p)
 	}
 }
 

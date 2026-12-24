@@ -257,8 +257,12 @@ sites (allowed_domains), how much of what is found the model reads
 (context_size), and where you are (location). The server does the search,
 and OpenAI takes money for each one, besides the tokens; the header says
 if the model may, and each search shows as it is done. What a page says
-goes to the model, whoever wrote it. Ollama and LM Studio get no search,
-nor does a provider whose capabilities say web_search = false; with
+goes to the model, whoever wrote it. Most models search with web.run: a
+request of kcodex's own, with your last two messages in it, and what it
+finds stays in the session. The others have the server's web_search, whose
+finds only that reply sees; so do all of a provider of yours, unless it
+says supports_standalone_web_search = true. Ollama and LM Studio get no
+search, nor does a provider whose capabilities say web_search = false; with
 external_web_access = false, "live" and "indexed" become "cached".
 
 A project's files are used only if you trust it: -trust adds it to your
@@ -684,7 +688,7 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	}
 	params := info.Params(asked)
 	p := &execPrinter{w: stderr, color: color, model: info, params: params, provider: providerID,
-		hideReasoning: cfg.HideAgentReasoning, session: sess.ID()}
+		hideReasoning: cfg.HideAgentReasoning, session: sess.ID(), search: ac.WebSearch}
 	if saved != nil {
 		p.workdir = cwd
 	}
