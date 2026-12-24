@@ -408,7 +408,7 @@ func RunTurn(ctx context.Context, cfg Config, h History, userMessage string) (Re
 			continue // the input that came in goes into the next request
 		}
 		// Lesson 49: it has called; now it may answer
-		if cfg.ToolChoice.Forces() && len(reply.FunctionCalls()) > 0 {
+		if cfg.ToolChoice.Forces() && len(reply.ToolCalls()) > 0 {
 			cfg.ToolChoice = nil
 		}
 		if !needsFollowUp(reply) {
@@ -590,7 +590,7 @@ func (r *round) take(ev codexapi.Event) {
 		if r.cfg.Process == Streaming {
 			r.h.Record(ev.Item) // first the call, then, later, its result
 			r.cfg.notify(ItemReceived{N: r.n, Item: ev.Item})
-			if ev.Item.Type == "function_call" {
+			if ev.Item.IsToolCall() {
 				r.add(ev.Item)
 				r.admit()
 			}
@@ -603,7 +603,7 @@ func (r *round) take(ev codexapi.Event) {
 		r.reply.EndTurn = ev.EndTurn
 		if r.cfg.Process == AfterComplete {
 			r.h.Record(r.reply.Output...)
-			for _, call := range r.reply.FunctionCalls() {
+			for _, call := range r.reply.ToolCalls() {
 				r.add(call)
 			}
 		}
@@ -664,7 +664,10 @@ func (r *round) admit() {
 // having touched neither the history nor the events.
 func (r *round) run(c *call) {
 	f := finished{c: c}
-	if r.cfg.RunCall != nil { // Lesson 49
+	if c.item.Status == "incomplete" { // Lesson 56
+		no := false
+		f.output, f.success = cutOff, &no
+	} else if r.cfg.RunCall != nil { // Lesson 49
 		out, ok := r.cfg.RunCall(r.ctx, c.item)
 		f.output, f.success = out, &ok
 	} else {
@@ -675,6 +678,17 @@ func (r *round) run(c *call) {
 	case <-r.stop:
 	}
 }
+
+// cutOff is the result of a call the server cut off (the reply hit a
+// limit) before the model had written all of it. It comes in
+// output_item.done like any other, only its status says "incomplete", and
+// response.incomplete, which fails the request, comes after it. A
+// function's arguments cut off are no JSON, and no tool would take them;
+// the text of a custom tool has nothing to tell by, and half a program is
+// a program. So no such call is run. Codex does not look at the status:
+// what keeps half a patch from being applied is the *** End Patch missing.
+// Lesson 56.
+const cutOff = "error: the call was cut off before you had written all of it, and was not run"
 
 // finish takes a result in: records what it can, reports the call done,
 // and lets the next calls start.
@@ -700,7 +714,7 @@ func (r *round) flush() {
 	}
 	for r.recorded < len(r.calls) && r.calls[r.recorded].done {
 		c := r.calls[r.recorded]
-		r.h.Record(codexapi.FunctionCallOutput(c.item.CallID, c.output))
+		r.h.Record(codexapi.ToolOutput(c.item, c.output))
 		r.recorded++
 	}
 }
@@ -729,7 +743,7 @@ func (r *round) abort() {
 		default:
 			out = abortedBeforeDispatch
 		}
-		r.h.Record(codexapi.FunctionCallOutput(c.item.CallID, out))
+		r.h.Record(codexapi.ToolOutput(c.item, out))
 	}
 	r.recorded = len(r.calls)
 }
@@ -770,7 +784,7 @@ func (r *round) awaitFinishers() {
 // came in while the turn ran, is not the reply's to say: RunTurn weighs
 // it, with recordPending.
 func needsFollowUp(reply *codexapi.Response) bool {
-	if len(reply.FunctionCalls()) > 0 {
+	if len(reply.ToolCalls()) > 0 {
 		return true
 	}
 	return reply.EndTurn != nil && !*reply.EndTurn

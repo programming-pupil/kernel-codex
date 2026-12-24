@@ -130,8 +130,8 @@ func (p *pipelinePrinter) print(ev engine.Event) {
 // and arguments.
 func describeItem(it codexapi.Item) string {
 	switch it.Type {
-	case "function_call":
-		return it.Name + " " + it.Arguments
+	case "function_call", "custom_tool_call":
+		return it.Name + " " + arguments(it)
 	case "message":
 		return "message (" + it.Phase + ")"
 	}

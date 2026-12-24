@@ -2,6 +2,7 @@ package model
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 
@@ -61,6 +62,9 @@ func (e *Unsupported) Error() string {
 //     calls, is one assistant message: the reasoning as text in
 //     reasoning_content, the calls in tool_calls;
 //   - a call's output is a "tool" message;
+//   - a call of a custom tool, which a session that comes from a
+//     Responses server has in its history (Lesson 56), is a call of a
+//     function whose one argument, input, is the text;
 //   - the tools are functions, nested in "function";
 //   - the effort goes at the top, reasoning_effort;
 //   - Meta goes in the headers only: Chat Completions' metadata field is
@@ -156,16 +160,20 @@ func messages(input []codexapi.Item) ([]codexapi.ChatMessage, error) {
 				reply = &codexapi.ChatMessage{Role: "assistant"}
 			}
 			reply.ReasoningContent += text
-		case it.Type == "function_call":
+		case it.IsToolCall():
 			if it.QualifiedName() != it.Name { // Lesson 47: Chat has no namespaces
 				return nil, &Unsupported{fmt.Sprintf("a call to a tool in a namespace (%s)", it.QualifiedName())}
 			}
 			if reply == nil {
 				reply = &codexapi.ChatMessage{Role: "assistant"}
 			}
+			arguments, err := chatArguments(it)
+			if err != nil {
+				return nil, err
+			}
 			reply.ToolCalls = append(reply.ToolCalls, codexapi.ChatToolCall{ID: it.CallID, Type: "function",
-				Function: codexapi.ChatFunctionCall{Name: it.Name, Arguments: it.Arguments}})
-		case it.Type == "function_call_output":
+				Function: codexapi.ChatFunctionCall{Name: it.Name, Arguments: arguments}})
+		case it.IsToolOutput():
 			flush()
 			output := it.Output
 			out = append(out, codexapi.ChatMessage{Role: "tool", ToolCallID: it.CallID, Content: &output})
@@ -177,6 +185,23 @@ func messages(input []codexapi.Item) ([]codexapi.ChatMessage, error) {
 	}
 	flush()
 	return out, nil
+}
+
+// chatArguments are the arguments of call it in Chat Completions, where
+// few servers know custom tools: the text of such a call as the function
+// takes it that apply_patch is for a model without them, {"input": …}.
+// Lesson 56.
+func chatArguments(it codexapi.Item) (string, error) {
+	if it.Type != "custom_tool_call" {
+		return it.Arguments, nil
+	}
+	var b strings.Builder
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false) // <, > and & as they are: a patch has many
+	err := enc.Encode(struct {
+		Input string `json:"input"`
+	}{it.Input})
+	return strings.TrimSuffix(b.String(), "\n"), err
 }
 
 // plainText is the text of message it: its parts joined. A part that is

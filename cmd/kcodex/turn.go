@@ -168,7 +168,7 @@ func (p *turnPrinter) print(ev engine.Event) {
 				u.OutputTokens, u.OutputTokensDetails.ReasoningTokens)
 		}
 	case engine.ToolDone:
-		fmt.Fprintf(p.w, "    [%d] run %s %s → %s\n", p.next, ev.Call.QualifiedName(), ev.Call.Arguments, summarize(ev.Output))
+		fmt.Fprintf(p.w, "    [%d] run %s %s → %s\n", p.next, ev.Call.QualifiedName(), arguments(ev.Call), summarize(ev.Output))
 		p.next++
 	}
 }
@@ -186,7 +186,7 @@ func (p *turnPrinter) span(n int) string {
 
 // decision says what the turn does after a reply, and why.
 func decision(ev engine.ReplyReceived) string {
-	calls := len(ev.Reply.FunctionCalls())
+	calls := len(ev.Reply.ToolCalls())
 	switch {
 	case calls == 1:
 		return fmt.Sprintf("1 tool call: run it, then send request %d", ev.N+1)

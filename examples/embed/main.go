@@ -163,7 +163,7 @@ func (t *timeline) event(who string, ev kcodex.Event) {
 	case kcodex.RequestSent:
 		t.say(who, "request %d sent", e.N)
 	case kcodex.ToolStarted:
-		t.say(who, "run %s %s", e.Call.Name, e.Call.Arguments)
+		t.say(who, "run %s %s", e.Call.Name, e.Call.CallInput())
 	case kcodex.ToolDone:
 		t.say(who, "%s: %s", e.Call.Name, short(e.Output))
 	case kcodex.ReplyReceived:

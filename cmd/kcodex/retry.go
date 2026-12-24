@@ -351,7 +351,7 @@ func (b *spoiledBody) Read(p []byte) (int, error) {
 			}
 			if bytes.HasPrefix(line, []byte("data:")) && bytes.Contains(line, []byte(`"response.output_item.done"`)) {
 				b.items++
-				if bytes.Contains(line, []byte(`"type":"function_call"`)) {
+				if bytes.Contains(line, []byte(`"type":"function_call"`)) || bytes.Contains(line, []byte(`"type":"custom_tool_call"`)) {
 					b.calls++
 				}
 			}

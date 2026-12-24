@@ -247,12 +247,22 @@ func (p *execPrinter) call(c codexapi.Item) {
 // would be one long line of it, the files it is about. Lesson 55.
 func arguments(c codexapi.Item) string {
 	if c.QualifiedName() == "apply_patch" {
-		var args struct{ Input string }
-		if err := json.Unmarshal([]byte(c.Arguments), &args); err == nil {
-			if p, err := patch.Parse(args.Input); err == nil {
-				return p.String()
-			}
+		text := c.Input // Lesson 56: a custom tool's input is the patch itself
+		if c.Type == "function_call" {
+			var args struct{ Input string }
+			_ = json.Unmarshal([]byte(c.Arguments), &args)
+			text = args.Input
 		}
+		if p, err := patch.Parse(text); err == nil {
+			return p.String()
+		}
+	}
+	if c.Type == "custom_tool_call" { // its first line: the rest is a screen of it
+		first, rest, _ := strings.Cut(strings.TrimSpace(c.Input), "\n")
+		if rest != "" {
+			first += " …"
+		}
+		return first
 	}
 	return c.Arguments
 }

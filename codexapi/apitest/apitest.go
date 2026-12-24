@@ -397,7 +397,7 @@ func toolChoiceError(req codexapi.ResponsesRequest) *codexapi.APIError {
 	var msg string
 	switch {
 	case c.Function != "":
-		if !slices.ContainsFunc(req.Tools, func(t codexapi.Tool) bool { return t.Type == "function" && t.Name == c.Function }) {
+		if !slices.ContainsFunc(req.Tools, func(t codexapi.Tool) bool { return t.Type == c.TypeOf(t.Name) && t.Name == c.Function }) {
 			msg = fmt.Sprintf("Tool choice '%s' not found in 'tools' parameter.", c.Function)
 		}
 	case c.Mode == codexapi.ToolChoiceRequired && c.Allowed == nil && len(req.Tools) == 0:
@@ -510,6 +510,8 @@ func eventData(ev codexapi.Event) map[string]any {
 		data = map[string]any{"type": "response.output_text.delta", "item_id": ev.ItemID, "delta": ev.Delta}
 	case codexapi.FunctionCallArgumentsDelta:
 		data = map[string]any{"type": "response.function_call_arguments.delta", "item_id": ev.ItemID, "delta": ev.Delta}
+	case codexapi.CustomToolCallInputDelta: // Lesson 56
+		data = map[string]any{"type": "response.custom_tool_call_input.delta", "item_id": ev.ItemID, "delta": ev.Delta}
 	case codexapi.ReasoningSummaryPartAdded: // Lesson 24
 		data = map[string]any{"type": "response.reasoning_summary_part.added", "item_id": ev.ItemID,
 			"summary_index": ev.SummaryIndex, "part": map[string]any{"type": "summary_text", "text": ""}}

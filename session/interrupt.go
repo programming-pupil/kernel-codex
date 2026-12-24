@@ -35,8 +35,8 @@ func (s *Session) abortTurn(reason AbortReason) {
 	a.permit.revoke() // stopped or left behind, it is done with the history and the queue
 	// From here on the loop is the only one that writes the history: the
 	// one time it does, while it empties the slot.
-	for _, id := range unanswered(s.history.ForPrompt()) {
-		s.record(codexapi.FunctionCallOutput(id, "aborted"))
+	for _, call := range unanswered(s.history.ForPrompt()) {
+		s.record(codexapi.ToolOutput(call, "aborted"))
 	}
 	// The commands the user typed while it ran stop with it (Lesson 52).
 	s.stopBesides(func(b *beside) bool { return b.turn == a.id })
@@ -105,25 +105,25 @@ func (s *Session) abortedMarker() string {
 	return turnAbortedMarker
 }
 
-// unanswered returns the call_ids of the function calls in items that have
-// no output, in order. A turn left behind may have recorded a call and not
-// yet its result, when its permit was revoked; the API refuses a request
-// with such a call. abortTurn answers each with "aborted", as Codex does,
-// though Codex checks before every request (ensure_call_outputs_present,
+// unanswered returns the calls in items that have no output, in order. A
+// turn left behind may have recorded a call and not yet its result, when
+// its permit was revoked; the API refuses a request with such a call.
+// abortTurn answers each with "aborted", as Codex does, though Codex checks
+// before every request (ensure_call_outputs_present,
 // core/src/context_manager/normalize.rs): kcodex checks once, when a turn
 // is stopped, the only time a call can be left without its result.
-func unanswered(items []codexapi.Item) []string {
+func unanswered(items []codexapi.Item) []codexapi.Item {
 	answered := map[string]bool{}
 	for _, it := range items {
-		if it.Type == "function_call_output" {
+		if it.IsToolOutput() {
 			answered[it.CallID] = true
 		}
 	}
-	var ids []string
+	var calls []codexapi.Item
 	for _, it := range items {
-		if it.Type == "function_call" && !answered[it.CallID] {
-			ids = append(ids, it.CallID)
+		if it.IsToolCall() && !answered[it.CallID] {
+			calls = append(calls, it)
 		}
 	}
-	return ids
+	return calls
 }

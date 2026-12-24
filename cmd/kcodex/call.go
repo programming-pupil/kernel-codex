@@ -131,7 +131,7 @@ func runDebugCall(args []string, stdout, stderr io.Writer) int {
 func withoutOutput(items []codexapi.Item, callID string) []codexapi.Item {
 	var kept []codexapi.Item
 	for _, it := range items {
-		if it.Type == "function_call_output" && it.CallID == callID {
+		if it.IsToolOutput() && it.CallID == callID {
 			continue
 		}
 		kept = append(kept, it)
@@ -149,7 +149,7 @@ const steerBetween = "插一句：回答不超过 10 个字。"
 func withUserBefore(items []codexapi.Item, callID, text string) []codexapi.Item {
 	var out []codexapi.Item
 	for _, it := range items {
-		if it.Type == "function_call_output" && it.CallID == callID {
+		if it.IsToolOutput() && it.CallID == callID {
 			out = append(out, codexapi.UserMessage(text))
 		}
 		out = append(out, it)
@@ -205,6 +205,10 @@ func describe(it codexapi.Item) string {
 		return fmt.Sprintf("%-21s %-9s %-34s %s", "function_call", it.Name, it.Arguments, shortID(it.CallID))
 	case "function_call_output":
 		return fmt.Sprintf("%-21s %-44s %s", "function_call_output", fmt.Sprintf("%d bytes", len(it.Output)), shortID(it.CallID))
+	case "custom_tool_call": // Lesson 56
+		return fmt.Sprintf("%-21s %-9s %-34s %s", "custom_tool_call", it.Name, plural(len(it.Input), "byte"), shortID(it.CallID))
+	case "custom_tool_call_output":
+		return fmt.Sprintf("%-23s %-42s %s", "custom_tool_call_output", fmt.Sprintf("%d bytes", len(it.Output)), shortID(it.CallID))
 	}
 	return it.Type
 }

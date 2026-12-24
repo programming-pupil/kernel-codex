@@ -175,8 +175,10 @@ func itemText(it codexapi.Item, calls map[string]int) string {
 		return out
 	case "function_call":
 		return fmt.Sprintf("function_call %s %s %s", call, it.Name, it.Arguments)
-	case "function_call_output":
-		return fmt.Sprintf("function_call_output %s: %s", call, strings.TrimRight(it.Output, "\n"))
+	case "custom_tool_call": // Lesson 56: the input on lines of its own, as it is
+		return fmt.Sprintf("custom_tool_call %s %s:\n%s", call, it.Name, strings.TrimRight(it.Input, "\n"))
+	case "function_call_output", "custom_tool_call_output":
+		return fmt.Sprintf("%s %s: %s", it.Type, call, strings.TrimRight(it.Output, "\n"))
 	case "additional_tools": // Lesson 25
 		ns, err := it.Namespaces()
 		if err != nil {

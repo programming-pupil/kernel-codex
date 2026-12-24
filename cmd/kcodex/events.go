@@ -102,6 +102,9 @@ func runDebugEvents(args []string, stdout, stderr io.Writer) int {
 		case codexapi.FunctionCallArgumentsDelta:
 			d.add(ev.ItemID, ev.Delta, at)
 			continue
+		case codexapi.CustomToolCallInputDelta: // Lesson 56
+			d.add(ev.ItemID, ev.Delta, at)
+			continue
 		case codexapi.ReasoningSummaryTextDelta:
 			d.add(ev.ItemID, ev.Delta, at)
 			continue

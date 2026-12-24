@@ -396,6 +396,8 @@ func item(it codexapi.Item) string {
 		return who + " " + clip(text.String())
 	case "function_call":
 		return fmt.Sprintf("function_call %s %s (%s)", it.QualifiedName(), it.Arguments, it.CallID)
+	case "custom_tool_call": // Lesson 56
+		return fmt.Sprintf("custom_tool_call %s %s (%s)", it.QualifiedName(), clip(it.Input), it.CallID)
 	}
 	return it.Type
 }

@@ -66,7 +66,7 @@ func Restore(saved *rollout.Saved) *Restored {
 				r.skipped++
 				continue
 			}
-			if it.Type == "function_call_output" {
+			if it.IsToolOutput() {
 				answered[it.CallID] = true
 			}
 			items = append(items, it)
@@ -111,15 +111,15 @@ func Restore(saved *rollout.Saved) *Restored {
 	// The calls left unanswered, each answered right after it: what a
 	// reply counted ends further on by as many answers before it.
 	for i, it := range items {
-		if it.Type == "function_call" && !answered[it.CallID] {
+		if it.IsToolCall() && !answered[it.CallID] {
 			r.aborted = append(r.aborted, it.CallID)
 			if i < tokensAt {
 				r.last.items++
 			}
 		}
 		r.items = append(r.items, it)
-		if it.Type == "function_call" && !answered[it.CallID] {
-			r.items = append(r.items, codexapi.FunctionCallOutput(it.CallID, "aborted"))
+		if it.IsToolCall() && !answered[it.CallID] {
+			r.items = append(r.items, codexapi.ToolOutput(it, "aborted"))
 		}
 	}
 	if tokensAt >= 0 {

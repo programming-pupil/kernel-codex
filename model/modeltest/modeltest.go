@@ -23,6 +23,7 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -235,22 +236,30 @@ func (s *stream) Close() error {
 // PairingError holds an input to the API's rule: every function_call needs
 // a function_call_output with its call_id, and every output needs its call.
 // It returns the 400 the OpenAI API sends back, word for word, or nil.
+//
+// Lesson 56: a custom_tool_call needs its custom_tool_call_output the same
+// way, and the words then say "custom tool call". The API was seen to take
+// a function_call_output for a custom_tool_call; so does this.
 func PairingError(input []codexapi.Item) error {
 	calls, outputs := map[string]bool{}, map[string]bool{}
 	for _, it := range input {
-		switch it.Type {
-		case "function_call":
+		switch {
+		case it.IsToolCall():
 			calls[it.CallID] = true
-		case "function_call_output":
+		case it.IsToolOutput():
 			outputs[it.CallID] = true
 		}
 	}
 	for _, it := range input {
+		kind := "function call"
+		if strings.HasPrefix(it.Type, "custom_tool_call") {
+			kind = "custom tool call"
+		}
 		switch {
-		case it.Type == "function_call" && !outputs[it.CallID]:
-			return badRequest("No tool output found for function call " + it.CallID + ".")
-		case it.Type == "function_call_output" && !calls[it.CallID]:
-			return badRequest("No tool call found for function call output with call_id " + it.CallID + ".")
+		case it.IsToolCall() && !outputs[it.CallID]:
+			return badRequest("No tool output found for " + kind + " " + it.CallID + ".")
+		case it.IsToolOutput() && !calls[it.CallID]:
+			return badRequest("No tool call found for " + kind + " output with call_id " + it.CallID + ".")
 		}
 	}
 	return nil
@@ -319,6 +328,13 @@ func Message(phase, text string) codexapi.Item {
 func Call(callID, name, arguments string) codexapi.Item {
 	return codexapi.Item{Type: "function_call", ID: nextID("fc"), Status: "completed",
 		CallID: callID, Name: name, Arguments: arguments}
+}
+
+// CustomCall is a custom_tool_call item: the model writes tool name input,
+// labelled callID. Lesson 56.
+func CustomCall(callID, name, input string) codexapi.Item {
+	return codexapi.Item{Type: "custom_tool_call", ID: nextID("ctc"), Status: "completed",
+		CallID: callID, Name: name, Input: input}
 }
 
 // Recorded is a real reply recorded from the API, read from a JSON file

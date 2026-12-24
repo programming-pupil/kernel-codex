@@ -198,7 +198,7 @@ var chatExperiments = []experiment{
 	}},
 	{"edit-output", "one line added to the first tool result", func(in []codexapi.Item, _ *codexapi.Reasoning) ([]codexapi.Item, bool) {
 		for i := range in {
-			if in[i].Type == "function_call_output" {
+			if in[i].IsToolOutput() {
 				in[i].Output += "\n// edited after it was sent\n"
 				return in, true
 			}
