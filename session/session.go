@@ -349,8 +349,10 @@ type activeTurn struct {
 	// records: Suspend records it if the task never did (Lesson 40).
 	input string
 	// cwd is the turn's working directory, where a command the user types
-	// while it runs runs too (Lesson 52).
-	cwd string
+	// while it runs runs too, and policy how much its model keeps of what
+	// that command writes (Lesson 52).
+	cwd    string
+	policy models.TruncationPolicy
 }
 
 type turnResult struct {
@@ -740,9 +742,9 @@ func (s *Session) startTaskWith(ctx context.Context, id string, t task, input st
 	tc := s.turnContext(id, p)
 	tc.pending = pending
 	tc.program = o.program // Lesson 40
-	// A command the user types while the turn runs runs where it does
-	// (Lesson 52).
-	s.active.cwd = tc.cfg.Cwd
+	// A command the user types while the turn runs runs where it does, for
+	// the model it asks (Lesson 52).
+	s.active.cwd, s.active.policy = tc.cfg.Cwd, tc.cfg.model().TruncationPolicy
 	if t.kind() == kindRegular {
 		tc.warm, s.warm = s.warm, nil // the warmup is the turn's to wait for (Lesson 33)
 	}

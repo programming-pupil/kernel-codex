@@ -99,9 +99,10 @@ type ShellStarted struct {
 }
 
 // ShellDone: the command is over. ExitCode is -1 if it did not exit on its
-// own; Output is what it wrote, stdout and stderr in one. A command that
-// ran beside a turn may be over after the turn is: then ShellDone comes
-// after the turn's last event.
+// own. Output is what it wrote, stdout and stderr in one, up to 1 MiB: the
+// history keeps less, what the model's policy says (Lesson 52). A command
+// that ran beside a turn may be over after the turn is: then ShellDone
+// comes after the turn's last event.
 type ShellDone struct {
 	Command    string
 	Submission string // Lesson 52

@@ -3,9 +3,9 @@ package session
 import (
 	"context"
 	"slices"
-	"time"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/models"
 )
 
 // Lesson 52: a command the user types while a turn runs runs beside it.
@@ -20,23 +20,19 @@ type beside struct {
 	id      string // the submission's
 	turn    string // the id of the turn it runs beside, its events' id
 	command string
+	policy  models.TruncationPolicy // that turn's model's, for the record
 	cancel  context.CancelFunc
 }
 
-// besideResult is how a command that ran beside a turn exited, as runShell
-// says it.
+// besideResult is how a command that ran beside a turn went.
 type besideResult struct {
-	b        *beside
-	exitCode int
-	took     time.Duration
-	output   string
+	b *beside
+	shellResult
 }
 
-// item is the result's record, a user message, the same as a command with
-// a turn of its own records.
-func (r besideResult) item() codexapi.Item {
-	return codexapi.UserMessage(userShellRecord(r.b.command, r.exitCode, r.took, r.output))
-}
+// record is what goes into the history, the same as for a command with a
+// turn of its own.
+func (r besideResult) record() codexapi.Item { return r.item(r.b.command, r.b.policy) }
 
 // runBeside runs t's command beside the turn running, in its working
 // directory: ShellStarted now, with the turn's id; the rest once the
@@ -46,17 +42,14 @@ func (r besideResult) item() codexapi.Item {
 func (s *Session) runBeside(ctx context.Context, id string, t userShellTask) {
 	a := s.active
 	ctx, cancel := context.WithCancel(ctx)
-	b := &beside{id: id, turn: a.id, command: t.command, cancel: cancel}
+	b := &beside{id: id, turn: a.id, command: t.command, policy: a.policy, cancel: cancel}
 	s.besides = append(s.besides, b)
 	s.deliver(Event{ID: b.turn, Msg: ShellStarted{Command: t.command, Submission: id}})
 	go func(cwd string) {
-		code, took, out := runShell(ctx, cwd, t.command, t.timeout)
-		if ctx.Err() != nil {
-			code, took, out = -1, 0, "command aborted by user"
-		}
+		r := runShell(ctx, cwd, t.command, t.timeout)
 		// The loop takes every result before it stops: abortTurn waits for
 		// the turn's commands, closeDown for the rest.
-		s.besideDone <- besideResult{b: b, exitCode: code, took: took, output: out}
+		s.besideDone <- besideResult{b: b, shellResult: r}
 	}(a.cwd)
 }
 
@@ -71,9 +64,9 @@ func (s *Session) runBeside(ctx context.Context, id string, t userShellTask) {
 func (s *Session) besideOver(r besideResult) {
 	r.b.cancel() // its context: the command is over
 	s.besides = slices.DeleteFunc(s.besides, func(b *beside) bool { return b == r.b })
-	if a := s.active; a == nil || !a.pending.put(r.item()) {
+	if a := s.active; a == nil || !a.pending.put(r.record()) {
 		s.settle() // a turn that took its last look: it is over, but for its report
-		s.record(r.item())
+		s.record(r.record())
 	}
 	s.reportBeside(r)
 }
@@ -81,9 +74,7 @@ func (s *Session) besideOver(r besideResult) {
 // reportBeside reports ShellDone for a command that ran beside a turn,
 // with the turn's id.
 func (s *Session) reportBeside(r besideResult) {
-	s.deliver(Event{ID: r.b.turn, Msg: ShellDone{
-		Command: r.b.command, Submission: r.b.id, ExitCode: r.exitCode, Duration: r.took, Output: r.output,
-	}})
+	s.deliver(Event{ID: r.b.turn, Msg: r.done(r.b.command, r.b.id)})
 }
 
 // stopBesides stops the commands running beside a turn that match, and
@@ -111,7 +102,7 @@ func (s *Session) stopBesides(match func(*beside) bool) {
 			left--
 		}
 		s.besides = slices.DeleteFunc(s.besides, func(b *beside) bool { return b == r.b })
-		s.record(r.item())
+		s.record(r.record())
 		s.reportBeside(r)
 	}
 }

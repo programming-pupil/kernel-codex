@@ -1,7 +1,6 @@
 package session
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -10,6 +9,7 @@ import (
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/engine"
+	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/tools/unifiedexec"
 )
 
@@ -40,13 +40,32 @@ func (userShellTask) kind() taskKind { return kindUserShell }
 // records it: exit code -1, "command aborted by user".
 func (t userShellTask) run(ctx context.Context, tc *turnContext, _ string) (engine.Result, error) {
 	tc.emit(ShellStarted{Command: t.command, Submission: tc.id})
-	code, took, out := runShell(ctx, tc.cfg.Cwd, t.command, t.timeout)
-	if ctx.Err() != nil {
-		code, took, out = -1, 0, "command aborted by user"
-	}
-	tc.history.Record(codexapi.UserMessage(userShellRecord(t.command, code, took, out)))
-	tc.emit(ShellDone{Command: t.command, Submission: tc.id, ExitCode: code, Duration: took, Output: out})
+	r := runShell(ctx, tc.cfg.Cwd, t.command, t.timeout)
+	tc.history.Record(r.item(t.command, tc.cfg.model().TruncationPolicy))
+	tc.emit(r.done(t.command, tc.id))
 	return engine.Result{}, ctx.Err()
+}
+
+// shellResult is how a command the user typed went. Lesson 52.
+type shellResult struct {
+	exitCode int           // -1 if it did not exit on its own, or never started
+	took     time.Duration // 0 if it was stopped with its turn, or never started
+	notice   string        // what kcodex says of it, before what it wrote
+	out      *unifiedexec.Capture
+}
+
+// item is the record the history gets: what the command wrote is cut to
+// policy, that of the turn's model, as the output of a tool is, and the
+// model is told so. Codex: user_shell_command_fragment (core/src/
+// user_shell_command.rs).
+func (r shellResult) item(command string, policy models.TruncationPolicy) codexapi.Item {
+	return codexapi.UserMessage(userShellRecord(command, r.exitCode, r.took, r.out.Cut(r.notice, policy)))
+}
+
+// done is the event the client gets, for submission id: the output is not
+// cut to the model's policy.
+func (r shellResult) done(command, id string) ShellDone {
+	return ShellDone{Command: command, Submission: id, ExitCode: r.exitCode, Duration: r.took, Output: r.notice + r.out.String()}
 }
 
 // waitDelay is how long Wait waits, once the context has ended or the
@@ -70,10 +89,11 @@ const timeoutExitCode = 124
 var errTimedOut = errors.New("user shell command timed out")
 
 // runShell runs command with /bin/sh -c, in dir, the working directory of
-// the process if "", and says how it exited: its exit code, or -1 if it
-// did not exit on its own or never started; how long it took; what it
-// wrote, stdout and stderr in one pipe, in the order written, or why it
-// never started.
+// the process if "", and says how it went. What it writes, stdout and
+// stderr, goes into one pipe, and is kept in the order written, 1 MiB of
+// it at most (unifiedexec.Capture). If ctx ends first, the command is
+// killed, and what it wrote is dropped: "command aborted by user", as in
+// Codex.
 //
 // After timeout (userShellTimeout if 0), its whole group is killed, and
 // it exited with timeoutExitCode; its output starts with a line that says
@@ -91,37 +111,40 @@ var errTimedOut = errors.New("user shell command timed out")
 // instead of landing on the user's screen, where neither the history nor
 // the model sees it; and it ignores no signal kcodex was started
 // ignoring. Lesson 52.
-func runShell(ctx context.Context, dir, command string, timeout time.Duration) (exitCode int, took time.Duration, output string) {
+func runShell(ctx context.Context, dir, command string, timeout time.Duration) shellResult {
 	if timeout <= 0 {
 		timeout = userShellTimeout
 	}
 	ctx, cancel := context.WithTimeoutCause(ctx, timeout, errTimedOut)
 	defer cancel()
+	out := unifiedexec.NewCapture()
 	cmd := exec.CommandContext(ctx, "/bin/sh", "-c", command)
 	cmd.Dir = dir
 	killGroup(cmd)
 	cmd.WaitDelay = waitDelay
-	var out bytes.Buffer
-	cmd.Stdout = &out
-	cmd.Stderr = &out
+	cmd.Stdout = out
+	cmd.Stderr = out // the same writer: one pipe
 	start := time.Now()
 	err := unifiedexec.StartDetached(cmd)
 	if err == nil {
 		err = cmd.Wait()
 	}
-	took = time.Since(start)
+	took := time.Since(start)
 	var exit *exec.ExitError
 	switch {
-	case errors.Is(context.Cause(ctx), errTimedOut): // the turn's context, or the session's, did not end first
-		return timeoutExitCode, took, fmt.Sprintf("command timed out after %d milliseconds\n%s", took.Milliseconds(), out.String())
+	case errors.Is(context.Cause(ctx), errTimedOut):
+		return shellResult{exitCode: timeoutExitCode, took: took, out: out,
+			notice: fmt.Sprintf("command timed out after %d milliseconds\n", took.Milliseconds())}
+	case ctx.Err() != nil: // the turn was stopped, or the session
+		return shellResult{exitCode: -1, notice: "command aborted by user", out: unifiedexec.NewCapture()}
 	case err == nil, errors.Is(err, exec.ErrWaitDelay):
 		// ErrWaitDelay: the shell exited 0, but something it started
 		// still held the output when waitDelay was up.
-		return 0, took, out.String()
+		return shellResult{took: took, out: out}
 	case errors.As(err, &exit):
-		return exit.ExitCode(), took, out.String()
+		return shellResult{exitCode: exit.ExitCode(), took: took, out: out}
 	default:
-		return -1, 0, "execution error: " + err.Error()
+		return shellResult{exitCode: -1, notice: "execution error: " + err.Error(), out: out}
 	}
 }
 

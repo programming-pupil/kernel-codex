@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
+	"github.com/programming-pupil/kernel-codex/models"
 )
 
 // TestUserShellRecord: the record of a user shell command is Codex's,
@@ -230,5 +231,75 @@ func TestUserShellTimeout(t *testing.T) {
 	}
 	if got := lastRecord(s); !strings.Contains(got, "Exit code: 124\n") || !strings.Contains(got, "Output:\n"+want) {
 		t.Errorf("the history ends with %q", got)
+	}
+}
+
+// TestUserShellTruncated: the model reads as much of a command's output as
+// its policy keeps of a tool's: the start and the end, with a line that
+// says so. The client gets all of it. The numbers are Codex's own, 100
+// tokens of seq 1 400 (user_shell_command_output_is_truncated_in_history,
+// core/tests/suite/user_shell_cmd.rs). Beside a turn, it is that turn's
+// model's policy. Lesson 52.
+func TestUserShellTruncated(t *testing.T) {
+	var all, head, tail strings.Builder
+	for i := 1; i <= 400; i++ {
+		fmt.Fprintln(&all, i)
+		if i <= 69 {
+			fmt.Fprintln(&head, i)
+		}
+		if i >= 352 {
+			fmt.Fprintln(&tail, i)
+		}
+	}
+	want := "Output:\nWarning: truncated output (original token count: 373)\nTotal output lines: 400\n\n" +
+		head.String() + "70…273 tokens truncated…351\n" + tail.String() + "\n</result>"
+	check := func(t *testing.T, done ShellDone, record string) {
+		t.Helper()
+		if done.Output != all.String() {
+			t.Errorf("the client gets %d bytes, want all %d", len(done.Output), all.Len())
+		}
+		if !strings.Contains(record, want) {
+			t.Errorf("the record is\n%s\nwant in it\n%s", record, want)
+		}
+	}
+	lookup := func(string) models.Info {
+		return models.Info{TruncationPolicy: models.TruncationPolicy{Mode: models.Tokens, Limit: 100}}
+	}
+	t.Run("a turn of its own", func(t *testing.T) {
+		cfg := config(modeltest.New(t))
+		cfg.Lookup = lookup
+		s := Start(t.Context(), cfg)
+		id := shell(t, s, "seq 1 400")
+		var done ShellDone
+		for done.Command == "" {
+			done, _ = next(t, s).Msg.(ShellDone)
+		}
+		complete(t, s, id)
+		check(t, done, lastRecord(s))
+	})
+	t.Run("beside a turn", func(t *testing.T) {
+		g := modeltest.NewGate()
+		m := modeltest.New(t, modeltest.Answer("好。").Hold(0, g), modeltest.Answer("看到了。"))
+		cfg := config(m)
+		cfg.Lookup = lookup
+		s := Start(t.Context(), cfg)
+		turn := held(t, s, g, "想想")
+		_, done := shellDone(t, s, shell(t, s, "seq 1 400"))
+		g.Open()
+		complete(t, s, turn)
+		in := m.Prompts()[1].Input
+		check(t, done, in[len(in)-1].Content[0].Text)
+	})
+}
+
+// TestUserShellKeepsTheOrderWritten: what goes to stderr stays where it
+// was written, between two lines of stdout. Codex reads the two apart,
+// and puts all of stdout first: the error would come after the file that
+// compiled next. Lesson 52.
+func TestUserShellKeepsTheOrderWritten(t *testing.T) {
+	s := Start(t.Context(), config(modeltest.New(t)))
+	complete(t, s, shell(t, s, "echo a.go; echo 'a.go:3: undefined: x' >&2; echo b.go"))
+	if got := lastRecord(s); !strings.Contains(got, "Output:\na.go\na.go:3: undefined: x\nb.go\n") {
+		t.Errorf("the history ends with %q, want the error between the two files", got)
 	}
 }
