@@ -97,6 +97,10 @@ type Info struct {
 	// of. Codex gives such a model no apply_patch; kcodex gives it the
 	// function (Lesson 56).
 	ApplyPatchToolType string `json:"apply_patch_tool_type,omitempty"`
+	// ExperimentalSupportedTools are tools the catalog turns on for this
+	// model, by name: each was tried with it. kcodex has one of them
+	// (AsksWithoutWaiting). Lesson 62.
+	ExperimentalSupportedTools []string `json:"experimental_supported_tools,omitempty"`
 	// UseResponsesLite reports whether requests take the Responses API's
 	// lighter form for this model.
 	UseResponsesLite bool `json:"use_responses_lite"`
@@ -108,7 +112,7 @@ type Info struct {
 	AvailableAccessPrograms *AccessPrograms `json:"available_access_programs,omitempty"`
 	// ModelMessages are words for this model (messages.go). The catalog
 	// built into kcodex has none about tools: they come from a server, or
-	// from a catalog the user writes (model_catalog_json). Lesson 58.
+	// from a catalog the user writes (model_catalog_json). Lessons 58, 62.
 	ModelMessages ModelMessages `json:"model_messages,omitzero"`
 
 	// Origin is where this entry came from. The catalog does not say it;
@@ -209,6 +213,16 @@ func (m *Info) UnmarshalJSON(b []byte) error {
 
 // TakesImages says whether the model reads pictures.
 func (m Info) TakesImages() bool { return slices.Contains(m.InputModalities, "image") }
+
+// AsksWithoutWaiting says whether the model may ask the user and go on
+// without the answer: the catalog lists request_user_input_async for it, or
+// send_user_message_async, the tool's name before September 2026, which
+// most entries still have. Codex looks for the two the same way. Lesson 62.
+func (m Info) AsksWithoutWaiting() bool {
+	return slices.ContainsFunc(m.ExperimentalSupportedTools, func(name string) bool {
+		return name == "request_user_input_async" || name == "send_user_message_async"
+	})
+}
 
 // ResolvedContextWindow is the model's window: ContextWindow, or else
 // MaxContextWindow. 0: not known.

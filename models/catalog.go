@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"maps"
 	"slices"
 )
 
@@ -45,7 +44,8 @@ func (m Info) clone() Info {
 	if a := m.AvailableAccessPrograms; a != nil { // Lesson 37
 		m.AvailableAccessPrograms = &AccessPrograms{Cyber: slices.Clone(a.Cyber), DaybreakAvailability: a.DaybreakAvailability}
 	}
-	m.ModelMessages.Tools.Prefixes = maps.Clone(m.ModelMessages.Tools.Prefixes) // Lesson 58
+	m.ExperimentalSupportedTools = slices.Clone(m.ExperimentalSupportedTools) // Lesson 62
+	m.ModelMessages.Tools = m.ModelMessages.Tools.clone()
 	return m
 }
 

@@ -1,5 +1,7 @@
 package models
 
+import "maps"
+
 // Lesson 58: words a catalog has for one model. What a tool's description
 // says, it says to every model, and they do not read it alike: the same
 // sentence makes one use the tool and another put off using it. The
@@ -13,12 +15,37 @@ type ModelMessages struct {
 	Tools ToolMessages `json:"tools,omitzero"`
 }
 
-// ToolMessages are those about tools. In Codex's, some tools also have a
-// description and parameters that take the place of their own
-// (ToolMessage); kcodex has none of those tools yet.
+// ToolMessages are those about tools.
 type ToolMessages struct {
 	// Prefixes go in front of the descriptions of the tools they name:
 	// kcodex's own and the program's, not those in a namespace.
 	// tools.WithPrefixes puts them there.
 	Prefixes map[string]string `json:"functions_namespace_functions_description_prefixes,omitempty"`
+	// SendUserMessageAsync takes the place of what request_user_input_async
+	// says of itself; the key is the name the tool had before September
+	// 2026. Codex's catalog can do the same to other tools, which kcodex
+	// has not yet. Lesson 62.
+	SendUserMessageAsync *ToolMessage `json:"send_user_message_async,omitempty"`
+}
+
+// ToolMessage takes the place of a tool's own words, where a prefix goes
+// in front of them. tools.WithMessage puts it there. Lesson 62.
+type ToolMessage struct {
+	// Description, if not nil, is the tool's description, even if it is
+	// "": the entry wants none then, not the tool's own.
+	Description *string `json:"description,omitempty"`
+	// Parameters, if not nil, is the tool's schema: JSON, in a string. It
+	// changes what the model is told, not what the tool takes.
+	Parameters *string `json:"parameters,omitempty"`
+}
+
+// clone is m with its own map and message. What the message points to is
+// text nobody changes.
+func (m ToolMessages) clone() ToolMessages {
+	m.Prefixes = maps.Clone(m.Prefixes)
+	if t := m.SendUserMessageAsync; t != nil {
+		c := *t
+		m.SendUserMessageAsync = &c
+	}
+	return m
 }
