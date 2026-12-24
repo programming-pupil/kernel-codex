@@ -220,8 +220,11 @@ func (s *Session) steer(ctx context.Context, id string, in *turnInput, st *Setti
 	// instead: the turn goes on, and its next request carries it. It is in
 	// the buffer by now: the other way round, that request could go without
 	// it. In Codex the question stays open, and the message waits behind
-	// it. Lesson 61.
-	a.waits.questions.dismiss(ask.ErrNewInput)
+	// it. Lesson 61. The answer to a question the model did not wait for
+	// is not that: it says nothing of the one it waits for (Lesson 62).
+	if _, ok := userinput.Replies(in.said.Content); !ok {
+		a.waits.questions.dismiss(ask.ErrNewInput)
+	}
 	if st != nil {
 		s.apply(id, *st)
 	}

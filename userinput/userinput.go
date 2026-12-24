@@ -16,6 +16,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/programming-pupil/kernel-codex/ask"
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/images"
 )
@@ -196,7 +197,9 @@ func isClose(p codexapi.ContentPart) bool { return p.Type == "input_text" && p.T
 // in it. What tells a label from words that look like one is where it
 // stands, not what it says: a picture right after it, and the closing one
 // at most one part further. Codex's user_input_parts
-// (core/src/event_mapping.rs) goes by what is next to it too.
+// (core/src/event_mapping.rs) goes by what is next to it too. Replies to
+// the model's questions are said as a person reads them, each under its
+// question (ask.Quote), not in the JSON that carries them (Lesson 62).
 func Said(content []codexapi.ContentPart) (words []string, pictures int) {
 	for i := 0; i < len(content); i++ {
 		p := content[i]
@@ -209,10 +212,24 @@ func Said(content []codexapi.ContentPart) (words []string, pictures int) {
 		case "input_image":
 			pictures++
 		case "input_text", "output_text":
+			if rs, ok := ask.ParseMessage(p.Text); ok { // Lesson 62
+				words = append(words, ask.Quote(rs))
+				continue
+			}
 			words = append(words, p.Text)
 		}
 	}
 	return words, pictures
+}
+
+// Replies is what the content of a message answers, if it is the user's
+// replies to questions the model did not wait for, and nothing else: false
+// for any other message. Lesson 62.
+func Replies(content []codexapi.ContentPart) ([]ask.Reply, bool) {
+	if len(content) != 1 || content[0].Type != "input_text" {
+		return nil, false
+	}
+	return ask.ParseMessage(content[0].Text)
 }
 
 // labelled is where the closing label of the picture content starts with

@@ -2,8 +2,10 @@ package session
 
 import (
 	"context"
+	"errors"
 	"slices"
 
+	"github.com/programming-pupil/kernel-codex/ask"
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/models"
@@ -31,8 +33,8 @@ func (c *Config) forRequests(m models.Info) engine.Config {
 }
 
 // ToolsFor is the tools as the requests of a turn with the model m
-// describe them; with an error, m's entry asks for prefixes that cannot
-// be, and the tools are without. Lesson 58.
+// describe them; with an error, m's entry has words for them that cannot
+// be used, and the tools are without. Lesson 58.
 func (c *Config) ToolsFor(m models.Info) ([]codexapi.Tool, error) {
 	cfg, err := c.requests(m)
 	return cfg.Tools, err
@@ -42,11 +44,12 @@ func (c *Config) ToolsFor(m models.Info) ([]codexapi.Tool, error) {
 // effort, the summary, the verbosity and the tier worked out from the
 // entry of the model, m, and Responses Lite if the entry says so (Lesson
 // 25), and no shell tools if the entry says shell_type "disabled"
-// (Lesson 50), and the entry's prefixes on the tools' descriptions (Lesson
-// 58), or, with the error, no prefixes; without, c.Engine as it is. exec_command has the parameters
-// that go with NoTTY (Lesson 51), Shell and NoLoginShell (Lesson 54)
-// either way. It changes neither c nor what
-// c points to: the Reasoning is a new one, Context kept.
+// (Lesson 50), one tool to ask the user with (Lesson 62), and the entry's
+// prefixes on the tools' descriptions (Lesson 58); the error says which of
+// the entry's words cannot be used, and are not. Without, it is c.Engine
+// as it is. exec_command has the parameters that go with NoTTY (Lesson
+// 51), Shell and NoLoginShell (Lesson 54) either way. It changes neither c
+// nor what c points to: the Reasoning is a new one, Context kept.
 func (c *Config) requests(m models.Info) (engine.Config, error) {
 	cfg := c.Engine
 	cfg.Tools = slices.Clone(cfg.Tools)
@@ -77,9 +80,37 @@ func (c *Config) requests(m models.Info) (engine.Config, error) {
 	if m.ShellType == models.ShellDisabled {
 		withoutShell(&cfg)
 	}
-	var err error // last: the prefixes are for the tools as the model gets them
-	cfg.Tools, err = tools.WithPrefixes(cfg.Tools, m.ModelMessages.Tools.Prefixes)
-	return cfg, err
+	var badMessage, badPrefixes error
+	cfg.Tools, badMessage = oneQuestionTool(cfg.Tools, m) // Lesson 62
+	// last: the prefixes are for the tools as the model gets them
+	cfg.Tools, badPrefixes = tools.WithPrefixes(cfg.Tools, m.ModelMessages.Tools.Prefixes)
+	return cfg, errors.Join(badMessage, badPrefixes)
+}
+
+// oneQuestionTool leaves the model one way to ask the user, of the two ts
+// may have: request_user_input_async if the model's entry lists it, in the
+// entry's words if it has any; else request_user_input, which waits. With
+// both, gpt-6-luna took the one that does not wait each time it was tried,
+// and wrote its arguments half in the other's form. ts is the caller's
+// own, and is changed.
+//
+// Codex gives a model both, and the first answers only in Plan mode. As
+// with freeform, a call to the one left out still runs: the history may
+// hold such calls, from before the model was switched. Lesson 62.
+func oneQuestionTool(ts []codexapi.Tool, m models.Info) ([]codexapi.Tool, error) {
+	named := func(name string) func(codexapi.Tool) bool {
+		return func(t codexapi.Tool) bool { return t.Type != "namespace" && t.Name == name }
+	}
+	i := slices.IndexFunc(ts, named(ask.AsyncTool))
+	if i < 0 {
+		return ts, nil
+	}
+	if !m.AsksWithoutWaiting() {
+		return slices.Delete(ts, i, i+1), nil
+	}
+	var err error
+	ts[i], err = tools.WithMessage(ts[i], m.ModelMessages.Tools.SendUserMessageAsync)
+	return slices.DeleteFunc(ts, named("request_user_input")), err
 }
 
 // freeform gives the tools that have two forms, apply_patch above all, the

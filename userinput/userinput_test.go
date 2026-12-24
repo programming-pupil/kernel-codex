@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/programming-pupil/kernel-codex/ask"
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/images"
 )
@@ -172,6 +173,7 @@ func TestSaid(t *testing.T) {
 			[]string{"<image name=[Image #1]>", "就是这个", "</image>"}, 0},
 		{"a label that never ends", []codexapi.ContentPart{text(openLabel(1, "")), pic, text("看看")},
 			[]string{"<image name=[Image #1]>", "看看"}, 1},
+		{"replies to questions", []codexapi.ContentPart{text(ask.Message(ask.Posted{ID: "x", Title: "删吗？"}.Reply("留着")))}, []string{"> 删吗？\n\n留着"}, 0},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			words, n := Said(tt.content)
@@ -179,5 +181,23 @@ func TestSaid(t *testing.T) {
 				t.Errorf("got %q and %d pictures, want %q and %d", words, n, tt.words, tt.pictures)
 			}
 		})
+	}
+}
+
+// TestReplies: a message is replies only if that is all there is in it.
+func TestReplies(t *testing.T) {
+	text := codexapi.TextPart
+	r := ask.Posted{ID: "x", Title: "删吗？"}.Reply("留着")
+	m := text(ask.Message(r))
+	if rs, ok := Replies([]codexapi.ContentPart{m}); !ok || !reflect.DeepEqual(rs, []ask.Reply{r}) {
+		t.Errorf("replies: %+v, %v", rs, ok)
+	}
+	for name, content := range map[string][]codexapi.ContentPart{
+		"nothing": nil, "words": {text("留着")}, "replies and words": {m, text("先别动")},
+		"the model's": {{Type: "output_text", Text: m.Text}},
+	} {
+		if rs, ok := Replies(content); ok {
+			t.Errorf("%s: taken for replies: %+v", name, rs)
+		}
 	}
 }
