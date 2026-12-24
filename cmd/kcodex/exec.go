@@ -83,7 +83,7 @@ import (
 // Lesson 45: kcodex exec fork starts a new session from one written down
 // before (exec_fork.go).
 
-const execUsage = `Usage: kcodex exec [-m model] [-e effort] [-p profile] [-c key=value]... [-enable NAME]... [-disable NAME]... [-strict-config] [-trust] [-oss [-local-provider ollama|lmstudio]] [-cyber-access-program PROGRAM] [-color auto|always|never] [-ephemeral] [PROMPT | -]
+const execUsage = `Usage: kcodex exec [-m model] [-e effort] [-p profile] [-c key=value]... [-enable NAME]... [-disable NAME]... [-strict-config] [-trust] [-oss [-local-provider ollama|lmstudio]] [-cyber-access-program PROGRAM] [-color auto|always|never] [-ephemeral] [-dangerously-bypass-approvals-and-sandbox] [PROMPT | -]
        kcodex exec resume [those flags, but -ephemeral] [-last [-all] | [-all] NAME | SESSION_ID] [PROMPT | -]
        kcodex exec fork [those flags] [-copy] [-through TURN | -before TURN] (NAME | SESSION_ID) [PROMPT | -]
 
@@ -91,6 +91,13 @@ Run one turn: kcodex sends the prompt, runs the tools the model calls
 (read_file, list_dir, below the working directory), and goes on until the
 model is done. Each step goes to stderr, colored if it is a terminal;
 the answer goes to stdout.
+
+-dangerously-bypass-approvals-and-sandbox, or -yolo, also gives the model
+exec_command and write_stdin: it runs shell commands in the working
+directory, with your rights. kcodex has no sandbox yet and asks no
+approval: give it only where anything may run (a container, a throwaway
+checkout). A command still running when its call is done runs on, and
+the model polls it; when kcodex exec ends, it stops them all.
 
 Settings come from config files, lowest precedence first: kcodex's
 defaults, /etc/kcodex/config.toml, config.toml in the kcodex home
@@ -232,6 +239,10 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	program := fs.String("cyber-access-program", "", "ask for an access program for this turn: "+strings.Join(codexapi.Programs, ", "))
 	colorMode := fs.String("color", "auto", "color the steps: auto (on a terminal), always or never")
 	ephemeral := fs.Bool("ephemeral", false, "write no file of the session in the kcodex home")
+	// Lesson 50: the shell, for a model in a sandbox of the user's own.
+	shell := fs.Bool("dangerously-bypass-approvals-and-sandbox", false,
+		"also give the model exec_command and write_stdin: shell commands, run with your rights, no sandbox, no approval")
+	fs.BoolVar(shell, "yolo", false, "same as -dangerously-bypass-approvals-and-sandbox")
 	var last, all bool
 	if resume {
 		fs.BoolVar(&last, "last", false, "go on with the session that ran here last")
@@ -453,7 +464,7 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 			}
 		}
 	}
-	ac.Model, ac.Instructions, ac.Tools = m, execInstructions, builtinToolList(root)
+	ac.Model, ac.Instructions, ac.Tools = m, execInstructions, execToolList(root, *shell)
 	ac.AllowedModels = rules.AllowedModels // what a change of settings may pick (Lesson 23)
 	// How often to try again is the provider's (Lesson 26). Its 0 is no
 	// retries; the facade's 0 is its default, so 0 goes as NoRetries.

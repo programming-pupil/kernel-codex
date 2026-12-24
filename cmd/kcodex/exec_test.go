@@ -119,3 +119,41 @@ func TestExecDevNullIsNotATerminal(t *testing.T) {
 		t.Errorf("isTerminal(%s) = true, want false", os.DevNull)
 	}
 }
+
+// TestExecShellOnlyWithTheFlag: exec_command and write_stdin are the
+// model's only with -dangerously-bypass-approvals-and-sandbox, or -yolo:
+// kcodex has no sandbox and asks no approval yet. Without it, a call to
+// one is to a tool the model does not have. Lesson 50.
+func TestExecShellOnlyWithTheFlag(t *testing.T) {
+	for _, flag := range []string{"", "-yolo", "-dangerously-bypass-approvals-and-sandbox"} {
+		m := modeltest.New(t,
+			modeltest.Calls(modeltest.Call("call_1", "exec_command", `{"cmd":"echo hi; exit 4"}`)),
+			modeltest.Answer("跑完了。"))
+		useModel(t, m)
+		workDir(t)
+		args := []string{"exec", "跑一下"}
+		if flag != "" {
+			args = []string{"exec", flag, "跑一下"}
+		}
+		var stdout, stderr bytes.Buffer
+		if code := run(args, &stdout, &stderr); code != 0 {
+			t.Fatalf("%q: exit code = %d, stderr: %s", flag, code, stderr.String())
+		}
+		tools, out := "tools: read_file, list_dir\n", "error: unknown tool exec_command"
+		if flag != "" {
+			tools, out = "tools: read_file, list_dir, exec_command, write_stdin\n", "Process exited with code 4\nOriginal token count: 1\nOutput:\nhi\n"
+		}
+		if !strings.Contains(stderr.String(), tools) {
+			t.Errorf("%q: stderr is missing %q:\n%s", flag, tools, stderr.String())
+		}
+		var sent string
+		for _, it := range m.Prompts()[1].Input {
+			if it.Type == "function_call_output" {
+				sent = it.Output
+			}
+		}
+		if !strings.Contains(sent, out) {
+			t.Errorf("%q: the call's answer %q, want it to say %q", flag, sent, out)
+		}
+	}
+}

@@ -25,6 +25,22 @@ func builtinToolList(root *os.Root) []tools.Tool {
 	}
 }
 
+// execToolList is the tools kcodex exec gives the model: the built-in
+// ones, and, with shell, exec_command and write_stdin, which run shell
+// commands in the working directory (Lesson 50). Codex gives the model a
+// shell by default, and keeps it in a sandbox, behind approvals; kcodex
+// has neither yet, so it gives one only when told to, with the flag that
+// says there is none: -dangerously-bypass-approvals-and-sandbox, Codex's
+// own (utils/cli/src/shared_options.rs: "EXTREMELY DANGEROUS. Intended
+// solely for running in environments that are externally sandboxed.").
+func execToolList(root *os.Root, shell bool) []tools.Tool {
+	ts := builtinToolList(root)
+	if shell {
+		ts = append(ts, tools.ExecCommand(), tools.WriteStdin())
+	}
+	return ts
+}
+
 // readFileTool is read_file's description. The commands that came before
 // the agent loop (debug call, chat and events) give the model this tool
 // alone, as they always did. A description needs no directory.
