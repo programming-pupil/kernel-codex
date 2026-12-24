@@ -7,6 +7,8 @@ import (
 	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/rollout"
+	"github.com/programming-pupil/kernel-codex/tools"
+	"github.com/programming-pupil/kernel-codex/tools/unifiedexec"
 )
 
 // Lesson 10: a turn is a task. The session knows no kind of work by name:
@@ -54,6 +56,9 @@ type turnContext struct {
 	// name, "" for none: the one it started with, as it goes on (Lesson
 	// 40). nil: Config.Access works it out.
 	program *string
+	// terminals are the session's commands, for the turn's calls to run
+	// and poll (Lesson 50).
+	terminals *unifiedexec.Manager
 }
 
 // regularTask answers user input: one turn of the engine, whose events go
@@ -141,6 +146,10 @@ func (regularTask) run(ctx context.Context, tc *turnContext, input string) (engi
 	if tc.cfg.InstantInterrupt {
 		cfg.Preempt = tc.pending.arrived // Lesson 14
 	}
+	// What the turn's calls get to know of it: where it runs, the
+	// session's commands, and how much of a tool's output its model
+	// keeps (Lesson 50).
+	ctx = tools.WithTurn(ctx, tools.Turn{Cwd: tc.cfg.Cwd, Terminals: tc.terminals, Truncation: m.TruncationPolicy})
 	return engine.RunTurn(ctx, cfg, h, input)
 }
 

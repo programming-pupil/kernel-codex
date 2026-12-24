@@ -1,0 +1,174 @@
+//go:build unix
+
+package session
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/programming-pupil/kernel-codex/model/modeltest"
+	"github.com/programming-pupil/kernel-codex/tools"
+	"github.com/programming-pupil/kernel-codex/tools/unifiedexec"
+)
+
+// Lesson 50: the commands the model starts are the session's. Real
+// processes: each test ends its session, which stops them.
+
+// execConfig is config(m) with exec_command and write_stdin, run in a
+// temp dir, which it returns too.
+func execConfig(t *testing.T, m *modeltest.Model) (Config, string) {
+	cfg := config(m)
+	r := tools.MustRegistry(tools.ExecCommand(), tools.WriteStdin())
+	cfg.Engine.Tools = r.Specs()
+	cfg.Engine.RunTool = nil
+	cfg.Engine.RunCall = r.RunCall
+	cfg.Engine.Parallel = r.Parallel
+	cfg.Engine.FinishesOnCancel = r.FinishesOnCancel
+	cfg.Cwd = t.TempDir()
+	return cfg, cfg.Cwd
+}
+
+// startedCommand waits for the session to keep a command, and for the
+// command to write its PID, the group's, to the file pid in dir.
+func startedCommand(t *testing.T, s *Session, dir string) int {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		data, err := os.ReadFile(filepath.Join(dir, "pid"))
+		if pid, perr := strconv.Atoi(strings.TrimSpace(string(data))); err == nil && perr == nil && len(s.BackgroundTerminals()) == 1 {
+			return pid
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatal("the command did not start")
+	return 0
+}
+
+// shutdown ends s and waits for it: for its commands too.
+func shutdown(s *Session) { _ = s.ShutdownAndWait(context.Background()) }
+
+// gone waits a little for group pgid to be gone, and says whether it is.
+func gone(pgid int) bool {
+	deadline := time.Now().Add(2 * time.Second)
+	for syscall.Kill(-pgid, 0) == nil {
+		if time.Now().After(deadline) {
+			return false
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	return true
+}
+
+// TestInterruptLeavesTheCommandRunning: the user stops the turn while
+// exec_command waits. The command runs on; the call's answer says so,
+// with its session, and so does the marker. CleanBackgroundTerminals
+// stops it.
+func TestInterruptLeavesTheCommandRunning(t *testing.T) {
+	m := modeltest.New(t, modeltest.Calls(modeltest.Call("call_1", "exec_command", `{"cmd":"echo $$ > pid; sleep 30"}`)))
+	cfg, dir := execConfig(t, m)
+	s := Start(t.Context(), cfg)
+	defer shutdown(s)
+	next(t, s) // SessionConfigured
+	start, err := s.StartTurn(t.Context(), "跑一下迁移")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pgid := startedCommand(t, s, dir)
+	if _, err := s.Submit(t.Context(), Interrupt{}); err != nil {
+		t.Fatal(err)
+	}
+	aborted(t, s, start.TurnID)
+
+	items := s.history.ForPrompt()
+	out := items[len(items)-2]
+	if out.Type != "function_call_output" ||
+		!regexp.MustCompile(`^Wall time: \d+\.\d seconds\naborted by user\nProcess running with session ID 1000$`).MatchString(out.Output) {
+		t.Errorf("the call's answer: %s", item(out))
+	}
+	if got := record(s, 1); got != turnAbortedRunning {
+		t.Errorf("marker %q, want the one that says commands may still run", got)
+	}
+	want := []unifiedexec.Info{{ID: 1000, Command: "echo $$ > pid; sleep 30", Running: true}}
+	if got := s.BackgroundTerminals(); !slices.Equal(got, want) {
+		t.Errorf("BackgroundTerminals = %v, want %v", got, want)
+	}
+	if syscall.Kill(-pgid, 0) != nil {
+		t.Fatal("stopping the turn stopped the command")
+	}
+
+	if err := s.CleanBackgroundTerminalsAndWait(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if !gone(pgid) {
+		t.Error("CleanBackgroundTerminals left the command running")
+	}
+	if got := s.BackgroundTerminals(); len(got) != 0 {
+		t.Errorf("BackgroundTerminals = %v after CleanBackgroundTerminals", got)
+	}
+}
+
+// TestShutdownStopsTheCommands: the session's end stops its commands, and
+// waits for them.
+func TestShutdownStopsTheCommands(t *testing.T) {
+	m := modeltest.New(t,
+		modeltest.Calls(modeltest.Call("call_1", "exec_command", `{"cmd":"echo $$ > pid; sleep 30","yield_time_ms":250}`)),
+		modeltest.Answer("在后台跑着。"))
+	cfg, dir := execConfig(t, m)
+	s := Start(t.Context(), cfg)
+	next(t, s)
+	start, err := s.StartTurn(t.Context(), "后台跑个任务")
+	if err != nil {
+		t.Fatal(err)
+	}
+	complete(t, s, start.TurnID)
+	pgid := startedCommand(t, s, dir)
+	if err := s.ShutdownAndWait(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if !gone(pgid) {
+		t.Error("the command outlived its session")
+	}
+}
+
+// TestNextTurnPollsTheCommand: a command started in one turn, polled in
+// the next; it ran in the session's working directory.
+func TestNextTurnPollsTheCommand(t *testing.T) {
+	m := modeltest.New(t,
+		modeltest.Calls(modeltest.Call("call_1", "exec_command", `{"cmd":"pwd -P; sleep 1; echo done","yield_time_ms":250}`)),
+		modeltest.Answer("还在跑。"),
+		modeltest.Calls(modeltest.Call("call_2", "write_stdin", `{"session_id":1000}`)),
+		modeltest.Answer("跑完了。"))
+	cfg, dir := execConfig(t, m)
+	s := Start(t.Context(), cfg)
+	defer shutdown(s)
+	next(t, s)
+	for _, q := range []string{"跑一下", "好了吗"} {
+		start, err := s.StartTurn(t.Context(), q)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if done := complete(t, s, start.TurnID); done.Err != nil {
+			t.Fatal(done.Err)
+		}
+	}
+	var outs []string
+	for _, it := range s.history.ForPrompt() {
+		if it.Type == "function_call_output" {
+			outs = append(outs, it.Output)
+		}
+	}
+	real, _ := filepath.EvalSymlinks(dir)
+	if len(outs) != 2 ||
+		!strings.Contains(outs[0], "Process running with session ID 1000\n") || !strings.HasSuffix(outs[0], "Output:\n"+real+"\n") ||
+		!strings.Contains(outs[1], "Process exited with code 0\n") || !strings.HasSuffix(outs[1], "Output:\ndone\n") {
+		t.Errorf("answers %q", outs)
+	}
+}

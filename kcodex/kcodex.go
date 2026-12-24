@@ -669,6 +669,20 @@ func (s *Session) Prewarm(ctx context.Context) error {
 	return err
 }
 
+// BackgroundTerminals lists the commands the model started (ExecCommand)
+// that the session keeps: the ones still running, and the ones that
+// exited but whose end no call has collected yet. Stopping a turn, by
+// its ctx, leaves them running. Lesson 50.
+func (s *Session) BackgroundTerminals() []BackgroundTerminal { return s.s.BackgroundTerminals() }
+
+// CleanBackgroundTerminals stops every command the model started that
+// still runs, and all they started, and returns once they exited. A turn
+// running goes on. Close stops them too. Codex's TUI does this with
+// /stop. Lesson 50.
+func (s *Session) CleanBackgroundTerminals(ctx context.Context) error {
+	return s.s.CleanBackgroundTerminalsAndWait(ctx)
+}
+
 // ID is the session's id: a UUID that begins with the time it started.
 // Each of its requests carries it. Lesson 30.
 func (s *Session) ID() string { return s.s.ID() }

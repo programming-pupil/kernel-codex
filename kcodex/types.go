@@ -11,6 +11,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/rollout"
 	"github.com/programming-pupil/kernel-codex/tools"
+	"github.com/programming-pupil/kernel-codex/tools/unifiedexec"
 )
 
 // What a program needs from the packages below, under this package's
@@ -131,3 +132,18 @@ func ReadFile(root *os.Root) Tool { return tools.ReadFile(root) }
 
 // ListDir is the list_dir tool, below root (tools.ListDir).
 func ListDir(root *os.Root) Tool { return tools.ListDir(root) }
+
+// ExecCommand is the exec_command tool (tools.ExecCommand): it runs shell
+// commands, in Config.Cwd, with the program's own rights: kcodex has no
+// sandbox and asks for no approval yet. Give it to a model only where
+// that is what you want. A command still running when its call is done
+// runs on, in the session (Session.BackgroundTerminals). Lesson 50.
+func ExecCommand() Tool { return tools.ExecCommand() }
+
+// WriteStdin is the write_stdin tool, which polls the commands
+// ExecCommand left running (tools.WriteStdin). Lesson 50.
+func WriteStdin() Tool { return tools.WriteStdin() }
+
+// BackgroundTerminal is a command the model started that the session
+// keeps (unifiedexec.Info). Lesson 50.
+type BackgroundTerminal = unifiedexec.Info

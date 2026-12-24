@@ -16,6 +16,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/rollout"
 	"github.com/programming-pupil/kernel-codex/threadstore"
+	"github.com/programming-pupil/kernel-codex/tools/unifiedexec"
 )
 
 // SubmissionCapacity is how many submissions can wait in the queue. When
@@ -184,10 +185,17 @@ type Session struct {
 	// turn starts: RecoverTurn goes on with it, and with no other. Only
 	// the loop touches it. Lesson 40.
 	open *openTurn
+	// terminals are the commands the model started (exec_command) that
+	// keep running past their call: the session's, not a turn's, so the
+	// next turn can poll them. Stopping a turn leaves them running;
+	// CleanBackgroundTerminals and the end of the session stop them.
+	// Codex keeps them in its session too (unified_exec_manager).
+	// Lesson 50.
+	terminals *unifiedexec.Manager
 }
 
 // Op is an operation a client submits, other than user input: a control
-// operation. Codex's Op has 35 kinds; kcodex has three so far.
+// operation. Codex's Op has 35 kinds; kcodex has a few so far.
 type Op interface{ isOp() }
 
 // Shutdown ends the session: it stops the turn running, if any, as
@@ -220,6 +228,43 @@ type RunUserShellCommand struct {
 }
 
 func (RunUserShellCommand) isOp() {}
+
+// CleanBackgroundTerminals stops every command the model started that
+// still runs (BackgroundTerminals), and all they started, and waits for
+// them to exit. A turn running goes on; a call of it waiting on one of
+// them gets its exit code. Interrupt does not stop them: a turn stopped
+// leaves its commands running, for the next turn to poll. Codex's
+// Op::CleanBackgroundTerminals (its TUI's /stop) is this, and its
+// Op::Interrupt stops the turn alone too ("without terminating
+// background terminal processes"). Lesson 50.
+type CleanBackgroundTerminals struct {
+	done chan struct{} // closed once they exited (CleanBackgroundTerminalsAndWait)
+}
+
+func (CleanBackgroundTerminals) isOp() {}
+
+// CleanBackgroundTerminalsAndWait submits CleanBackgroundTerminals and
+// waits until the commands exited, or ctx ends. A session that ended
+// meanwhile stopped them as it ended. Lesson 50.
+func (s *Session) CleanBackgroundTerminalsAndWait(ctx context.Context) error {
+	op := CleanBackgroundTerminals{done: make(chan struct{})}
+	if _, err := s.Submit(ctx, op); err != nil {
+		return err
+	}
+	select {
+	case <-op.done:
+	case <-s.done:
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+	return nil
+}
+
+// BackgroundTerminals lists the commands the model started that the
+// session keeps: the ones still running, and the ones that exited but
+// whose last output and exit code no call has collected yet. Codex's TUI
+// lists them with /ps. Lesson 50.
+func (s *Session) BackgroundTerminals() []unifiedexec.Info { return s.terminals.List() }
 
 // submission is one entry of the submission queue: an id, and a control
 // operation, user input, or a change of settings. Codex's Submission is
@@ -308,6 +353,8 @@ func Start(ctx context.Context, cfg Config) *Session {
 		catalog:  make(chan struct{}, 1),
 		id:       cfg.ID,
 		rec:      cfg.Rollout,
+
+		terminals: unifiedexec.NewManager(), // Lesson 50
 	}
 	if s.id == "" {
 		s.id = ids.NewV7()
@@ -594,6 +641,11 @@ func (s *Session) handle(ctx context.Context, sub submission) (exit bool) {
 		}
 	case RunUserShellCommand:
 		s.runUserShellCommand(ctx, sub.id, op.Command)
+	case CleanBackgroundTerminals:
+		s.terminals.TerminateAll() // Lesson 50
+		if op.done != nil {
+			close(op.done)
+		}
 	case Prewarm:
 		s.prewarm(ctx) // Lesson 33
 	case suspendOp:
@@ -738,6 +790,7 @@ func (s *Session) turnContext(id string, p *permit) *turnContext {
 		pin:       &s.pin,
 		checks:    &s.checks,
 		last:      turnLast{l: &s.last, h: &s.history, p: p},
+		terminals: s.terminals,
 	}
 }
 
@@ -791,6 +844,10 @@ func (s *Session) closeDown(id string) error {
 		s.warm.stop() // Lesson 33
 		s.warm = nil
 	}
+	// The commands the model started stop with the session, and the
+	// session waits for them to exit (Lesson 50). Codex stops them when
+	// its session closes too.
+	s.terminals.Close()
 	s.checks.wait() // Lesson 34
 	if s.rec != nil {
 		s.closeErr = s.rec.Close() // Lesson 38

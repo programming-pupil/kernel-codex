@@ -39,7 +39,7 @@ func (s *Session) abortTurn(reason AbortReason) {
 		s.record(codexapi.FunctionCallOutput(id, "aborted"))
 	}
 	if reason == Interrupted { // Codex records the marker for this reason only
-		s.record(codexapi.UserMessage(turnAbortedMarker))
+		s.record(codexapi.UserMessage(s.abortedMarker()))
 	}
 	// Input steered in that never reached the model goes with the slot,
 	// unrecorded (Lesson 12): the user stopped the turn, and what they
@@ -75,14 +75,33 @@ func (s *Session) waitTurn(id string, d time.Duration) (r turnResult, ok bool) {
 // over, after all the turn wrote. It is a user message: in the next turn
 // the model reads that the user stopped it on purpose, and that what it
 // ran may be half done. Codex's format and words (core/src/context/
-// turn_aborted.rs), but for one sentence: between the two, Codex says "Any
-// running unified exec processes may still be running in the
-// background." kcodex runs nothing in the background yet; the sentence
-// comes back with exec_command.
+// turn_aborted.rs), but for one sentence, turnAbortedRunning's.
 const turnAbortedMarker = "<turn_aborted>\n" +
 	"The user interrupted the previous turn on purpose. " +
 	"If any tools/commands were aborted, they may have partially executed.\n" +
 	"</turn_aborted>"
+
+// turnAbortedRunning is the marker with Codex's sentence between the two:
+// the commands the model started may still run, since stopping a turn
+// does not stop them (Lesson 50). Codex always says it; kcodex says it
+// only when a command still runs: a model told of commands that are not
+// there may go looking for them.
+const turnAbortedRunning = "<turn_aborted>\n" +
+	"The user interrupted the previous turn on purpose. " +
+	"Any running unified exec processes may still be running in the background. " +
+	"If any tools/commands were aborted, they may have partially executed.\n" +
+	"</turn_aborted>"
+
+// abortedMarker is the marker for a turn stopped now: turnAbortedRunning
+// if a command the model started still runs, turnAbortedMarker if not.
+func (s *Session) abortedMarker() string {
+	for _, t := range s.terminals.List() {
+		if t.Running {
+			return turnAbortedRunning
+		}
+	}
+	return turnAbortedMarker
+}
 
 // unanswered returns the call_ids of the function calls in items that have
 // no output, in order. A turn left behind may have recorded a call and not
