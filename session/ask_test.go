@@ -65,6 +65,28 @@ func refusal(t *testing.T, s *Session, id string) error {
 	}
 }
 
+// refusalAndEnd reads events up to both the Error that answers submission
+// id and the end of turn. The turn goes on while the refusal is on its way,
+// so either may come first: to look for one, then for the other, could
+// throw away the one that came early, and wait for it for good.
+func refusalAndEnd(t *testing.T, s *Session, id, turn string) (done TurnComplete, refused error) {
+	t.Helper()
+	for over := false; !over || refused == nil; {
+		ev := next(t, s)
+		switch m := ev.Msg.(type) {
+		case Error:
+			if ev.ID == id {
+				refused = m.Err
+			}
+		case TurnComplete:
+			if ev.ID == turn {
+				done, over = m, true
+			}
+		}
+	}
+	return done, refused
+}
+
 func submitOp(t *testing.T, s *Session, op Op) string {
 	t.Helper()
 	id, err := s.Submit(t.Context(), op)
@@ -146,10 +168,11 @@ func TestAskRefused(t *testing.T) {
 	}
 	right := UserInputAnswer{TurnID: turn, CallID: "call_1", Answers: both}
 	submitOp(t, s, right)
-	if err := refusal(t, s, submitOp(t, s, right)); !errors.Is(err, ErrNotWaiting) {
+	done, err := refusalAndEnd(t, s, submitOp(t, s, right), turn)
+	if !errors.Is(err, ErrNotWaiting) {
 		t.Errorf("answered again: %v, want ErrNotWaiting", err)
 	}
-	if done := complete(t, s, turn); done.Err != nil {
+	if done.Err != nil {
 		t.Fatal(done.Err)
 	}
 	if it := lastInput(m); it.Output != both.String() {
@@ -323,10 +346,11 @@ func TestAskSteered(t *testing.T) {
 		t.Fatalf("Steer = %+v, %v", st, err)
 	}
 	late := submitOp(t, s, UserInputAnswer{TurnID: turn, CallID: q.CallID, Answers: ask.Answers{"which": {"只删 1"}}})
-	if err := refusal(t, s, late); !errors.Is(err, ErrNotWaiting) {
+	done, err := refusalAndEnd(t, s, late, turn)
+	if !errors.Is(err, ErrNotWaiting) {
 		t.Errorf("an answer after the message: %v, want ErrNotWaiting", err)
 	}
-	if done := complete(t, s, turn); done.Err != nil {
+	if done.Err != nil {
 		t.Fatal(done.Err)
 	}
 	input := m.Prompts()[1].Input
