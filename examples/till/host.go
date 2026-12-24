@@ -12,8 +12,9 @@ import (
 	"github.com/programming-pupil/kernel-codex/kcodex"
 )
 
-// What goes over the pipe, a line of JSON each: hello, once, from the
-// till; then calls to it, and a result for each, in any order.
+// What goes over the pipe, a line of JSON each: from the till hello, and
+// then calls to it, and a result for each, in any order. The till may say
+// hello again at any time, with all it has now (Lesson 67).
 type (
 	hello struct {
 		Tools []kcodex.DynamicTool `json:"tools"`
@@ -33,8 +34,12 @@ type (
 
 // host is this program's end of the pipe.
 type host struct {
-	tools []kcodex.DynamicTool // what the till said it has
-	late  func(id, text string)
+	late func(id, text string)
+
+	saying  sync.Mutex           // held while the session is told
+	tools   []kcodex.DynamicTool // what the till said last that it has
+	session *kcodex.Session      // that has them; nil until serve
+	changed func(ts []kcodex.DynamicTool, err error)
 
 	sending sync.Mutex // guards out: a write may block, if the till does not read
 	out     *json.Encoder
@@ -58,16 +63,23 @@ func dial(from io.Reader, to io.Writer, late func(id, text string)) (*host, erro
 
 func (h *host) read(in *json.Decoder) {
 	for {
-		var r result
+		var r struct {
+			result
+			Tools *[]kcodex.DynamicTool `json:"tools"`
+		}
 		if err := in.Decode(&r); err != nil {
 			break
+		}
+		if r.Tools != nil {
+			h.now(*r.Tools) // before the next line is read: what it said first is so first
+			continue
 		}
 		h.mu.Lock()
 		ch := h.waiting[r.ID]
 		delete(h.waiting, r.ID)
 		h.mu.Unlock()
 		if ch != nil {
-			ch <- r // has room
+			ch <- r.result // has room
 		} else {
 			h.late(r.ID, r.Text)
 		}
@@ -78,6 +90,27 @@ func (h *host) read(in *json.Decoder) {
 		close(ch)
 	}
 	h.waiting = nil
+}
+
+// serve has s get the tools the till has, now and whenever it says that it
+// has others; changed hears of those, and why s could not have them. A
+// session gone on with has the tools of the till it had, which may have
+// been another. Lesson 67.
+func (h *host) serve(ctx context.Context, s *kcodex.Session, changed func([]kcodex.DynamicTool, error)) error {
+	h.saying.Lock()
+	defer h.saying.Unlock()
+	h.session, h.changed = s, changed
+	return s.ReplaceDynamicTools(ctx, h.tools)
+}
+
+// now notes that the till has ts from here on, and tells the session.
+func (h *host) now(ts []kcodex.DynamicTool) {
+	h.saying.Lock()
+	defer h.saying.Unlock()
+	h.tools = ts
+	if h.session != nil {
+		h.changed(ts, h.session.ReplaceDynamicTools(context.Background(), ts))
+	}
 }
 
 var errGone = errors.New("the till is gone")

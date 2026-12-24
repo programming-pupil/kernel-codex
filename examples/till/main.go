@@ -2,7 +2,9 @@
 // of a shop's till, another process, which may be written in anything: it
 // says what it can do as it starts, on its standard output, and is sent
 // the model's calls on its standard input, a line of JSON each. This
-// program knows none of its tools by name. Lesson 66 adds it.
+// program knows none of its tools by name. Lesson 66 adds it. While it runs,
+// the till may say that it has others now, and the model has them with its
+// next request (Lesson 67): with -limit, it stops paying refunds itself.
 //
 // Each argument is a turn of one session. Ctrl+C stops the turn running,
 // and the next begins; the till is not stopped, and what it makes of the
@@ -11,6 +13,7 @@
 //	export OPENAI_API_KEY=…
 //	go run ./examples/till '订单 O-88213 碎了一只杯子，退 35 元'
 //	go run ./examples/till -slow 5s '订单 O-88213 退 35 元' '刚才手滑点了停止，你接着办'
+//	go run ./examples/till -limit 50 '订单 O-88213 退 35 元，再退 20 元'
 //	go run ./examples/till -till 'python3 examples/till/till.py' '…'
 package main
 
@@ -35,6 +38,7 @@ const instructions = "你是一家小网店的客服助手，用收银台的工�
 func main() {
 	serving := flag.Bool("serve", false, "be the till: read calls, write results")
 	slow := flag.Duration("slow", 0, "how long the till prints a refund's receipt, the money paid already")
+	limit := flag.Float64("limit", 0, "how much the till pays back by itself, before it leaves refunds to the manager; 0: all")
 	command := flag.String("till", "", "the command to run as the till; the default is this program, with -serve")
 	name := flag.String("m", "gpt-6-luna", "model")
 	wait := flag.Duration("wait", 0, "how long to wait for the till; 0: as long as it takes")
@@ -43,7 +47,7 @@ func main() {
 	flag.Parse()
 	if *serving {
 		signal.Ignore(os.Interrupt) // the terminal sends Ctrl+C to both: it is not for the till
-		if err := serve(os.Stdin, os.Stdout, *slow); err != nil {
+		if err := serve(os.Stdin, os.Stdout, *slow, *limit); err != nil {
 			fmt.Fprintln(os.Stderr, "till:", err)
 			os.Exit(1)
 		}
@@ -51,7 +55,7 @@ func main() {
 	}
 	key := os.Getenv("OPENAI_API_KEY")
 	if key == "" || flag.NArg() == 0 {
-		fmt.Fprintln(os.Stderr, "Usage: OPENAI_API_KEY=… till [-till COMMAND] [-slow D] [-wait D] [-sessions DIR [-resume ID]] TURN…")
+		fmt.Fprintln(os.Stderr, "Usage: OPENAI_API_KEY=… till [-till COMMAND] [-slow D] [-limit N] [-wait D] [-sessions DIR [-resume ID]] TURN…")
 		os.Exit(2)
 	}
 	args := strings.Fields(*command)
@@ -61,7 +65,7 @@ func main() {
 			fmt.Fprintln(os.Stderr, "till:", err)
 			os.Exit(1)
 		}
-		args = []string{self, "-serve", "-slow", slow.String()}
+		args = []string{self, "-serve", "-slow", slow.String(), "-limit", fmt.Sprint(*limit)}
 	}
 	o := options{turns: flag.Args(), resume: *resume, till: args,
 		stoppable: func(ctx context.Context) (context.Context, context.CancelFunc) {
@@ -123,7 +127,7 @@ func talk(ctx context.Context, cfg kcodex.Config, p *printer, h *host, o options
 	}
 	var s *kcodex.Session
 	if o.resume != "" {
-		s, err = agent.ResumeID(ctx, o.resume) // with the tools it was started with
+		s, err = agent.ResumeID(ctx, o.resume) // with the tools it had last
 	} else {
 		s, err = agent.StartWith(ctx, kcodex.StartOptions{DynamicTools: h.tools})
 	}
@@ -131,6 +135,9 @@ func talk(ctx context.Context, cfg kcodex.Config, p *printer, h *host, o options
 		return err
 	}
 	defer s.Close()
+	if err := h.serve(ctx, s, p.tools); err != nil {
+		return err
+	}
 	p.printf("session %s\n", s.ID())
 	for _, text := range o.turns {
 		p.printf("\n> %s\n", text)
@@ -174,3 +181,18 @@ func (p *printer) event(ev kcodex.Event) {
 
 // late prints a result of the till's that came once nobody waited for it.
 func (p *printer) late(id, text string) { p.printf("  (late, from the till, %s: %s)\n", id, text) }
+
+// tools prints what the till has now, or why the session could not have it.
+func (p *printer) tools(ts []kcodex.DynamicTool, err error) {
+	if err != nil {
+		p.printf("  (the till has other tools, and the session has not: %v)\n", err)
+		return
+	}
+	var names []string
+	for _, t := range ts {
+		for _, fn := range t.Tools {
+			names = append(names, fn.Name)
+		}
+	}
+	p.printf("  (the till has now: %s)\n", strings.Join(names, ", "))
+}

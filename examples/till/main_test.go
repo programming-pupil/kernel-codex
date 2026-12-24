@@ -7,6 +7,8 @@ import (
 	"os"
 	"regexp"
 	"runtime"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -24,7 +26,8 @@ func TestMain(m *testing.M) {
 		if os.Getenv("OPENAI_API_KEY") != "" { // it was not to have it
 			os.Exit(1)
 		}
-		if err := serve(os.Stdin, os.Stdout, 0); err != nil {
+		limit, _ := strconv.ParseFloat(os.Getenv("TILL_LIMIT"), 64)
+		if err := serve(os.Stdin, os.Stdout, 0, limit); err != nil {
 			os.Exit(1)
 		}
 		return
@@ -79,12 +82,12 @@ func TestRun(t *testing.T) {
 
 // pipes is a till in this process, slow with its receipts, and the host at
 // the other end.
-func pipes(t *testing.T, p *printer, slow time.Duration) (h *host, hangUp func()) {
+func pipes(t *testing.T, p *printer, slow time.Duration, limit float64) (h *host, hangUp func()) {
 	t.Helper()
 	callsR, callsW := io.Pipe()
 	resultsR, resultsW := io.Pipe()
 	go func() {
-		_ = serve(callsR, resultsW, slow)
+		_ = serve(callsR, resultsW, slow, limit)
 		_ = resultsW.Close()
 	}()
 	h, err := dial(resultsR, callsW, p.late)
@@ -103,7 +106,7 @@ func TestStopped(t *testing.T) {
 			modeltest.Calls(toTill("call_2", "list_refunds", `{"order_id":"O-88213"}`)), modeltest.Answer("已经退过了，不用再退。"))
 		var out bytes.Buffer
 		p := &printer{w: &out}
-		h, hangUp := pipes(t, p, 5*time.Second)
+		h, hangUp := pipes(t, p, 5*time.Second, 0)
 		defer hangUp()
 		began, stopped := time.Now(), time.Duration(0)
 		err := talk(t.Context(), kcodex.Config{Model: m, ModelName: "gpt-6-luna"}, p, h, options{turns: []string{"退 35 元", "你接着办"},
@@ -158,7 +161,7 @@ func TestResume(t *testing.T) {
 		}
 		var out bytes.Buffer
 		p := &printer{w: &out}
-		h, hangUp := pipes(t, p, 0)
+		h, hangUp := pipes(t, p, 0, 0)
 		o.resume, o.stoppable = id, plain
 		if err := talk(t.Context(), kcodex.Config{Model: modeltest.New(t, script...), ModelName: "gpt-6-luna", SessionsDir: dir}, p, h, o); err != nil {
 			t.Fatal(err)
@@ -171,6 +174,89 @@ func TestResume(t *testing.T) {
 		if id = got[1]; i == 1 {
 			wantIn(t, out.String(), "R-7001")
 		}
+	}
+}
+
+// refund20 is 20 more, for the other cup.
+const refund20 = `{"order_id":"O-88213","amount":20,"reason":"另一只有划痕"}`
+
+// TestLimit: the refund that takes the till to its limit is paid, and the
+// till says that it has other tools now: the next request of the same turn
+// has them. The model that goes by the history, and calls refund once more,
+// reads that it has it no longer; the till hears nothing of that. It is
+// another process, as in TestRun: TILL_COMMAND gets the limit after it.
+func TestLimit(t *testing.T) {
+	t.Setenv("TILL_SERVE", "1")
+	t.Setenv("TILL_LIMIT", "30")
+	till := []string{os.Args[0]}
+	if c := os.Getenv("TILL_COMMAND"); c != "" {
+		till = append(strings.Fields(c), "0", "30")
+	}
+	m := modeltest.New(t, modeltest.Calls(toTill("call_1", "refund", refund35)), modeltest.Calls(toTill("call_2", "refund", refund20)),
+		modeltest.Calls(toTill("call_3", "request_refund", refund20)), modeltest.Answer("35 元退了，20 元等店长批。"))
+	var out bytes.Buffer
+	if err := run(t.Context(), kcodex.Config{Model: m, ModelName: "gpt-6-luna"}, &out, options{till: till, turns: []string{"退 35 元，再退 20 元"}, stoppable: plain}); err != nil {
+		t.Fatalf("%v\n%s", err, out.String())
+	}
+	wantIn(t, out.String(), "  (the till has now: get_order, list_refunds, request_refund)\n  → ", "R-7001",
+		"  → error: till.refund is no longer one of your tools, and was not run.", "waiting for the manager")
+}
+
+// TestServeLimit: a call that was on its way to the till as the till said
+// that it has other tools is the till's to refuse.
+func TestServeLimit(t *testing.T) {
+	calls := `{"id":"1","name":"refund","arguments":` + refund35 + `}{"id":"2","name":"refund","arguments":` + refund20 + `}{"id":"3","name":"request_refund","arguments":` + refund20 + `}`
+	var out bytes.Buffer
+	if err := serve(strings.NewReader(calls), &out, 0, 30); err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, l := range strings.Split(strings.TrimSpace(out.String()), "\n") {
+		switch {
+		case strings.Contains(l, `"name":"refund"`):
+			l = "has refund"
+		case strings.Contains(l, `"name":"request_refund"`):
+			l = "has request_refund"
+		}
+		got = append(got, l)
+	}
+	want := []string{"has refund", "has request_refund",
+		`{"id":"1","text":"{\"refund_id\":\"R-7001\",\"amount\":35,\"reason\":\"碎了一只\"}"}`,
+		`{"id":"2","text":"no tool refund now","failed":true}`,
+		`{"id":"3","text":"{\"amount\":20,\"request_id\":\"Q-1\",\"status\":\"waiting for the manager\"}"}`}
+	if !slices.Equal(got, want) {
+		t.Errorf("the till says\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// TestResumeAnotherTill: the session had what the till had last, no refund.
+// The till of the next run is a new one, and can refund: what it says as it
+// starts is what the session has.
+func TestResumeAnotherTill(t *testing.T) {
+	dir := t.TempDir()
+	var id string
+	for i, script := range [][]modeltest.Reply{
+		{modeltest.Calls(toTill("call_1", "refund", refund35)), modeltest.Answer("退了。")},
+		{modeltest.Calls(toTill("call_2", "refund", refund20)), modeltest.Answer("也退了。")},
+	} {
+		m := modeltest.New(t, script...)
+		var out bytes.Buffer
+		p := &printer{w: &out}
+		h, hangUp := pipes(t, p, 0, 30)
+		if err := talk(t.Context(), kcodex.Config{Model: m, ModelName: "gpt-6-luna", SessionsDir: dir}, p, h,
+			options{turns: []string{"退款"}, resume: id, stoppable: plain}); err != nil {
+			t.Fatal(err)
+		}
+		hangUp()
+		id = regexp.MustCompile(`session (\S+)`).FindStringSubmatch(out.String())[1]
+		var names []string
+		for _, fn := range m.Prompts()[0].Tools[0].Tools {
+			names = append(names, fn.Name)
+		}
+		if got := strings.Join(names, " "); got != "get_order list_refunds refund" {
+			t.Errorf("run %d starts with %q", i+1, got)
+		}
+		wantIn(t, out.String(), "R-7001")
 	}
 }
 

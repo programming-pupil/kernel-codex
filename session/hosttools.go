@@ -79,6 +79,9 @@ func (s *Session) ReplaceHostTools(ctx context.Context, t HostTools) error {
 // ones by then.
 func (s *Session) replaceHostTools(ctx context.Context, t HostTools) error {
 	cur := s.cfg.Load()
+	if sameHostTools(cur.HostTools, t.Host) {
+		return nil // a host that says what it has whenever it connects costs nothing
+	}
 	if err := cur.Engine.ToolChoice.Check(t.All.Tools); err != nil {
 		return fmt.Errorf("session: the tools stay as they were: %w", err)
 	}
@@ -95,6 +98,14 @@ func (s *Session) replaceHostTools(ctx context.Context, t HostTools) error {
 		s.prewarm(ctx)
 	}
 	return nil
+}
+
+// sameHostTools says whether a and b are the same in a file, and to the
+// model: read back from one, a schema has lost its white space.
+func sameHostTools(a, b []dynamic.Tool) bool {
+	x, err := json.Marshal(a)
+	y, err2 := json.Marshal(b)
+	return err == nil && err2 == nil && len(a) == len(b) && bytes.Equal(x, y)
 }
 
 // writeHostTools writes to the file, if there is one, that the host's

@@ -454,6 +454,36 @@ func TestReplaceWritesFirst(t *testing.T) {
 	}
 }
 
+// TestReplaceSame: the tools the session has already, as a host may say
+// that it has whenever it connects: nothing is written, and what the model
+// got ready stays. A schema written in another way is the same.
+func TestReplaceSame(t *testing.T) {
+	d := &disk{}
+	m := &warming{Model: modeltest.New(t)}
+	cfg := tillConfig(m.Model, hostTools(t, atTill("refund:Pays <now>")))
+	cfg.Rollout, cfg.Engine.Model = d, m
+	s := Start(t.Context(), cfg)
+	submit(t, s, Prewarm{})
+	same := atTill("refund:Pays <now>")
+	same[0].Tools[0].InputSchema = []byte(strings.ReplaceAll(amountSchema, ":", " : "))
+	before := len(d.written)
+	replace(t, s, hostTools(t, same))
+	if n := len(d.written) + len(d.waits); n != before {
+		t.Errorf("%d lines written", n-before)
+	}
+	for _, other := range [][]dynamic.Tool{atTill("+refund:Pays <now>"), atTill("refund:Pays")} {
+		n := len(d.written)
+		replace(t, s, hostTools(t, other))
+		if len(d.written) != n+1 {
+			t.Errorf("%+v is not the same, and is not written", other)
+		}
+	}
+	shutdownNow(t, s)
+	if n := len(m.warmed()); n != 3 {
+		t.Errorf("%d warmups, want one, and one more for each time they were other tools", n)
+	}
+}
+
 // TestReplaceToolChoice: tools the session's tool_choice does not fit are
 // refused, before anything is written.
 func TestReplaceToolChoice(t *testing.T) {
