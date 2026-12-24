@@ -27,14 +27,14 @@ func TestDebugRetry(t *testing.T) {
 		replies []script // of the requests that reach the server
 		code    int
 		out     []string // in stdout, in this order
-		also    string   // in stdout, anywhere: the steer is printed as the turn goes on
+		also    string   // in stdout, anywhere: printed as the turn goes on
 		last    []string // types of the last request's input
 	}{{
 		name: "stream cut after the call: the call is kept, run once, its result sent",
 		args: []string{"-fault", "cut:call"}, replies: []script{call, answer},
-		out: []string{"fault request 1: stream cut after the first call",
-			"start read_file", "request 1 failed: stream closed before response.completed",
+		out: []string{"start read_file", "request 1 failed: stream closed before response.completed",
 			"retry 1/5 in ", "request 2 sent", "answer: 不会。", "requests: 2 sent, 2 reached the server"},
+		also: "fault request 1: stream cut after the first call", // as the tool starts, or just after
 		last: []string{"developer", "message", "function_call", "function_call_output"},
 	}, {
 		name: "stream cut after the call, after-complete: the reply is dropped, the same request again",
