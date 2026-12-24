@@ -8,9 +8,15 @@
 // and found, each call. With -all every request has all the tools: run it
 // twice, and compare the tokens.
 //
+// With -scripts the model gets exec alone, and does all this in scripts;
+// with -print the program asks no model, and prints what exec, or
+// tool_search, tells of the 120 tools. Lesson 71.
+//
 //	export OPENAI_API_KEY=…
 //	go run ./examples/shop '订单 O-88213 到货时有一件碎了，退 35 元给客户，理由写「到货破损」。'
 //	go run ./examples/shop -all '…'
+//	go run ./examples/shop -scripts '…'
+//	go run ./examples/shop -scripts -print
 package main
 
 import (
@@ -31,15 +37,23 @@ const instructions = "你是一家小网店的客服助手，帮店员查订单�
 func main() {
 	name := flag.String("m", "gpt-6-luna", "model")
 	all := flag.Bool("all", false, "every tool in every request, nothing to look for")
+	scripts := flag.Bool("scripts", false, "the model gets exec alone, and calls the tools in scripts")
+	list := flag.Bool("print", false, "print what the model is told of the tools, and ask it nothing")
 	flag.Parse()
 	key := os.Getenv("OPENAI_API_KEY")
-	if key == "" || flag.NArg() != 1 {
-		fmt.Fprintln(os.Stderr, "Usage: OPENAI_API_KEY=… shop [-m model] [-all] QUESTION")
+	if *list {
+		key = "none" // no request is made
+	}
+	if key == "" || flag.NArg() != 1 && !*list {
+		fmt.Fprintln(os.Stderr, "Usage: OPENAI_API_KEY=… shop [-m model] [-all] [-scripts] QUESTION\n       shop [-m model] [-all] [-scripts] -print")
 		os.Exit(2)
 	}
 	cfg := kcodex.Config{APIKey: key, BaseURL: os.Getenv("OPENAI_BASE_URL"), ModelName: *name, Effort: "low"}
 	if *all {
 		cfg.ToolSearchFrom = -1
+	}
+	if *scripts {
+		cfg.ToolMode = kcodex.ToolModeCodeModeOnly
 	}
 	if err := run(context.Background(), cfg, os.Stdout, flag.Arg(0)); err != nil {
 		fmt.Fprintln(os.Stderr, "shop:", err)
@@ -53,6 +67,9 @@ func run(ctx context.Context, cfg kcodex.Config, out io.Writer, question string)
 	if err != nil {
 		return err
 	}
+	if cfg.ToolMode != "" {
+		ts = append(ts, kcodex.CodeMode())
+	}
 	cfg.Instructions, cfg.Tools = instructions, ts
 	agent, err := kcodex.New(cfg)
 	if err != nil {
@@ -60,6 +77,9 @@ func run(ctx context.Context, cfg kcodex.Config, out io.Writer, question string)
 	}
 	if err := describe(out, agent, cfg.ModelName); err != nil {
 		return err
+	}
+	if question == "" {
+		return tell(out, agent, cfg.ModelName)
 	}
 	s := agent.Start(ctx)
 	defer s.Close()
@@ -139,6 +159,15 @@ func describe(out io.Writer, agent *kcodex.Agent, name string) error {
 	return nil
 }
 
+// tell prints the descriptions the model gets.
+func tell(out io.Writer, agent *kcodex.Agent, name string) error {
+	given, err := agent.ToolsFor(name)
+	for _, t := range given {
+		fmt.Fprintf(out, "\n%s\n\n%s\n", t.Name, t.Description)
+	}
+	return err
+}
+
 // printer prints a turn, and adds up its tokens.
 type printer struct {
 	w               io.Writer
@@ -155,8 +184,15 @@ func (p *printer) event(ev kcodex.Event) {
 			fmt.Fprintf(p.w, "  %d tokens in, %d of them cached; %d out\n", u.InputTokens, u.InputTokensDetails.CachedTokens, u.OutputTokens)
 		}
 	case kcodex.ToolStarted:
-		fmt.Fprintf(p.w, "  %s %s\n", ev.Call.QualifiedName(), ev.Call.CallInput())
+		in := "  "
+		if ev.Parent != "" { // a script's (Lesson 70)
+			in = "      "
+		}
+		fmt.Fprintf(p.w, "%s%s %s\n", in, ev.Call.QualifiedName(), strings.ReplaceAll(ev.Call.CallInput(), "\n", "\n"+in+"  "))
 	case kcodex.ToolDone:
+		if ev.Parent != "" { // the script reads it, not the model
+			return
+		}
 		fmt.Fprintf(p.w, "  → %s\n", strings.ReplaceAll(ev.Output, "\n", "\n    "))
 	}
 }
