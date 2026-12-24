@@ -14,13 +14,13 @@ import (
 // underscores to what is searched; for those of MCP servers it does not
 // (core/src/tools/handlers/mcp.rs).
 
-// words are the words of s, as the index and the queries have them: cut at
+// Words are the words of s, as the index and the queries have them: cut at
 // all that is no letter or digit, and at the capitals inside a word; in
 // small letters, the endings off (stem), without the words that say
 // nothing (stop). Chinese and Japanese are written without spaces: there
 // each two characters in a row are a word, 退款单 is 退款 and 款单, which
 // needs no dictionary and is the same for the text and the query.
-func words(s string) []string {
+func Words(s string) []string {
 	var out []string
 	var word []rune // the letters and digits since the last cut
 	var han []rune  // the same, of a script without spaces

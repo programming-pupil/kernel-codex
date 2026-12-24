@@ -125,6 +125,27 @@ func TestSearchAgain(t *testing.T) {
 	}
 }
 
+// TestSearchOneThing: gpt-6-luna, asked to refund an order, looked for all
+// of it at once: "look up order details and issue partial refund …". Two
+// things compete for eight places, and one may lose; each by itself is
+// among the first. The model is told so (parameters).
+func TestSearchOneThing(t *testing.T) {
+	x := New(shop(t))
+	place := func(query, name string) int {
+		return 1 + slices.IndexFunc(x.Search(query, 120), func(h Hit) bool { return h.Name == name })
+	}
+	const both = "Find order details and issue partial refund for damaged arrival; order lookup and refund tool"
+	if n := place(both, "orders.get_order"); n <= DefaultLimit {
+		t.Errorf("both at once: orders.get_order is number %d; the advice is not needed", n)
+	}
+	if n := place("look up order details", "orders.get_order"); n < 1 || n > 3 {
+		t.Errorf("one thing: orders.get_order is number %d", n)
+	}
+	if n := place("issue partial refund", "billing.create_refund"); n < 1 || n > 3 {
+		t.Errorf("the other: billing.create_refund is number %d", n)
+	}
+}
+
 // TestSearchReads: what is searched: the namespace, the name and the
 // description, the parameters, with those the model is not shown.
 func TestSearchReads(t *testing.T) {

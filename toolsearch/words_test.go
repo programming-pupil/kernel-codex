@@ -20,8 +20,8 @@ func TestWords(t *testing.T) {
 		"YYYY-MM-DD":                  {"yyyi", "mm", "dd"},
 		"give a customer their money": {"giv", "customer", "monei"},
 	} {
-		if got := words(in); !slices.Equal(got, want) {
-			t.Errorf("words(%q) = %q, want %q", in, got, want)
+		if got := Words(in); !slices.Equal(got, want) {
+			t.Errorf("Words(%q) = %q, want %q", in, got, want)
 		}
 	}
 }

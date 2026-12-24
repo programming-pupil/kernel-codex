@@ -106,6 +106,9 @@ const debugUsage = `Usage:
   kcodex debug tools [-json] [-yolo] [-p profile] [-c key=value]... [MODEL]
       the tools kcodex exec gives MODEL, as its requests describe them,
       with the bytes each takes; nothing is sent
+  kcodex debug tool-search [-n limit] [-v] FILE [QUERY]...
+      what the model finds with tool_search among the tools in FILE, for
+      each QUERY; without one, what it is told of them; nothing is sent
   kcodex debug schema [-budget n] [-v] FILE
       what a tool's schema written elsewhere (FILE, or each tool's in an
       MCP tools/list) becomes before it is sent: its size as written,
@@ -153,6 +156,8 @@ func runDebug(args []string, stdout, stderr io.Writer) int {
 		return runDebugEnv(args[1:], stdout, stderr)
 	case len(args) > 0 && args[0] == "tools":
 		return runDebugTools(args[1:], stdout, stderr)
+	case len(args) > 0 && args[0] == "tool-search":
+		return runDebugToolSearch(args[1:], stdout, stderr)
 	case len(args) > 0 && args[0] == "schema":
 		return runDebugSchema(args[1:], stdout, stderr)
 	}

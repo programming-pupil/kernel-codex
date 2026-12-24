@@ -76,7 +76,7 @@ func (x *Index) add(ns, fn codexapi.Tool) {
 	}
 	d := doc{ns: ns, fn: fn, times: map[string]float64{}}
 	for _, t := range text {
-		for _, w := range words(t) {
+		for _, w := range Words(t) {
 			d.times[w]++
 			d.length++
 		}
@@ -105,7 +105,7 @@ type Hit struct {
 // limit, or none. Of tools as good as each other the one registered first
 // comes first: the same query finds the same, in the same order.
 func (x *Index) Search(query string, limit int) []Hit {
-	ws := words(query)
+	ws := Words(query)
 	slices.Sort(ws)
 	ws = slices.Compact(ws) // a word said twice asks for no more
 	spoken := mentions(query)

@@ -83,7 +83,7 @@ func Size(tools []codexapi.Tool) int {
 // tools' language, and put two needs in one: then they compete for the
 // same few places, and the tool for one of them may be left out.
 var parameters = json.RawMessage(fmt.Sprintf(`{"type":"object","properties":{`+
-	`"query":{"type":"string","description":"What the tool should do, in a few words, in the language of the sources. It is words that are matched, not meanings."},`+
+	`"query":{"type":"string","description":"What the tool should do, in a few words, in the language of the sources. It is words that are matched, not meanings. One thing at a time: for two things, search twice."},`+
 	`"limit":{"type":"number","description":"At most this many tools. Default %d, at most %d."}},`+
 	`"required":["query"],"additionalProperties":false}`, DefaultLimit, MaxLimit))
 
