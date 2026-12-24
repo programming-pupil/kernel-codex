@@ -5,6 +5,7 @@ import (
 	"os"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/config"
 	"github.com/programming-pupil/kernel-codex/tools"
 )
 
@@ -34,10 +35,14 @@ func builtinToolList(root *os.Root) []tools.Tool {
 // own (utils/cli/src/shared_options.rs: "EXTREMELY DANGEROUS. Intended
 // solely for running in environments that are externally sandboxed.").
 // The same goes for apply_patch, which writes files (Lesson 55).
-func execToolList(root *os.Root, shell bool) []tools.Tool {
+// update_plan is there only if the config asks for it (Lesson 58).
+func execToolList(root *os.Root, shell bool, cfg config.ToolsConfig) []tools.Tool {
 	ts := builtinToolList(root)
 	if shell {
 		ts = append(ts, tools.ExecCommand(), tools.WriteStdin(), tools.ApplyPatch())
+	}
+	if cfg.UpdatePlan.Enabled {
+		ts = append(ts, tools.UpdatePlan())
 	}
 	return ts
 }

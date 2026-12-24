@@ -280,6 +280,21 @@
     },
     "tool_output_token_limit": {
       "type": "integer"
+    },
+    "tools": {
+      "additionalProperties": false,
+      "properties": {
+        "update_plan": {
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "type": "object"
     }
   },
   "title": "kcodex config.toml",

@@ -377,6 +377,22 @@ type Values struct {
 	// shells: a call that asks for one is refused. Not set: true. The
 	// commands the user types run in one either way. Lesson 54.
 	AllowLoginShell *bool `toml:"allow_login_shell"`
+
+	// Tools says which tools the model gets that it does not get anyway.
+	// Lesson 58.
+	Tools ToolsConfig `toml:"tools"`
+}
+
+// ToolsConfig is the [tools] table.
+type ToolsConfig struct {
+	// UpdatePlan gives the model update_plan, the tool to say its plan
+	// with. Not set: it does not get it, as in Codex.
+	UpdatePlan ToolConfig `toml:"update_plan"`
+}
+
+// ToolConfig is the table of one tool.
+type ToolConfig struct {
+	Enabled bool `toml:"enabled"`
 }
 
 // ResponsesConfig is the [responses] table.

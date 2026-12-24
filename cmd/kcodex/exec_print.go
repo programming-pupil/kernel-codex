@@ -14,6 +14,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/patch"
+	"github.com/programming-pupil/kernel-codex/plan"
 	"github.com/programming-pupil/kernel-codex/turndiff"
 )
 
@@ -152,10 +153,23 @@ func (p *execPrinter) print(ev engine.Event) {
 			p.started = map[string]time.Time{}
 		}
 		p.started[ev.Call.CallID] = time.Now()
-		p.call(ev.Call)
+		if ev.Call.QualifiedName() != updatePlan { // its list says it all: PlanUpdate
+			p.call(ev.Call)
+		}
 	case engine.ToolDone:
 		took := duration(time.Since(p.started[ev.Call.CallID]))
 		delete(p.started, ev.Call.CallID)
+		// Whether it failed, as the tool's runner said (Lesson 49): the
+		// output may start with "error:" and be a file read out. Only a
+		// runner that does not say leaves it to the words, which every
+		// failure starts with (Registry.Run).
+		failed := strings.HasPrefix(ev.Output, "error:")
+		if ev.Success != nil {
+			failed = !*ev.Success
+		}
+		if ev.Call.QualifiedName() == updatePlan && !failed && !ev.Aborted {
+			return // "Plan updated": the list is above. Lesson 58
+		}
 		// Calls that run side by side end in any order: say which one
 		// this is, unless its name is just above.
 		if p.shown != ev.Call.CallID {
@@ -165,14 +179,6 @@ func (p *execPrinter) print(ev engine.Event) {
 		if ev.Aborted { // the turn was stopped while it ran: no result to show
 			fmt.Fprintln(p.w, p.style(" aborted after "+took, red))
 			return
-		}
-		// Whether it failed, as the tool's runner said (Lesson 49): the
-		// output may start with "error:" and be a file read out. Only a
-		// runner that does not say leaves it to the words, which every
-		// failure starts with (Registry.Run).
-		failed := strings.HasPrefix(ev.Output, "error:")
-		if ev.Success != nil {
-			failed = !*ev.Success
 		}
 		if failed {
 			fmt.Fprintln(p.w, p.style(" failed in "+took+":", red))
@@ -191,6 +197,8 @@ func (p *execPrinter) print(ev engine.Event) {
 		fmt.Fprintln(p.w, p.style("verification recommended: "+strings.Join(ev.Programs, ", "), yellow))
 	case engine.Warning: // Lesson 38: in Codex's words, its colors
 		fmt.Fprintln(p.w, p.style("warning:", yellow, bold), ev.Message)
+	case engine.PlanUpdate: // Lesson 58
+		p.plan(ev.Update)
 	case engine.TurnDiff: // Lesson 57: kept, for changes to print once
 		p.diff = ev.Diff
 	case engine.SafetyBuffering: // Lesson 36
@@ -248,6 +256,29 @@ func (p *execPrinter) item(it codexapi.Item) {
 func (p *execPrinter) call(c codexapi.Item) {
 	fmt.Fprintf(p.w, "%s\n%s\n", p.style("tool", italic, magenta), p.style(c.QualifiedName()+" "+arguments(c), bold))
 	p.shown = c.CallID
+}
+
+// updatePlan is the tool whose calls are shown as a list, not as calls.
+const updatePlan = "update_plan"
+
+// plan prints the model's plan, with Codex exec's marks: ✓ done, → in
+// progress, • to do. Lesson 58.
+func (p *execPrinter) plan(u plan.Update) {
+	fmt.Fprintln(p.w, p.style("plan", italic, magenta))
+	if u.Explanation != "" {
+		p.lines(u.Explanation, 3, italic)
+	}
+	for _, s := range u.Steps {
+		switch s.Status {
+		case plan.Completed:
+			fmt.Fprintf(p.w, "  %s %s\n", p.style("✓", green), s.Step)
+		case plan.InProgress:
+			fmt.Fprintf(p.w, "  %s %s\n", p.style("→", cyan), s.Step)
+		default:
+			fmt.Fprintf(p.w, "  %s\n", p.style("• "+s.Step, dim))
+		}
+	}
+	p.shown = ""
 }
 
 // arguments is what a call is made with: its JSON, or, for a patch, which

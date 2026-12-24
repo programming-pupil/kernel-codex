@@ -120,6 +120,11 @@ writes, or sed with *.py, is not: kcodex says how many commands ran. A
 command that does nothing but apply a patch (apply_patch <<'EOF', maybe
 after cd DIR &&) counts as a patch: kcodex applies it, not the shell.
 
+[tools.update_plan] enabled = true in config.toml gives the model
+update_plan: it says the steps it is going to take, and how far it is;
+kcodex shows the list each time. It costs tokens, and may cost a request
+a time.
+
 Commands run in your shell, $SHELL, with what its startup files (~/.zshrc,
 ~/.bashrc) set up: kcodex runs those once per session, in the background,
 and writes what they set up to shell_snapshots in the kcodex home, which
@@ -493,7 +498,7 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 			}
 		}
 	}
-	ac.Model, ac.Instructions, ac.Tools = m, execInstructions, execToolList(root, *shell)
+	ac.Model, ac.Instructions, ac.Tools = m, execInstructions, execToolList(root, *shell, cfg.Tools)
 	ac.AllowedModels = rules.AllowedModels // what a change of settings may pick (Lesson 23)
 	// How often to try again is the provider's (Lesson 26). Its 0 is no
 	// retries; the facade's 0 is its default, so 0 goes as NoRetries.
