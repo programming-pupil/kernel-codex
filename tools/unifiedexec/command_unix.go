@@ -9,11 +9,16 @@ import (
 	"syscall"
 )
 
-// ownGroup starts cmd as the leader of a process group of its own: the
-// shell, and whatever it starts, unless that leaves the group itself.
-// The commands the user types start the same way (Lesson 10).
-func ownGroup(cmd *exec.Cmd) {
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+// ownSession starts cmd as the leader of a session of its own, and so of
+// a process group of its own: the shell, and whatever it starts, unless
+// that leaves the group itself. A new session has no controlling
+// terminal: what kcodex runs on, the user's, is out of the command's
+// reach. With a group alone, as in Lesson 50, a command that asks for a
+// password (ssh, sudo) opened /dev/tty, and wrote on the user's screen
+// what the model never read. Codex: ProcessMode::NewSession
+// (utils/pty/src/pipe.rs). Lesson 51.
+func ownSession(cmd *exec.Cmd) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 }
 
 // groupSignals returns how to interrupt p's group and how to kill it.

@@ -115,8 +115,9 @@ const shell = "/bin/sh"
 // stdin is /dev/null: nothing can be written to it, and a command that
 // reads it reads the end at once instead of waiting forever. stdout and
 // stderr go into one pipe, so they come in the order written (Codex
-// writes both into one buffer too). The command runs in a process group
-// of its own, so that what it starts can be stopped with it.
+// writes both into one buffer too). The command runs in a session,
+// and a process group, of its own: what it starts can be stopped with
+// it, and the terminal kcodex runs on is out of its reach.
 func start(line, dir string) (*command, error) {
 	r, w, err := os.Pipe()
 	if err != nil {
@@ -129,7 +130,7 @@ func start(line, dir string) (*command, error) {
 	// with execEnv set over it. kcodex reads none of it itself.
 	cmd.Env = commandEnv(cmd.Environ())
 	cmd.Stdout, cmd.Stderr = w, w // Stdin nil: /dev/null
-	ownGroup(cmd)
+	ownSession(cmd)
 	err = cmd.Start()
 	_ = w.Close() // the command has its own copy; ours would keep the pipe open
 	if err != nil {

@@ -8,9 +8,9 @@ import (
 	"os/exec"
 )
 
-// ownGroup does nothing here: no process groups. Stopping a command stops
-// the shell alone.
-func ownGroup(*exec.Cmd) {}
+// ownSession does nothing here: no sessions, no process groups. Stopping
+// a command stops the shell alone.
+func ownSession(*exec.Cmd) {}
 
 // groupSignals returns how to interrupt p and how to kill it. There is
 // no SIGINT to send here.
