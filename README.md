@@ -90,6 +90,7 @@
 | 68 | `course/68-clock-sleep` | 时钟与等待：模型怎么知道几点、怎么等一会儿、怎么被一句话叫醒 |
 | 69 | `course/69-image-gen` | 图片生成：工具自己再调一次 API，图存哪、要改的是哪一张 |
 | 70 | `course/70-code-mode` | code mode（一）：模型写一段 JS 把一串工具调用一次做完，只把总结交回模型 |
+| 71 | `course/71-code-mode-tools` | code mode（二）：脚本怎么知道有哪些工具，模型只剩一个 exec 时怎么办 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -118,48 +119,42 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 70 课 code mode（一）
+## 本分支：第 71 课 code mode（二）
 
 | | |
 |---|---|
-| 上一课 | `course/69-image-gen` |
-| 下一课 | 第 71 课 code mode（二）（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/69-image-gen..course/70-code-mode` |
+| 上一课 | `course/70-code-mode` |
+| 下一课 | 第 72 课 code mode（三）（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/70-code-mode..course/71-code-mode-tools` |
 
-二十张订单里找出金额不对的，一张一张调工具，就要来回二十多次，每张订单的全文都留在历史里。这一课给模型一个工具 `exec`：写一段 JavaScript，自己在里面循环、调工具、比对，最后只交回来三行。
+Codex 的 14 个型号，13 个只拿到一个 `exec`，别的工具都收在脚本里。这一课让 kcodex 也能这样给：工具有哪些、参数怎么写，全靠 `exec` 的说明和脚本自己查。
 
-- 脚本里 `await tools.get_order({id: "O-1001"})` 就是调一次工具，拿到的是数据；`text(…)` 才是给模型看的，`image(…)` 交回来图。没交回来的，模型看不到，也不进历史。
-- 脚本里的调用照样走引擎：发事件、排队、被叫停一起停，和模型自己调的一样。一段脚本最多同时跑 8 个。
-- 脚本是模型写的，不可信。它在 [goja](https://github.com/dop251/goja) 里跑，默认什么都碰不到：没有文件、网络、环境变量、`require`。死循环 5 秒停，内存涨 256 MB 停，递归 1000 层停，最多调 500 次工具。
-- 停不住的也有：一个内置函数自己跑很久，要等它跑完，Go 打断不了；内存是隔 10 毫秒看一眼，不是一堵墙。真要拦住，得放进单独的进程，后面再做。
-- 工具失败，在脚本里是抛异常。脚本没接住，模型读到错在第几行、前面已经调过什么（那些不会撤销）；接住了不吭声，也告诉模型一句「有几次失败了」。没等结果就结束的调用，等它跑完再告诉模型。
-- 默认不开。原来的工具都还在，`exec` 的说明每次请求多带几百个 token；只调一次工具的活，用不上它。
+- 工具在说明里是一行注释加一行 TypeScript 声明：`tools.get_order(args: { id: string }): { total: number }`。说明是别人写的，里面的换行、`*/`、假的声明，都跑不出注释。
+- 声明从完整的 schema 写，写不下再从里往外省：先截长注释，再去注释，最后把里层写成 `{ … }`。省过的，说明里会说，全文在 `ALL_TOOLS` 里。
+- 工具太多不全写：脚本里 `tools.tool_search({query})` 按词找，`ALL_TOOLS` 是全部，自己过滤。叫错了名字，告诉它像的有哪几个。
+- 提问、`clock.sleep`、服务器自己的联网搜索、标了 `DirectOnly` 的工具，脚本调不了，照样单独给模型。
+- 用哪种给法：程序说了算；没说就照型号的目录；目录也没写，`exec` 放在工具旁边。换型号跟着换，历史不改。
 
 ```go
 kc.Config{
-	Tools: append(tools, kc.CodeMode()), // 脚本里能调的，就是这个会话有的工具
+	Tools:    append(append(tools, kc.DirectOnly(pay)...), kc.CodeMode()),
+	ToolMode: kc.ToolModeCodeModeOnly, // 不写就照型号的目录
 }
 ```
 
-- `codemode/`（跑一段脚本：能碰到什么、怎么停、怎么调工具）、`engine/nested.go`（一次调用里再调工具）、`tools/code_mode.go`（工具 `exec`：说明、交回来什么）。
-- `kcodex exec -enable code_mode`；脚本里的每次调用在它下面缩进一行。会话文件里只有脚本和它交回来的。
-- `examples/orders`：同一件事两种做法，打印几次请求、多少 token、工具给了多少字节、进会话的有多少。
-- 和 Codex 不同：Codex 用 V8，放在单独的进程里，没有时限，10 秒没跑完先交回来接着跑；大多数模型只给一个 `exec`，别的工具都收起来；工具失败抛的是字符串，没有行号；脚本结束时没等的调用取消掉，不说；同时跑几个不设上限。
-- 旧测试改了 2 个文件里写死的表：多一个开关。另外单独一个提交修了上一课的一个测试：macOS 的临时目录在符号链接后面，比路径要先认全。
-
-### 第二个第三方依赖
-
-在它之前只有一个（读 TOML 的 go-toml）。自己写一个 JavaScript 引擎，讲不清楚也写不可靠；调用本机的 `node`，等于给模型一个没有沙箱的 shell。goja 是纯 Go 写的，不用装别的，也不用 cgo。
-
-- 版本固定在 `v0.0.0-20260926152631-39ec2650adc9`。goja 不发版本号，每个提交都是一版；要靠它的几件事写成了测试（`codemode/engine_test.go`），换版本时先看它们还过不过。
-- 许可：goja 是 MIT。它带来的四个：regexp2 是 MIT，sourcemap 是 BSD-2-Clause，x/text 是 BSD-3-Clause，pprof 是 Apache-2.0。
+- `codemode/types.go`（schema 写成类型，太长怎么省）、`tools/code_mode_docs.go`（一个工具写成几行、脚本里的搜索、叫错名字）、`tools/code_mode_only.go`（只剩 `exec` 时，请求里有什么）、`session/params.go`（用哪种给法）。
+- `kcodex exec -enable code_mode` 照目录来；`code_mode_only` 设成 true 是只剩 `exec`，设成 false 是放在旁边。`kcodex debug tools -enable code_mode 型号` 看模型读到的原文。
+- `examples/shop -scripts`：120 个工具，模型只有 `exec`；加 `-print` 不问模型，只打印说明。
+- 省不省要看怎么比。120 个工具放在工具表里是 4,364 token，写成声明放进 `exec` 是 5,172 token：工具表里的 JSON，服务器自己会换个写法给模型。只剩 `exec` 省的是来回，不是说明。
+- 和 Codex 不同：Codex 先把 schema 裁到 5,000 字节再写成类型，裁掉的注释就没了；`$ref` 每处都展开；两个工具变成同一个名字，后一个悄悄不给；脚本里的搜索默认不开，只能过滤 `ALL_TOOLS`；目录压过配置。
+- 旧测试改了 8 行：`allOf` 现在写得出来了（1 行）；测「放在旁边」的两个测试写明是哪种给法（2 行，单独一个提交）；开关表多一行（5 行）。
 
 ```bash
 make test
-go test -race -v ./codemode ./examples/orders
-go test -race -run 'Nest|CodeMode|ForScripts|PrintMade' -v ./engine ./tools ./kcodex ./cmd/kcodex
-go run ./examples/orders                  # 真请求，要 API 钥匙；加 -one-by-one 是一张一张查
-go run ./cmd/kcodex exec -enable code_mode '跑一遍每个包的测试，只告诉我哪几个没过'
+go test -race -v ./codemode ./examples/shop
+go test -race -run 'AllTools|Searches|NoSuchTool|OnlyScripts|ToolMode|CodeModeOnly' -v ./tools ./models ./kcodex ./cmd/kcodex
+go run ./examples/shop -scripts -print          # 不发请求
+go run ./examples/shop -scripts '订单 O-88213 到货时有一件碎了，退 35 元给客户，理由写「到货破损」。'
 ```
 
 ## 环境
