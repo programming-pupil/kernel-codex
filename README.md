@@ -75,7 +75,8 @@
 | 53 | `course/53-env-policy` | 命令的环境变量：shell_environment_policy 怎么造命令看到的环境 |
 | 54 | `course/54-shell-snapshot` | 登录 shell 与 shell 快照：rc 里配的 PATH、别名、函数怎么带进每条命令，又不用每次都等登录 |
 | 55 | `course/55-apply-patch` | apply_patch：模型怎么可靠地改文件，补丁对不上原文时怎么一级级放宽去找 |
-| 56 | 写作中 | apply_patch 改成 freeform 工具：补丁不再塞进 JSON 字符串 |
+| 56 | `course/56-freeform` | apply_patch 改成 freeform 工具：补丁不再塞进 JSON 字符串 |
+| 57 | 写作中 | 本轮 diff：这一轮到底改了什么 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -104,45 +105,39 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 55 课 apply_patch
+## 本分支：第 56 课 apply_patch 改成 freeform 工具
 
 | | |
 |---|---|
-| 上一课 | `course/54-shell-snapshot` |
-| 下一课 | 第 56 课 apply_patch 改成 freeform 工具（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/54-shell-snapshot..course/55-apply-patch` |
+| 上一课 | `course/55-apply-patch` |
+| 下一课 | 第 57 课 本轮 diff（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/55-apply-patch..course/56-freeform` |
 
-模型要改文件。整份重写太贵，按行号改会数错行。这一课给它 `apply_patch`：补丁里不写行号，写要改的那几行和它们上下的原文，kcodex 拿原文去文件里找位置。
+上一课的补丁装在 JSON 字符串里：每个引号、换行都要转义，转义少写一个反斜杠，JSON 照样合法，文件却写错了。这一课换成 custom 工具（Codex 叫 freeform）：模型写的就是补丁原文，格式由请求里带的语法管着。
 
 ```
-*** Begin Patch
-*** Update File: src/app.py
-@@ def greet():
--    print("Hi")
-+    print("Hello, world!")
-*** Add File: hello.txt
-+Hello world
-*** Delete File: obsolete.txt
-*** End Patch
+函数调用：  {"type":"function_call","arguments":"{\"input\":\"*** Begin Patch\\n…-    print(\\\"Hi\\\")…\"}"}
+custom：    {"type":"custom_tool_call","input":"*** Begin Patch\n…-    print(\"Hi\")…"}
 ```
 
-- 找位置分四级：一字不差、不看行尾空白、不看缩进、弯引号和长破折号当普通字符。前一级在整个文件里都找不到，才放宽到下一级。上下文行留文件里原来的样子。
-- 有几处都对得上：一字不差的改第一处，告诉模型别处在哪一行；放宽才对上的不猜，报错列出行号。找不到时说最接近的地方差在哪一行。
-- 先把补丁里每个文件的新内容都算出来，有一处不行就一个文件也不动。写的时候先整份写到旁边的临时文件，再改名顶上去：磁盘满、断电，文件要么是旧的要么是新的。
-- 权限位、行尾（CRLF 混着也行）、符号链接、硬链接都照原样；只读文件不动；算好以后被别人改过的不写。换了新文件，macOS 的扩展属性（访达标签这类）和 ACL 带不过去。
-- 相对路径按这一轮的工作目录算，绝对路径和 `..` 也收：和 `exec_command` 一样，这个用户改得了的它都改得了。所以只有 `-yolo` 时给模型。
-- 命令行里也有 `apply_patch`：`~/.kcodex/tmp/arg0/` 下有个链接指回 kcodex，这个目录加在命令的 PATH 前面。kcodex 发现自己叫这个名字，就只打补丁。
+两行最外面那层 JSON 都是服务器的程序写的，写不错；函数调用里面还有一层，是模型自己一个字一个字写的。
 
-- `patch`：`Parse` 只看补丁，`Plan` 只读文件，`Apply` 才写；`Plan.Paths` 说清真正会写到哪。`patch/testdata/scenarios` 是 Codex 的 25 个用例，出处和许可见旁边的 README。
-- `tools.ApplyPatch`、门面的 `kcodex.ApplyPatch`；`shellenv.Env` 多 `PathFirst`。
-- 和 Codex 不同：`@@` 那行自己就是要改的行时改的是它；只有加号行的块插在 `@@` 下面，不是文件末尾；缩进整体差一截时把加进来的行补齐；几个 `@@` 可以叠着写，只改名不改内容也收；改名改到自己（macOS 上 `readme.md` 改成 `README.md`）文件不会丢；命令行版也先查后写，所以用例 015 有意不一样。
-- 旧测试改了一行：`exec_test.go` 写死了 `-yolo` 时的工具名单。
+- 给哪种看模型：目录里 `apply_patch_tool_type` 是 `freeform` 的给 custom 工具，目录里没有的模型、只会 Chat Completions 的服务照旧给函数。两种调用都收：换过模型的会话，历史里两种都有。
+- 历史里多了一种调用（`custom_tool_call`）和一种结果（`custom_tool_call_output`）。配对、中断、恢复会话、Chat 适配器都问「是不是调用」，不问是哪一种。
+- 回信被截断时，服务器照样把写了一半的调用发过来，`status` 是 `incomplete`。半个 JSON 一看就坏，半段文本看不出来，所以这样的调用一律不跑。
+- 补丁还没写完，就知道在改哪个文件：`kcodex exec` 每开始一个文件打一行 `writing apply_patch: M api.py`。
+- 自己写的工具也能收原文：`kcodex.NewFreeform` 加 `kcodex.CustomTool`。语法里用了没定义的名字，启动时就报错；服务器对这种语法只回一个 500，不说哪里坏。
+
+- `codexapi`：`CustomTool`、`ToolFormat`、`Item.Input`、`IsToolCall`、`IsToolOutput`、`ToolOutput`、`CustomToolCallInputDelta`。`testdata` 里两段是真服务器的回信。
+- `tools`：`Freeform`、`Watcher`、`Registry.Watch`；`tools/codex/apply_patch.lark` 是 Codex 的语法原文，出处和许可见旁边的 README。`patch.Stream` 边收边解析。`engine.ToolWriting` 事件。
+- 和 Codex 不同：Codex 对目录没写的模型不给 `apply_patch`，这里退回函数版；Codex 不看 `incomplete`，靠缺了 `*** End Patch` 拦住半个补丁；Codex 边收边解析的开关默认关着。
+- 旧测试一行没改。
 
 ```bash
 make test
-go test -v ./patch
-go test -run 'ApplyPatch|LinkCommands' -v ./tools ./kcodex ./cmd/kcodex
-cd "$(mktemp -d)" && printf 'one\n' > a.txt && kcodex exec -yolo "把 a.txt 里的 one 改成 two"
+go test -run 'Custom|Freeform|CutOff|Writing' -v ./codexapi ./engine ./session ./model ./tools ./kcodex ./cmd/kcodex
+go test -run 'Stream' -v ./patch
+cd "$(mktemp -d)" && printf 'one\n' > a.txt && kcodex exec -yolo "把 a.txt 里的 one 改成 two，再加一个 b.txt"
 ```
 
 ## 环境
