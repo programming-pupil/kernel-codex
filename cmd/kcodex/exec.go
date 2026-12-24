@@ -103,6 +103,9 @@ sees every variable of kcodex's environment, keys included, unless
 [shell_environment_policy] in config.toml says otherwise: kcodex debug
 env shows which it sees.
 
+It gives the model apply_patch too, which changes files with a patch: any
+file you may change, not only those below the working directory.
+
 Commands run in your shell, $SHELL, with what its startup files (~/.zshrc,
 ~/.bashrc) set up: kcodex runs those once per session, in the background,
 and writes what they set up to shell_snapshots in the kcodex home, which

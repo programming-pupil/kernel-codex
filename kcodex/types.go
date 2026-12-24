@@ -162,6 +162,11 @@ func ExecCommand() Tool { return tools.ExecCommand() }
 // (tools.WriteStdin). Lessons 50 and 51.
 func WriteStdin() Tool { return tools.WriteStdin() }
 
+// ApplyPatch is the apply_patch tool (tools.ApplyPatch): it changes files
+// with a patch, relative paths taken from Config.Cwd. Like ExecCommand's
+// commands, it may change any file the program may. Lesson 55.
+func ApplyPatch() Tool { return tools.ApplyPatch() }
+
 // BackgroundTerminal is a command the model started that the session
 // keeps (unifiedexec.Info). Lesson 50.
 type BackgroundTerminal = unifiedexec.Info

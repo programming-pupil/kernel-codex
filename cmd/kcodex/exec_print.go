@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/models"
+	"github.com/programming-pupil/kernel-codex/patch"
 )
 
 // execPrinter shows a turn to the person who ran kcodex exec, on stderr,
@@ -237,8 +239,22 @@ func (p *execPrinter) item(it codexapi.Item) {
 
 // call prints which tool a call runs, and with what.
 func (p *execPrinter) call(c codexapi.Item) {
-	fmt.Fprintf(p.w, "%s\n%s\n", p.style("tool", italic, magenta), p.style(c.QualifiedName()+" "+c.Arguments, bold))
+	fmt.Fprintf(p.w, "%s\n%s\n", p.style("tool", italic, magenta), p.style(c.QualifiedName()+" "+arguments(c), bold))
 	p.shown = c.CallID
+}
+
+// arguments is what a call is made with: its JSON, or, for a patch, which
+// would be one long line of it, the files it is about. Lesson 55.
+func arguments(c codexapi.Item) string {
+	if c.QualifiedName() == "apply_patch" {
+		var args struct{ Input string }
+		if err := json.Unmarshal([]byte(c.Arguments), &args); err == nil {
+			if p, err := patch.Parse(args.Input); err == nil {
+				return p.String()
+			}
+		}
+	}
+	return c.Arguments
 }
 
 // lines prints the first n lines of s, cut to a screen's width, and says

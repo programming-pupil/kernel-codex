@@ -33,10 +33,11 @@ func builtinToolList(root *os.Root) []tools.Tool {
 // says there is none: -dangerously-bypass-approvals-and-sandbox, Codex's
 // own (utils/cli/src/shared_options.rs: "EXTREMELY DANGEROUS. Intended
 // solely for running in environments that are externally sandboxed.").
+// The same goes for apply_patch, which writes files (Lesson 55).
 func execToolList(root *os.Root, shell bool) []tools.Tool {
 	ts := builtinToolList(root)
 	if shell {
-		ts = append(ts, tools.ExecCommand(), tools.WriteStdin())
+		ts = append(ts, tools.ExecCommand(), tools.WriteStdin(), tools.ApplyPatch())
 	}
 	return ts
 }

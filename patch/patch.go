@@ -19,10 +19,26 @@
 // codex-apply-patch, whose parser.rs has the grammar.
 package patch
 
+import "strings"
+
 // Patch is a patch, parsed: what to do to which files, in the order the
 // model wrote it. No file has been looked at yet.
 type Patch struct {
 	Files []File
+}
+
+// String is p in one line, the files it is about: "M a.go, M b.go -> c.go,
+// D d.go".
+func (p *Patch) String() string {
+	var list []string
+	for _, f := range p.Files {
+		s := string(f.Action) + " " + f.Path
+		if f.MoveTo != "" {
+			s += " -> " + f.MoveTo
+		}
+		list = append(list, s)
+	}
+	return strings.Join(list, ", ")
 }
 
 // Action is what a patch does to a file. Its letter is the one the answer
