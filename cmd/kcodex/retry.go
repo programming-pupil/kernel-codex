@@ -94,14 +94,15 @@ func runDebugRetry(args []string, stdout, stderr io.Writer) int {
 	reg := builtinTools(root)
 	sess := session.Start(ctx, session.Config{
 		Engine: engine.Config{
-			Model:     streaming,
-			ModelName: *name,
-			Reasoning: &codexapi.Reasoning{Effort: *effort},
-			Tools:     reg.Specs(),
-			RunCall:   reg.RunCall,
-			Parallel:  reg.Parallel,
-			Process:   process,
-			Retry:     engine.Retry{Max: *maxRetries, Offline: engine.WaitForNetwork},
+			Model:            streaming,
+			ModelName:        *name,
+			Reasoning:        &codexapi.Reasoning{Effort: *effort},
+			Tools:            reg.Specs(),
+			RunCall:          reg.RunCall,
+			FinishesOnCancel: reg.FinishesOnCancel, // Lesson 49
+			Parallel:         reg.Parallel,
+			Process:          process,
+			Retry:            engine.Retry{Max: *maxRetries, Offline: engine.WaitForNetwork},
 		},
 		Instructions:     retryInstructions,
 		InstantInterrupt: true,

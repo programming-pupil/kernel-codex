@@ -282,6 +282,19 @@ func (r *Registry) Parallel(name string) bool {
 	if !ok {
 		namespace, fn = "", name
 	}
-	c, ok := r.tools[keyOf(namespace, fn)].tool.(Concurrent)
-	return ok && c.SupportsParallel()
+	e, ok := r.tools[keyOf(namespace, fn)]
+	return ok && supportsParallel(e.tool)
+}
+
+// FinishesOnCancel says whether the tool named finishes its calls itself
+// when the turn is stopped (Finisher), the namespaced name as Parallel
+// takes it. A name not here does not. It fits engine.Config's
+// FinishesOnCancel. Lesson 49.
+func (r *Registry) FinishesOnCancel(name string) bool {
+	namespace, fn, ok := strings.Cut(name, ".")
+	if !ok {
+		namespace, fn = "", name
+	}
+	e, ok := r.tools[keyOf(namespace, fn)]
+	return ok && finishesOnCancel(e.tool)
 }

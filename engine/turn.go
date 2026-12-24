@@ -66,6 +66,14 @@ type Config struct {
 	// tool says yes. Lesson 13.
 	Parallel func(tool string) bool
 
+	// FinishesOnCancel, if set, says whether the tool named finishes its
+	// calls itself when the turn is stopped. For a call of such a tool
+	// still running then, the turn waits for its own result, instead of
+	// writing "aborted by user after N.Ns" for it: only the tool knows how
+	// far it got. Such a tool must return soon once ctx ends. Codex's
+	// finishes_on_cancellation. Lesson 49.
+	FinishesOnCancel func(tool string) bool
+
 	// Notify, if set, hears what the turn does as it does it. It must not
 	// change what it is given.
 	Notify func(Event)
@@ -675,6 +683,7 @@ const abortedBeforeDispatch = "aborted before dispatch"
 // goroutines still running are left behind; that is safe, since all they
 // can do is hand in a result that nobody takes.
 func (r *round) abort() {
+	r.awaitFinishers()
 	for _, c := range r.calls[r.recorded:] {
 		out := c.output
 		switch {
@@ -688,6 +697,34 @@ func (r *round) abort() {
 		r.h.Record(codexapi.FunctionCallOutput(c.item.CallID, out))
 	}
 	r.recorded = len(r.calls)
+}
+
+// awaitFinishers waits for the calls running whose tools finish
+// themselves when the turn is stopped (Config.FinishesOnCancel), and
+// takes their results. Which calls those are is settled now: a call of
+// another tool that hands in its result while the turn waits is aborted
+// all the same, as it would have been without the wait, and as Codex does
+// (a call is waited for only if its tool finishes on cancellation or it
+// is already done). Lesson 49.
+func (r *round) awaitFinishers() {
+	if r.cfg.FinishesOnCancel == nil {
+		return
+	}
+	waiting := map[*call]bool{}
+	for _, c := range r.calls[r.recorded:] {
+		if !c.started.IsZero() && !c.done && r.cfg.FinishesOnCancel(c.item.QualifiedName()) {
+			waiting[c] = true
+		}
+	}
+	for len(waiting) > 0 {
+		f := <-r.finished
+		if !waiting[f.c] {
+			continue
+		}
+		delete(waiting, f.c)
+		f.c.done, f.c.output = true, f.output
+		r.cfg.notify(ToolDone{Call: f.c.item, Output: f.output, Success: f.success})
+	}
 }
 
 // needsFollowUp reports whether reply asks for another request, for one of

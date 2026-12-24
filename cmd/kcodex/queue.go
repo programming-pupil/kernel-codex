@@ -113,11 +113,12 @@ func runDebugQueue(args []string, stdout, stderr io.Writer) int {
 	reg := builtinTools(root)
 	cfg := session.Config{
 		Engine: engine.Config{
-			Model:     m,
-			ModelName: *name,
-			Reasoning: &codexapi.Reasoning{Effort: *effort},
-			Tools:     reg.Specs(),
-			RunCall:   reg.RunCall,
+			Model:            m,
+			ModelName:        *name,
+			Reasoning:        &codexapi.Reasoning{Effort: *effort},
+			Tools:            reg.Specs(),
+			RunCall:          reg.RunCall,
+			FinishesOnCancel: reg.FinishesOnCancel, // Lesson 49
 		},
 		Instructions: turnInstructions,
 	}

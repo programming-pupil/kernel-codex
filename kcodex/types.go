@@ -100,6 +100,10 @@ func CheckOutput(t Tool, output string) error { return tools.CheckOutput(t, outp
 // Parallel says t's calls may run alongside other calls (tools.Parallel).
 func Parallel(t Tool) Tool { return tools.Parallel(t) }
 
+// FinishOnCancel says t finishes its calls itself when the turn is
+// stopped: the turn waits for its result (tools.FinishOnCancel). Lesson 49.
+func FinishOnCancel(t Tool) Tool { return tools.FinishOnCancel(t) }
+
 // ReadFile is the read_file tool, below root (tools.ReadFile).
 func ReadFile(root *os.Root) Tool { return tools.ReadFile(root) }
 

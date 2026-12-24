@@ -63,13 +63,14 @@ func runDebugPreempt(args []string, stdout, stderr io.Writer) int {
 	reg := builtinTools(root)
 	sess := session.Start(ctx, session.Config{
 		Engine: engine.Config{
-			Model:     m,
-			ModelName: *name,
-			Reasoning: &codexapi.Reasoning{Effort: *effort},
-			Tools:     reg.Specs(),
-			RunCall:   reg.RunCall,
-			Parallel:  reg.Parallel,
-			Process:   process,
+			Model:            m,
+			ModelName:        *name,
+			Reasoning:        &codexapi.Reasoning{Effort: *effort},
+			Tools:            reg.Specs(),
+			RunCall:          reg.RunCall,
+			FinishesOnCancel: reg.FinishesOnCancel, // Lesson 49
+			Parallel:         reg.Parallel,
+			Process:          process,
 		},
 		Instructions:     preemptInstructions,
 		InstantInterrupt: *instant,

@@ -75,11 +75,12 @@ func runDebugTurn(args []string, stdout, stderr io.Writer) int {
 	var last []codexapi.Item // the input of the last request
 	reasoning := &codexapi.Reasoning{Effort: *effort}
 	res, err := engine.RunTurn(ctx, engine.Config{
-		Model:     m,
-		ModelName: *name,
-		Reasoning: reasoning,
-		Tools:     reg.Specs(),
-		RunCall:   reg.RunCall,
+		Model:            m,
+		ModelName:        *name,
+		Reasoning:        reasoning,
+		Tools:            reg.Specs(),
+		RunCall:          reg.RunCall,
+		FinishesOnCancel: reg.FinishesOnCancel, // Lesson 49
 		Notify: func(ev engine.Event) {
 			if sent, ok := ev.(engine.RequestSent); ok {
 				last = sent.Input

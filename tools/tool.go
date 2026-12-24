@@ -123,3 +123,67 @@ type inNamespace struct {
 }
 
 func (n inNamespace) Spec() codexapi.Tool { return n.spec }
+
+// Lesson 49: a tool that finishes on its own when the turn is stopped.
+
+// Finisher is a Tool that, when the turn is stopped while one of its
+// calls runs, finishes that call itself: its Handle sees ctx end, stops
+// at a point it knows, and returns what the model should read next. The
+// turn waits for that answer, instead of writing "aborted by user after
+// N.Ns" for it. Only the tool knows how far it got, and what it did
+// before ctx ended stays done: an email sent is sent, whatever the
+// generic words say. Such a tool must return soon once ctx ends: the
+// turn waits for nothing else, and the session not long (100ms, Lesson
+// 11). Codex's tools say the same with finishes_on_cancellation
+// (core/src/tools/registry.rs); its dynamic tools, which wait for the
+// host's answer, do.
+type Finisher interface {
+	Tool
+	FinishesOnCancel() bool
+}
+
+// FinishOnCancel returns t, saying it finishes its calls itself when the
+// turn is stopped (Finisher).
+func FinishOnCancel(t Tool) Tool { return finisher{t} }
+
+type finisher struct{ Tool }
+
+func (finisher) FinishesOnCancel() bool { return true }
+
+// The wrappers here keep what the tool they wrap says of itself: each
+// can be unwrapped to it.
+func (f finisher) Unwrap() Tool    { return f.Tool }
+func (p parallel) Unwrap() Tool    { return p.Tool }
+func (n inNamespace) Unwrap() Tool { return n.Tool }
+
+// supportsParallel says whether t, or a tool it wraps, is Concurrent and
+// says so: FinishOnCancel(Parallel(t)) still runs alongside others.
+func supportsParallel(t Tool) bool {
+	for t != nil {
+		if c, ok := t.(Concurrent); ok {
+			return c.SupportsParallel()
+		}
+		u, ok := t.(interface{ Unwrap() Tool })
+		if !ok {
+			return false
+		}
+		t = u.Unwrap()
+	}
+	return false
+}
+
+// finishesOnCancel says whether t, or a tool it wraps, is a Finisher
+// that says so.
+func finishesOnCancel(t Tool) bool {
+	for t != nil {
+		if f, ok := t.(Finisher); ok {
+			return f.FinishesOnCancel()
+		}
+		u, ok := t.(interface{ Unwrap() Tool })
+		if !ok {
+			return false
+		}
+		t = u.Unwrap()
+	}
+	return false
+}

@@ -441,6 +441,8 @@ func New(cfg Config) (*Agent, error) {
 				RunCall:     reg.RunCall, // Lesson 49: runs the calls, and says whether each succeeded
 				Process:     process,
 				Parallel:    reg.Parallel,
+				// Lesson 49: a tool that finishes its calls itself when the turn is stopped
+				FinishesOnCancel: reg.FinishesOnCancel,
 			},
 			Instructions:   cfg.Instructions,
 			Approval:       approval,
