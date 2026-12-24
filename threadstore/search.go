@@ -11,7 +11,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/rollout"
+	"github.com/programming-pupil/kernel-codex/userinput"
 )
 
 // Lesson 44: a search of what was said in the sessions, not of their
@@ -258,30 +260,23 @@ func (m *matcher) inLine(l rollout.Line) (string, bool) {
 
 // saidIn is what was said in a line: the text of a message of the user,
 // or of the model. Not a developer message, a tool's output, a call's
-// arguments, a setting: none is said in the conversation. Codex's
+// arguments, a setting: none is said in the conversation; nor are the
+// labels around a picture (Lesson 60). Codex's
 // conversation_text_from_item.
 func saidIn(l rollout.Line) (string, bool) {
 	if l.Type != rollout.ResponseItemLine {
 		return "", false
 	}
 	var item struct {
-		Type    string `json:"type"`
-		Role    string `json:"role"`
-		Content []struct {
-			Type string `json:"type"`
-			Text string `json:"text"`
-		} `json:"content"`
+		Type    string                 `json:"type"`
+		Role    string                 `json:"role"`
+		Content []codexapi.ContentPart `json:"content"`
 	}
 	if json.Unmarshal(l.Payload, &item) != nil || item.Type != "message" || (item.Role != "user" && item.Role != "assistant") {
 		return "", false
 	}
-	var parts []string
-	for _, c := range item.Content {
-		if c.Type == "input_text" || c.Type == "output_text" {
-			parts = append(parts, c.Text)
-		}
-	}
-	text := strings.Join(parts, " ")
+	words, _ := userinput.Said(item.Content)
+	text := strings.Join(words, " ")
 	return text, strings.TrimSpace(text) != ""
 }
 

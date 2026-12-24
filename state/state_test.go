@@ -1,8 +1,11 @@
 package state
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
+	"image"
+	"image/png"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -13,6 +16,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/ids"
 	"github.com/programming-pupil/kernel-codex/rollout"
+	"github.com/programming-pupil/kernel-codex/userinput"
 )
 
 // session writes a session's file below dir, the sessions folder, as a
@@ -316,5 +320,34 @@ func TestSyncNoFile(t *testing.T) {
 	}
 	if rows, _ := x.Rows(); len(rows) != 0 {
 		t.Errorf("rows = %v", rows)
+	}
+}
+
+// TestTitleOfPictures: a title is what the user said: not the labels
+// around a picture, nor its base64. A message of pictures alone is
+// "[Image]"; the next message changes nothing. Lesson 60.
+func TestTitleOfPictures(t *testing.T) {
+	var b bytes.Buffer
+	if err := png.Encode(&b, image.NewGray(image.Rect(0, 0, 8, 8))); err != nil {
+		t.Fatal(err)
+	}
+	said := func(in userinput.Input) rollout.Item {
+		return rollout.Item{Type: rollout.ResponseItemLine, Payload: in.Message()}
+	}
+	pic := userinput.Part{Path: "chart.png", Image: b.Bytes()}
+	for _, tt := range []struct {
+		in   userinput.Input
+		want string
+	}{
+		{userinput.Input{pic, userinput.Text("红的是哪天？")}, "红的是哪天？"},
+		{userinput.Input{pic, pic}, "[Image]"},
+		{userinput.Words("<image name=[Image #1]> 是什么？"), "<image name=[Image #1]> 是什么？"},
+	} {
+		dir := filepath.Join(t.TempDir(), "sessions")
+		_, id := session(t, dir, "/w", said(tt.in), said(userinput.Words("第二句")))
+		x, _ := open(t, dir)
+		if r := row(t, x, id); r.Title != tt.want {
+			t.Errorf("title %q, want %q", r.Title, tt.want)
+		}
 	}
 }

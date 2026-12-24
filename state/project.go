@@ -9,7 +9,9 @@ import (
 	"os"
 	"strings"
 
+	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/rollout"
+	"github.com/programming-pupil/kernel-codex/userinput"
 )
 
 // project reads the file at path into r: the lines from r.Offset on, up
@@ -178,29 +180,28 @@ func apply(r *Row, l rollout.Line) {
 	}
 }
 
-// userText is the text of l, if it is a message from the user.
+// userText is the text of l, if it is a message from the user: what the
+// user said, without the labels around the pictures; "[Image]" for a
+// message of pictures alone, as Codex shows it (user_message_preview in
+// protocol/src/protocol.rs). Lesson 60.
 func userText(l rollout.Line) (string, bool) {
 	if l.Type != rollout.ResponseItemLine {
 		return "", false
 	}
 	var m struct {
-		Type    string `json:"type"`
-		Role    string `json:"role"`
-		Content []struct {
-			Type string `json:"type"`
-			Text string `json:"text"`
-		} `json:"content"`
+		Type    string                 `json:"type"`
+		Role    string                 `json:"role"`
+		Content []codexapi.ContentPart `json:"content"`
 	}
 	if json.Unmarshal(l.Payload, &m) != nil || m.Type != "message" || m.Role != "user" {
 		return "", false
 	}
-	var text []string
-	for _, c := range m.Content {
-		if c.Type == "input_text" {
-			text = append(text, c.Text)
-		}
+	words, pictures := userinput.Said(m.Content)
+	text := strings.TrimSpace(strings.Join(words, "\n"))
+	if text == "" && pictures > 0 {
+		text = "[Image]"
 	}
-	return strings.TrimSpace(strings.Join(text, "\n")), true
+	return text, true
 }
 
 // inherit applies to r what the history the fork's file at path points

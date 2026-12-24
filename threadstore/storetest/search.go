@@ -22,6 +22,7 @@ func init() {
 		{"SearchPages", searchPages},
 		{"SearchArchived", searchArchived},
 		{"SearchFork", searchFork},
+		{"SearchPictures", searchPictures}, // Lesson 60
 	}...)
 }
 
@@ -91,6 +92,31 @@ func searchSaid(t *testing.T, s threadstore.Store) {
 	}
 	if _, err := threadstore.Search(s, threadstore.SearchParams{}); err == nil || !strings.Contains(err.Error(), "requires search_term") {
 		t.Errorf("Search for nothing: %v, want refused", err)
+	}
+}
+
+// searchPictures: the label around a picture is not what the user said,
+// and neither is the picture: searching for a word of one finds nothing.
+// The words beside it are found, and are the title.
+func searchPictures(t *testing.T, s threadstore.Store) {
+	const url = "data:image/png;base64,iVBORw0KGgoLOGIN"
+	id := saying(t, s, rollout.Item{Type: rollout.ResponseItemLine, Payload: map[string]any{
+		"type": "message", "role": "user", "content": []any{
+			map[string]any{"type": "input_text", "text": `<image name=[Image #1] path="login.png">`},
+			map[string]any{"type": "input_image", "image_url": url},
+			map[string]any{"type": "input_text", "text": "</image>"},
+			map[string]any{"type": "input_text", "text": "Why is the button gray?"}}}})
+	for _, term := range []string{"login", "image", "base64"} {
+		if ids := hitIDs(search(t, s, threadstore.SearchParams{Term: term})); len(ids) != 0 {
+			t.Errorf("%s: %q, want none: not said", term, ids)
+		}
+	}
+	got := search(t, s, threadstore.SearchParams{Term: "button"})
+	if ids := hitIDs(got); len(ids) != 1 || ids[0] != id {
+		t.Fatalf("button: %q, want the session", ids)
+	}
+	if h := got.Items[0]; h.Snippet != "Why is the button gray?" || h.Title() != "Why is the button gray?" {
+		t.Errorf("button: %+v", h)
 	}
 }
 
