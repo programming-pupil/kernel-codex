@@ -81,7 +81,8 @@
 | 59 | `course/59-view-image` | view_image：让模型看一张本机图片 |
 | 60 | `course/60-user-images` | 附件与图片输入：用户发来的文件和图片怎么进请求 |
 | 61 | `course/61-ask-user` | 向用户提问：模型拿不准时中途停下来问人 |
-| 62 | 写作中 | 不等回答的提问：问完接着干，答案当新消息回来 |
+| 62 | `course/62-ask-async` | 不等回答的提问：问完接着干，答案当新消息回来 |
+| 63 | 写作中 | 联网搜索：服务端执行的工具怎么接 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -110,45 +111,45 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 61 课 向用户提问
+## 本分支：第 62 课 不等回答的提问
 
 | | |
 |---|---|
-| 上一课 | `course/60-user-images` |
-| 下一课 | 第 62 课 不等回答的提问（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/60-user-images..course/61-ask-user` |
+| 上一课 | `course/61-ask-user` |
+| 下一课 | 第 63 课 联网搜索（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/61-ask-user..course/62-ask-async` |
 
-前面的工具都是 kcodex 自己执行的。这一课的工具要等人：模型调用 `request_user_input`，这一轮停在半路，用户答了再接着跑。
+上一课的提问要停下来等。这一课的不等：模型调用 `request_user_input_async`，马上拿到 `{"accepted":true}`，接着做不靠回答的活。用户什么时候答都行，答案当一条新消息回来。
 
 ```
-$ kcodex exec -yolo "把过期的笔记删掉"
-question
+$ kcodex exec -yolo "把过期的笔记删掉，再写一个导出成 CSV 的脚本"
+question (the model goes on meanwhile)
 要删哪几条？
-  1. 1 和 3（推荐）  都过了日子
-  2. 只删 1  季度总结还留着
-a number, or an answer of your own; Enter alone skips it (2m0s left)
-> 2
+  1. 1 和 3
+  2. 只删 1
+a number, or an answer of your own; Enter alone skips it
+2
 → 只删 1
 ```
 
-- 问题是一个带 id 的事件（`UserInputRequested`），回答是一个带同样 id 的操作（`UserInputAnswer`）。会话的循环照样转，等的只是这一轮。
-- 待答表 `waitlist`：先登记，再发问题；回答按 id 认领，只认一次；这一轮停了，表里的问题全部作废。它不管问的是什么，后面的审批、动态工具也用它。
-- 回答对不上（答过了、作废了、id 不对）就报错给客户端；还开着的问题接着等。
-- 没等到回答有几种收法，给模型的话各不相同：用户跳过、超时、用户发来新的话、这一轮停了。只有「这里没人可问」算工具失败。
-- 工具说明里写清了什么时候该问：删除、覆盖这类收不回来的事，用户又没说清范围。
-- 提问的工具单独跑，不和别的调用并行：同一封回信里排在它后面的命令，等答完才开始。
+- 没有待答表。问题发出去以后，会话里没有东西在等；回答是一条用户消息，外面套 `<send_user_message_question_reply>`，里面写着原题、回答、题目的 id。
+- 答案到的时候这一轮还在跑，就插队；已经结束，就拿它开新的一轮。正好在结束那一刻到，`Steer` 报 `ErrNoTurn`，话还在调用方手里。
+- 没答的题从历史里算（`session/questions.go`）：问过的减去答过的；用户另外说了话，前面的就都不算了。恢复、回滚、分叉都不用另外管。
+- 哪个模型能用，看模型目录的 `experimental_supported_tools`；目录还能换掉工具的说明和参数。
+- 一个模型只给一个提问工具：目录列了不等的，就给不等的；没列，给上一课那个。
+- 工具说明里写清了什么时候问，问完哪些活先放着：时间过了，不等于用户同意。
 
-- 新包 `ask`（问题和回答）；`session/waitlist.go`（待答表）、`session/ask.go`；工具在 `tools/request_user_input.go`；`internal/tty` 是读终端要的两个系统调用。
-- 自己的程序里提问：设 `kcodex.Config.Ask`，它收到问题，返回回答；没设，模型就没有这个工具。`Config.AskTimeout` 限时间。
-- `kcodex exec`：stdin 和 stderr 都是终端、又给了 shell 时才能问。`-ask-wait` 默认 2 分钟。`config.toml` 里 `[tools.experimental_request_user_input]` 的 `enabled = false` 关掉它。
-- 和 Codex 不同：Codex 一直列着这个工具，默认只有 Plan 模式调得动，它的 `exec` 一律拒绝提问；用户插话时，Codex 的问题照样开着，kcodex 当成用户不答了。
-- 没堵的地方：用户答「不」以后，同一封回信里排在后面的命令照样会跑。这要靠后面的审批。
-- 旧测试一行没改。
+- `ask/async.go`（问题、id、回答的写法）；工具在 `tools/request_user_input_async.go`。
+- 自己的程序里用：设 `kcodex.Config.AskAsync`，收 `QuestionsPosted` 事件，用 `ReplyMessage` 把回答拼成一条消息，交给 `Steer` 或 `Run`。`OpenQuestions` 找出存下来的会话里还没答的题。
+- `kcodex exec`：一轮结束还有没答的，把题再印一遍，等到 `-ask-wait`；答了就再跑一轮。没答，`kcodex exec resume -yolo <会话>` 不带提示词会再问。`-diff` 的文件里，后一轮的改动接在前一轮后面。
+- 和 Codex 不同：它的 TUI 一轮结束就把没答的题收掉，恢复会话也不再显示；它的 `exec` 只印出来，没人能答；两种提问工具它都给模型。
+- 没堵的地方：同一封回信里，问题后面跟着的命令照样马上跑。要拦得靠后面的审批。
+- 旧测试改了一处：`TestExecAskOffered` 验的是停下来等的那个工具，换成目录里没列不等的模型（第 6 步，理由写在提交里）。
 
 ```bash
 make test
 go test -v ./ask
-go test -race -run 'Waitlist|Ask' -v ./session ./tools ./kcodex ./cmd/kcodex
+go test -race -run 'Async|OpenQuestions|OneQuestionTool|Steer' -v ./session ./tools ./kcodex ./cmd/kcodex
 kcodex exec -h
 ```
 
