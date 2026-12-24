@@ -92,7 +92,8 @@ func TestFeaturesListPinned(t *testing.T) {
 		"local_thread_store_compression  under development  false\n" +
 		"shell_snapshot                  stable             true\n" +
 		"unbounded_connection_retries    stable             true\n" +
-		"unified_exec_tty                stable             true\n"
+		"unified_exec_tty                stable             true\n" +
+		"view_image                      stable             true\n"
 	if stdout.String() != want {
 		t.Errorf("stdout =\n%s\nwant\n%s", stdout.String(), want)
 	}

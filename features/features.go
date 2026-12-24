@@ -97,6 +97,11 @@ const (
 	// once, and its commands source what they set up; off, each command
 	// runs in a login shell (Lesson 54).
 	ShellSnapshot = "shell_snapshot"
+	// ViewImage: kcodex exec gives the model view_image, which shows it an
+	// image file (Lesson 59). It says whether the tool is there, not
+	// whether the model takes pictures: one that does not is told so when
+	// it calls, as in Codex.
+	ViewImage = "view_image"
 )
 
 // All is kcodex's features. Their stages and defaults are Codex's: its
@@ -129,6 +134,10 @@ var All = Registry{
 	{
 		Key: ShellSnapshot, Stage: Stable, Default: true,
 		Doc: "run the shell's startup files once per session, for all its commands",
+	},
+	{
+		Key: ViewImage, Stage: Stable, Default: true,
+		Doc: "let the model look at an image file",
 	},
 }
 

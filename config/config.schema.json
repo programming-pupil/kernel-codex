@@ -38,6 +38,10 @@
         "unified_exec_tty": {
           "description": "Let the model ask for a terminal for a command it runs. Stable; on by default.",
           "type": "boolean"
+        },
+        "view_image": {
+          "description": "Let the model look at an image file. Stable; on by default.",
+          "type": "boolean"
         }
       },
       "type": "object"

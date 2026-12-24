@@ -89,8 +89,8 @@ const execUsage = `Usage: kcodex exec [-m model] [-e effort] [-p profile] [-c ke
        kcodex exec fork [those flags] [-copy] [-through TURN | -before TURN] (NAME | SESSION_ID) [PROMPT | -]
 
 Run one turn: kcodex sends the prompt, runs the tools the model calls
-(read_file, list_dir, below the working directory), and goes on until the
-model is done. Each step goes to stderr, colored if it is a terminal;
+(read_file, list_dir, view_image, below the working directory), and goes
+on until the model is done. Each step goes to stderr, colored if it is a terminal;
 the answer goes to stdout.
 
 -dangerously-bypass-approvals-and-sandbox, or -yolo, also gives the model
@@ -107,6 +107,11 @@ It gives the model apply_patch too, which changes files with a patch: any
 file you may change, not only those below the working directory. The
 commands it runs find an apply_patch in their PATH too, which is kcodex
 itself under another name.
+
+view_image shows the model an image file, PNG, JPEG or GIF: with a shell,
+any you may read, not only those below the working directory. A picture
+takes 1.2 tokens for every 32 by 32 pixels, in this request and in each
+one after it. [features] view_image = false takes the tool away.
 
 When the turn ends, kcodex says what it changed: the files, and
 the diff, if it is short. It is what the turn did, not what git diff
@@ -483,7 +488,7 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "kcodex:", err)
 		return 1
 	}
-	ac.Model, ac.Instructions, ac.Tools = m, execInstructions, execToolList(root, *shell, cfg.Tools)
+	ac.Model, ac.Instructions, ac.Tools = m, execInstructions, execTools(root, *shell, cfg.Tools, cfg.Features)
 	ac.AllowedModels = rules.AllowedModels // what a change of settings may pick (Lesson 23)
 	// How often to try again is the provider's (Lesson 26). Its 0 is no
 	// retries; the facade's 0 is its default, so 0 goes as NoRetries.

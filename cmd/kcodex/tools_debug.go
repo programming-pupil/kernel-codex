@@ -94,7 +94,7 @@ func toolsFor(c configFlags, name string, shell bool, stderr io.Writer) (string,
 	if err := setCatalog(context.Background(), &ac, cfg, prov, stderr); err != nil {
 		return "", nil, err
 	}
-	ac.Tools = execToolList(nil, shell, cfg.Tools) // described, not run: no directory
+	ac.Tools = execTools(nil, shell, cfg.Tools, cfg.Features) // described, not run: no directory
 	agent, err := kc.New(ac)
 	if err != nil {
 		return "", nil, err

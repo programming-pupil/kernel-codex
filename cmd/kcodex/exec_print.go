@@ -12,6 +12,7 @@ import (
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/engine"
+	"github.com/programming-pupil/kernel-codex/images"
 	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/patch"
 	"github.com/programming-pupil/kernel-codex/plan"
@@ -186,7 +187,7 @@ func (p *execPrinter) print(ev engine.Event) {
 			return
 		}
 		fmt.Fprintln(p.w, p.style(" succeeded in "+took+":", green))
-		p.lines(ev.Output, 3, dim)
+		p.lines(readable(ev), 3, dim)
 	case engine.Retrying: // Lesson 15
 		fmt.Fprintln(p.w, p.style(retrying(ev), yellow))
 	case engine.FellBack: // Lesson 32
@@ -303,6 +304,24 @@ func arguments(c codexapi.Item) string {
 		return first
 	}
 	return c.Arguments
+}
+
+// readable is a call's output for people: its text, and of each picture in it
+// what it is, "[image: PNG, 320x192, 6.0 KB]", for a terminal has nothing
+// better. Lesson 59.
+func readable(ev engine.ToolDone) string {
+	if ev.Parts == nil {
+		return ev.Output
+	}
+	var lines []string
+	for _, p := range ev.Parts {
+		if p.Type == "input_image" {
+			lines = append(lines, "[image: "+images.Describe(p.ImageURL)+"]")
+		} else {
+			lines = append(lines, p.Text)
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 // lines prints the first n lines of s, cut to a screen's width, and says

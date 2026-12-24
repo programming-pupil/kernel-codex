@@ -6,6 +6,7 @@ import (
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/config"
+	"github.com/programming-pupil/kernel-codex/features"
 	"github.com/programming-pupil/kernel-codex/tools"
 )
 
@@ -45,6 +46,20 @@ func execToolList(root *os.Root, shell bool, cfg config.ToolsConfig) []tools.Too
 		ts = append(ts, tools.UpdatePlan())
 	}
 	return ts
+}
+
+// execTools is execToolList and what the features give besides: view_image
+// (Lesson 59), below root as read_file is; with shell, anywhere, as the
+// commands are. on is the config's features.
+func execTools(root *os.Root, shell bool, cfg config.ToolsConfig, on map[string]bool) []tools.Tool {
+	ts := execToolList(root, shell, cfg)
+	if !features.All.Resolve(knownFeatures(on)).Enabled(features.ViewImage) {
+		return ts
+	}
+	if shell {
+		root = nil
+	}
+	return append(ts, tools.ViewImage(root))
 }
 
 // readFileTool is read_file's description. The commands that came before
