@@ -284,6 +284,22 @@ type Config struct {
 	// between. nil: OpenAI's own API if the Agent asks it (Model nil and
 	// BaseURL ""), else nobody. Lesson 64.
 	Searcher Searcher
+	// ImageGen is how the pictures are made that the model asks for with
+	// the tool ImageGen, if Tools has it: how good, how big, how many in a
+	// turn, and the directory they are saved in, which is not to be one the
+	// user works in. The zero ImageGenConfig: of medium quality, 10 a turn,
+	// not saved.
+	//
+	// The model gets the picture as a tool's result, a lighter copy: it is
+	// in the history from there on. One that takes no pictures does not get
+	// the tool. Lesson 69.
+	ImageGen ImageGenConfig
+	// Drawer is who makes the pictures: the *codexapi.Client of a provider
+	// that has the Images API (provider.Info's SupportsImageGeneration).
+	// The requests go there with its key, and are paid with it. nil:
+	// OpenAI's own API if the Agent asks it (Model nil and BaseURL ""),
+	// else New refuses a Tools that has ImageGen. Lesson 69.
+	Drawer Drawer
 	// ToolSearchFrom is how many bytes the descriptions of the Deferred
 	// among Tools must take together for them to be left out of the
 	// requests: the model then looks for the ones it needs with
@@ -593,6 +609,9 @@ func New(cfg Config) (*Agent, error) {
 			if cfg.Searcher == nil {
 				cfg.Searcher = client // Lesson 64
 			}
+			if cfg.Drawer == nil {
+				cfg.Drawer = client // Lesson 69
+			}
 		}
 	}
 	// What the model's API cannot carry, the session never asks for: the
@@ -625,6 +644,12 @@ func New(cfg Config) (*Agent, error) {
 	reg, err := registry(cfg.Tools)
 	if err != nil {
 		return nil, fmt.Errorf("kcodex: %w", err)
+	}
+	if err := cfg.ImageGen.Check(); err != nil { // Lesson 69
+		return nil, fmt.Errorf("kcodex: Config.ImageGen: %w", err)
+	}
+	if cfg.Drawer == nil && reg.Has(tools.ImageGenNamespace, tools.ImageGenName) {
+		return nil, errors.New("kcodex: Config.Tools has ImageGen, and there is no Config.Drawer to make the pictures")
 	}
 	if err := cfg.ToolChoice.Check(reg.Specs()); err != nil { // Lesson 49
 		return nil, fmt.Errorf("kcodex: Config.ToolChoice: %w", err)
@@ -674,8 +699,10 @@ func New(cfg Config) (*Agent, error) {
 			Models:         cfg.Models,
 			Access: session.AccessPrograms{Program: cfg.AccessProgram, Daybreak: cfg.Daybreak,
 				Required: slices.Clone(cfg.RequiredAccessPrograms)},
-			WebSearch:      search,             // Lesson 63
-			Searcher:       cfg.Searcher,       // Lesson 64
+			WebSearch:      search,       // Lesson 63
+			Searcher:       cfg.Searcher, // Lesson 64
+			ImageGen:       cfg.ImageGen, // Lesson 69
+			Drawer:         cfg.Drawer,
 			ToolSearchFrom: cfg.ToolSearchFrom, // Lesson 65
 
 			DynamicToolTimeout: cfg.DynamicToolTimeout, // Lesson 66

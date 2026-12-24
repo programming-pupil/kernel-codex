@@ -12,6 +12,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/dynamic"
 	"github.com/programming-pupil/kernel-codex/engine"
+	"github.com/programming-pupil/kernel-codex/imagegen"
 	"github.com/programming-pupil/kernel-codex/images"
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/plan"
@@ -88,6 +89,15 @@ type (
 	// Searcher searches for the tool web.run (session.Searcher): a
 	// *codexapi.Client. Lesson 64.
 	Searcher = session.Searcher
+	// ImageGenConfig is how pictures are made (imagegen.Config). Drawer
+	// makes them (session.Drawer): a *codexapi.Client, or a program's own
+	// that answers an ImageRequest with an ImageReply. ImageDrawn says that
+	// one was made. Lesson 69.
+	ImageGenConfig = imagegen.Config
+	Drawer         = session.Drawer
+	ImageRequest   = codexapi.ImageRequest
+	ImageReply     = codexapi.ImageReply
+	ImageDrawn     = engine.ImageDrawn
 
 	// Clock is what time comes from (clock.Clock): Config.Clock. Lesson 68.
 	Clock = clock.Clock
@@ -298,6 +308,15 @@ type BackgroundTerminal = unifiedexec.Info
 // PNG, JPEG or GIF file. Below root, as ReadFile; with nil, any file the
 // program may read, for a model that has ExecCommand. Lesson 59.
 func ViewImage(root *os.Root) Tool { return tools.ViewImage(root) }
+
+// ImageGen is the image_gen.imagegen tool (tools.ImageGen): it has a
+// picture made, or changed, by another model, and shows it to the model
+// that called. Each picture costs money, apart from the conversation:
+// Config.ImageGen says how good they are, how many, and where they are
+// saved; Config.Drawer who makes them. A picture to be changed is read
+// below root, or among those made in the session; with a nil root,
+// anywhere. Lesson 69.
+func ImageGen(root *os.Root) Tool { return tools.ImageGen(root) }
 
 // CurrTime is the tool clock.curr_time (tools.CurrTime): the time, in UTC,
 // by Config.Clock. A model whose catalog entry does not list clock is not

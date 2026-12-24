@@ -400,6 +400,9 @@ type ToolsConfig struct {
 	} `toml:"experimental_request_user_input"`
 	// WebSearch is how to search; whether to is web_search. Lesson 63.
 	WebSearch WebSearchConfig `toml:"web_search"`
+	// ImageGen is how pictures are made; whether they are is the feature
+	// image_generation. Lesson 69.
+	ImageGen ImageGenConfig `toml:"image_gen"`
 }
 
 // AskUser says whether the model may ask the user: not set, it may.
@@ -449,6 +452,9 @@ func (s *Stack) Values() (Values, error) {
 		return v, err
 	}
 	if err := s.checkMetadata(v.ResponsesAPIMetadata); err != nil {
+		return v, err
+	}
+	if err := s.checkImageGen(v); err != nil {
 		return v, err
 	}
 	if err := s.checkWebSearch(v); err != nil {

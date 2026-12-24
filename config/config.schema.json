@@ -23,6 +23,10 @@
           "description": "Tell the model the time, once a minute at most. Under development; off by default.",
           "type": "boolean"
         },
+        "image_generation": {
+          "description": "Let the model have pictures made, each of them paid with the provider's key. Stable; off by default.",
+          "type": "boolean"
+        },
         "instant_interrupt": {
           "description": "Input steered into a turn stops the reply on its way. Under development; on by default.",
           "type": "boolean"
@@ -159,6 +163,9 @@
           },
           "stream_max_retries": {
             "type": "integer"
+          },
+          "supports_image_generation": {
+            "type": "boolean"
           },
           "supports_standalone_web_search": {
             "type": "boolean"
@@ -310,6 +317,32 @@
           "properties": {
             "enabled": {
               "type": "boolean"
+            }
+          },
+          "type": "object"
+        },
+        "image_gen": {
+          "additionalProperties": false,
+          "properties": {
+            "max_per_turn": {
+              "type": "integer"
+            },
+            "model": {
+              "type": "string"
+            },
+            "quality": {
+              "enum": [
+                "low",
+                "medium",
+                "high",
+                "xhigh",
+                "max",
+                "auto"
+              ],
+              "type": "string"
+            },
+            "size": {
+              "type": "string"
             }
           },
           "type": "object"

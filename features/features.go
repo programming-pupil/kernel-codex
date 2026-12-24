@@ -109,10 +109,17 @@ const (
 	// once a minute at most (Lesson 68). Off by default, as in Codex: a
 	// message each time, most of them for nothing.
 	CurrentTimeReminder = "current_time_reminder"
+	// ImageGeneration: kcodex exec gives the model image_gen.imagegen, which
+	// has another model make a picture, or change one (Lesson 69). Codex's
+	// is on by default, and is only for who has signed in with ChatGPT,
+	// where it uses up the plan. Here each picture is paid with the API
+	// key: off, until the user says so.
+	ImageGeneration = "image_generation"
 )
 
-// All is kcodex's features. Their stages and defaults are Codex's: its
-// instant_interrupt is under development, yet on by default.
+// All is kcodex's features. Their stages and defaults are Codex's, but
+// for ImageGeneration's default: its instant_interrupt is under
+// development, yet on by default.
 var All = Registry{
 	{
 		Key: InstantInterrupt, Stage: UnderDevelopment, Default: true,
@@ -153,6 +160,10 @@ var All = Registry{
 	{
 		Key: CurrentTimeReminder, Stage: UnderDevelopment, Default: false,
 		Doc: "tell the model the time, once a minute at most",
+	},
+	{
+		Key: ImageGeneration, Stage: Stable, Default: false,
+		Doc: "let the model have pictures made, each of them paid with the provider's key",
 	},
 }
 

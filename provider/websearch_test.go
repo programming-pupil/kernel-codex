@@ -59,3 +59,23 @@ func TestStandaloneWebSearch(t *testing.T) {
 		t.Errorf("over Chat Completions: %v", err)
 	}
 }
+
+// TestImageGeneration: the same goes for the Images API. Lesson 69.
+func TestImageGeneration(t *testing.T) {
+	for id, p := range provider.BuiltIn("") {
+		if p.SupportsImageGeneration != (id == provider.OpenAI) {
+			t.Errorf("%s: %v", id, p.SupportsImageGeneration)
+		}
+	}
+	if provider.BuiltIn("https://gw.test/v1")[provider.OpenAI].SupportsImageGeneration {
+		t.Error("openai at another address says it has the service")
+	}
+	p := provider.Info{Name: "Gateway", SupportsImageGeneration: true}
+	if err := p.Check(); err != nil {
+		t.Error(err)
+	}
+	p.WireAPI = "chat"
+	if err := p.Check(); err == nil || err.Error() != `wire_api = "chat" cannot be combined with supports_image_generation` {
+		t.Errorf("over Chat Completions: %v", err)
+	}
+}
