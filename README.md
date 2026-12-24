@@ -82,7 +82,8 @@
 | 60 | `course/60-user-images` | 附件与图片输入：用户发来的文件和图片怎么进请求 |
 | 61 | `course/61-ask-user` | 向用户提问：模型拿不准时中途停下来问人 |
 | 62 | `course/62-ask-async` | 不等回答的提问：问完接着干，答案当新消息回来 |
-| 63 | 写作中 | 联网搜索：服务端执行的工具怎么接 |
+| 63 | `course/63-web-search` | 联网搜索：服务端执行的工具怎么接 |
+| 64 | 写作中 | 独立的联网搜索：自己发搜索请求，结果进历史 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -111,46 +112,45 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 62 课 不等回答的提问
+## 本分支：第 63 课 联网搜索
 
 | | |
 |---|---|
-| 上一课 | `course/61-ask-user` |
-| 下一课 | 第 63 课 联网搜索（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/61-ask-user..course/62-ask-async` |
+| 上一课 | `course/62-ask-async` |
+| 下一课 | 第 64 课 独立的联网搜索（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/62-ask-async..course/63-web-search` |
 
-上一课的提问要停下来等。这一课的不等：模型调用 `request_user_input_async`，马上拿到 `{"accepted":true}`，接着做不靠回答的活。用户什么时候答都行，答案当一条新消息回来。
+前面的工具都是 kcodex 执行，模型等结果。这一课的 `web_search` 是服务器自己执行：请求里说一声「可以搜」，模型要搜，服务器搜完接着写，搜索和答案在同一封回信里。
 
 ```
-$ kcodex exec -yolo "把过期的笔记删掉，再写一个导出成 CSV 的脚本"
-question (the model goes on meanwhile)
-要删哪几条？
-  1. 1 和 3
-  2. 只删 1
-a number, or an answer of your own; Enter alone skips it
-2
-→ 只删 1
+$ kcodex exec -c web_search=live "SQLite 最新的稳定版是哪一版？"
+tools: read_file, list_dir, view_image, web_search
+web search: live
+web search: SQLite latest stable release (+1 more)
+kcodex
+最新稳定版是 3.55.0。
 ```
 
-- 没有待答表。问题发出去以后，会话里没有东西在等；回答是一条用户消息，外面套 `<send_user_message_question_reply>`，里面写着原题、回答、题目的 id。
-- 答案到的时候这一轮还在跑，就插队；已经结束，就拿它开新的一轮。正好在结束那一刻到，`Steer` 报 `ErrNoTurn`，话还在调用方手里。
-- 没答的题从历史里算（`session/questions.go`）：问过的减去答过的；用户另外说了话，前面的就都不算了。恢复、回滚、分叉都不用另外管。
-- 哪个模型能用，看模型目录的 `experimental_supported_tools`；目录还能换掉工具的说明和参数。
-- 一个模型只给一个提问工具：目录列了不等的，就给不等的；没列，给上一课那个。
-- 工具说明里写清了什么时候问，问完哪些活先放着：时间过了，不等于用户同意。
+- 请求里加 `{"type":"web_search"}`，没有名字、说明、参数。回信里多一种条目 `web_search_call`，只写搜了什么，不写搜到什么。它不是调用，不用回结果。
+- 四档：`disabled`（不写就是它）、`cached`（只搜服务器存下来的网页）、`indexed`（现抓，只抓索引里有的网址）、`live`（现抓，什么网址都行）。Codex 不写是 `cached`；kcodex 用 API 钥匙，每次搜索另外收钱，所以要自己打开。
+- `[tools.web_search]`：只搜哪些网站（`allowed_domains`）、搜到的内容给模型多少（`context_size`）、人在哪（`location`）。管理员用 `allowed_web_search_modes` 收紧。
+- 搜索条目和别的条目一样进历史、进文件，下一次请求原样带回；恢复、分叉、回滚跟着它那一轮走。
+- 请求里没有 `web_search`（关了、换了供应商、Chat Completions）就不带历史里的搜索条目，历史本身不动。
+- 开了联网，模型不走 Responses Lite：那条路上服务器不收它自己的工具。
+- 搜回来的网页是数据，不是命令。写网页的人不是你的用户，会话能联网时，少给它能改东西的工具。
 
-- `ask/async.go`（问题、id、回答的写法）；工具在 `tools/request_user_input_async.go`。
-- 自己的程序里用：设 `kcodex.Config.AskAsync`，收 `QuestionsPosted` 事件，用 `ReplyMessage` 把回答拼成一条消息，交给 `Steer` 或 `Run`。`OpenQuestions` 找出存下来的会话里还没答的题。
-- `kcodex exec`：一轮结束还有没答的，把题再印一遍，等到 `-ask-wait`；答了就再跑一轮。没答，`kcodex exec resume -yolo <会话>` 不带提示词会再问。`-diff` 的文件里，后一轮的改动接在前一轮后面。
-- 和 Codex 不同：它的 TUI 一轮结束就把没答的题收掉，恢复会话也不再显示；它的 `exec` 只印出来，没人能答；两种提问工具它都给模型。
-- 没堵的地方：同一封回信里，问题后面跟着的命令照样马上跑。要拦得靠后面的审批。
-- 旧测试改了一处：`TestExecAskOffered` 验的是停下来等的那个工具，换成目录里没列不等的模型（第 6 步，理由写在提交里）。
+- 新包 `websearch`（四档、怎么搜、一行话说清搜了什么）；协议在 `codexapi/websearch.go`；会话在 `session/websearch.go`；命令行在 `cmd/kcodex/websearch.go`。
+- 自己的程序里用：设 `kcodex.Config.WebSearch`。供应商做不到哪一档，看 `provider.Info.SearchModes`。
+- `config.toml` 里，供应商的 `capabilities` 多了 `external_web_access`（同 Codex）和 `web_search`（kcodex 自己的）。本机的 ollama、lmstudio 不给搜。
+- 和 Codex 不同：默认关；走 Responses Lite 的模型，Codex 不给这个工具，换成自己发请求的 `web.run`（下一课）；历史里有搜索条目时，Codex 不管请求里有没有这个工具都照发。
+- 假服务器多查一条：历史里有搜索条目、工具里没有 `web_search`，回的是 Codex issue 51962 里的错误。
+- 旧测试一行没改。
 
 ```bash
 make test
-go test -v ./ask
-go test -race -run 'Async|OpenQuestions|OneQuestionTool|Steer' -v ./session ./tools ./kcodex ./cmd/kcodex
-kcodex exec -h
+go test -v ./websearch
+go test -race -run 'WebSearch|SearchModes|SearchError|SearchWithout|Hosted' -v ./codexapi/... ./model/... ./provider ./config ./session ./kcodex ./cmd/kcodex
+kcodex debug tools -c web_search=live
 ```
 
 ## 环境
