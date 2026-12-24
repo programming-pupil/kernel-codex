@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -65,12 +66,24 @@ func (p *execPrinter) changes(file string) {
 }
 
 // writeDiff writes d to file, for git apply. A turn that changed nothing
-// leaves an empty file, not that of the run before.
-func writeDiff(file string, d turndiff.Diff) error {
+// leaves an empty file, not that of the run before. The diff of a second
+// turn of the same run goes after that of the first (more): git apply
+// makes the changes one after another, those to the same file too, and
+// git apply -R takes them back from the last. Lesson 62.
+func writeDiff(file string, d turndiff.Diff, more bool) error {
 	if file == "" {
 		return nil
 	}
-	if err := os.WriteFile(file, []byte(d.Text), 0o666); err != nil {
+	flag := os.O_TRUNC
+	if more {
+		flag = os.O_APPEND
+	}
+	f, err := os.OpenFile(file, os.O_WRONLY|os.O_CREATE|flag, 0o666)
+	if err != nil {
+		return fmt.Errorf("-diff: %w", err)
+	}
+	_, err = f.WriteString(d.Text)
+	if err = errors.Join(err, f.Close()); err != nil {
 		return fmt.Errorf("-diff: %w", err)
 	}
 	return nil

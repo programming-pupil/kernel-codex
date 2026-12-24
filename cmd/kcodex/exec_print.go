@@ -57,6 +57,7 @@ type execPrinter struct {
 	attached []string
 
 	usage codexapi.Usage
+	open  int           // the questions exec resume asks again, in place of a prompt. Lesson 62
 	diff  turndiff.Diff // what the turn has changed so far. Lesson 57
 
 	// buffering is whether the safety buffering has been said: the server
@@ -126,6 +127,10 @@ func (p *execPrinter) header(model, effort string, tools []codexapi.Tool, prompt
 		fmt.Fprintf(p.w, "--------\n%s\n", p.style("turn "+p.goOn+", suspended, goes on", dim))
 		return
 	}
+	if p.open > 0 { // no prompt either: questions to answer (Lesson 62)
+		fmt.Fprintf(p.w, "--------\n%s\n", p.style(plural(p.open, "question")+" of the model's not answered yet", dim))
+		return
+	}
 	fmt.Fprintf(p.w, "--------\n%s\n", p.style("user", cyan))
 	for _, line := range p.attached {
 		fmt.Fprintln(p.w, line)
@@ -169,7 +174,7 @@ func (p *execPrinter) print(ev engine.Event) {
 		p.started[ev.Call.CallID] = time.Now()
 		switch ev.Call.QualifiedName() {
 		case updatePlan: // its list says it all: PlanUpdate
-		case requestUserInput: // the question does (exec_ask.go)
+		case requestUserInput, requestUserInputAsync: // the question does (exec_ask.go)
 		default:
 			p.call(ev.Call)
 		}
@@ -184,8 +189,8 @@ func (p *execPrinter) print(ev engine.Event) {
 		if ev.Success != nil {
 			failed = !*ev.Success
 		}
-		if name := ev.Call.QualifiedName(); (name == updatePlan || name == requestUserInput) && !failed && !ev.Aborted {
-			return // "Plan updated": the list is above (Lesson 58); so are the question and its answer (Lesson 61)
+		if name := ev.Call.QualifiedName(); (name == updatePlan || name == requestUserInput || name == requestUserInputAsync) && !failed && !ev.Aborted {
+			return // "Plan updated": the list is above (Lesson 58); so are the question and its answer (Lessons 61, 62)
 		}
 		// Calls that run side by side end in any order: say which one
 		// this is, unless its name is just above.

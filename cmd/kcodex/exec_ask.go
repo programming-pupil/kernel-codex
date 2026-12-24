@@ -39,7 +39,9 @@ func canAsk(cfg config.ToolsConfig, shell bool, stderr io.Writer) bool {
 	return shell && cfg.AskUser() && isTerminal(stdin) && isTerminal(stderr)
 }
 
-// execAsker is kcodex exec's kc.Config.Ask.
+// execAsker is kcodex exec's kc.Config.Ask, and, for a model that does not
+// wait for its answers, what shows its questions and brings the answers
+// back (exec_ask_async.go).
 type execAsker struct {
 	term *terminal
 	p    *execPrinter
@@ -47,6 +49,8 @@ type execAsker struct {
 	mu     sync.Mutex
 	closed bool
 	asking sync.WaitGroup
+
+	posted postedQuestions // Lesson 62
 }
 
 // errBackground: kcodex was started with &. The question is given up at
@@ -57,7 +61,7 @@ var errBackground = errors.New("kcodex runs in the background of this terminal, 
 // ask shows the questions one after another, and reads a line for each.
 func (a *execAsker) ask(ctx context.Context, r kc.AskRequest) (kc.Answers, error) {
 	a.mu.Lock()
-	if a.closed {
+	if a.closed || ctx.Err() != nil {
 		a.mu.Unlock()
 		return nil, context.Canceled // the turn is over: print nothing below its end
 	}
@@ -68,6 +72,7 @@ func (a *execAsker) ask(ctx context.Context, r kc.AskRequest) (kc.Answers, error
 	if !a.term.foreground() {
 		return nil, errBackground
 	}
+	defer a.standAside()() // Lesson 62
 	a.term.discard()
 	answers := kc.Answers{}
 	for i, q := range r.Questions {
@@ -94,10 +99,27 @@ func (a *execAsker) ask(ctx context.Context, r kc.AskRequest) (kc.Answers, error
 
 // close waits for a question still on the screen, whose ctx has ended, to
 // be done with it, and lets no other come: what kcodex prints of the turn's
-// end goes below.
-func (a *execAsker) close() {
+// end goes below. The posted questions are given up. It returns how many
+// questions the model did not wait for were not answered.
+func (a *execAsker) close() (left int) {
 	a.mu.Lock()
 	a.closed = true
+	a.mu.Unlock()
+	a.settle()
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	a.giveUp()
+	for a.posted.serving {
+		a.wait(context.Background())
+	}
+	return len(a.posted.left) + len(a.posted.late)
+}
+
+// settle is close for one turn that is over, with another to come perhaps:
+// the ctxs of its questions have ended, so none comes any more.
+func (a *execAsker) settle() {
+	a.mu.Lock()
+	a.posted.over = true
 	a.mu.Unlock()
 	a.asking.Wait()
 }
@@ -148,6 +170,11 @@ func (t *terminal) line(ctx context.Context) (string, error) {
 	case l := <-to:
 		return l.s, l.err
 	case <-ctx.Done():
+	}
+	select {
+	case l := <-to: // it came just before: it is for this question, and no other gets it
+		return l.s, l.err
+	default:
 		return "", ctx.Err()
 	}
 }
@@ -178,6 +205,9 @@ func (t *terminal) foreground() bool {
 // calls.
 const requestUserInput = "request_user_input"
 
+// requestUserInputAsync is the other such tool (Lesson 62).
+const requestUserInputAsync = "request_user_input_async"
+
 // question shows question n of the total of a call, and how to answer it.
 func (p *execPrinter) question(ctx context.Context, q kc.Question, n, total int) {
 	p.mu.Lock()
@@ -186,6 +216,17 @@ func (p *execPrinter) question(ctx context.Context, q kc.Question, n, total int)
 	if total > 1 {
 		title = fmt.Sprintf("question %d of %d", n, total)
 	}
+	p.choices(title, q)
+	left := ""
+	if d, ok := ctx.Deadline(); ok {
+		left = fmt.Sprintf(" (%s left)", time.Until(d).Round(time.Second))
+	}
+	fmt.Fprintln(p.w, p.style("a number, or an answer of your own; Enter alone skips it"+left, dim))
+	fmt.Fprint(p.w, "> ")
+}
+
+// choices prints a question, under title, and the options there are.
+func (p *execPrinter) choices(title string, q kc.Question) {
 	fmt.Fprintln(p.w, p.style(title, italic, magenta))
 	fmt.Fprintln(p.w, p.style(oneLine(q.Question), bold))
 	for i, o := range q.Options {
@@ -195,12 +236,6 @@ func (p *execPrinter) question(ctx context.Context, q kc.Question, n, total int)
 		}
 		fmt.Fprintln(p.w, line)
 	}
-	left := ""
-	if d, ok := ctx.Deadline(); ok {
-		left = fmt.Sprintf(" (%s left)", time.Until(d).Round(time.Second))
-	}
-	fmt.Fprintln(p.w, p.style("a number, or an answer of your own; Enter alone skips it"+left, dim))
-	fmt.Fprint(p.w, "> ")
 	p.shown = ""
 }
 

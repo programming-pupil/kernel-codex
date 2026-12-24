@@ -22,6 +22,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/rollout"
 	"github.com/programming-pupil/kernel-codex/state"
+	"github.com/programming-pupil/kernel-codex/turndiff"
 	"github.com/programming-pupil/kernel-codex/usershell"
 	// Named kc here: the tests of package main have a func kcodex.
 	kc "github.com/programming-pupil/kernel-codex/kcodex"
@@ -111,11 +112,18 @@ itself under another name.
 
 With that flag, and at a terminal, the model can ask you in the middle of
 the turn, as a rule before it deletes or overwrites what your prompt did
-not name: answer with the number of an option, or in your own words. The
-turn waits, up to -ask-wait (2m; 0: as long as it takes), then goes on
-and tells the model nobody answered. With stdin or stderr anywhere else (a
-pipe, a file, a CI job) it cannot ask. [tools.experimental_request_user_input]
-enabled = false in config.toml takes this away.
+not name: answer with the number of an option, or in your own words. With
+stdin or stderr anywhere else (a pipe, a file, a CI job) it cannot ask.
+[tools.experimental_request_user_input] enabled = false in config.toml
+takes this away.
+
+A model whose catalog entry says so (gpt-6 and later) goes on meanwhile
+with what does not depend on the answer: type it when you like. Once the
+turn is over, kcodex waits for it, up to -ask-wait (2m; 0: as long as it
+takes), and runs another turn for it. If you do not answer, kcodex ends;
+kcodex exec resume -yolo SESSION_ID, with no prompt, asks again. With
+another model the turn waits, as long, then goes on and tells the model
+nobody answered.
 
 -i FILE attaches a picture to the prompt, PNG, JPEG or GIF; give it once
 for each. The model has them in its first request, and is told each one's
@@ -464,7 +472,16 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		}
 		forkConfig(&cfg, c.overrides)
 	}
-	if noPrompt != nil && goOn == "" && !fork {
+	// The questions of the model's not answered yet: with no prompt, exec
+	// resume asks them again (Lesson 62).
+	var open []kc.PostedQuestion
+	if saved != nil && noPrompt != nil {
+		if open = kc.OpenQuestions(saved); len(open) > 0 && goOn == "" && !canAsk(cfg.Tools, *shell, stderr) {
+			fmt.Fprintf(stderr, "kcodex: exec resume: the session has %s not answered: -yolo, at a terminal, asks again; or give a prompt\n", plural(len(open), "question"))
+			return 2
+		}
+	}
+	if noPrompt != nil && goOn == "" && !fork && len(open) == 0 {
 		fmt.Fprintf(stderr, "kcodex: %v\n\n%s", noPrompt, execUsage)
 		return 2
 	}
@@ -530,6 +547,7 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	if canAsk(cfg.Tools, *shell, stderr) {
 		asker = &execAsker{term: newTerminal(stdin)}
 		ac.Ask, ac.AskTimeout = asker.ask, *wait
+		ac.AskAsync = true // Lesson 62: for a model that may go on meanwhile
 	}
 	ac.AllowedModels = rules.AllowedModels // what a change of settings may pick (Lesson 23)
 	// How often to try again is the provider's (Lesson 26). Its 0 is no
@@ -651,8 +669,9 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	if saved != nil {
 		p.workdir = cwd
 	}
+	on := p.print
 	if asker != nil {
-		asker.p = p
+		asker.p, asker.posted.steer, on = p, sess.Steer, asker.watch
 	}
 	if typed {
 		if prompt, err = readTyped(ctx, stdin); err != nil {
@@ -664,28 +683,57 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 			return 2
 		}
 	}
-	p.goOn, p.attached = goOn, attached(pictures)
-	p.header(cfg.Model, cmp.Or(params.Effort, "none"), agent.ToolSpecs(), prompt)
+	p.goOn, p.attached, p.open = goOn, attached(pictures), len(open)
+	given, _ := agent.ToolsFor(cfg.Model) // what is wrong with the entry's words, the turn says
+	p.header(cfg.Model, cmp.Or(params.Effort, "none"), given, prompt)
 	// SIGTERM suspends the turn, for exec resume to go on with (Lesson 40).
 	suspended := suspendOnTerm(sess, stop)
 	var res kc.Result
-	if goOn != "" {
-		res, err = sess.Recover(ctx, goOn, p.print)
-	} else {
-		res, err = sess.RunInput(ctx, append(pictures, kc.InputText(prompt)), kc.SettingsUpdate{}, p.print)
+	var diffErr error
+	turns := 0
+	run := func(turn func() (kc.Result, error)) {
+		p.diff = turndiff.Diff{}
+		res, err = turn()
+		if asker != nil {
+			asker.settle()
+		}
+		// Failed or stopped, the turn may have changed files all the same.
+		p.changes(*diffFile) // Lesson 57
+		if err := writeDiff(*diffFile, p.diff, turns > 0); err != nil {
+			fmt.Fprintln(stderr, "kcodex:", err)
+			diffErr = err
+		}
+		turns++
+	}
+	switch {
+	case goOn != "":
+		if asker != nil {
+			asker.post(open)
+		}
+		run(func() (kc.Result, error) { return sess.Recover(ctx, goOn, on) })
+	case len(open) > 0:
+		asker.settle() // no turn is running
+		asker.post(open)
+	default:
+		run(func() (kc.Result, error) {
+			return sess.RunInput(ctx, append(pictures, kc.InputText(prompt)), kc.SettingsUpdate{}, on)
+		})
+	}
+	// The answers that come once the turn is over: a turn for them, and as
+	// long as the model asks more, another (Lesson 62).
+	for asker != nil && err == nil {
+		said := asker.rest(ctx, *wait)
+		if said == "" {
+			break
+		}
+		run(func() (kc.Result, error) { return sess.Run(ctx, said, on) })
 	}
 	if asker != nil {
-		asker.close()
+		p.leftOpen(asker.close(), !*ephemeral)
 	}
 	turn, serr := suspended()
 	if serr != nil {
 		fmt.Fprintln(stderr, "kcodex: warning: SIGTERM: the turn could not be suspended:", serr)
-	}
-	// Failed or stopped, the turn may have changed files all the same.
-	p.changes(*diffFile) // Lesson 57
-	diffErr := writeDiff(*diffFile, p.diff)
-	if diffErr != nil {
-		fmt.Fprintln(stderr, "kcodex:", diffErr)
 	}
 	if errors.Is(err, kc.ErrSuspended) {
 		p.tokens()

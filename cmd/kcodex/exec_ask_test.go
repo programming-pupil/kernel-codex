@@ -147,6 +147,7 @@ func TestExecAskOffered(t *testing.T) {
 		workDir(t)
 		atTerminal(t, "")
 		useTerminal(t, tt.terminal)
+		tt.args = append(tt.args, "-c", "model=gpt-5.6-sol") // its catalog entry lists no way to ask without waiting (Lesson 62)
 		var stdout, stderr bytes.Buffer
 		if code := run(append(append([]string{"exec"}, tt.args...), "你好"), &stdout, &stderr); code != 0 {
 			t.Fatalf("%s: exit code = %d, stderr: %s", tt.name, code, stderr.String())
