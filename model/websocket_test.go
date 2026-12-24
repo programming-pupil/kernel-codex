@@ -98,6 +98,28 @@ func TestWebSocketCarriesOnPastAnImage(t *testing.T) {
 	}
 }
 
+// What the server searched for itself goes over the WebSocket like any
+// item of a reply: the request after it carries on, and does not say it
+// again. A reply that searches and calls a tool is one reply. Lesson 63.
+func TestWebSocketCarriesOnPastASearch(t *testing.T) {
+	call := modeltest.Call("call_1", "read_file", `{"path":"go.mod"}`)
+	s := apitest.New(t, modeltest.Items(modeltest.Search("go 1.27 release", "go 1.27 notes"), call),
+		modeltest.Answer("1.27"))
+	m := wsModel(t, s)
+	p := model.Prompt{Model: "m", Input: []codexapi.Item{codexapi.UserMessage("is go.mod up to date?")},
+		Tools: []codexapi.Tool{codexapi.HostedWebSearch(codexapi.WebSearch{})}}
+	out := send(t, m, p)
+	p.Input = append(append(p.Input, out...), codexapi.FunctionCallOutput("call_1", "go 1.26"))
+	send(t, m, p)
+
+	if got, want := wire(s), []onWire{{1, false, 1}, {1, true, 1}}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("over the wire %+v, want %+v", got, want)
+	}
+	if got := s.Prompts()[1].Input; !reflect.DeepEqual(got, p.Input) {
+		t.Fatalf("the server's whole input:\n%+v\nwant\n%+v", got, p.Input)
+	}
+}
+
 // What makes a request go whole on the same connection: another setting,
 // an input that does not start with the last one and its reply.
 func TestWebSocketWholeWhenNotCarryingOn(t *testing.T) {

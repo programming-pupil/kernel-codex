@@ -28,6 +28,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
 	"github.com/programming-pupil/kernel-codex/rollout"
+	"github.com/programming-pupil/kernel-codex/websearch"
 )
 
 // Layer is where the fake sits.
@@ -409,6 +410,8 @@ func item(it codexapi.Item) string {
 		return fmt.Sprintf("function_call %s %s (%s)", it.QualifiedName(), it.Arguments, it.CallID)
 	case "custom_tool_call": // Lesson 56
 		return fmt.Sprintf("custom_tool_call %s %s (%s)", it.QualifiedName(), clip(it.Input), it.CallID)
+	case "web_search_call": // Lesson 63
+		return "web_search_call " + clip(websearch.Describe(it))
 	}
 	return it.Type
 }

@@ -275,6 +275,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if se := modeltest.SearchError(req.Input, req.Tools); se != nil { // Lesson 63: 200 OK, then the error
+		w.Header().Set("Content-Type", "text/event-stream")
+		_, _ = w.Write(encodeStreamError(se))
+		return
+	}
+
 	reply, ok := s.next(n, p)
 	if !ok {
 		// Codex's gated server says the same when it runs out.

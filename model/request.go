@@ -36,7 +36,10 @@ func request(p Prompt) (codexapi.ResponsesRequest, error) {
 // the model's catalog entry says use_responses_lite (Lesson 25):
 //
 //   - the tools go into an additional_tools item at the head of the
-//     input, and the tools field is left out;
+//     input, and the tools field is left out; one the server runs stays
+//     there, for it is no function to describe, and the server refuses
+//     the request: a session with web search does not ask in Lite's way
+//     (Lesson 63);
 //   - parallel_tool_calls is false, sent: left out, the server takes true;
 //     false whatever the prompt said, as in Codex (prompt.parallel_tool_calls
 //     && !use_responses_lite);
@@ -51,13 +54,21 @@ func request(p Prompt) (codexapi.ResponsesRequest, error) {
 // server takes another one, with the tools in the input, was not tried
 // (Lesson 49).
 func lite(req codexapi.ResponsesRequest) (codexapi.ResponsesRequest, error) {
-	if len(req.Tools) > 0 {
-		head, err := codexapi.AdditionalTools(req.Tools)
+	var ours, hosted []codexapi.Tool
+	for _, t := range req.Tools {
+		if t.Hosted() { // Lesson 63
+			hosted = append(hosted, t)
+		} else {
+			ours = append(ours, t)
+		}
+	}
+	req.Tools = hosted
+	if len(ours) > 0 {
+		head, err := codexapi.AdditionalTools(ours)
 		if err != nil {
 			return req, err
 		}
 		req.Input = append([]codexapi.Item{head}, req.Input...)
-		req.Tools = nil
 	}
 	no := false
 	req.ParallelToolCalls = &no

@@ -116,3 +116,13 @@ func TestAllowedWebSearchModes(t *testing.T) {
 		t.Errorf("a mode that is none: %v", err)
 	}
 }
+
+// TestWebSearchCapabilities: what a provider's web search can do is read
+// from its table.
+func TestWebSearchCapabilities(t *testing.T) {
+	v, warnings := enforce(t, adminHome(t, azure+"\n[model_providers.azure.capabilities]\nweb_search = true\nexternal_web_access = false\n", ""))
+	c := v.ModelProviders["azure"].Capabilities
+	if len(warnings) > 0 || c.WebSearch == nil || !*c.WebSearch || c.ExternalWebAccess == nil || *c.ExternalWebAccess {
+		t.Errorf("%+v, warnings %q", c, warnings)
+	}
+}

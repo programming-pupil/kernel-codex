@@ -97,3 +97,29 @@ func TestLiteWithoutTools(t *testing.T) {
 		t.Errorf("header %v, body %v", s.lite, s.body)
 	}
 }
+
+// TestLiteHostedTools: in a Lite request, a tool the server runs is not
+// hidden among the functions of additional_tools, where the server was
+// seen to say nothing of it: it stays in the tools field, and the server
+// refuses the request. So a program that asks in Lite's way with web
+// search on learns of it. Lesson 63.
+func TestLiteHostedTools(t *testing.T) {
+	client, got := recorder(t)
+	search := codexapi.HostedWebSearch(codexapi.WebSearch{})
+	file := codexapi.FunctionTool("read_file", "读一个文件。", json.RawMessage(`{"type":"object","properties":{},"required":[],"additionalProperties":false}`))
+	for _, tools := range [][]codexapi.Tool{{search, file}, {search}} {
+		_, _ = model.Streaming{Client: client}.Stream(context.Background(), model.Prompt{Model: "gpt-6-luna",
+			Input: []codexapi.Item{codexapi.UserMessage("hi")}, Tools: tools, ResponsesLite: true})
+		body := (*got)[len(*got)-1].body
+		if left, _ := body["tools"].([]any); len(left) != 1 || left[0].(map[string]any)["type"] != "web_search" {
+			t.Errorf("tools %v, want web_search alone", body["tools"])
+		}
+		in := body["input"].([]any)
+		if len(in) != len(tools) { // the message, and additional_tools if there is a function
+			t.Errorf("%d tools: %d items in the input: %v", len(tools), len(in), in)
+		}
+		if head := in[0].(map[string]any); len(tools) == 2 && len(head["tools"].([]any)) != 1 {
+			t.Errorf("additional_tools: %v", head)
+		}
+	}
+}

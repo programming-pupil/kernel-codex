@@ -10,6 +10,7 @@ import (
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/model"
+	"github.com/programming-pupil/kernel-codex/websearch"
 )
 
 // Lesson 17: a test that checks a field or two of a request sees only
@@ -196,6 +197,8 @@ func itemText(it codexapi.Item, calls map[string]int) string {
 			groups = append(groups, n.Name+" ["+strings.Join(names, ", ")+"]")
 		}
 		return "additional_tools: " + strings.Join(groups, " ")
+	case "web_search_call": // Lesson 63
+		return "web_search_call: " + websearch.Describe(it)
 	}
 	return it.Type
 }

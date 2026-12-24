@@ -219,6 +219,9 @@ func (c *wsConn) answer(ctx context.Context, data []byte) bool {
 		errors.As(err, &ae)
 		return c.fail(ae)
 	}
+	if se := modeltest.SearchError(req.Input, req.Tools); se != nil { // Lesson 63
+		return c.send(streamErrorData(se))
+	}
 	reply, ok := c.s.next(pn, p)
 	if !ok {
 		return c.fail(&codexapi.APIError{StatusCode: http.StatusInternalServerError, Message: "no responses queued"})

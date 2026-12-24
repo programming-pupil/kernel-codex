@@ -113,6 +113,9 @@ func (m *Model) Stream(ctx context.Context, p model.Prompt) (model.Stream, error
 	if err := PairingError(p.Input); err != nil {
 		return nil, err
 	}
+	if se := SearchError(p.Input, p.Tools); se != nil { // Lesson 63
+		return &stream{ctx: ctx, end: se}, nil
+	}
 
 	var r Reply
 	if m.choose != nil {

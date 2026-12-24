@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/websearch"
 )
 
 // The ids of the providers built into kcodex.
@@ -130,14 +131,23 @@ type Info struct {
 
 // Capabilities are a provider's say on the API's optional parts. A field
 // not set leaves the default. Codex's ModelProviderCapabilities
-// (model-provider-info/src/capabilities.rs), which has two more, for
-// lessons to come.
+// (model-provider-info/src/capabilities.rs), which has one more, for a
+// lesson to come; web_search is kcodex's own.
 type Capabilities struct {
 	// CyberAccessPrograms says whether a request may carry
 	// access_programs.cyber (Lesson 37). Not set: the built-in openai
 	// does, no other provider does. It says only that the field may go:
 	// whether the account may use a program is the server's to decide.
 	CyberAccessPrograms *bool `toml:"cyber_access_programs"`
+	// WebSearch says whether the server has a web_search tool that it
+	// runs. Not set: one that speaks the Responses API does. A server
+	// that does not refuses the tool, and every request after a search
+	// too, for the history has it: Codex issue 24612. Lesson 63.
+	WebSearch *bool `toml:"web_search"`
+	// ExternalWebAccess says whether that tool may fetch pages, or only
+	// search what the server has kept: "live" and "indexed" are then not
+	// to be had. Not set: it may. Lesson 63.
+	ExternalWebAccess *bool `toml:"external_web_access"`
 }
 
 // SupportsCyberAccessPrograms reports whether a request to the provider
@@ -153,12 +163,36 @@ func (i Info) SupportsCyberAccessPrograms(id string) bool {
 	return id == OpenAI
 }
 
+// SearchModes are the modes of allowed the provider's web search can do,
+// Disabled among them always: all of them, but for Live and Indexed where
+// no page may be fetched, and none where there is no search. Lesson 63.
+func (i Info) SearchModes(allowed []websearch.Mode) []websearch.Mode {
+	can := func(set *bool, otherwise bool) bool {
+		if set != nil {
+			return *set
+		}
+		return otherwise
+	}
+	modes := []websearch.Mode{websearch.Disabled}
+	if i.Chat() || !can(i.Capabilities.WebSearch, true) { // Chat Completions has no such tool
+		return modes
+	}
+	for _, m := range allowed {
+		if m == websearch.Cached || m != websearch.Disabled && can(i.Capabilities.ExternalWebAccess, true) {
+			modes = append(modes, m)
+		}
+	}
+	return modes
+}
+
 // BuiltIn is the providers kcodex has without a config. openai sends its
 // requests to openaiBaseURL, the config's openai_base_url, or "" for
 // codexapi.DefaultBaseURL; the variables OPENAI_ORGANIZATION and
 // OPENAI_PROJECT, if set, go along as headers, as in Codex
 // (create_openai_provider). ollama and lmstudio are servers on this
-// machine, at their default ports: they take no key, and get none.
+// machine, at their default ports: they take no key, and get none. They
+// get no web search either: who runs a model on this machine does not
+// expect what it is asked to go out as a search (Lesson 63).
 //
 // openai speaks WebSocket at OpenAI's own address only (Lesson 32).
 // Codex's does at any openai_base_url; but there is often a gateway
@@ -166,6 +200,8 @@ func (i Info) SupportsCyberAccessPrograms(id string) bool {
 // first request. A provider of the config says it with
 // supports_websockets.
 func BuiltIn(openaiBaseURL string) map[string]Info {
+	no := false
+	local := Capabilities{WebSearch: &no}
 	return map[string]Info{
 		OpenAI: {
 			Name:               "OpenAI",
@@ -177,8 +213,8 @@ func BuiltIn(openaiBaseURL string) map[string]Info {
 				"OpenAI-Project":      "OPENAI_PROJECT",
 			},
 		},
-		Ollama:   {Name: "gpt-oss", BaseURL: "http://localhost:11434/v1"},
-		LMStudio: {Name: "gpt-oss", BaseURL: "http://localhost:1234/v1"},
+		Ollama:   {Name: "gpt-oss", BaseURL: "http://localhost:11434/v1", Capabilities: local},
+		LMStudio: {Name: "gpt-oss", BaseURL: "http://localhost:1234/v1", Capabilities: local},
 	}
 }
 

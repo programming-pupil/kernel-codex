@@ -33,11 +33,14 @@ type Capabilities struct {
 	CustomTools bool
 	// ToolImages: a tool's result may hold images. Lesson 59.
 	ToolImages bool
+	// WebSearch: the server has a web_search tool of its own to run.
+	// Lesson 63.
+	WebSearch bool
 }
 
 // AllCapabilities are the Responses API's: all of them.
 var AllCapabilities = Capabilities{API: "Responses", ReasoningSummaries: true, ResponsesLite: true, EffortUpdates: true,
-	CustomTools: true, ToolImages: true}
+	CustomTools: true, ToolImages: true, WebSearch: true}
 
 // Capable is a Model that says what its API carries.
 type Capable interface {

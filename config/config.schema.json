@@ -100,6 +100,12 @@
             "properties": {
               "cyber_access_programs": {
                 "type": "boolean"
+              },
+              "external_web_access": {
+                "type": "boolean"
+              },
+              "web_search": {
+                "type": "boolean"
               }
             },
             "type": "object"
