@@ -95,6 +95,9 @@ func toolsFor(c configFlags, name string, shell bool, stderr io.Writer) (string,
 		return "", nil, err
 	}
 	ac.Tools = execTools(nil, shell, cfg.Tools, cfg.Features) // described, not run: no directory
+	if canAsk(cfg.Tools, shell, stderr) {                     // as exec would, run here (Lesson 61)
+		ac.Ask = (&execAsker{}).ask
+	}
 	agent, err := kc.New(ac)
 	if err != nil {
 		return "", nil, err

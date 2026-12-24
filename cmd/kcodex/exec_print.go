@@ -7,6 +7,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
 
@@ -26,6 +27,10 @@ import (
 // took, and in the end the tokens. It prints an item once it is whole, not
 // word by word, as Codex's exec does (EventProcessorWithHumanOutput).
 type execPrinter struct {
+	// mu is for the two goroutines that print while the turn runs: Run's,
+	// with the turn's events (print), and the one that asks the user
+	// (exec_ask.go). Lesson 61.
+	mu    sync.Mutex
 	w     io.Writer
 	color bool
 	// model is the model's catalog entry, for the header. Lesson 22.
@@ -135,6 +140,8 @@ func (p *execPrinter) suspended(turn string) {
 
 // print is the engine's Notify.
 func (p *execPrinter) print(ev engine.Event) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
 	switch ev := ev.(type) {
 	case engine.RequestSent:
 		p.streamed = false
@@ -160,7 +167,10 @@ func (p *execPrinter) print(ev engine.Event) {
 			p.started = map[string]time.Time{}
 		}
 		p.started[ev.Call.CallID] = time.Now()
-		if ev.Call.QualifiedName() != updatePlan { // its list says it all: PlanUpdate
+		switch ev.Call.QualifiedName() {
+		case updatePlan: // its list says it all: PlanUpdate
+		case requestUserInput: // the question does (exec_ask.go)
+		default:
 			p.call(ev.Call)
 		}
 	case engine.ToolDone:
@@ -174,8 +184,8 @@ func (p *execPrinter) print(ev engine.Event) {
 		if ev.Success != nil {
 			failed = !*ev.Success
 		}
-		if ev.Call.QualifiedName() == updatePlan && !failed && !ev.Aborted {
-			return // "Plan updated": the list is above. Lesson 58
+		if name := ev.Call.QualifiedName(); (name == updatePlan || name == requestUserInput) && !failed && !ev.Aborted {
+			return // "Plan updated": the list is above (Lesson 58); so are the question and its answer (Lesson 61)
 		}
 		// Calls that run side by side end in any order: say which one
 		// this is, unless its name is just above.

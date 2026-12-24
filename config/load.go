@@ -378,8 +378,8 @@ type Values struct {
 	// commands the user types run in one either way. Lesson 54.
 	AllowLoginShell *bool `toml:"allow_login_shell"`
 
-	// Tools says which tools the model gets that it does not get anyway.
-	// Lesson 58.
+	// Tools says which tools the model gets that it does not get anyway,
+	// and which it does not get after all. Lessons 58 and 61.
 	Tools ToolsConfig `toml:"tools"`
 }
 
@@ -388,6 +388,17 @@ type ToolsConfig struct {
 	// UpdatePlan gives the model update_plan, the tool to say its plan
 	// with. Not set: it does not get it, as in Codex.
 	UpdatePlan ToolConfig `toml:"update_plan"`
+	// RequestUserInput lets the model ask the user, where there is one to
+	// ask (AskUser). Codex's key, and its default. Lesson 61.
+	RequestUserInput struct {
+		Enabled *bool `toml:"enabled"`
+	} `toml:"experimental_request_user_input"`
+}
+
+// AskUser says whether the model may ask the user: not set, it may.
+// Lesson 61.
+func (c ToolsConfig) AskUser() bool {
+	return c.RequestUserInput.Enabled == nil || *c.RequestUserInput.Enabled
 }
 
 // ToolConfig is the table of one tool.

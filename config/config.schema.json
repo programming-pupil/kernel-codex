@@ -288,6 +288,15 @@
     "tools": {
       "additionalProperties": false,
       "properties": {
+        "experimental_request_user_input": {
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        },
         "update_plan": {
           "additionalProperties": false,
           "properties": {

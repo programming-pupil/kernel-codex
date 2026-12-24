@@ -85,7 +85,7 @@ import (
 // Lesson 45: kcodex exec fork starts a new session from one written down
 // before (exec_fork.go).
 
-const execUsage = `Usage: kcodex exec [-m model] [-e effort] [-p profile] [-c key=value]... [-enable NAME]... [-disable NAME]... [-strict-config] [-trust] [-oss [-local-provider ollama|lmstudio]] [-cyber-access-program PROGRAM] [-color auto|always|never] [-ephemeral] [-diff FILE] [-dangerously-bypass-approvals-and-sandbox] [-i FILE]... [PROMPT | -]
+const execUsage = `Usage: kcodex exec [-m model] [-e effort] [-p profile] [-c key=value]... [-enable NAME]... [-disable NAME]... [-strict-config] [-trust] [-oss [-local-provider ollama|lmstudio]] [-cyber-access-program PROGRAM] [-color auto|always|never] [-ephemeral] [-diff FILE] [-dangerously-bypass-approvals-and-sandbox] [-ask-wait DURATION] [-i FILE]... [PROMPT | -]
        kcodex exec resume [those flags, but -ephemeral] [-last [-all] | [-all] NAME | SESSION_ID] [PROMPT | -]
        kcodex exec fork [those flags] [-copy] [-through TURN | -before TURN] (NAME | SESSION_ID) [PROMPT | -]
 
@@ -108,6 +108,14 @@ It gives the model apply_patch too, which changes files with a patch: any
 file you may change, not only those below the working directory. The
 commands it runs find an apply_patch in their PATH too, which is kcodex
 itself under another name.
+
+With that flag, and at a terminal, the model can ask you in the middle of
+the turn, as a rule before it deletes or overwrites what your prompt did
+not name: answer with the number of an option, or in your own words. The
+turn waits, up to -ask-wait (2m; 0: as long as it takes), then goes on
+and tells the model nobody answered. With stdin or stderr anywhere else (a
+pipe, a file, a CI job) it cannot ask. [tools.experimental_request_user_input]
+enabled = false in config.toml takes this away.
 
 -i FILE attaches a picture to the prompt, PNG, JPEG or GIF; give it once
 for each. The model has them in its first request, and is told each one's
@@ -290,6 +298,7 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	shell := fs.Bool("dangerously-bypass-approvals-and-sandbox", false,
 		"also give the model exec_command and write_stdin: shell commands, run with your rights, no sandbox, no approval")
 	fs.BoolVar(shell, "yolo", false, "same as -dangerously-bypass-approvals-and-sandbox")
+	wait := fs.Duration("ask-wait", askWait, "how long a question of the model's waits for your answer; 0: as long as it takes")
 	var files imageFlags // Lesson 60
 	fs.Var(&files, "i", "attach a picture to the prompt: a PNG, JPEG or GIF file")
 	fs.Var(&files, "image", "same as -i")
@@ -337,6 +346,10 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	}
 	if *program != "" && !slices.Contains(codexapi.Programs, *program) {
 		fmt.Fprintf(stderr, "kcodex: -cyber-access-program %s: want one of %s\n", *program, strings.Join(codexapi.Programs, ", "))
+		return 2
+	}
+	if *wait < 0 {
+		fmt.Fprintf(stderr, "kcodex: -ask-wait %s: want a time, or 0 for as long as it takes\n", *wait)
 		return 2
 	}
 	color, err := wantColor(*colorMode, stderr)
@@ -513,6 +526,11 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	ac.Model, ac.Instructions, ac.Tools = m, execInstructions, execTools(root, *shell, cfg.Tools, cfg.Features)
+	var asker *execAsker // Lesson 61
+	if canAsk(cfg.Tools, *shell, stderr) {
+		asker = &execAsker{term: newTerminal(stdin)}
+		ac.Ask, ac.AskTimeout = asker.ask, *wait
+	}
 	ac.AllowedModels = rules.AllowedModels // what a change of settings may pick (Lesson 23)
 	// How often to try again is the provider's (Lesson 26). Its 0 is no
 	// retries; the facade's 0 is its default, so 0 goes as NoRetries.
@@ -633,6 +651,9 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	if saved != nil {
 		p.workdir = cwd
 	}
+	if asker != nil {
+		asker.p = p
+	}
 	if typed {
 		if prompt, err = readTyped(ctx, stdin); err != nil {
 			if ctx.Err() != nil {
@@ -652,6 +673,9 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		res, err = sess.Recover(ctx, goOn, p.print)
 	} else {
 		res, err = sess.RunInput(ctx, append(pictures, kc.InputText(prompt)), kc.SettingsUpdate{}, p.print)
+	}
+	if asker != nil {
+		asker.close()
 	}
 	turn, serr := suspended()
 	if serr != nil {
