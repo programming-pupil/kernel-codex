@@ -14,6 +14,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/patch"
+	"github.com/programming-pupil/kernel-codex/turndiff"
 )
 
 // execPrinter shows a turn to the person who ran kcodex exec, on stderr,
@@ -46,6 +47,7 @@ type execPrinter struct {
 	goOn string
 
 	usage codexapi.Usage
+	diff  turndiff.Diff // what the turn has changed so far. Lesson 57
 
 	// buffering is whether the safety buffering has been said: the server
 	// says it again and again while its checks go on. Lesson 36.
@@ -189,6 +191,8 @@ func (p *execPrinter) print(ev engine.Event) {
 		fmt.Fprintln(p.w, p.style("verification recommended: "+strings.Join(ev.Programs, ", "), yellow))
 	case engine.Warning: // Lesson 38: in Codex's words, its colors
 		fmt.Fprintln(p.w, p.style("warning:", yellow, bold), ev.Message)
+	case engine.TurnDiff: // Lesson 57: kept, for changes to print once
+		p.diff = ev.Diff
 	case engine.SafetyBuffering: // Lesson 36
 		if !p.buffering {
 			p.buffering = true

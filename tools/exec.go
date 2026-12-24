@@ -13,6 +13,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/shellenv"
 	"github.com/programming-pupil/kernel-codex/tools/unifiedexec"
+	"github.com/programming-pupil/kernel-codex/turndiff"
 	"github.com/programming-pupil/kernel-codex/usershell"
 )
 
@@ -41,6 +42,9 @@ type Turn struct {
 	// Shell is how the commands start: in which shell, as a login shell or
 	// not, with a snapshot of its startup files or without. Lesson 54.
 	Shell usershell.Commands
+	// Diff adds up what the turn's patches change; nil: nobody does.
+	// Lesson 57.
+	Diff *turndiff.Tracker
 }
 
 type turnKey struct{}
@@ -209,6 +213,7 @@ func (execCommand) Handle(ctx context.Context, call Call) (string, error) {
 	if login {
 		c.Snapshot = call.Turn.Shell.Snapshots.Ready(dir)
 	}
+	call.Turn.Diff.Command() // Lesson 57: it may change files no patch did
 	out, err := m.Run(ctx, c, yieldOf(args.YieldTimeMS, unifiedexec.DefaultExecYield))
 	if ctx.Err() != nil {
 		return stopped(time.Since(start), out.SessionID), nil

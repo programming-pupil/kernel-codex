@@ -13,6 +13,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/shellenv"
 	"github.com/programming-pupil/kernel-codex/tools"
 	"github.com/programming-pupil/kernel-codex/tools/unifiedexec"
+	"github.com/programming-pupil/kernel-codex/turndiff"
 	"github.com/programming-pupil/kernel-codex/usershell"
 )
 
@@ -54,6 +55,9 @@ type (
 	VerificationRecommended = engine.VerificationRecommended
 	// Warning: Lesson 38.
 	Warning = engine.Warning
+	// TurnDiff: Lesson 57. ChangedFile is a file in it (turndiff.File).
+	TurnDiff    = engine.TurnDiff
+	ChangedFile = turndiff.File
 
 	// ExternalSchema is the schema of a tool someone else wrote, made
 	// ready to send (tools.ExternalSchema). Lesson 48.

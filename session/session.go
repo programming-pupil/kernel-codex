@@ -17,6 +17,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/shellenv"
 	"github.com/programming-pupil/kernel-codex/threadstore"
 	"github.com/programming-pupil/kernel-codex/tools/unifiedexec"
+	"github.com/programming-pupil/kernel-codex/turndiff"
 	"github.com/programming-pupil/kernel-codex/usershell"
 )
 
@@ -793,6 +794,7 @@ func (s *Session) startTaskWith(ctx context.Context, id string, t task, input st
 // lock on the slot.
 func (s *Session) runTask(ctx context.Context, tc *turnContext, t task, input string) {
 	res, err := s.admitAndRun(ctx, tc, t, input)
+	tc.diff.Finish() // Lesson 57: before the event that ends the turn; for a turn stopped, too
 	// A turn left behind may report after the loop has stopped: then
 	// nobody takes the report, and the goroutine must not wait for that.
 	select {
@@ -844,7 +846,7 @@ func (s *Session) admitAndRun(ctx context.Context, tc *turnContext, t task, inpu
 // of the one in force: a Refresh while the turn runs is for the turns
 // after it (Lesson 21).
 func (s *Session) turnContext(id string, p *permit) *turnContext {
-	return &turnContext{
+	tc := &turnContext{
 		id:        id,
 		sessionID: s.id,
 		cfg:       *s.cfg.Load(),
@@ -856,6 +858,8 @@ func (s *Session) turnContext(id string, p *permit) *turnContext {
 		last:      turnLast{l: &s.last, h: &s.history, p: p},
 		terminals: s.terminals,
 	}
+	tc.diff = turndiff.New(tc.cfg.Cwd, func(d turndiff.Diff) { tc.emit(TurnEvent{engine.TurnDiff{Diff: d}}) })
+	return tc
 }
 
 // finishTurn closes the books on a turn, whatever its task: TurnComplete

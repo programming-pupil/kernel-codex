@@ -636,6 +636,8 @@ func describeMsg(msg session.Msg) string {
 			return fmt.Sprintf("SafetyBuffering: reply %d, %s, faster model %q", ev.N, strings.Join(append(append([]string(nil), ev.UseCases...), ev.Reasons...), " "), ev.FasterModel)
 		case engine.Warning: // Lesson 38
 			return "Warning: " + ev.Message
+		case engine.TurnDiff: // Lesson 57
+			return fmt.Sprintf("TurnDiff: %v", ev.Files)
 		}
 	case session.TurnComplete:
 		if m.Err != nil {

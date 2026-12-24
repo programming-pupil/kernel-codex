@@ -9,6 +9,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/rollout"
 	"github.com/programming-pupil/kernel-codex/tools"
 	"github.com/programming-pupil/kernel-codex/tools/unifiedexec"
+	"github.com/programming-pupil/kernel-codex/turndiff"
 	"github.com/programming-pupil/kernel-codex/usershell"
 )
 
@@ -63,6 +64,9 @@ type turnContext struct {
 	// shell is how the turn's commands start, the model's and the user's.
 	// Lesson 54.
 	shell usershell.Commands
+	// diff is what the turn has changed, from its first request to its
+	// last: also those it goes on with for input steered in. Lesson 57.
+	diff *turndiff.Tracker
 }
 
 // regularTask answers user input: one turn of the engine, whose events go
@@ -152,10 +156,10 @@ func (regularTask) run(ctx context.Context, tc *turnContext, input string) (engi
 	}
 	// What the turn's calls get to know of it: where it runs, the
 	// session's commands, how much of a tool's output its model keeps
-	// (Lesson 50), and which environment its commands get (Lesson 53), in
-	// which shell (Lesson 54).
+	// (Lesson 50), which environment its commands get (Lesson 53), in which
+	// shell (Lesson 54), and where it adds up its changes (Lesson 57).
 	ctx = tools.WithTurn(ctx, tools.Turn{Cwd: tc.cfg.Cwd, Terminals: tc.terminals, Truncation: m.TruncationPolicy,
-		NoTTY: tc.cfg.NoTTY, Env: tc.cfg.CommandEnv, ThreadID: tc.sessionID, Shell: tc.shell})
+		NoTTY: tc.cfg.NoTTY, Env: tc.cfg.CommandEnv, ThreadID: tc.sessionID, Shell: tc.shell, Diff: tc.diff})
 	return engine.RunTurn(ctx, cfg, h, input)
 }
 

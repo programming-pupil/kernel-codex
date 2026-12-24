@@ -84,7 +84,7 @@ import (
 // Lesson 45: kcodex exec fork starts a new session from one written down
 // before (exec_fork.go).
 
-const execUsage = `Usage: kcodex exec [-m model] [-e effort] [-p profile] [-c key=value]... [-enable NAME]... [-disable NAME]... [-strict-config] [-trust] [-oss [-local-provider ollama|lmstudio]] [-cyber-access-program PROGRAM] [-color auto|always|never] [-ephemeral] [-dangerously-bypass-approvals-and-sandbox] [PROMPT | -]
+const execUsage = `Usage: kcodex exec [-m model] [-e effort] [-p profile] [-c key=value]... [-enable NAME]... [-disable NAME]... [-strict-config] [-trust] [-oss [-local-provider ollama|lmstudio]] [-cyber-access-program PROGRAM] [-color auto|always|never] [-ephemeral] [-diff FILE] [-dangerously-bypass-approvals-and-sandbox] [PROMPT | -]
        kcodex exec resume [those flags, but -ephemeral] [-last [-all] | [-all] NAME | SESSION_ID] [PROMPT | -]
        kcodex exec fork [those flags] [-copy] [-through TURN | -before TURN] (NAME | SESSION_ID) [PROMPT | -]
 
@@ -107,6 +107,14 @@ It gives the model apply_patch too, which changes files with a patch: any
 file you may change, not only those below the working directory. The
 commands it runs find an apply_patch in their PATH too, which is kcodex
 itself under another name.
+
+When the turn ends, kcodex says what it changed: the files, and
+the diff, if it is short. It is what the turn did, not what git diff
+says: your own changes from before the turn are not in it, new files are,
+and no repository is needed. -diff FILE writes the whole of it to FILE,
+empty if nothing changed; in the root of the repository, git apply -R
+FILE takes the turn back and leaves your changes. Files that commands
+changed (sed, a formatter) are not in it, unless a patch changed them too.
 
 Commands run in your shell, $SHELL, with what its startup files (~/.zshrc,
 ~/.bashrc) set up: kcodex runs those once per session, in the background,
@@ -254,6 +262,7 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	local.add(fs)
 	program := fs.String("cyber-access-program", "", "ask for an access program for this turn: "+strings.Join(codexapi.Programs, ", "))
 	colorMode := fs.String("color", "auto", "color the steps: auto (on a terminal), always or never")
+	diffFile := fs.String("diff", "", "write the diff of what the turn changed to this file")
 	ephemeral := fs.Bool("ephemeral", false, "write no file of the session in the kcodex home")
 	// Lesson 50: the shell, for a model in a sandbox of the user's own.
 	shell := fs.Bool("dangerously-bypass-approvals-and-sandbox", false,
@@ -619,6 +628,12 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	if serr != nil {
 		fmt.Fprintln(stderr, "kcodex: warning: SIGTERM: the turn could not be suspended:", serr)
 	}
+	// Failed or stopped, the turn may have changed files all the same.
+	p.changes(*diffFile) // Lesson 57
+	diffErr := writeDiff(*diffFile, p.diff)
+	if diffErr != nil {
+		fmt.Fprintln(stderr, "kcodex:", diffErr)
+	}
 	if errors.Is(err, kc.ErrSuspended) {
 		p.tokens()
 		if err := saveSuspended(ac.SessionsDir, sess.ID(), turn); err != nil {
@@ -645,6 +660,9 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	sameTerminal := isTerminal(stdout) && isTerminal(stderr)
 	if res.LastMessage != "" && !sameTerminal {
 		fmt.Fprintln(stdout, res.LastMessage)
+	}
+	if diffErr != nil {
+		return 1
 	}
 	return 0
 }

@@ -100,8 +100,8 @@ func (applyPatch) Handle(ctx context.Context, call Call) (string, error) {
 		}
 		text = args.Input
 	}
-	out, err := patch.Run(ctx, call.Turn.Cwd, text)
-	if ctx.Err() != nil && errors.Is(err, ctx.Err()) { // stopped before any file was changed
+	out, err := call.Turn.Diff.Patch(ctx, call.Turn.Cwd, text) // Lesson 57: patch.Run, and what it changed
+	if ctx.Err() != nil && errors.Is(err, ctx.Err()) {         // stopped before any file was changed
 		return stopped(time.Since(start), 0) + "\nNo files were changed", nil
 	}
 	return out, err
