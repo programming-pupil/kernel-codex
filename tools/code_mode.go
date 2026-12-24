@@ -30,12 +30,17 @@ const CodeModeName = "exec"
 // the model's own do. It is a custom tool, for a program is text already;
 // for a model or an API that takes none, a function with one argument.
 //
-// It runs alone: its calls have a queue of their own, and two such queues
-// at once, or one beside the model's own calls, would run together what may
-// not. Stopped with the turn, it says itself how far it got.
+// It runs alone among the calls of a reply: a script whose calls the model
+// means to come after another's would not wait for them. Stopped with the
+// turn, it says itself how far it got.
+//
+// With CodeModeWait beside it, it does not wait for longer than the script
+// asks for, ten seconds if it does not say: the script then runs on.
 func CodeMode() Tool { return FinishOnCancel(codeMode{}) }
 
 type codeMode struct{}
+
+func (codeMode) MakesCalls() bool { return true }
 
 // codeModeDescription says first when to write a script, and when not to.
 // The tools a script finds come after it (ForScripts).
@@ -52,7 +57,8 @@ const howScripts = `The script is the body of an async function: write it as it 
 - A call that fails throws an Error that says why; catch it to go on without it. A command that exits with a code other than 0 has not failed: look at its exit_code.
 - text(value) shows you a value: a string as it is, anything else as JSON. image(result) shows you a picture. What the script returns is shown too. You see nothing else, so show what you need: totals, the odd ones out, not every item.
 - exit() ends the script. Nothing is kept for the next one.
-- There is no import, require, console, fetch, file or timer: what a script needs, it gets from tools.`
+- setTimeout(f, ms) and clearTimeout(id) are there. To wait: await new Promise(done => setTimeout(done, 1000)).
+- There is no import, require, console, fetch or file: what a script needs, it gets from tools.`
 
 // As the function, the script is one string in the arguments' JSON: every
 // line end and quote in it escaped.
@@ -86,7 +92,7 @@ func ForScripts(ts, later []codexapi.Tool) []codexapi.Tool {
 	}
 	fns := scriptable(ts, later)
 	if len(fns) == 0 {
-		return slices.Delete(ts, i, i+1)
+		return WithoutScripts(ts)
 	}
 	var b strings.Builder
 	for _, f := range fns {
@@ -105,6 +111,9 @@ func ForScripts(ts, later []codexapi.Tool) []codexapi.Tool {
 	if len(later) > 0 {
 		b.WriteString("- the tools tool_search finds, too: shop.get_order is tools.shop__get_order\n")
 	}
+	if slices.ContainsFunc(ts, isWait) {
+		b.WriteString("\nWhat takes long:\n" + howYields)
+	}
 	ts[i].Description += strings.TrimSuffix(b.String(), "\n")
 	return ts
 }
@@ -121,7 +130,7 @@ type scriptFn struct {
 // scriptable are the tools of ts and later that a script may call, with
 // their names there. Not among them:
 //
-//   - exec: a script in a script;
+//   - exec, a script in a script, and wait, which would wait for itself;
 //   - what the server runs: a script cannot make those calls;
 //   - questions to the user and clock.sleep: a turn that waits for someone,
 //     or for time to pass, should be seen to. Codex keeps them to the model
@@ -164,7 +173,7 @@ func scriptable(ts, later []codexapi.Tool) []scriptFn {
 // none (scriptable). tool_search is another matter.
 func forScripts(namespace string, t codexapi.Tool) bool {
 	switch {
-	case isCodeMode(t), t.Hosted(), t.DirectOnly:
+	case isCodeMode(t), isWait(t), t.Hosted(), t.DirectOnly:
 		return false
 	case namespace == "" && (t.Name == requestUserInputSpec.Name || t.Name == ask.AsyncTool):
 		return false
@@ -189,6 +198,10 @@ func (codeMode) HandleParts(ctx context.Context, call Call) (codexapi.Result, er
 	if call.Turn.Nested == nil {
 		return codexapi.Result{}, errors.New("a script cannot call tools here: the turn is not a session's")
 	}
+	asked, err := codemode.ReadPragma(source) // Lesson 72
+	if err != nil {
+		return codexapi.Result{}, err
+	}
 	s := codemode.Script{Source: source}
 	fns := scriptable(call.Turn.Scriptable, call.Turn.Deferred)
 	for _, f := range fns {
@@ -198,9 +211,16 @@ func (codeMode) HandleParts(ctx context.Context, call Call) (codexapi.Result, er
 			},
 			Doc: func() string { return f.doc(maxDoc) }})
 	}
+	if call.Turn.yields() { // Lesson 72
+		c, err := call.Turn.Cells.start(call.Turn.Outlive(ctx), s, missing(source, fns))
+		if err != nil {
+			return codexapi.Result{}, err
+		}
+		return call.Turn.look(ctx, c, waitFor(asked.YieldTimeMS, minYield), asked.MaxOutputTokens)
+	}
 	start := time.Now()
 	out := codemode.Run(ctx, s)
-	r := told(out, time.Since(start), call.Turn.Truncation, missing(source, fns))
+	r := told(out, time.Since(start), atMost(call.Turn.Truncation, asked.MaxOutputTokens), missing(source, fns))
 	if out.Err != nil {
 		return codexapi.Result{}, &Failure{r}
 	}
@@ -299,38 +319,21 @@ func (f *Failure) Error() string { return f.Result.String() }
 //
 // noSuch says which tools the script called that there are none of.
 func told(out codemode.Outcome, took time.Duration, policy models.TruncationPolicy, noSuch string) codexapi.Result {
-	stopped := errors.Is(out.Err, context.Canceled) || errors.Is(out.Err, context.DeadlineExceeded)
+	stopped := true
 	status := "Script completed"
 	switch {
-	case stopped:
+	case errors.Is(out.Err, errTerminated): // Lesson 72
+		status = "Script terminated"
+	case errors.Is(out.Err, context.Canceled) || errors.Is(out.Err, context.DeadlineExceeded):
 		status = "Script aborted by user"
 	case out.Err != nil:
-		status = "Script failed"
+		status, stopped = "Script failed", false
+	default:
+		stopped = false
 	}
-	parts := []codexapi.ContentPart{codexapi.TextPart(fmt.Sprintf("%s\nWall time %.1f seconds\nOutput:", status, took.Seconds()))}
-	say := func(text string) { // with the text before it, if that is text
-		if text == "" {
-			return
-		}
-		if last := &parts[len(parts)-1]; last.Type == "input_text" {
-			last.Text += "\n" + text
-		} else {
-			parts = append(parts, codexapi.TextPart(text))
-		}
-	}
-	for _, p := range fit(out.Shown, policy) {
-		if p.Type == "input_text" {
-			say(p.Text)
-		} else {
-			parts = append(parts, p)
-		}
-	}
-	if out.Omitted > 0 {
-		say(fmt.Sprintf("(%d bytes in the middle of what was shown are left out, too many to keep: show less.)", out.Omitted))
-	}
-	if out.Unkept > 0 {
-		say(fmt.Sprintf("(%d more pictures were shown, too many to keep: show fewer.)", out.Unkept))
-	}
+	r := newReport(status, took)
+	r.show(out, policy)
+	say := r.say
 	if out.Err != nil && !stopped {
 		say("Script error:\n" + clip(out.Err.Error(), 4000))
 	}
@@ -351,13 +354,58 @@ func told(out codemode.Outcome, took time.Duration, policy models.TruncationPoli
 	if len(out.Unseen) > 0 {
 		say("Errors the script did not look at:\n- " + clip(strings.Join(out.Unseen, "\n- "), 4000))
 	}
-	if len(parts) == 1 && strings.HasSuffix(parts[0].Text, "\nOutput:") {
+	if r.empty() {
 		say("(The script showed nothing: text(value) shows you a value.)")
 	}
-	if len(parts) == 1 {
-		return codexapi.Result{Text: parts[0].Text}
+	return r.result()
+}
+
+// report is an answer of exec or wait in the making.
+type report struct{ parts []codexapi.ContentPart }
+
+func newReport(status string, took time.Duration) *report {
+	return &report{[]codexapi.ContentPart{codexapi.TextPart(fmt.Sprintf("%s\nWall time %.1f seconds\nOutput:", status, took.Seconds()))}}
+}
+
+// say adds a line, to the text before it if it is text.
+func (r *report) say(text string) {
+	if text == "" {
+		return
 	}
-	return codexapi.Result{Parts: parts}
+	if last := &r.parts[len(r.parts)-1]; last.Type == "input_text" {
+		last.Text += "\n" + text
+	} else {
+		r.parts = append(r.parts, codexapi.TextPart(text))
+	}
+}
+
+// show adds what the script showed, cut to policy, and what is missing.
+func (r *report) show(out codemode.Outcome, policy models.TruncationPolicy) {
+	for _, p := range fit(out.Shown, policy) {
+		if p.Type == "input_text" {
+			r.say(p.Text)
+		} else {
+			r.parts = append(r.parts, p)
+		}
+	}
+	if out.Omitted > 0 {
+		r.say(fmt.Sprintf("(%d bytes in the middle of what was shown are left out, too many to keep: show less.)", out.Omitted))
+	}
+	if out.Unkept > 0 {
+		r.say(fmt.Sprintf("(%d more pictures were shown, too many to keep: show fewer.)", out.Unkept))
+	}
+}
+
+// empty says that there is only the first three lines so far.
+func (r *report) empty() bool {
+	return len(r.parts) == 1 && strings.HasSuffix(r.parts[0].Text, "\nOutput:")
+}
+
+func (r *report) result() codexapi.Result {
+	if len(r.parts) == 1 {
+		return codexapi.Result{Text: r.parts[0].Text}
+	}
+	return codexapi.Result{Parts: r.parts}
 }
 
 // fit is shown with its text cut to policy, what the model keeps of a
@@ -440,26 +488,44 @@ func caught(made []codemode.Called) string {
 	return fmt.Sprintf("%d of its %d calls failed, and the script went on without. The first: %s", failed, len(made), first)
 }
 
-// late are the calls the script did not see the end of, a line for each,
-// and what the tool said: the first few.
+// late are the calls the script did not see the end of, and what the tool
+// said: the first few, a line for each, or for all that ended the same. A
+// script that is stopped leaves forty at a time (Lesson 72).
 func late(made []codemode.Called) string {
 	const most = 10
-	var said []string
-	n := 0
+	type end struct {
+		name, text string
+		failed     bool
+	}
+	var ends []end
+	n := map[end]int{}
 	for _, c := range made {
 		if !c.Late {
 			continue
 		}
-		if n++; n <= most {
-			name := c.Name
-			if c.Failed {
-				name += " failed"
-			}
-			said = append(said, "- "+name+": "+strings.ReplaceAll(clip(cmp.Or(c.Text, "no output"), 500), "\n", "\n  "))
+		e := end{c.Name, c.Text, c.Failed}
+		if n[e]++; n[e] == 1 {
+			ends = append(ends, e)
 		}
 	}
-	if n > most {
-		said = append(said, fmt.Sprintf("- and %d more", n-most))
+	var said []string
+	more := 0
+	for i, e := range ends {
+		if i >= most {
+			more += n[e]
+			continue
+		}
+		s := "- " + e.name
+		if n[e] > 1 {
+			s += fmt.Sprintf(" ×%d", n[e])
+		}
+		if e.failed {
+			s += " failed"
+		}
+		said = append(said, s+": "+strings.ReplaceAll(clip(cmp.Or(e.text, "no output"), 500), "\n", "\n  "))
+	}
+	if more > 0 {
+		said = append(said, fmt.Sprintf("- and %d more", more))
 	}
 	return strings.Join(said, "\n")
 }

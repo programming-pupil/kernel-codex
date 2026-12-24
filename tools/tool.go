@@ -201,6 +201,21 @@ func finishesOnCancel(t Tool) bool {
 	return ok && f.FinishesOnCancel()
 }
 
+// Lesson 72: a tool that has others run.
+
+// Caller is a Tool that has other calls run, or waits for some: exec and
+// wait. What may run at the same time is asked of those calls, not of its
+// own (engine.Floor).
+type Caller interface {
+	Tool
+	MakesCalls() bool
+}
+
+func makesCalls(t Tool) bool {
+	c, ok := as[Caller](t)
+	return ok && c.MakesCalls()
+}
+
 // Lesson 59: a tool whose results are not text alone.
 
 // PartsTool is a Tool whose results may hold pictures. A Registry asks

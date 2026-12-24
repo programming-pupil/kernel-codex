@@ -52,9 +52,9 @@ func (d directOnly) Spec() codexapi.Tool {
 // them can write scripts.
 func WritesScripts(ts []codexapi.Tool) bool { return slices.ContainsFunc(ts, isCodeMode) }
 
-// WithoutScripts is ts without exec.
+// WithoutScripts is ts without exec, and without wait.
 func WithoutScripts(ts []codexapi.Tool) []codexapi.Tool {
-	return slices.DeleteFunc(slices.Clone(ts), isCodeMode)
+	return slices.DeleteFunc(slices.Clone(ts), func(t codexapi.Tool) bool { return isCodeMode(t) || isWait(t) })
 }
 
 // codeModeOnlyDescription is exec's for a model that has no other tool.
@@ -89,6 +89,10 @@ func OnlyScripts(ts, later []codexapi.Tool, stays func(name string) bool) []code
 	if len(fns) == 0 {
 		return WithoutScripts(ts)
 	}
+	intro := codeModeOnlyDescription
+	if slices.ContainsFunc(ts, isWait) { // Lesson 72
+		intro = strings.Replace(intro, howScripts, howScripts+"\n"+howYields, 1)
+	}
 	var b strings.Builder
 	about := ""
 	for _, f := range fns {
@@ -107,7 +111,7 @@ func OnlyScripts(ts, later []codexapi.Tool, stays func(name string) bool) []code
 	for _, t := range ts {
 		switch {
 		case isCodeMode(t):
-			t.Description = strings.Replace(t.Description, codeModeDescription, codeModeOnlyDescription+strings.TrimSuffix(b.String(), "\n"), 1)
+			t.Description = strings.Replace(t.Description, codeModeDescription, intro+strings.TrimSuffix(b.String(), "\n"), 1)
 		case t.Type == codexapi.ToolSearchTool:
 			continue
 		case t.Type == "namespace":

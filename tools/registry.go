@@ -372,3 +372,15 @@ func (r *Registry) FinishesOnCancel(name string) bool {
 	e, ok := r.tools[keyOf(namespace, fn)]
 	return ok && finishesOnCancel(e.tool)
 }
+
+// MakesCalls says whether the tool named has other calls run, or waits for
+// some (Caller), the namespaced name as Parallel takes it. A name not here
+// does not. It fits engine.Config's MakesCalls. Lesson 72.
+func (r *Registry) MakesCalls(name string) bool {
+	namespace, fn, ok := strings.Cut(name, ".")
+	if !ok {
+		namespace, fn = "", name
+	}
+	e, ok := r.tools[keyOf(namespace, fn)]
+	return ok && makesCalls(e.tool)
+}

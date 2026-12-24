@@ -165,23 +165,41 @@ func (r *round) leftOne(c *call) {
 // as its ctx ends: the one that made it waits for this, and the turn for
 // that one. A tool that finishes its calls itself is waited for (Lesson
 // 49).
+//
+// Most tools give up as their ctx ends, and return its error. That is no
+// word of the tool's, and whether it comes before or after this has looked is
+// luck: it reads like one that did not give up. Lesson 72.
 func (r *round) untilStopped(ctx context.Context, c *call) finished {
 	done := make(chan finished, 1)
 	go func() { done <- r.result(ctx, c) }()
 	select {
 	case f := <-done:
-		return f
+		if ctx.Err() == nil || !f.gaveUp(ctx) {
+			return f
+		}
 	case <-ctx.Done():
+		if fin := r.cfg.FinishesOnCancel; fin != nil && fin(c.item.QualifiedName()) {
+			return <-done
+		}
+		select {
+		case f := <-done: // it was done, just then
+			if !f.gaveUp(ctx) {
+				return f
+			}
+		default:
+		}
 	}
-	if fin := r.cfg.FinishesOnCancel; fin != nil && fin(c.item.QualifiedName()) {
-		return <-done
+	took := time.Since(c.started)
+	text := abortedAfter(took)
+	if why := context.Cause(ctx); !errors.Is(why, context.Canceled) && !errors.Is(why, context.DeadlineExceeded) {
+		text = fmt.Sprintf("stopped after %.1fs: %v", took.Seconds(), why) // not the user: the model, say (Lesson 72)
 	}
-	select {
-	case f := <-done: // it was done, just then
-		return f
-	default:
-		return finished{c: c, output: codexapi.Result{Text: abortedAfter(time.Since(c.started))}, aborted: true}
-	}
+	return finished{c: c, output: codexapi.Result{Text: text}, aborted: true}
+}
+
+// gaveUp says whether all that f says is that ctx ended.
+func (f finished) gaveUp(ctx context.Context) bool {
+	return !f.ok() && strings.TrimPrefix(f.output.Text, "error: ") == ctx.Err().Error()
 }
 
 // gate lets calls start in the order they are in: a call that runs alone

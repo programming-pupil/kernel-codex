@@ -135,6 +135,16 @@ func outputBudget(maxTokens int, model models.TruncationPolicy) budget {
 	return policy
 }
 
+// Budget is policy, or maxTokens tokens, whichever is less, for an answer
+// that is no command's (Lesson 72: a script's).
+func Budget(maxTokens int, policy models.TruncationPolicy) models.TruncationPolicy {
+	b := outputBudget(maxTokens, policy)
+	if b.tokens {
+		return models.TruncationPolicy{Mode: models.Tokens, Limit: int64(b.limit)}
+	}
+	return models.TruncationPolicy{Mode: models.Bytes, Limit: int64(b.limit)}
+}
+
 // truncate cuts s to b, keeping its start and its end, half of b each,
 // and puts a marker in the middle saying how much is gone: tokens, or
 // chars for a budget in bytes. It cuts between runes only. Codex:

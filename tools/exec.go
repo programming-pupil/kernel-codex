@@ -97,6 +97,12 @@ type Turn struct {
 	// result (engine.Nested). nil: no scripts. Lesson 70.
 	Scriptable []codexapi.Tool
 	Nested     func(ctx context.Context, call codexapi.Item) (wait func() (out codexapi.Result, success bool), err error)
+	// Cells are the session's scripts: one may run on when the call that
+	// started it is over, if the model has wait to ask after it, and then
+	// Outlive makes the context it runs under (engine.Outlive). nil: a call
+	// waits for the end of its script. Lesson 72.
+	Cells   *Cells
+	Outlive func(ctx context.Context) context.Context
 	// Clock is what the turn's tools tell the time by. nil: the system's.
 	// Lesson 68.
 	Clock clock.Clock
