@@ -119,6 +119,3 @@ func TestUserShellIgnoresNoSignal(t *testing.T) {
 		}
 	}
 }
-
-// quote is s in single quotes, for a shell.
-func quote(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'" }

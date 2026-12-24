@@ -87,17 +87,27 @@ type TurnSuspended struct{}
 // ShellStarted: a user shell command is about to run; ShellDone follows
 // once it has. Codex reports the two as a turn item (CommandExecution,
 // source UserShell) started and completed.
+//
+// Their event carries the id of the turn the command runs in: its own, or
+// the one it runs beside (Lesson 52). Submission is the id of the
+// RunUserShellCommand that asked for it, the same as the turn's for a
+// command with a turn of its own. Codex's item has the turn's id too, and
+// none of the submission's.
 type ShellStarted struct {
-	Command string
+	Command    string
+	Submission string // Lesson 52
 }
 
 // ShellDone: the command is over. ExitCode is -1 if it did not exit on its
-// own; Output is what it wrote, stdout and stderr in one.
+// own; Output is what it wrote, stdout and stderr in one. A command that
+// ran beside a turn may be over after the turn is: then ShellDone comes
+// after the turn's last event.
 type ShellDone struct {
-	Command  string
-	ExitCode int
-	Duration time.Duration
-	Output   string
+	Command    string
+	Submission string // Lesson 52
+	ExitCode   int
+	Duration   time.Duration
+	Output     string
 }
 
 // Error: what a submission asked for was not done; Err says why. Codex's

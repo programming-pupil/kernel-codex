@@ -218,7 +218,7 @@ func TestSharedLimit(t *testing.T) {
 }
 
 // TestSlowAdmission: room takes 2 s to come. The loop does not wait for
-// it: a command submitted meanwhile is answered not idle at once, and
+// it: a StartTurn submitted meanwhile is answered not idle at once, and
 // Shutdown stops the turn still asking, in no time. The question is in
 // the history all the same, before the marker.
 func TestSlowAdmission(t *testing.T) {
@@ -243,10 +243,9 @@ func TestSlowAdmission(t *testing.T) {
 	answered := time.Since(start)
 	<-asked
 	start = time.Now()
-	id := shell(t, s, "true")
-	ev := next(t, s)
-	for ev.ID != id {
-		ev = next(t, s)
+	again, err := s.StartTurn(t.Context(), "还在吗")
+	if err != nil {
+		t.Fatal(err)
 	}
 	busy := time.Since(start)
 	start = time.Now()
@@ -255,8 +254,11 @@ func TestSlowAdmission(t *testing.T) {
 	}
 	shut := time.Since(start)
 	ab := aborted(t, s, turn.TurnID)
-	t.Logf("StartTurn answered in %v; the command answered %q in %v; Shutdown done in %v",
-		answered.Round(time.Microsecond), describe(ev)+": "+fmt.Sprint(ev.Msg.(Error).Err), busy.Round(time.Microsecond), shut.Round(time.Microsecond))
+	t.Logf("StartTurn answered in %v; the second answered %q in %v; Shutdown done in %v",
+		answered.Round(time.Microsecond), again.NotStarted, busy.Round(time.Microsecond), shut.Round(time.Microsecond))
+	if again.NotStarted != NotIdle {
+		t.Errorf("the second StartTurn = %+v, want not idle", again)
+	}
 	t.Logf("turn %s: aborted, %s; the history ends with %q, then the marker", turn.TurnID, ab.Reason, record(s, 2))
 	if record(s, 2) != "想想" || record(s, 1) != turnAbortedMarker {
 		t.Errorf("the history ends with %q, %q; want the question, the marker", record(s, 2), record(s, 1))

@@ -33,13 +33,13 @@ func (userShellTask) kind() taskKind { return kindUserShell }
 // the history. A command stopped with the turn is recorded as Codex
 // records it: exit code -1, "command aborted by user".
 func (t userShellTask) run(ctx context.Context, tc *turnContext, _ string) (engine.Result, error) {
-	tc.emit(ShellStarted{Command: t.command})
+	tc.emit(ShellStarted{Command: t.command, Submission: tc.id})
 	code, took, out := runShell(ctx, tc.cfg.Cwd, t.command)
 	if ctx.Err() != nil {
 		code, took, out = -1, 0, "command aborted by user"
 	}
 	tc.history.Record(codexapi.UserMessage(userShellRecord(t.command, code, took, out)))
-	tc.emit(ShellDone{Command: t.command, ExitCode: code, Duration: took, Output: out})
+	tc.emit(ShellDone{Command: t.command, Submission: tc.id, ExitCode: code, Duration: took, Output: out})
 	return engine.Result{}, ctx.Err()
 }
 

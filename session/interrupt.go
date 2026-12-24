@@ -38,6 +38,8 @@ func (s *Session) abortTurn(reason AbortReason) {
 	for _, id := range unanswered(s.history.ForPrompt()) {
 		s.record(codexapi.FunctionCallOutput(id, "aborted"))
 	}
+	// The commands the user typed while it ran stop with it (Lesson 52).
+	s.stopBesides(func(b *beside) bool { return b.turn == a.id })
 	if reason == Interrupted { // Codex records the marker for this reason only
 		s.record(codexapi.UserMessage(s.abortedMarker()))
 	}

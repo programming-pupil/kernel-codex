@@ -2,7 +2,6 @@ package session
 
 import (
 	"context"
-	"errors"
 	"regexp"
 	"strings"
 	"testing"
@@ -104,12 +103,14 @@ func TestUserShellThenAsk(t *testing.T) {
 	}
 }
 
-// TestUserShellNotIdle: while a turn runs, a command does not run. An
-// Error with its id says which turn is in the way, and nothing else
-// carries that id: no TurnStarted, no record in the history. Once the
-// turn is over, the same command runs, and the history has it once.
-func TestUserShellNotIdle(t *testing.T) {
-	g := gate(modeltest.New(t, modeltest.Answer("好。")))
+// TestUserShellBeside: while a turn runs, a command runs beside it, at
+// once: no TurnStarted of its own, ShellStarted and ShellDone with the
+// turn's id, the submission's in Submission. Its record goes into the
+// turn: the turn asks the model once more to carry it, and ends with one
+// TurnComplete. The history has the record once. Up to Lesson 51, the
+// command did not run: an Error with its id said not idle.
+func TestUserShellBeside(t *testing.T) {
+	g := gate(modeltest.New(t, modeltest.Answer("好。"), modeltest.Answer("看到了。")))
 	s := Start(t.Context(), config(g))
 	next(t, s) // SessionConfigured
 	turn, err := s.StartTurn(t.Context(), "想想")
@@ -118,25 +119,44 @@ func TestUserShellNotIdle(t *testing.T) {
 	}
 	<-g.arrived // the turn is running
 	id := shell(t, s, "printf 'hi\\n'")
-	ev := next(t, s)
-	for ev.ID != id { // the turn's own events come first
-		ev = next(t, s)
+	var started, done Event
+	for done.Msg == nil {
+		ev := next(t, s)
+		if ev.ID == id { // no event carries the submission's id
+			t.Fatalf("while the command runs: %s", describe(ev))
+		}
+		switch ev.Msg.(type) {
+		case TurnComplete, Error:
+			t.Fatalf("while the command runs: %s", describe(ev))
+		case ShellStarted:
+			started = ev
+		case ShellDone:
+			done = ev
+		}
 	}
-	// Errorf, not Fatalf: go on, and let go test -race see the turn too.
-	if e, ok := ev.Msg.(Error); !ok || !errors.Is(e.Err, ErrNotIdle) || e.Err.Error() != "not idle: regular turn 1 is running" {
-		t.Errorf("first event of the command = %s %+v, want Error: not idle", describe(ev), ev.Msg)
+	if m := started.Msg.(ShellStarted); started.ID != turn.TurnID || m.Submission != id {
+		t.Errorf("ShellStarted: id %s, %+v; want the turn's id %s, submission %s", started.ID, m, turn.TurnID, id)
+	}
+	if m := done.Msg.(ShellDone); done.ID != turn.TurnID || m.Submission != id || m.ExitCode != 0 || m.Output != "hi\n" {
+		t.Errorf("ShellDone: id %s, %+v; want the turn's id %s, submission %s, exit 0, hi", done.ID, m, turn.TurnID, id)
 	}
 	close(g.gate)
-	complete(t, s, turn.TurnID)
-	complete(t, s, shell(t, s, "printf 'hi\\n'"))
+	if res := complete(t, s, turn.TurnID); res.Err != nil || res.Result.Requests != 2 {
+		t.Errorf("TurnComplete = %+v, want 2 requests: one more for the record", res)
+	}
+	prompts := g.Model.(*modeltest.Model).Prompts()
+	last := prompts[len(prompts)-1].Input
+	if got := last[len(last)-1].Content[0].Text; !strings.HasPrefix(got, "<user_shell_command>\n<command>\nprintf") {
+		t.Errorf("the second request ends with %q, want the record", got)
+	}
 	var records int
 	for _, it := range s.history.ForPrompt() {
 		if strings.HasPrefix(it.Content[0].Text, "<user_shell_command>") {
 			records++
 		}
 	}
-	if records != 1 || !strings.HasPrefix(lastRecord(s), "<user_shell_command>") {
-		t.Errorf("the history has %d records of the command, want 1, the last item", records)
+	if records != 1 {
+		t.Errorf("the history has %d records of the command, want 1", records)
 	}
 }
 

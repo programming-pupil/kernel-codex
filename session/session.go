@@ -3,7 +3,6 @@ package session
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -172,6 +171,11 @@ type Session struct {
 	// checks are the checks of the catalog against a reply's ETag that the
 	// turns started on the side; shutdown waits for them. Lesson 34.
 	checks sideChecks
+	// besides are the commands the user typed that run beside a turn, and
+	// besideDone is where each reports back to the loop when it is over.
+	// Only the loop touches besides. Lesson 52.
+	besides    []*beside
+	besideDone chan besideResult
 	// last is the model the last regular turn asked for, and the usage of
 	// its last reply: the next turn on another model checks that the
 	// history fits. Only the turn running touches it, through its permit,
@@ -223,10 +227,17 @@ func (Interrupt) isOp() {}
 // RunUserShellCommand runs a command the user typed, without the model: in
 // Codex's TUI, a line that starts with "!". If no turn is running, it
 // takes a turn of its own, whose id is the submission's, and what it did
-// goes into the history, where the model reads it in the next turn. If a
-// turn is running, it does not run: an Error event with its id says so.
-// Codex's Op::RunUserShellCommand runs it beside the running turn instead,
-// and hands what it did to that turn (a later lesson).
+// goes into the history, where the model reads it in the next turn.
+//
+// If a turn is running, the command runs beside it (Lesson 52): no turn
+// of its own, no TurnStarted. ShellStarted and ShellDone carry the id of
+// the turn, and the submission's in Submission. What it did goes into the
+// turn running when it is over, as steered input does (Lesson 12): a
+// regular turn asks the model once more to carry it. If none runs, it goes
+// into the history, for the next turn; none starts for it. Interrupting
+// the turn stops it; the turn ending on its own does not. Codex's
+// Op::RunUserShellCommand does the same
+// (UserShellCommandMode::ActiveTurnAuxiliary).
 type RunUserShellCommand struct {
 	Command string
 }
@@ -321,10 +332,6 @@ type Reason string
 // NotIdle }. StartOrSteer would steer it into the turn running instead.
 const NotIdle Reason = "not idle"
 
-// ErrNotIdle: a turn is running, and the submission waits for no one. It
-// comes in an Error event.
-var ErrNotIdle = errors.New("not idle")
-
 // activeTurn is the one slot: the turn running, if any, and its task.
 // Codex's is ActiveTurn, behind a lock (Mutex<Option<ActiveTurn>>).
 type activeTurn struct {
@@ -338,6 +345,9 @@ type activeTurn struct {
 	// input is what the user said to start the turn, which its task
 	// records: Suspend records it if the task never did (Lesson 40).
 	input string
+	// cwd is the turn's working directory, where a command the user types
+	// while it runs runs too (Lesson 52).
+	cwd string
 }
 
 type turnResult struct {
@@ -359,6 +369,8 @@ func Start(ctx context.Context, cfg Config) *Session {
 		rec:      cfg.Rollout,
 
 		terminals: unifiedexec.NewManager(), // Lesson 50
+
+		besideDone: make(chan besideResult), // Lesson 52
 	}
 	if s.id == "" {
 		s.id = ids.NewV7()
@@ -613,6 +625,8 @@ func (s *Session) loop(ctx context.Context) {
 			if s.active != nil && r.id == s.active.id {
 				s.finishTurn(r)
 			}
+		case r := <-s.besideDone: // Lesson 52
+			s.besideOver(r)
 		case <-ctx.Done():
 			// Like Shutdown, with no submission to answer. Codex's loop
 			// tears down the same way when its channel closes.
@@ -661,15 +675,19 @@ func (s *Session) handle(ctx context.Context, sub submission) (exit bool) {
 }
 
 // runUserShellCommand starts a turn for a user shell command, if none is
-// running. If one is, the command does not run, and an Error event with
-// its id says which turn is in the way. Codex's run_user_shell_command
-// (core/src/session/handlers.rs) starts a turn the same way when none is
-// running.
+// running; if one is, it runs the command beside it (Lesson 52). A turn
+// that took its last look is over but for its report: settle waits for
+// that, and the command takes a turn of its own. Codex's
+// run_user_shell_command (core/src/session/handlers.rs) does the same,
+// but for the wait: a task still in the slot, if only to report, gets the
+// command beside it.
 func (s *Session) runUserShellCommand(ctx context.Context, id, command string) {
-	if r := s.startTask(ctx, id, userShellTask{command: command}, "", nil); r.NotStarted != "" {
-		err := fmt.Errorf("%w: %s turn %s is running", ErrNotIdle, s.active.task.kind(), s.active.id)
-		s.deliver(Event{ID: id, Msg: Error{Err: err}})
+	s.settle()
+	if s.active == nil {
+		s.startTask(ctx, id, userShellTask{command: command}, "", nil)
+		return
 	}
+	s.runBeside(ctx, id, command)
 }
 
 // startTask starts task t as turn id, if no turn is running, and says
@@ -719,6 +737,9 @@ func (s *Session) startTaskWith(ctx context.Context, id string, t task, input st
 	tc := s.turnContext(id, p)
 	tc.pending = pending
 	tc.program = o.program // Lesson 40
+	// A command the user types while the turn runs runs where it does
+	// (Lesson 52).
+	s.active.cwd = tc.cfg.Cwd
 	if t.kind() == kindRegular {
 		tc.warm, s.warm = s.warm, nil // the warmup is the turn's to wait for (Lesson 33)
 	}
@@ -850,7 +871,10 @@ func (s *Session) closeDown(id string) error {
 	}
 	// The commands the model started stop with the session, and the
 	// session waits for them to exit (Lesson 50). Codex stops them when
-	// its session closes too.
+	// its session closes too. So do the commands the user typed, that
+	// still run beside a turn that is over; the history says so (Lesson
+	// 52).
+	s.stopBesides(func(*beside) bool { return true })
 	s.terminals.Close()
 	s.checks.wait() // Lesson 34
 	if s.rec != nil {
