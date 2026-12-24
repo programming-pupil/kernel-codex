@@ -77,3 +77,18 @@ func TestForPromptCopiesParts(t *testing.T) {
 		t.Errorf("history changed\nbefore: %s\n after: %s", before, after)
 	}
 }
+
+// TestActionIsTheHistorys: what a search was for (Lesson 63) is the
+// history's own, as every slice in an item is: neither who recorded it nor
+// who reads it changes it.
+func TestActionIsTheHistorys(t *testing.T) {
+	it := codexapi.Item{Type: "web_search_call", Action: json.RawMessage(`{"type":"search","query":"go"}`)}
+	want := string(it.Action)
+	var h History
+	h.Record(it)
+	it.Action[2] = 'X'
+	h.ForPrompt()[0].Action[2] = 'Y'
+	if got := string(h.ForPrompt()[0].Action); got != want {
+		t.Errorf("the action is %s, want %s", got, want)
+	}
+}

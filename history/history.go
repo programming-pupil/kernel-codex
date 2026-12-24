@@ -51,6 +51,7 @@ func clone(it codexapi.Item) codexapi.Item {
 	it.Content = cloneParts(it.Content)
 	it.Summary = cloneParts(it.Summary)
 	it.OutputParts = cloneParts(it.OutputParts) // Lesson 59
+	it.Action = bytes.Clone(it.Action)          // Lesson 63
 	return it
 }
 

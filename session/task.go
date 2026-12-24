@@ -152,6 +152,7 @@ func (regularTask) run(ctx context.Context, tc *turnContext, _ string) (engine.R
 		}
 		h = updatesView{History: h, reads: m.SupportsReasoningEffortUpdates}
 	}
+	h = searchesView{History: h, tools: cfg.Tools} // Lesson 63
 	cfg.Meta = tc.metadata()
 	// The model this turn asks, and the usage of its replies: what the
 	// next turn checks the history against (Lesson 35).

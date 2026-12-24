@@ -19,6 +19,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/turndiff"
 	"github.com/programming-pupil/kernel-codex/userinput"
 	"github.com/programming-pupil/kernel-codex/usershell"
+	"github.com/programming-pupil/kernel-codex/websearch"
 )
 
 // What a program needs from the packages below, under this package's
@@ -75,6 +76,12 @@ type (
 	PostedQuestion  = ask.Posted
 	QuestionReply   = ask.Reply
 
+	// WebSearch is how the model may search the web (websearch.Config).
+	// Lesson 63.
+	WebSearch         = websearch.Config
+	WebSearchMode     = websearch.Mode
+	WebSearchLocation = websearch.Location
+
 	// ExternalSchema is the schema of a tool someone else wrote, made
 	// ready to send (tools.ExternalSchema). Lesson 48.
 	ExternalSchema = tools.ExternalSchema
@@ -101,6 +108,14 @@ type (
 // UserShell is the shell of a user whose $SHELL is path
 // (usershell.User). Lesson 54.
 func UserShell(path string) Shell { return usershell.User(path) }
+
+// The modes of a WebSearch (websearch.Disabled and the rest). Lesson 63.
+const (
+	WebSearchDisabled = websearch.Disabled
+	WebSearchCached   = websearch.Cached
+	WebSearchIndexed  = websearch.Indexed
+	WebSearchLive     = websearch.Live
+)
 
 // The modes of a ToolChoice (codexapi.ToolChoiceAuto and the rest).
 const (

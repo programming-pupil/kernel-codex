@@ -207,6 +207,26 @@ type Config struct {
 	// requests, the server's cache of the conversation so far would not
 	// serve. Lesson 49.
 	NoParallelToolCalls bool
+	// WebSearch lets the model search the web with the tool the server
+	// runs, web_search: how far (Mode), on which sites, how much of what
+	// it finds the model reads. There is nothing to run here: the search
+	// and the answer come in one reply, and an ItemReceived event has what
+	// was looked for (websearch.Describe). The zero WebSearch: no search,
+	// where Codex's default is WebSearchCached. OpenAI takes money for
+	// each search, and the tool adds thousands of tokens to each request,
+	// used or not.
+	//
+	// What a page says goes to the model, whoever wrote it. The model may
+	// do as it says, with any of Tools: give a session that searches the
+	// tools you would give a stranger's text.
+	//
+	// The tool is not to be had through Responses Lite: with it, each
+	// model is asked the plain way, whatever its catalog entry says
+	// (Model says so too). A Model whose API has no such tool, Chat
+	// Completions, does not get it. A program that knows its provider sets
+	// a Mode it can do: provider.Info.SearchModes and WebSearchMode.Within.
+	// Lesson 63.
+	WebSearch WebSearch
 	// MaxRetries is how many times a request that failed for a reason that
 	// may pass goes out again (Lesson 15). 0: DefaultMaxRetries. Negative:
 	// never; then a server that cannot be reached ends the turn too.
@@ -495,7 +515,19 @@ func New(cfg Config) (*Agent, error) {
 	}
 	// What the model's API cannot carry, the session never asks for: the
 	// entry says the model does not take it (Lesson 31).
-	look := lookup(find, cfg.ModelOverrides, model.CapabilitiesOf(m))
+	caps := model.CapabilitiesOf(m)
+	look := lookup(find, cfg.ModelOverrides, caps)
+	if err := cfg.WebSearch.Check(); err != nil { // Lesson 63
+		return nil, fmt.Errorf("kcodex: Config.WebSearch: %w", err)
+	}
+	search := cfg.WebSearch
+	switch {
+	case !caps.WebSearch:
+		search = WebSearch{}
+	case search.On():
+		look = withoutLite(look)
+		search.AllowedDomains = slices.Clone(search.AllowedDomains)
+	}
 	info := look(cfg.ModelName)
 	if cfg.Ask != nil { // Lesson 61
 		cfg.Tools = append(slices.Clip(cfg.Tools), tools.RequestUserInput())
@@ -563,6 +595,7 @@ func New(cfg Config) (*Agent, error) {
 			Models:         cfg.Models,
 			Access: session.AccessPrograms{Program: cfg.AccessProgram, Daybreak: cfg.Daybreak,
 				Required: slices.Clone(cfg.RequiredAccessPrograms)},
+			WebSearch: search, // Lesson 63
 		},
 		specs:            reg.Specs(),
 		maxRetries:       cfg.MaxRetries,
@@ -623,7 +656,8 @@ func (a *Agent) Model() models.Info {
 // ToolSpecs are the descriptions of the tools, as each tool gives its own,
 // in the order of Config.Tools, and last request_user_input if there is a
 // Config.Ask, then request_user_input_async if Config.AskAsync is set.
-// What a model is sent is ToolsFor.
+// What a model is sent is ToolsFor: web_search is there only, for it is
+// the server's.
 func (a *Agent) ToolSpecs() []ToolSpec {
 	return append([]ToolSpec(nil), a.specs...)
 }

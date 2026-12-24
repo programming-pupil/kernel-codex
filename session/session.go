@@ -21,6 +21,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/turndiff"
 	"github.com/programming-pupil/kernel-codex/userinput"
 	"github.com/programming-pupil/kernel-codex/usershell"
+	"github.com/programming-pupil/kernel-codex/websearch"
 )
 
 // SubmissionCapacity is how many submissions can wait in the queue. When
@@ -140,6 +141,11 @@ type Config struct {
 	// out as the turn starts, from the model it asks (AccessPrograms.For).
 	// The zero AccessPrograms asks for none. Lesson 37.
 	Access AccessPrograms
+	// WebSearch is how the model may search the web, with the tool the
+	// server runs. The zero Config: it may not. It is not for a model
+	// asked through Responses Lite: the caller's Lookup says there is no
+	// Lite. Lesson 63.
+	WebSearch websearch.Config
 	// Rollout, if set, is where the session writes itself down: the items
 	// of its history and a few of its events, each before anyone hears of
 	// it. The file is made as the first turn starts; the session closes

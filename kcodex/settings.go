@@ -58,6 +58,20 @@ func lookup(find func(string) models.Info, o models.Overrides, caps model.Capabi
 	return func(name string) models.Info { return caps.Limit(o.Apply(find(name))) }
 }
 
+// withoutLite is look for a session with web search: no model is asked
+// through Responses Lite, where the server refuses its own tools. All that
+// goes by the entry follows: what the requests look like, how big a
+// picture may be. Codex asks a model of that kind through Lite all the
+// same, and gives it a tool of its own to search with, web.run (Lesson
+// 64). Lesson 63.
+func withoutLite(look func(string) models.Info) func(string) models.Info {
+	return func(name string) models.Info {
+		info := look(name)
+		info.UseResponsesLite = false
+		return info
+	}
+}
+
 // Model is the catalog's entry for the model in force in the session: the
 // one its next turn asks for, Config.ModelOverrides applied. It follows a
 // change of settings, where Agent.Model does not. Lesson 24.
