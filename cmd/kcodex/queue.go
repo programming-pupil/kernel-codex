@@ -38,6 +38,9 @@ import (
 // how much of the input it found in its cache and how many tokens it
 // reasoned for. /summary and /tier
 // change the other two settings.
+//
+// Lesson 52: -x beside submits the commands right after the first prompt
+// once its first request is out: they run beside its turn.
 
 // runDebugQueue runs one turn per prompt, one after another, in one
 // session, then shuts it down. A prompt that starts with "!" is a command
@@ -52,7 +55,9 @@ import (
 // first request is out, or the command is running. -x steer submits the
 // first prompt with StartOrSteer, and the others after it, with
 // StartOrSteer too, once its first request is out: they go into its turn;
-// a change among them is submitted right then, while the turn runs.
+// a change among them is submitted right then, while the turn runs. -x
+// beside submits the commands right after the first prompt once its first
+// request is out, and goes on once the turn and they are over.
 func runDebugQueue(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("debug queue", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -61,14 +66,15 @@ func runDebugQueue(args []string, stdout, stderr io.Writer) int {
 	catalog := fs.Bool("catalog", false, "decide what each request sends by the model's entry in the built-in catalog")
 	experiment := fs.String("x", "", "busy: submit each prompt again while its turn is running; "+
 		"interrupt: interrupt the first prompt or command once it has started; "+
-		"steer: steer the prompts after the first into its turn")
+		"steer: steer the prompts after the first into its turn; "+
+		"beside: run the commands right after the first prompt beside its turn")
 	with := fs.Bool("with", false, "a change of settings goes with the prompt after it")
 	allow := fs.String("allow", "", "the models a change of settings may pick, comma-separated; any if empty")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 	switch *experiment {
-	case "", "busy", "interrupt", "steer":
+	case "", "busy", "interrupt", "steer", "beside":
 	default:
 		fmt.Fprintf(stderr, "kcodex: unknown experiment %q\n", *experiment)
 		return 2
@@ -95,6 +101,19 @@ func runDebugQueue(args []string, stdout, stderr io.Writer) int {
 			}
 		}
 		steps, steerIn = steps[:1], steps[1:]
+	}
+	var besides []queueStep // with -x beside: what runs beside the first prompt's turn
+	if *experiment == "beside" {
+		n := 1
+		for n < len(steps) && steps[n].command != "" {
+			n++
+		}
+		if steps[0].prompt == "" || n == 1 {
+			fmt.Fprintln(stderr, "kcodex: -x beside starts with a prompt, then a command")
+			return 2
+		}
+		besides = steps[1:n]
+		steps = append(steps[:1:1], steps[n:]...)
 	}
 	m, err := connect(nil)
 	if err != nil {
@@ -208,7 +227,12 @@ func runDebugQueue(args []string, stdout, stderr io.Writer) int {
 			continue
 		}
 		turns := map[string]bool{start.TurnID: true} // the turns to read to the end
+		commands := map[string]bool{}                // the commands beside them, by submission
 		if err := q.readUntil(ctx, sess, func(ev session.Event) bool {
+			if done, ok := ev.Msg.(session.ShellDone); ok && commands[done.Submission] {
+				delete(commands, done.Submission) // it may come after its turn's last event
+				return len(turns) == 0 && len(commands) == 0
+			}
 			if !turns[ev.ID] {
 				return false
 			}
@@ -224,9 +248,15 @@ func runDebugQueue(args []string, stdout, stderr io.Writer) int {
 					}
 					steerIn = nil
 				}
+				if _, sent := m.Event.(engine.RequestSent); sent && len(besides) > 0 {
+					for _, id := range q.beside(ctx, sess, besides) {
+						commands[id] = true
+					}
+					besides = nil
+				}
 			case session.TurnComplete, session.TurnAborted:
 				delete(turns, ev.ID)
-				return len(turns) == 0
+				return len(turns) == 0 && len(commands) == 0
 			}
 			return false
 		}); err != nil {
@@ -430,6 +460,22 @@ func (q *queuePrinter) steer(ctx context.Context, sess *session.Session, steps [
 	return started
 }
 
+// beside submits each command, while a turn runs, and returns the ids of
+// the submissions.
+func (q *queuePrinter) beside(ctx context.Context, sess *session.Session, steps []queueStep) []string {
+	var ids []string
+	for _, step := range steps {
+		id, err := sess.Submit(ctx, session.RunUserShellCommand{Command: step.command})
+		if err != nil {
+			q.submit("RunUserShellCommand %q: %v", step.command, err)
+			continue
+		}
+		q.submit("RunUserShellCommand %q, id %s", step.command, id)
+		ids = append(ids, id)
+	}
+	return ids
+}
+
 // interrupt submits Interrupt, and says so.
 func (q *queuePrinter) interrupt(ctx context.Context, sess *session.Session) {
 	id, err := sess.Submit(ctx, session.Interrupt{})
@@ -480,6 +526,12 @@ func (q *queuePrinter) readUntil(ctx context.Context, sess *session.Session, sto
 // describe says what an event says, in one line. A command's turn sends
 // no request, and has no last message: its TurnComplete says neither.
 func (q *queuePrinter) describe(ev session.Event) string {
+	switch m := ev.Msg.(type) { // Lesson 52
+	case session.ShellStarted:
+		return describeMsg(m) + submission(ev.ID, m.Submission)
+	case session.ShellDone:
+		return describeMsg(m) + submission(ev.ID, m.Submission)
+	}
 	if done, ok := ev.Msg.(session.TurnComplete); ok && q.shells[ev.ID] {
 		if done.Err != nil {
 			return fmt.Sprintf("TurnComplete, error: %v", done.Err)
@@ -607,6 +659,16 @@ func describeMsg(msg session.Msg) string {
 		return fmt.Sprintf("SettingsApplied: %s, approval %s, cwd %s%s", modelEffort(st.Model, st.Effort), st.Approval, cwd, summaryTier(st.Summary, st.ServiceTier))
 	}
 	return fmt.Sprintf("%T", msg)
+}
+
+// submission says which submission asked for a command that runs beside
+// turn, whose id its events carry; nothing for a command with a turn of
+// its own.
+func submission(turn, id string) string {
+	if id == turn {
+		return ""
+	}
+	return " (submission " + id + ")"
 }
 
 // lines counts the lines of a command's output.

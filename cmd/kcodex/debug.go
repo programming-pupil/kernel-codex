@@ -54,7 +54,7 @@ const debugUsage = `Usage:
       for the reply on its way, keeps what came in (-mode streaming) or
       nothing (after-complete), and the next request carries STEER at once;
       -instant=false lets STEER wait for the reply instead
-  kcodex debug queue [-m model] [-e effort] [-with] [-allow models] [-x busy|interrupt|steer] PROMPT...
+  kcodex debug queue [-m model] [-e effort] [-with] [-allow models] [-x busy|interrupt|steer|beside] PROMPT...
       a session seen from the client's side, one turn per argument: what
       goes into the submission queue, what the loop answers, and each event
       with the id it carries; an argument that starts with ! is a command
@@ -69,7 +69,9 @@ const debugUsage = `Usage:
       -x interrupt interrupts the first prompt or command once it has
       started: its first request is out, or the command is running;
       -x steer steers the prompts after the first into its turn, once its
-      first request is out
+      first request is out; -x beside submits the ! commands right after
+      the first prompt then: they run beside its turn, and what they did
+      goes into its next request
   kcodex debug retry [-m model] [-e effort] [-mode streaming|after-complete] [-fault list] [-idle d] [-max n] [-after d] PROMPT [STEER]
       one turn on a timeline, its requests spoiled on purpose on the way
       to the server, one fault per request, in order: ok passes it, cut:K

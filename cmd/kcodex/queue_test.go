@@ -253,6 +253,61 @@ func TestDebugQueueSteer(t *testing.T) {
 	}
 }
 
+// TestDebugQueueBeside: -x beside submits the command once the first
+// request is out. It runs at once, with no turn of its own: ShellStarted
+// and ShellDone carry id 1, the turn's, and say submission 2. The fake
+// model holds its first reply until then. Turn 1 asks once more, for the
+// command's record, and there is one TurnComplete. Lesson 52.
+func TestDebugQueueBeside(t *testing.T) {
+	stdout := &watchWriter{want: "ShellDone", seen: make(chan struct{})}
+	m := modeltest.New(t, modeltest.Answer("好的。"), modeltest.Answer("两行。"), modeltest.Answer("是。"))
+	useModel(t, &held{Model: m, until: stdout.seen})
+	stillClock(t)
+	workDir(t)
+	var stderr bytes.Buffer
+	if code := run([]string{"debug", "queue", "-x", "beside", "等我跑条命令。", "!printf 'a\\nb\\n'", "一共两行？"}, stdout, &stderr); code != 0 {
+		t.Fatalf("exit code = %d, stderr: %s", code, stderr.String())
+	}
+	want := `  0.000s ← id=""  SessionConfigured: model gpt-6-luna, tools read_file, list_dir
+  0.000s → StartTurn "等我跑条命令。"
+  0.000s ← reply: started turn 1
+  0.000s ← id="1" TurnStarted
+  0.000s ← id="1" RequestSent: request 1, 2 items
+  0.000s → RunUserShellCommand "printf 'a\\nb\\n'", id 2
+  0.000s ← id="1" ShellStarted: printf 'a\nb\n' (submission 2)
+  0.000s ← id="1" ShellDone: exit 0, 2 lines (submission 2)
+  0.000s ← id="1" ReplyReceived: reply 1, 1 item, done
+  0.000s ← id="1" InputRecorded: user "<user_shell_command>\n<co…"
+  0.000s ← id="1" RequestSent: request 2, 4 items
+  0.000s ← id="1" ReplyReceived: reply 2, 1 item, done
+  0.000s ← id="1" TurnComplete: 2 requests, last message "两行。"
+  0.000s → StartTurn "一共两行？"
+  0.000s ← reply: started turn 3
+  0.000s ← id="3" TurnStarted
+  0.000s ← id="3" RequestSent: request 1, 6 items
+  0.000s ← id="3" ReplyReceived: reply 1, 1 item, done
+  0.000s ← id="3" TurnComplete: 1 request, last message "是。"
+  0.000s → Shutdown, id 4
+  0.000s ← id="4" ShutdownComplete
+  0.000s ← NextEvent: session closed
+`
+	if got := stdout.String(); got != want {
+		t.Errorf("output:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// TestDebugQueueBesideNeedsCommand: -x beside needs a prompt, then a
+// command.
+func TestDebugQueueBesideNeedsCommand(t *testing.T) {
+	useModel(t, modeltest.New(t))
+	for _, args := range [][]string{{"在吗？"}, {"在吗？", "在吗？", "!ls"}, {"!ls", "在吗？"}} {
+		var stdout, stderr bytes.Buffer
+		if code := run(append([]string{"debug", "queue", "-x", "beside"}, args...), &stdout, &stderr); code != 2 || !strings.Contains(stderr.String(), "-x beside starts with a prompt, then a command") {
+			t.Errorf("%q: exit code = %d, stderr = %q", args, code, stderr.String())
+		}
+	}
+}
+
 // TestDebugQueueSteerCommand: -x steer takes no command.
 func TestDebugQueueSteerCommand(t *testing.T) {
 	useModel(t, modeltest.New(t))
