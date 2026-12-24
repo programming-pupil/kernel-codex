@@ -73,6 +73,9 @@ type Server struct {
 
 	search   func(n int, req codexapi.SearchRequest) SearchReply // ServeSearch; nil: /alpha/search is a 404
 	searches []codexapi.SearchRequest
+
+	draw  func(n int, req codexapi.ImageRequest) ImageReply // ServeImages; nil: /images/… is a 404
+	drawn []codexapi.ImageRequest
 }
 
 // Request is what a request carried besides its body: where it went, the
@@ -208,7 +211,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.requests = append(s.requests, Request{Path: r.URL.Path, Query: r.URL.Query(), Header: r.Header.Clone()})
 	at := len(s.requests) - 1
 	path, valid, chat := s.path, s.valid, s.chat
-	models, modelsAt, search := s.models, s.modelsAt, s.search
+	models, modelsAt, search, draw := s.models, s.modelsAt, s.search, s.draw
 	s.mu.Unlock()
 	if modelsAt == "" {
 		modelsAt = strings.TrimSuffix(path, s.endpoint()) + "/models"
@@ -219,6 +222,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if search != nil && r.Method == http.MethodPost && r.URL.Path == strings.TrimSuffix(path, s.endpoint())+"/alpha/search" {
 		s.serveSearch(w, r, search, valid) // Lesson 64
+		return
+	}
+	if at, ok := strings.CutPrefix(r.URL.Path, strings.TrimSuffix(path, s.endpoint())+"/images/"); ok && draw != nil &&
+		r.Method == http.MethodPost && (at == "generations" || at == "edits") {
+		s.serveImages(w, r, draw, valid) // Lesson 69
 		return
 	}
 	upgrade := r.Method == http.MethodGet && strings.EqualFold(r.Header.Get("Upgrade"), "websocket") && !chat
