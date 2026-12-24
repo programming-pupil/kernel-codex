@@ -79,8 +79,12 @@ func TestRealLongCommandRunsOnAndTerminateAllKillsItsGroup(t *testing.T) {
 		t.Fatal("the group is not there")
 	}
 	m.TerminateAll()
-	if groupAlive(pgid) {
-		t.Error("the shell or its sleep still runs after TerminateAll")
+	// The shell is gone by now. Its sleep was killed with it, but is in the
+	// group until init has reaped it: on Linux, a moment later.
+	for deadline := time.Now().Add(killWait); groupAlive(pgid); time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the shell or its sleep still runs after TerminateAll")
+		}
 	}
 	if l := m.List(); len(l) != 0 {
 		t.Errorf("List = %v", l)
