@@ -230,3 +230,48 @@ func TestShellDisabledModelGetsNoShell(t *testing.T) {
 		t.Errorf("the call's answer %q", out)
 	}
 }
+
+// TestNoTTY: with NoTTY the model is sent an exec_command without the tty
+// parameter, nor a word of it, by a session with a catalog or without,
+// and a call that asks for a terminal is refused, unrun. The Config, which
+// other sessions share, keeps its tools. Codex's
+// exec_command_hides_and_rejects_tty_when_disabled.
+func TestNoTTY(t *testing.T) {
+	for name, lookup := range map[string]func(string) models.Info{
+		"no catalog": nil,
+		"a catalog": func(name string) models.Info {
+			return models.Info{Slug: name, ShellType: models.ShellUnifiedExec}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := modeltest.New(t,
+				modeltest.Calls(modeltest.Call("call_1", "exec_command", `{"cmd":"echo $$ > pid","tty":true}`)),
+				modeltest.Answer("不能用终端。"))
+			cfg, dir := execConfig(t, m)
+			cfg.Lookup = lookup
+			cfg.NoTTY = true
+			s := Start(t.Context(), cfg)
+			defer shutdown(s)
+			next(t, s)
+			start, err := s.StartTurn(t.Context(), "开个终端")
+			if err != nil {
+				t.Fatal(err)
+			}
+			complete(t, s, start.TurnID)
+			sent := m.Prompts()[0].Tools[0]
+			if sent.Name != "exec_command" || strings.Contains(string(sent.Parameters), "tty") || strings.Contains(sent.Description, "PTY") {
+				t.Errorf("the model is sent %s: %q %s", sent.Name, sent.Description, sent.Parameters)
+			}
+			if !strings.Contains(string(cfg.Engine.Tools[0].Parameters), `"tty"`) {
+				t.Error("the Config's own tools changed")
+			}
+			in := m.Prompts()[1].Input
+			if out := in[len(in)-1].Output; out != "error: TTY execution is disabled by config; omit `tty` or set it to false." {
+				t.Errorf("the call's answer %q", out)
+			}
+			if _, err := os.Stat(filepath.Join(dir, "pid")); err == nil {
+				t.Error("the command ran")
+			}
+		})
+	}
+}

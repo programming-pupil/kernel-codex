@@ -49,6 +49,10 @@ type Config struct {
 	// same; it is marked under development there, yet on by default.
 	// Lesson 14.
 	InstantInterrupt bool
+	// NoTTY keeps terminals from the model: exec_command loses its tty
+	// parameter, and a call with it is refused. Codex's unified_exec_tty
+	// feature, off. Lesson 51.
+	NoTTY bool
 
 	// Approval and Cwd are the approval policy and the working directory
 	// the session starts with; with Engine.ModelName and the effort of

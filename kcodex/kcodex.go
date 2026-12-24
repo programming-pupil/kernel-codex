@@ -168,7 +168,8 @@ type Config struct {
 	// lists them, with their defaults (features.All). A feature not in it
 	// has its default; a key that is no feature's is an error. All of
 	// them are the facade's: instant_interrupt, unbounded_connection_retries
-	// (Lesson 19), cli_daybreak, api_key_cyber_access_programs (Lesson 37).
+	// (Lesson 19), cli_daybreak, api_key_cyber_access_programs (Lesson 37),
+	// unified_exec_tty (Lesson 51).
 	Features map[string]bool
 	// ProcessMode says when the items of a reply are taken up:
 	// ProcessStreaming, or ProcessAfterCompleteResponse. "": streaming.
@@ -312,10 +313,12 @@ type Agent struct {
 }
 
 // setFeatures sets what the features decide in c: the facade's
-// (Config.Features), the retries, which one of them decides in part, and
-// what the access programs may do (Lesson 37).
+// (Config.Features), the retries, which one of them decides in part,
+// what the access programs may do (Lesson 37), and whether the model gets
+// terminals (Lesson 51).
 func (a *Agent) setFeatures(c *session.Config, on features.Set) {
 	c.InstantInterrupt = on.Enabled(features.InstantInterrupt)
+	c.NoTTY = !on.Enabled(features.UnifiedExecTTY)
 	c.Access.Auto = on.Enabled(features.CliDaybreak)
 	switch {
 	case a.noAccessPrograms:

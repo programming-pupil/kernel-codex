@@ -1,6 +1,7 @@
 package tools
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -28,6 +29,9 @@ type Turn struct {
 	// Truncation is how much of a tool's output the turn's model keeps:
 	// the most a command's output may take (Lesson 22's catalog).
 	Truncation models.TruncationPolicy
+	// NoTTY refuses a command that asks for a terminal: the feature
+	// unified_exec_tty is off (Lesson 51).
+	NoTTY bool
 }
 
 type turnKey struct{}
@@ -74,18 +78,8 @@ func WriteStdin() Tool { return Parallel(writeStdin{}) }
 // environment: cmd, workdir, tty, yield_time_ms and max_output_tokens.
 // strict is false, as in Codex: the optional parameters may be left out.
 var (
-	execCommandSpec = codexapi.Tool{
-		Type: "function", Name: "exec_command", Strict: false,
-		Description: "Runs a command in a PTY, returning output or a session ID for ongoing interaction.",
-		Parameters: json.RawMessage(`{"type":"object","properties":{` +
-			`"cmd":{"type":"string","description":"Shell command to execute."},` +
-			`"workdir":{"type":"string","description":"Working directory for the command. Defaults to the turn cwd."},` +
-			`"tty":{"type":"boolean","description":"True allocates a PTY for the command; false or omitted uses plain pipes."},` +
-			`"yield_time_ms":{"type":"number","description":"Wait before yielding output. Defaults to 10000 ms; effective range is 250-30000 ms."},` +
-			`"max_output_tokens":{"type":"number","description":"Output token budget. Defaults to 10000 tokens; larger requests may be capped by policy."}` +
-			`},"required":["cmd"],"additionalProperties":false}`),
-	}
-	writeStdinSpec = codexapi.Tool{
+	execCommandSpec = execCommandTool(true)
+	writeStdinSpec  = codexapi.Tool{
 		Type: "function", Name: "write_stdin", Strict: false,
 		Description: "Writes characters to an existing unified exec session and returns recent output.",
 		Parameters: json.RawMessage(`{"type":"object","properties":{` +
@@ -96,6 +90,47 @@ var (
 			`},"required":["session_id"],"additionalProperties":false}`),
 	}
 )
+
+// execCommandTool is exec_command's description; without tty, one with no
+// such parameter, nor a word of a PTY.
+func execCommandTool(tty bool) codexapi.Tool {
+	in, param := "", ""
+	if tty {
+		in = " in a PTY"
+		param = `"tty":{"type":"boolean","description":"True allocates a PTY for the command; false or omitted uses plain pipes."},`
+	}
+	return codexapi.Tool{
+		Type: "function", Name: "exec_command", Strict: false,
+		Description: "Runs a command" + in + ", returning output or a session ID for ongoing interaction.",
+		Parameters: json.RawMessage(`{"type":"object","properties":{` +
+			`"cmd":{"type":"string","description":"Shell command to execute."},` +
+			`"workdir":{"type":"string","description":"Working directory for the command. Defaults to the turn cwd."},` +
+			param +
+			`"yield_time_ms":{"type":"number","description":"Wait before yielding output. Defaults to 10000 ms; effective range is 250-30000 ms."},` +
+			`"max_output_tokens":{"type":"number","description":"Output token budget. Defaults to 10000 tokens; larger requests may be capped by policy."}` +
+			`},"required":["cmd"],"additionalProperties":false}`),
+	}
+}
+
+// WithoutTTY is t for a model that gets no terminals: exec_command loses
+// its tty parameter. Any other tool, a program's own exec_command
+// included, is t as it is. Codex takes the parameter out when its feature
+// unified_exec_tty is off (ExecCommandHandler's spec). Lesson 51.
+func WithoutTTY(t codexapi.Tool) codexapi.Tool {
+	if t.Name == execCommandSpec.Name && bytes.Equal(t.Parameters, execCommandSpec.Parameters) {
+		return execCommandTool(false)
+	}
+	return t
+}
+
+// ttyError is an error in Codex's own words, which end in a full stop.
+type ttyError string
+
+func (e ttyError) Error() string { return string(e) }
+
+// errNoTTY is what a call that asks for a terminal gets when there are to
+// be none. Codex's words (core/src/tools/handlers/unified_exec/preparation.rs).
+const errNoTTY = ttyError("TTY execution is disabled by config; omit `tty` or set it to false.")
 
 // IsShell says whether name is one of the tools that run commands,
 // exec_command and write_stdin: the ones a model whose catalog entry says
@@ -128,6 +163,9 @@ func (execCommand) Handle(ctx context.Context, call Call) (string, error) {
 	}
 	run := m.Exec
 	if args.TTY {
+		if call.Turn.NoTTY {
+			return "", errNoTTY
+		}
 		run = m.ExecTTY
 	}
 	// A relative workdir is the turn's cwd's; an absolute one replaces

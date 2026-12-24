@@ -53,3 +53,34 @@ func TestAgentBackgroundTerminals(t *testing.T) {
 		}
 	}
 }
+
+// TestUnifiedExecTTY: the feature unified_exec_tty decides whether the
+// model is offered a terminal; a Refresh changes that from the next turn
+// on (Lesson 23). Lesson 51.
+func TestUnifiedExecTTY(t *testing.T) {
+	for _, l := range kcodextest.Layers {
+		h := kcodextest.NewWith(t, kcodextest.Options{Layer: l,
+			Config: kcodex.Config{Tools: []kcodex.Tool{kcodex.ExecCommand(), kcodex.WriteStdin()}}},
+			modeltest.Answer("有。"), modeltest.Answer("没有。"))
+		if _, err := h.Run("有终端吗？"); err != nil {
+			t.Fatal(err)
+		}
+		if err := h.Session.Refresh(func() (map[string]bool, error) {
+			return map[string]bool{"unified_exec_tty": false}, nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := h.Run("现在呢？"); err != nil {
+			t.Fatal(err)
+		}
+		for i, want := range []bool{true, false} {
+			body, err := json.Marshal(h.Prompts()[i].Tools)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := strings.Contains(string(body), "tty"); got != want {
+				t.Errorf("%s: request %d offers a terminal: %t, want %t", l, i+1, got, want)
+			}
+		}
+	}
+}

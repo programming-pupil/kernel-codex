@@ -90,7 +90,8 @@ func TestFeaturesListPinned(t *testing.T) {
 		"cli_daybreak                    stable             true\n" +
 		"instant_interrupt               under development  false  pinned by requirements, system " + req + "\n" +
 		"local_thread_store_compression  under development  false\n" +
-		"unbounded_connection_retries    stable             true\n"
+		"unbounded_connection_retries    stable             true\n" +
+		"unified_exec_tty                stable             true\n"
 	if stdout.String() != want {
 		t.Errorf("stdout =\n%s\nwant\n%s", stdout.String(), want)
 	}

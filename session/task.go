@@ -149,7 +149,7 @@ func (regularTask) run(ctx context.Context, tc *turnContext, input string) (engi
 	// What the turn's calls get to know of it: where it runs, the
 	// session's commands, and how much of a tool's output its model
 	// keeps (Lesson 50).
-	ctx = tools.WithTurn(ctx, tools.Turn{Cwd: tc.cfg.Cwd, Terminals: tc.terminals, Truncation: m.TruncationPolicy})
+	ctx = tools.WithTurn(ctx, tools.Turn{Cwd: tc.cfg.Cwd, Terminals: tc.terminals, Truncation: m.TruncationPolicy, NoTTY: tc.cfg.NoTTY})
 	return engine.RunTurn(ctx, cfg, h, input)
 }
 

@@ -27,6 +27,10 @@
         "unbounded_connection_retries": {
           "description": "Wait for a server that cannot be reached, without counting the tries. Stable; on by default.",
           "type": "boolean"
+        },
+        "unified_exec_tty": {
+          "description": "Let the model ask for a terminal for a command it runs. Stable; on by default.",
+          "type": "boolean"
         }
       },
       "type": "object"

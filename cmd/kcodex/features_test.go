@@ -22,6 +22,7 @@ cli_daybreak                    stable             true
 instant_interrupt               under development  true
 local_thread_store_compression  under development  false
 unbounded_connection_retries    stable             true
+unified_exec_tty                stable             true
 `},
 		{"files", "[features]\nunbounded_connection_retries = false\n", "features.instant_interrupt = false\n",
 			[]string{"-p", "deep"}, `api_key_cyber_access_programs   stable             true
@@ -29,6 +30,7 @@ cli_daybreak                    stable             true
 instant_interrupt               under development  false
 local_thread_store_compression  under development  false
 unbounded_connection_retries    stable             false
+unified_exec_tty                stable             true
 `},
 		{"flags", "[features]\ninstant_interrupt = false\n", "",
 			[]string{"-enable", "instant_interrupt", "-c", "features.unbounded_connection_retries=false"},
@@ -37,12 +39,14 @@ cli_daybreak                    stable             true
 instant_interrupt               under development  true
 local_thread_store_compression  under development  false
 unbounded_connection_retries    stable             false
+unified_exec_tty                stable             true
 `},
 		{"last wins", "", "", []string{"-disable", "instant_interrupt", "-enable", "instant_interrupt"}, `api_key_cyber_access_programs   stable             true
 cli_daybreak                    stable             true
 instant_interrupt               under development  true
 local_thread_store_compression  under development  false
 unbounded_connection_retries    stable             true
+unified_exec_tty                stable             true
 `},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

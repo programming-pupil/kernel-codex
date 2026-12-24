@@ -89,6 +89,10 @@ const (
 	// (Lesson 43). Off by default, as in Codex: a kcodex from before it
 	// that shares the kcodex home cannot read a compressed file.
 	LocalThreadStoreCompression = "local_thread_store_compression"
+	// UnifiedExecTTY: exec_command has a tty parameter, which gives a
+	// command a terminal; off, the model is not offered it, and a call
+	// that asks for one all the same is refused (Lesson 51).
+	UnifiedExecTTY = "unified_exec_tty"
 )
 
 // All is kcodex's features. Their stages and defaults are Codex's: its
@@ -113,6 +117,10 @@ var All = Registry{
 	{
 		Key: LocalThreadStoreCompression, Stage: UnderDevelopment, Default: false,
 		Doc: "compress the session files not written to for a week, in the background",
+	},
+	{
+		Key: UnifiedExecTTY, Stage: Stable, Default: true,
+		Doc: "let the model ask for a terminal for a command it runs",
 	},
 }
 
