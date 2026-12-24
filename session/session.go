@@ -82,6 +82,12 @@ type Config struct {
 	// it takes; its TUI counts down, two minutes in all, where a question
 	// does not block. Lesson 61.
 	AskTimeout time.Duration
+	// DynamicToolTimeout is how long a call to a tool of the host's waits
+	// for its result (DynamicToolCall); past it the turn goes on, and the
+	// model reads that the tool may have done what it was called for. 0:
+	// as long as it takes, as Codex does, where a turn whose host lost the
+	// call hangs until it is stopped (its issue 68444). Lesson 66.
+	DynamicToolTimeout time.Duration
 
 	// Approval and Cwd are the approval policy and the working directory
 	// the session starts with; with Engine.ModelName and the effort of
@@ -745,6 +751,8 @@ func (s *Session) handle(ctx context.Context, sub submission) (exit bool) {
 		if err := s.takeAnswer(op); err != nil {
 			s.deliver(Event{ID: sub.id, Msg: Error{Err: err}})
 		}
+	case dynamicToolOp: // Lesson 66
+		op.reply <- s.takeResult(op.DynamicToolResponse)
 	case suspendOp:
 		out, exit, err := s.suspend(sub.id) // Lesson 40
 		op.reply <- suspendAnswer{out: out, err: err}

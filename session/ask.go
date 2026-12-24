@@ -2,10 +2,10 @@ package session
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	"github.com/programming-pupil/kernel-codex/ask"
+	"github.com/programming-pupil/kernel-codex/dynamic"
 )
 
 // Lesson 61: the model asks the user, and the turn waits for the answer.
@@ -53,6 +53,7 @@ func (UserInputAnswer) isOp() {}
 // calls through the turn's context. Codex's TurnState has them.
 type waits struct {
 	questions waitlist[ask.Answers]
+	dynamic   waitlist[dynamic.Result] // Lesson 66
 }
 
 // ask puts questions to the user for the call callID and waits: it is the
@@ -77,12 +78,9 @@ func (tc *turnContext) ask(ctx context.Context, callID string, qs []ask.Question
 // takeAnswer hands the user's answer to the call that waits for it, or
 // says why it cannot. It runs in the loop.
 func (s *Session) takeAnswer(op UserInputAnswer) error {
-	switch a := s.active; {
-	case a == nil:
-		return fmt.Errorf("%w: turn %s is over", ErrNotWaiting, op.TurnID)
-	case a.id != op.TurnID:
-		return fmt.Errorf("%w: turn %s is over, turn %s is running", ErrNotWaiting, op.TurnID, a.id)
-	default:
-		return a.waits.questions.answer(op.CallID, op.Answers)
+	w, err := s.waiting(op.TurnID)
+	if err != nil {
+		return err
 	}
+	return w.questions.answer(op.CallID, op.Answers)
 }
