@@ -102,3 +102,24 @@ func TestRestoreCustomCalls(t *testing.T) {
 		t.Errorf("request after the resume: %+v", in[2:6])
 	}
 }
+
+// TestFreeformOwnTools: giving a turn's model the custom form of the tools
+// leaves the session's own list, the one the next turn's model is given
+// its form from, as it was, down to the tools in a namespace.
+func TestFreeformOwnTools(t *testing.T) {
+	custom := codexapi.CustomTool("note", "d", nil)
+	fn := codexapi.Tool{Type: "function", Name: "note", Freeform: &custom}
+	cfg := catalogConfig(modeltest.New(t))
+	cfg.Engine.Tools = []codexapi.Tool{fn, codexapi.NamespaceTool("ns", "", fn), {Type: "function", Name: "look"}}
+	kinds := func(ts []codexapi.Tool) string {
+		return ts[0].Type + " " + ts[1].Tools[0].Type + " " + ts[2].Type
+	}
+	info := cfg.Lookup("gpt-6.2-sol")
+	if got := kinds(cfg.forRequests(info).Tools); got != "custom custom function" {
+		t.Errorf("a model that takes patches freeform gets %s", got)
+	}
+	info.ApplyPatchToolType = ""
+	if got := kinds(cfg.forRequests(info).Tools); got != "function function function" {
+		t.Errorf("the next model, which does not, gets %s", got)
+	}
+}

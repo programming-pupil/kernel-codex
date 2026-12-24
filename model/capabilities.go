@@ -29,10 +29,13 @@ type Capabilities struct {
 	// EffortUpdates: a change of effort may go as a configuration_update
 	// item, the request's own effort kept. Lesson 24.
 	EffortUpdates bool
+	// CustomTools: a tool may be a custom one, its input text. Lesson 56.
+	CustomTools bool
 }
 
 // AllCapabilities are the Responses API's: all of them.
-var AllCapabilities = Capabilities{API: "Responses", ReasoningSummaries: true, ResponsesLite: true, EffortUpdates: true}
+var AllCapabilities = Capabilities{API: "Responses", ReasoningSummaries: true, ResponsesLite: true, EffortUpdates: true,
+	CustomTools: true}
 
 // Capable is a Model that says what its API carries.
 type Capable interface {
@@ -55,11 +58,16 @@ func (Chat) Capabilities() Capabilities { return Capabilities{API: "Chat Complet
 // takes and c does not carry is turned off. The session follows the
 // entry it gets, so it never asks for it: no summary in the request,
 // tools in the tools field and not Responses Lite's item, a change of
-// effort in the request's effort and not in an item.
+// effort in the request's effort and not in an item, apply_patch as a
+// function. (Codex does the last for Google's Vertex, whose Responses API
+// has no custom tools: there the model gets no apply_patch at all.)
 func (c Capabilities) Limit(info models.Info) models.Info {
 	info.SupportsReasoningSummaryParameter = info.SupportsReasoningSummaryParameter && c.ReasoningSummaries
 	info.UseResponsesLite = info.UseResponsesLite && c.ResponsesLite
 	info.SupportsReasoningEffortUpdates = info.SupportsReasoningEffortUpdates && c.EffortUpdates
+	if !c.CustomTools {
+		info.ApplyPatchToolType = ""
+	}
 	return info
 }
 

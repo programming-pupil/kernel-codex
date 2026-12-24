@@ -55,10 +55,32 @@ func (c *Config) forRequests(m models.Info) engine.Config {
 	}
 	cfg.ServiceTier = p.ServiceTier
 	cfg.ResponsesLite = m.UseResponsesLite
+	if m.ApplyPatchToolType == models.ApplyPatchFreeform { // Lesson 56
+		freeform(cfg.Tools)
+	}
 	if m.ShellType == models.ShellDisabled {
 		withoutShell(&cfg)
 	}
 	return cfg
+}
+
+// freeform gives the tools that have two forms, apply_patch above all, the
+// custom one: the model writes its patch as it is, not in a JSON string.
+// The catalog says only of apply_patch how a model wants it; one trained
+// to write a patch as text writes the rest as text too. Without a catalog
+// entry, or over an API without custom tools (model.Capabilities), they
+// stay functions. Whichever it is, a call of either kind runs: the history
+// may hold calls of the other kind, from before the model was switched,
+// and a model does as it sees done. Lesson 56.
+func freeform(ts []codexapi.Tool) {
+	for i, t := range ts {
+		if t.Type == "namespace" {
+			ts[i].Tools = slices.Clone(t.Tools) // the Config's own: not to be changed
+			freeform(ts[i].Tools)
+		} else if t.Freeform != nil {
+			ts[i] = *t.Freeform
+		}
+	}
 }
 
 // withoutShell takes the tools that run commands out of cfg: the model

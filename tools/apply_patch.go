@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	_ "embed" // the grammar
 	"encoding/json"
 	"errors"
 	"time"
@@ -25,11 +26,32 @@ import (
 // that may be applied.
 func ApplyPatch() Tool { return FinishOnCancel(applyPatch{}) }
 
-// The description is a shorter one than Codex had for apply_patch as a
-// function (core/src/tool_apply_patch.rs, until May 2026; about 700
-// tokens). Today's Codex gives the patch as a freeform tool, with a
-// grammar in place of a description.
-var applyPatchSpec = codexapi.FunctionTool("apply_patch",
+// applyPatchSpec is apply_patch in both its forms (Lesson 56): a function
+// for any model, and a custom tool for those trained to write a patch as
+// it is.
+var applyPatchSpec = func() codexapi.Tool {
+	spec := applyPatchFunction
+	spec.Freeform = &applyPatchFreeform
+	return spec
+}()
+
+// applyPatchFreeform is the custom tool, Codex's own, word for word
+// (core/src/tools/handlers/apply_patch_spec.rs). The description says next
+// to nothing of the format: these models were trained on it, and the
+// grammar holds them to it.
+var applyPatchFreeform = codexapi.CustomTool("apply_patch",
+	"The `apply_patch` tool can be used to edit files. This is a FREEFORM tool, so do not wrap the patch in JSON.",
+	&codexapi.ToolFormat{Type: "grammar", Syntax: "lark", Definition: applyPatchGrammar})
+
+// applyPatchGrammar is Codex's (codex/README.md says where from).
+//
+//go:embed codex/apply_patch.lark
+var applyPatchGrammar string
+
+// The function's description is a shorter one than Codex had for
+// apply_patch as a function (core/src/tool_apply_patch.rs, until May 2026;
+// about 700 tokens).
+var applyPatchFunction = codexapi.FunctionTool("apply_patch",
 	`Edits files with a patch: a diff that finds its place by the lines around a change, not by line numbers. Paths are relative to the working directory. The whole patch is applied, or none of it.
 
 *** Begin Patch
@@ -59,13 +81,17 @@ func (applyPatch) Spec() codexapi.Tool { return applyPatchSpec }
 
 func (applyPatch) Handle(ctx context.Context, call Call) (string, error) {
 	start := time.Now()
-	var args struct {
-		Input string `json:"input"`
+	text := call.Input // Lesson 56: the patch as the model wrote it
+	if !call.Freeform {
+		var args struct {
+			Input string `json:"input"`
+		}
+		if err := decodeArguments(call.Arguments, &args); err != nil {
+			return "", err
+		}
+		text = args.Input
 	}
-	if err := decodeArguments(call.Arguments, &args); err != nil {
-		return "", err
-	}
-	out, err := patch.Run(ctx, call.Turn.Cwd, args.Input)
+	out, err := patch.Run(ctx, call.Turn.Cwd, text)
 	if ctx.Err() != nil && errors.Is(err, ctx.Err()) { // stopped before any file was changed
 		return stopped(time.Since(start), 0) + "\nNo files were changed", nil
 	}

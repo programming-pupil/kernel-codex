@@ -87,8 +87,10 @@ type Info struct {
 	// ShellType is how the model runs commands: ShellUnifiedExec, or
 	// ShellDisabled for no shell tool.
 	ShellType string `json:"shell_type"`
-	// ApplyPatchToolType is how the model edits files: "freeform", or ""
-	// for no apply_patch tool.
+	// ApplyPatchToolType is how the model writes apply_patch's patches:
+	// ApplyPatchFreeform, or "" for a model the catalog does not say it
+	// of. Codex gives such a model no apply_patch; kcodex gives it the
+	// function (Lesson 56).
 	ApplyPatchToolType string `json:"apply_patch_tool_type,omitempty"`
 	// UseResponsesLite reports whether requests take the Responses API's
 	// lighter form for this model.
@@ -140,6 +142,11 @@ const (
 	ShellUnifiedExec = "unified_exec"
 	ShellDisabled    = "disabled"
 )
+
+// ApplyPatchFreeform is the one apply_patch tool type there is: a custom
+// tool, its input the patch. Codex had "function" too, until May 2026.
+// Lesson 56.
+const ApplyPatchFreeform = "freeform"
 
 // Origin is where a model's entry came from. Codex's ModelOrigin.
 type Origin int
