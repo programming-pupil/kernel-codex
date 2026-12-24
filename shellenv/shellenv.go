@@ -130,8 +130,14 @@ type Env struct {
 // Set gives cmd, which has its Dir and is not started yet, the environment
 // of c.
 func (e Env) Set(cmd *exec.Cmd, c Command) {
+	cmd.Env = build(e.Explain(cmd, c))
+}
+
+// Explain says what Set would give cmd: Policy.Explain, on what cmd
+// inherits.
+func (e Env) Explain(cmd *exec.Cmd, c Command) []Var {
 	cmd.Env = e.Base
-	cmd.Env = e.Policy.Build(cmd.Environ(), c) // Environ: no name twice, and PWD, if Base is nil
+	return e.Policy.Explain(cmd.Environ(), c) // Environ: no name twice, and PWD, if Base is nil
 }
 
 // Clone is a copy of e that later changes to e's lists do not reach.
@@ -151,6 +157,19 @@ const (
 	Default                 // Command.Defaults
 	Label                   // ThreadID, ToolCallID
 )
+
+func (s Source) String() string {
+	switch s {
+	case FromSet:
+		return "set by the policy"
+	case Default:
+		return "set by kcodex"
+	case Label:
+		return "who runs it"
+	default:
+		return "inherited"
+	}
+}
 
 // Var is a variable that came up, and what became of it.
 type Var struct {
@@ -245,9 +264,12 @@ func (p Policy) Explain(base []string, c Command) []Var {
 // Build is the environment of c, as KEY=value lines: what Explain says it
 // gets. It is never nil: to exec.Cmd a nil Env is not an empty one, but
 // the program's whole own.
-func (p Policy) Build(base []string, c Command) []string {
+func (p Policy) Build(base []string, c Command) []string { return build(p.Explain(base, c)) }
+
+// build is what of vars the command gets.
+func build(vars []Var) []string {
 	env := []string{}
-	for _, v := range p.Explain(base, c) {
+	for _, v := range vars {
 		if v.Dropped == "" {
 			env = append(env, v.Name+"="+v.Value)
 		}

@@ -229,6 +229,14 @@ func (c Command) shell() *exec.Cmd {
 	return cmd
 }
 
+// Environment is every variable that comes up in making c's environment,
+// and what becomes of it. Nothing runs. Lesson 53.
+func (c Command) Environment() []shellenv.Var {
+	cmd := exec.Command(shell)
+	cmd.Dir = c.Dir
+	return c.Env.Explain(cmd, c.labels())
+}
+
 // labels is c as its environment is to know it.
 func (c Command) labels() shellenv.Command {
 	return shellenv.Command{ThreadID: c.ThreadID, ToolCallID: c.CallID, Defaults: execEnv}

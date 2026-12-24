@@ -1,9 +1,12 @@
 package main
 
 import (
+	"bytes"
+	"slices"
 	"strings"
 	"testing"
 
+	kc "github.com/programming-pupil/kernel-codex/kcodex"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
 )
 
@@ -65,5 +68,63 @@ func TestExecEnvironmentPolicy(t *testing.T) {
 				t.Errorf("the next request carries %q, want it to end with %q", sent, tt.want)
 			}
 		})
+	}
+}
+
+// TestPrintEnv: the variables a command sees and those it does not, by
+// name, where from and why; no value.
+func TestPrintEnv(t *testing.T) {
+	var out bytes.Buffer
+	printEnv(&out, kc.CommandEnv{
+		Policy: kc.EnvPolicy{DefaultExcludes: true, Set: map[string]string{"LANG": "made-up"}},
+		Base:   []string{"PATH=/usr/bin", "TERM=made-up", "DATABASE_URL=made-up", "DEMO_API_KEY=made-up"},
+	})
+	want := `a command the model runs sees: 14
+    COLORTERM            set by kcodex
+    DATABASE_URL         inherited
+    GH_PAGER             set by kcodex
+    GIT_PAGER            set by kcodex
+    KCODEX_CI            set by kcodex
+    KCODEX_THREAD_ID     who runs it
+    KCODEX_TOOL_CALL_ID  who runs it
+    LANG                 set by the policy
+    LC_ALL               set by kcodex
+    LC_CTYPE             set by kcodex
+    NO_COLOR             set by kcodex
+    PAGER                set by kcodex
+    PATH                 inherited
+    TERM                 set by kcodex
+it does not see: 1
+    DEMO_API_KEY         default excludes: *KEY*
+a command you run (!) sees the same, but for what kcodex sets and KCODEX_TOOL_CALL_ID
+`
+	if out.String() != want {
+		t.Errorf("got:\n%s\nwant:\n%s", out.String(), want)
+	}
+}
+
+// TestDebugEnv: the policy is the config's, the environment kcodex's own.
+// What the test shows of the output is the lines about its own variables.
+func TestDebugEnv(t *testing.T) {
+	workDir(t)
+	configHome(t, "[shell_environment_policy]\nexclude = [\"DEMO_*KEY\"]\n", "")
+	t.Setenv("DEMO_API_KEY", "made-up")
+	t.Setenv("DEMO_REGION", "made-up")
+	code, out, stderr := runKcodex(t, "debug", "env")
+	var got []string
+	for line := range strings.Lines(out) {
+		if f := strings.Fields(line); strings.HasPrefix(f[0], "DEMO_") {
+			got = append(got, strings.Join(f, " "))
+		}
+	}
+	want := []string{"DEMO_REGION inherited", "DEMO_API_KEY exclude: DEMO_*KEY"}
+	if code != 0 || !slices.Equal(got, want) {
+		t.Errorf("exit code %d, stderr %q, got %q, want %q", code, stderr, got, want)
+	}
+	if strings.Contains(out, "made-up") {
+		t.Error("it prints values")
+	}
+	if code, _, _ := runKcodex(t, "debug", "env", "DEMO_REGION"); code != 2 {
+		t.Errorf("with an argument: exit code %d, want 2", code)
 	}
 }

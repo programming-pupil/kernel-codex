@@ -99,7 +99,8 @@ approval: give it only where anything may run (a container, a throwaway
 checkout). A command still running when its call is done runs on, and
 the model polls it; when kcodex exec ends, it stops them all. A command
 sees every variable of kcodex's environment, keys included, unless
-[shell_environment_policy] in config.toml says otherwise.
+[shell_environment_policy] in config.toml says otherwise: kcodex debug
+env shows which it sees.
 
 Settings come from config files, lowest precedence first: kcodex's
 defaults, /etc/kcodex/config.toml, config.toml in the kcodex home

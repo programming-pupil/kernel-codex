@@ -99,6 +99,10 @@ const debugUsage = `Usage:
       server's must chain to, and for each URL (else each provider's
       address) the proxy a request goes through, or direct, and why;
       nothing is sent
+  kcodex debug env [-p profile] [-c key=value]...
+      the variables a command the model runs sees, where each comes from,
+      and those of this shell it does not see, and why: what
+      shell_environment_policy comes to; names only, no value
   kcodex debug schema [-budget n] [-v] FILE
       what a tool's schema written elsewhere (FILE, or each tool's in an
       MCP tools/list) becomes before it is sent: its size as written,
@@ -142,6 +146,8 @@ func runDebug(args []string, stdout, stderr io.Writer) int {
 		return runDebugProviders(args[1:], stdout, stderr)
 	case len(args) > 0 && args[0] == "http":
 		return runDebugHTTP(args[1:], stdout, stderr)
+	case len(args) > 0 && args[0] == "env":
+		return runDebugEnv(args[1:], stdout, stderr)
 	case len(args) > 0 && args[0] == "schema":
 		return runDebugSchema(args[1:], stdout, stderr)
 	}
