@@ -3,6 +3,7 @@
 package unifiedexec
 
 import (
+	"context"
 	"io"
 	"os"
 	"os/exec"
@@ -60,6 +61,44 @@ func TestRealPipeCommandCannotReachOurTerminal(t *testing.T) {
 	}
 	if !strings.Contains(string(answer), "/dev/tty") || strings.Contains(string(answer), "wrote") {
 		t.Errorf("the model reads %q, want an error about /dev/tty", answer)
+	}
+}
+
+// TestRealCommandIgnoresNoSignal runs this test binary as a script runs
+// kcodex in the background, with SIGINT and SIGHUP ignored. A command it
+// starts must die of them all the same, the second as the first; the
+// kcodex of the test must go on ignoring them.
+func TestRealCommandIgnoresNoSignal(t *testing.T) {
+	const helper = "KCODEX_TEST_IGNORING_SIGNALS"
+	if os.Getenv(helper) == "" {
+		cmd := exec.Command("/bin/sh", "-c", `trap "" INT HUP; exec "$0" "$@"`,
+			os.Args[0], "-test.run=^"+t.Name()+"$")
+		cmd.Env = append(os.Environ(), helper+"=1")
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		return
+	}
+	m := realManager(t)
+	for _, sig := range []string{"INT", "HUP", "INT"} {
+		line := "kill -" + sig + " $$; echo ignored"
+		want := map[string]int{"INT": 130, "HUP": 129}[sig]
+		for mode, exec := range map[string]func(context.Context, string, string, time.Duration) (Output, error){
+			"without a terminal": m.Exec, "on a terminal": m.ExecTTY,
+		} {
+			out, err := exec(t.Context(), line, t.TempDir(), DefaultExecYield)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if out.SessionID != 0 || out.ExitCode != want {
+				t.Errorf("%s, SIG%s: %q, exit code %d, want %d", mode, sig, out.text, out.ExitCode, want)
+			}
+		}
+		for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGHUP} {
+			if err := syscall.Kill(os.Getpid(), sig); err != nil { // would end the test binary
+				t.Fatal(err)
+			}
+		}
 	}
 }
 

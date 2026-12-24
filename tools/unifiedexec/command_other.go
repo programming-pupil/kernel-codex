@@ -12,6 +12,8 @@ import (
 // a command stops the shell alone.
 func ownSession(*exec.Cmd) {}
 
+func startCommand(cmd *exec.Cmd) error { return cmd.Start() }
+
 // groupSignals returns how to interrupt p and how to kill it. There is
 // no SIGINT to send here.
 func groupSignals(p *os.Process) (interrupt, kill func() error) {

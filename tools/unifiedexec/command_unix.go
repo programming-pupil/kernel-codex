@@ -6,6 +6,8 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"os/signal"
+	"sync"
 	"syscall"
 )
 
@@ -19,6 +21,35 @@ import (
 // (utils/pty/src/pipe.rs). Lesson 51.
 func ownSession(cmd *exec.Cmd) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+}
+
+// inheritedIgnored is what kcodex was started ignoring: a shell script
+// has what it starts with & ignore SIGINT, and nohup, SIGHUP. Of these
+// two alone, Go keeps it so, and a command would inherit it: neither
+// Ctrl-C nor hanging up would stop it. Asked once: signal.Ignored
+// forgets it after the first Notify.
+var inheritedIgnored = sync.OnceValue(func() []os.Signal {
+	var sigs []os.Signal
+	for _, sig := range []os.Signal{syscall.SIGINT, syscall.SIGHUP} {
+		if signal.Ignored(sig) {
+			sigs = append(sigs, sig)
+		}
+	}
+	return sigs
+})
+
+// startCommand starts cmd with no signal ignored. A signal kcodex
+// handles, and one that Notify takes is, goes back to its default in a
+// command it starts; Stop has kcodex ignore it as before. Codex resets
+// six signals for a command on a terminal (configure_child_terminal in
+// utils/pty/src/pty.rs), SIGPIPE alone for one without. Lesson 51.
+func startCommand(cmd *exec.Cmd) error {
+	if sigs := inheritedIgnored(); len(sigs) > 0 {
+		c := make(chan os.Signal, 1) // nobody reads it: ignored, still
+		signal.Notify(c, sigs...)
+		defer signal.Stop(c)
+	}
+	return cmd.Start()
 }
 
 // groupSignals returns how to interrupt p's group and how to kill it.

@@ -157,7 +157,7 @@ func start(line, dir string) (*command, error) {
 	cmd := shellCommand(line, dir)
 	cmd.Stdout, cmd.Stderr = w, w // Stdin nil: /dev/null
 	ownSession(cmd)
-	err = cmd.Start()
+	err = startCommand(cmd)
 	_ = w.Close() // the command has its own copy; ours would keep the pipe open
 	if err != nil {
 		_ = r.Close()
@@ -179,7 +179,7 @@ func startTTY(line, dir string) (*command, error) {
 	}
 	cmd := shellCommand(line, dir)
 	attach(cmd, slave)
-	err = cmd.Start()
+	err = startCommand(cmd)
 	_ = slave.Close() // the command has its own; ours would keep the terminal in use
 	if err != nil {
 		_ = master.Close()
