@@ -231,6 +231,14 @@ type Config struct {
 	// same time. If it fails, the model is told that the time cannot be
 	// read, and the turn goes on. Lesson 68.
 	Clock Clock
+	// TimeReminder, if more than 0, tells the model the time by itself,
+	// by Clock: before a request, unless the session was told less than
+	// that long ago. It is a message of about 30 tokens, which stays in the
+	// history: a time in the session's first message, changed as it
+	// passes, would have the server read the whole session anew each time.
+	// DefaultTimeReminder is what kcodex exec uses, once asked to. 0:
+	// never; the model asks with CurrTime. Lesson 68.
+	TimeReminder time.Duration
 	// ToolChoice, if not nil, says which of Tools the model may call:
 	// each turn sends it until a reply has calls in it, then drops one
 	// that makes the model call (engine.Config.ToolChoice). nil: the
@@ -507,6 +515,9 @@ func New(cfg Config) (*Agent, error) {
 	if cfg.DynamicToolTimeout < 0 {
 		return nil, fmt.Errorf("kcodex: Config.DynamicToolTimeout is %s", cfg.DynamicToolTimeout)
 	}
+	if cfg.TimeReminder < 0 {
+		return nil, fmt.Errorf("kcodex: Config.TimeReminder is %s", cfg.TimeReminder)
+	}
 	if cfg.MaxTurns < 0 {
 		return nil, fmt.Errorf("kcodex: Config.MaxTurns is %d", cfg.MaxTurns)
 	}
@@ -669,6 +680,7 @@ func New(cfg Config) (*Agent, error) {
 
 			DynamicToolTimeout: cfg.DynamicToolTimeout, // Lesson 66
 			Clock:              cfg.Clock,              // Lesson 68
+			TimeReminder:       cfg.TimeReminder,
 		},
 		specs:            slices.DeleteFunc(reg.Specs(), isToolSearch),
 		maxRetries:       cfg.MaxRetries,

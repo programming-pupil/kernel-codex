@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"slices"
+	"time"
 
 	"github.com/programming-pupil/kernel-codex/ask"
 	"github.com/programming-pupil/kernel-codex/clock"
@@ -310,3 +311,8 @@ func CurrTime() Tool { return tools.CurrTime() }
 // may end hours after it began. A model whose catalog entry does not list
 // clock is not given it. Lesson 68.
 func Sleep() Tool { return tools.Sleep() }
+
+// DefaultTimeReminder is a Config.TimeReminder of a minute: a turn of fifty
+// quick requests in five minutes is told the time five times. Codex's
+// default is a second, which is before nearly every request. Lesson 68.
+const DefaultTimeReminder = time.Minute

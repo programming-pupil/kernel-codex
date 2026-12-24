@@ -100,6 +100,10 @@ type Config struct {
 	// Clock is what the model reads the time from, with clock.curr_time.
 	// nil: the system's. Lesson 68.
 	Clock clock.Clock
+	// TimeReminder, if more than 0, tells the model the time before a
+	// request, unless it was told less than that long ago: a message of
+	// its own, after all the others. 0: never. Lesson 68.
+	TimeReminder time.Duration
 	// Warnings are what whoever started the session has to say of it, a
 	// tool it had that it does not have any more, say. Its first regular
 	// turn starts with them, a Warning event each: that is where a client

@@ -3,8 +3,11 @@ package kcodex_test
 import (
 	"context"
 	"errors"
+	"net"
+	"reflect"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -14,6 +17,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/kcodex/kcodextest"
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
+	"github.com/programming-pupil/kernel-codex/threadstore"
 )
 
 // Lesson 68: what the model gets to know of the time, and how it waits.
@@ -98,7 +102,7 @@ const word = "不用等了，明天再说"
 // instant_interrupt off, nothing drops that reply.
 func TestSteerWakes(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		h, turn := napping(t, kcodex.Config{}, modeltest.Calls(sleepAnHour))
+		h, turn := napping(t, kcodex.Config{TimeReminder: time.Minute}, modeltest.Calls(sleepAnHour))
 		time.Sleep(7 * time.Minute)
 		if err := h.Session.Steer(t.Context(), word); err != nil {
 			t.Fatal(err)
@@ -109,6 +113,11 @@ func TestSteerWakes(t *testing.T) {
 		want := []string{"Wall time: 420.0000 seconds\nSleep interrupted by new input.", "user: " + word}
 		if got := heard(h.Prompts()); !slices.Equal(got, want) {
 			t.Errorf("in its sleep: the model read %q, want %q", got, want)
+		}
+		// The time comes last: after the word, not between it and the sleep.
+		ps := h.Prompts()
+		if in := ps[len(ps)-1].Input; !strings.Contains(words(in[len(in)-1]), "It is 2000-01-01 00:07:00 UTC.") {
+			t.Errorf("the request ends with %+v, not with the time", in[len(in)-1])
 		}
 	})
 	synctest.Test(t, func(t *testing.T) {
@@ -240,5 +249,115 @@ func TestStopWhileAsleep(t *testing.T) {
 		if got := heard(m.Prompts()); len(got) == 0 || got[0] != "aborted by user after 120.0s" {
 			t.Errorf("the model read %q", got)
 		}
+	})
+}
+
+func words(it codexapi.Item) string {
+	if len(it.Content) == 0 {
+		return ""
+	}
+	return it.Content[0].Text
+}
+
+// times are the times of day the model has been told by request n, 1 the
+// first.
+func times(p model.Prompt) []string {
+	var out []string
+	for _, it := range p.Input {
+		if s, ok := strings.CutPrefix(words(it), "<current_time_reminder>It is 2000-01-01 "); ok && it.Role == "developer" {
+			out = append(out, strings.TrimSuffix(s, " UTC.</current_time_reminder>"))
+		}
+	}
+	return out
+}
+
+// TestTimeReminder: the time is told before the first request, and before
+// one that comes a minute or more after it was told, last in it. What was
+// told stays, so that each request begins with the one before; a request
+// that goes again at once is the same.
+func TestTimeReminder(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		nap := func(id, ms string) modeltest.Reply {
+			return modeltest.Calls(clockCall(id, "sleep", `{"duration_ms":`+ms+`}`))
+		}
+		m := modeltest.New(t, nap("c1", "30000"), modeltest.Fail(&codexapi.APIError{StatusCode: 500}), nap("c2", "300000"),
+			modeltest.Answer("好了。"), modeltest.Answer("22 点。"))
+		a, err := kcodex.New(kcodex.Config{Model: m, ModelName: "gpt-6-luna", Tools: []kcodex.Tool{kcodex.Sleep()}, TimeReminder: kcodex.DefaultTimeReminder})
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := a.Start(t.Context())
+		defer s.Close()
+		if _, err := s.Run(t.Context(), "等部署", nil); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(8 * time.Hour)
+		if _, err := s.Run(t.Context(), "现在呢", nil); err != nil {
+			t.Fatal(err)
+		}
+		ps := m.Prompts()
+		for i, want := range [][]string{
+			{"00:00:00"}, {"00:00:00"}, {"00:00:00"}, {"00:00:00", "00:05:30"}, {"00:00:00", "00:05:30", "08:05:30"},
+		} {
+			got := times(ps[i])
+			for j := range got { // the wait before a retry has some chance in it
+				got[j] = got[j][:len("00:05:3")] + "0"
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("request %d: told %q, want %q", i+1, got, want)
+			}
+			if i > 0 && !reflect.DeepEqual(ps[i].Input[:len(ps[i-1].Input)], ps[i-1].Input) {
+				t.Errorf("request %d does not begin with request %d", i+1, i)
+			}
+			if last := ps[i].Input[len(ps[i].Input)-1]; i != 1 && i != 2 && last.Role != "developer" {
+				t.Errorf("request %d ends with %+v, not with the time", i+1, last)
+			}
+		}
+	})
+}
+
+// TestTimeReminderAfterwards: what the model was told is in its history, and
+// goes where that goes: a session resumed at once is not told again; one
+// taken back to before it was told is; and a request that waited for the
+// network says what time it is when it goes.
+func TestTimeReminderAfterwards(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		down := modeltest.Fail(&net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED})
+		m := modeltest.New(t, modeltest.Answer("在。"), modeltest.Answer("在。"), modeltest.Answer("在。"), // 5+10+20+40 s of waiting:
+			down, down, down, down, modeltest.Answer("网好了。"))
+		a, err := kcodex.New(kcodex.Config{Model: m, ModelName: "gpt-6-luna", TimeReminder: time.Minute, Store: threadstore.NewMemory(nil)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx := t.Context()
+		run := func(s *kcodex.Session, words string, want ...string) {
+			t.Helper()
+			if _, err := s.Run(ctx, words, nil); err != nil {
+				t.Fatal(err)
+			}
+			ps := m.Prompts()
+			if got := times(ps[len(ps)-1]); !slices.Equal(got, want) {
+				t.Errorf("%s: told %q, want %q", words, got, want)
+			}
+			if err := s.Close(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		s := a.Start(ctx)
+		id := s.ID()
+		run(s, "在吗", "00:00:00")
+		time.Sleep(10 * time.Second)
+		if s, err = a.ResumeID(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		run(s, "还在吗", "00:00:00")
+		if s, err = a.Rollback(ctx, id, kcodex.RollbackParams{Turns: 2}); err != nil {
+			t.Fatal(err)
+		}
+		run(s, "从头来", "00:00:10")
+		if s, err = a.ResumeID(ctx, id); err != nil {
+			t.Fatal(err)
+		}
+		run(s, "网断了", "00:00:10", "00:01:25")
 	})
 }

@@ -134,6 +134,13 @@ type Config struct {
 	// has_pending_input (core/src/session/input_queue.rs).
 	Pending func() []codexapi.Item
 
+	// Remind, if set, is asked before each request, one that goes again
+	// included, for what the model should read last, the time, say: items
+	// is the history, all that came in recorded. What it returns is
+	// recorded, with InputRecorded, and stays there: the next request
+	// starts with the same items as this one. Lesson 68.
+	Remind func(items []codexapi.Item) []codexapi.Item
+
 	// Preempt, if set, says input came in that the model has not seen. A
 	// value on it while a reply comes in, and the turn stops waiting for
 	// that reply: it closes the stream and drops the rest of the reply;
@@ -407,6 +414,9 @@ func RunTurn(ctx context.Context, cfg Config, h History, userMessage string) (Re
 		// says "now you can" means a request that has both.
 		if err := cfg.retool(); err != nil {
 			return res, err
+		}
+		if cfg.Remind != nil { // Lesson 68
+			record(cfg, h, cfg.Remind(h.ForPrompt()))
 		}
 		res.Requests++
 		input := h.ForPrompt()
@@ -861,7 +871,11 @@ func recordPending(cfg Config, h History) int {
 	if cfg.Pending == nil {
 		return 0
 	}
-	items := cfg.Pending()
+	return record(cfg, h, cfg.Pending())
+}
+
+// record records items that are not the model's, each with InputRecorded.
+func record(cfg Config, h History, items []codexapi.Item) int {
 	for _, it := range items {
 		h.Record(it)
 		cfg.notify(InputRecorded{Item: it})

@@ -1,9 +1,12 @@
 package session
 
 import (
+	"context"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/engine"
@@ -81,5 +84,55 @@ func TestUserShellWakes(t *testing.T) {
 	if i < 0 || i != len(in)-2 || !strings.HasSuffix(in[i].Output, "Sleep interrupted by new input.") ||
 		!strings.Contains(in[i+1].Content[0].Text, "部署好了") {
 		t.Errorf("the model read %+v", in)
+	}
+}
+
+type clockAt struct {
+	time.Time
+	err error
+}
+
+func (c clockAt) Now() (time.Time, error)                    { return c.Time, c.err }
+func (c clockAt) Sleep(context.Context, time.Duration) error { return c.err }
+
+// TestReminder: when the model is told the time, going by what the history
+// says it was told.
+func TestReminder(t *testing.T) {
+	at := func(clock string) time.Time {
+		v, err := time.Parse(time.DateTime, "2027-03-02 "+clock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	told := func(clock string) codexapi.Item {
+		return codexapi.DeveloperMessage("<current_time_reminder>It is 2027-03-02 " + clock + " UTC.</current_time_reminder>")
+	}
+	hi, unavailable := codexapi.UserMessage("在吗"), codexapi.DeveloperMessage(timeUnavailable)
+	broken := errors.New("no answer")
+	for _, tt := range []struct {
+		name  string
+		items []codexapi.Item
+		now   clockAt
+		want  string // the time told, "" for none, or timeUnavailable
+	}{
+		{"never told", []codexapi.Item{codexapi.DeveloperMessage("你是店员。"), hi}, clockAt{Time: at("22:10:05")}, "22:10:05"},
+		{"told just now", []codexapi.Item{hi, told("22:10:05"), hi}, clockAt{Time: at("22:11:04")}, ""},
+		{"told a minute ago", []codexapi.Item{hi, told("22:10:05"), hi}, clockAt{Time: at("22:11:05")}, "22:11:05"},
+		{"the last one counts", []codexapi.Item{told("21:00:00"), told("22:10:05")}, clockAt{Time: at("22:10:06")}, ""},
+		{"the clock was set back", []codexapi.Item{told("22:10:05")}, clockAt{Time: at("21:10:05")}, "21:10:05"},
+		{"the user says it", []codexapi.Item{codexapi.UserMessage(told("22:10:05").Content[0].Text)}, clockAt{Time: at("22:10:06")}, "22:10:06"},
+		{"the clock broke", []codexapi.Item{told("22:10:05")}, clockAt{err: broken}, timeUnavailable},
+		{"it is still broken", []codexapi.Item{told("22:10:05"), unavailable, hi}, clockAt{err: broken}, ""},
+		{"it works again", []codexapi.Item{told("22:10:05"), unavailable, hi}, clockAt{Time: at("22:10:06")}, "22:10:06"},
+		{"it broke again", []codexapi.Item{unavailable, told("22:10:05")}, clockAt{err: broken}, timeUnavailable},
+	} {
+		want := tt.want
+		if want != "" && want != timeUnavailable {
+			want = told(want).Content[0].Text
+		}
+		if got := reminder(tt.items, tt.now, time.Minute); got != want {
+			t.Errorf("%s: %q, want %q", tt.name, got, want)
+		}
 	}
 }

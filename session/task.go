@@ -188,6 +188,7 @@ func (regularTask) run(ctx context.Context, tc *turnContext, _ string) (engine.R
 	if m := tc.cfg.Models; m != nil {
 		cfg.ModelsETag = sawModelsETag(m, tc.checks) // Lesson 34
 	}
+	cfg.Remind = tc.cfg.remind() // Lesson 68
 	cfg.Pending = tc.pending.take
 	if tc.cfg.InstantInterrupt {
 		cfg.Preempt = tc.pending.arrived // Lesson 14
