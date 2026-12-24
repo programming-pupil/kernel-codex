@@ -58,10 +58,10 @@ const (
 )
 
 // ErrStdinClosed is what writing anything but an interrupt to a session
-// gets: its stdin is /dev/null. Codex's words (UnifiedExecError's
-// StdinClosed), but for their end, which says to rerun the command with
-// tty=true: kcodex has no tty yet; it comes in the next lesson.
-var ErrStdinClosed = errors.New("stdin is closed for this session")
+// without a terminal gets: its stdin is /dev/null. It tells the model how
+// to get one that takes input. Codex's words (UnifiedExecError's
+// StdinClosed).
+var ErrStdinClosed = errors.New("stdin is closed for this session; rerun exec_command with tty=true to keep stdin open")
 
 // errClosed is what Exec gets once the Manager is closed.
 var errClosed = errors.New("the session is closed: no new commands")

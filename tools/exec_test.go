@@ -81,7 +81,7 @@ func TestWriteStdinErrors(t *testing.T) {
 		t.Fatalf("got %q", out)
 	}
 	out, ok := r.RunCall(ctx, call("write_stdin", `{"session_id":1000,"chars":"yes\n"}`))
-	if ok || out != "error: write_stdin failed: stdin is closed for this session" {
+	if ok || out != "error: write_stdin failed: stdin is closed for this session; rerun exec_command with tty=true to keep stdin open" {
 		t.Errorf("writing text: %q, %v", out, ok)
 	}
 	out, ok = r.RunCall(ctx, call("exec_command", `{"cmd":"true","yield_time_ms":-1}`))
