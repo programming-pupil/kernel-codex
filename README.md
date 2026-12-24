@@ -89,6 +89,7 @@
 | 67 | `course/67-replace-tools` | 中途换工具：整份工具表换掉，正在跑的调用、历史里的旧工具怎么办 |
 | 68 | `course/68-clock-sleep` | 时钟与等待：模型怎么知道几点、怎么等一会儿、怎么被一句话叫醒 |
 | 69 | `course/69-image-gen` | 图片生成：工具自己再调一次 API，图存哪、要改的是哪一张 |
+| 70 | `course/70-code-mode` | code mode（一）：模型写一段 JS 把一串工具调用一次做完，只把总结交回模型 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -117,43 +118,48 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 69 课 图片生成
+## 本分支：第 70 课 code mode（一）
 
 | | |
 |---|---|
-| 上一课 | `course/68-clock-sleep` |
-| 下一课 | 第 70 课 code mode（上）（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/68-clock-sleep..course/69-image-gen` |
+| 上一课 | `course/69-image-gen` |
+| 下一课 | 第 71 课 code mode（二）（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/69-image-gen..course/70-code-mode` |
 
-对话的模型只会写字，画不了图。这一课给它一个工具 `image_gen.imagegen`：kcodex 自己再发一次请求，请专门画图的模型画一张，画好的图存盘，也给对话的模型看。
+二十张订单里找出金额不对的，一张一张调工具，就要来回二十多次，每张订单的全文都留在历史里。这一课给模型一个工具 `exec`：写一段 JavaScript，自己在里面循环、调工具、比对，最后只交回来三行。
 
-- 要新的给一句话，要改的再给图：`POST /images/generations` 和 `POST /images/edits`，用问模型的那把钥匙，只发给说了自己能画的供应商。
-- 默认不开。每张图都用你的 API 钥匙付钱；谁画、多好、多大、一轮最多几张，由你在配置里定，模型说了不算。
-- 改哪一张，按路径说。模型说「最后 1 张」，而那几张都有路径，就不发请求，把路径列出来让它挑：中途来过一张截图，「最后 1 张」就不是那只杯子了，而且哪儿都不会报错。
-- 图存在 kcodex 自己的目录里，每个会话一个目录，路径不由模型给，从不盖掉已有的。没存上，图也还在对话里，并且告诉模型别为了存盘再画一次。
-- 说不准出没出图的时候不重发：连接断在半路、等满 5 分钟、网关回 502 或 504。模型会读到「可能已经画了，也可能已经收了钱」，命令行里你也看得到整句，由你决定。只有肯定没画成才再试，最多两次。
-- 叫停和图回来抢在一起，先拿到哪个都行：图回来了就存下来。
-- 进历史的是一份轻的（JPEG），像素一样多，token 就一样多，字节少得多；盘上的是原图。
+- 脚本里 `await tools.get_order({id: "O-1001"})` 就是调一次工具，拿到的是数据；`text(…)` 才是给模型看的，`image(…)` 交回来图。没交回来的，模型看不到，也不进历史。
+- 脚本里的调用照样走引擎：发事件、排队、被叫停一起停，和模型自己调的一样。一段脚本最多同时跑 8 个。
+- 脚本是模型写的，不可信。它在 [goja](https://github.com/dop251/goja) 里跑，默认什么都碰不到：没有文件、网络、环境变量、`require`。死循环 5 秒停，内存涨 256 MB 停，递归 1000 层停，最多调 500 次工具。
+- 停不住的也有：一个内置函数自己跑很久，要等它跑完，Go 打断不了；内存是隔 10 毫秒看一眼，不是一堵墙。真要拦住，得放进单独的进程，后面再做。
+- 工具失败，在脚本里是抛异常。脚本没接住，模型读到错在第几行、前面已经调过什么（那些不会撤销）；接住了不吭声，也告诉模型一句「有几次失败了」。没等结果就结束的调用，等它跑完再告诉模型。
+- 默认不开。原来的工具都还在，`exec` 的说明每次请求多带几百个 token；只调一次工具的活，用不上它。
 
 ```go
 kc.Config{
-	Tools:    []kc.Tool{kc.ImageGen(nil)}, // 参数是 *os.Root：只读这个目录下面的图；nil 是哪儿都能读
-	ImageGen: kc.ImageGenConfig{Dir: dir, Quality: "low", MaxPerTurn: 3},
-	Drawer:   client,                      // 直接问 OpenAI 的不用写
+	Tools: append(tools, kc.CodeMode()), // 脚本里能调的，就是这个会话有的工具
 }
 ```
 
-- `codexapi/images.go`（请求）、`imagegen/`（画多好、存哪）、`tools/image_gen.go`（工具：要改的是哪一张）、`session/drawing.go`（重发、超时、叫停、历史里有哪几张）、`images/light.go`（轻的那份）。
-- `kcodex exec -enable image_generation`；`[tools.image_gen]` 有 `model`、`quality`、`size`、`max_per_turn`。自己配的供应商加 `supports_image_generation = true`。图在 `$KCODEX_HOME/generated_images/<会话>/`，删会话不删图。
-- `examples/draw`：画一只杯子，再改成蓝的。画家是程序自己，不花出图的钱。
-- 和 Codex 不同：Codex 默认开，但只给用 ChatGPT 登录的人；画图的模型写死；「最后几张」照发，不拦；断线、超时的请求也重发，最多 4 次，没有时限；没存上只写日志，不告诉模型；同名的图直接盖掉；几张图一张一张画。动图（GIF）这里没做。
-- 旧测试改了 2 个文件里写死的表：多一个开关。
+- `codemode/`（跑一段脚本：能碰到什么、怎么停、怎么调工具）、`engine/nested.go`（一次调用里再调工具）、`tools/code_mode.go`（工具 `exec`：说明、交回来什么）。
+- `kcodex exec -enable code_mode`；脚本里的每次调用在它下面缩进一行。会话文件里只有脚本和它交回来的。
+- `examples/orders`：同一件事两种做法，打印几次请求、多少 token、工具给了多少字节、进会话的有多少。
+- 和 Codex 不同：Codex 用 V8，放在单独的进程里，没有时限，10 秒没跑完先交回来接着跑；大多数模型只给一个 `exec`，别的工具都收起来；工具失败抛的是字符串，没有行号；脚本结束时没等的调用取消掉，不说；同时跑几个不设上限。
+- 旧测试改了 2 个文件里写死的表：多一个开关。另外单独一个提交修了上一课的一个测试：macOS 的临时目录在符号链接后面，比路径要先认全。
+
+### 第二个第三方依赖
+
+在它之前只有一个（读 TOML 的 go-toml）。自己写一个 JavaScript 引擎，讲不清楚也写不可靠；调用本机的 `node`，等于给模型一个没有沙箱的 shell。goja 是纯 Go 写的，不用装别的，也不用 cgo。
+
+- 版本固定在 `v0.0.0-20260926152631-39ec2650adc9`。goja 不发版本号，每个提交都是一版；要靠它的几件事写成了测试（`codemode/engine_test.go`），换版本时先看它们还过不过。
+- 许可：goja 是 MIT。它带来的四个：regexp2 是 MIT，sourcemap 是 BSD-2-Clause，x/text 是 BSD-3-Clause，pprof 是 Apache-2.0。
 
 ```bash
 make test
-go test -race -run 'Draw|Image|NeverSent|Light|Shown|LabelPath|Save' -v ./codexapi/... ./images ./imagegen ./tools ./session ./userinput ./kcodex ./cmd/kcodex
-go run ./examples/draw
-go run ./cmd/kcodex exec -enable image_generation -c tools.image_gen.quality=low '给我画一只白色的马克杯'   # 花钱：一张图
+go test -race -v ./codemode ./examples/orders
+go test -race -run 'Nest|CodeMode|ForScripts|PrintMade' -v ./engine ./tools ./kcodex ./cmd/kcodex
+go run ./examples/orders                  # 真请求，要 API 钥匙；加 -one-by-one 是一张一张查
+go run ./cmd/kcodex exec -enable code_mode '跑一遍每个包的测试，只告诉我哪几个没过'
 ```
 
 ## 环境
