@@ -9,6 +9,8 @@ import (
 	"os/signal"
 	"sync"
 	"syscall"
+
+	"github.com/programming-pupil/kernel-codex/internal/procgroup"
 )
 
 // ownSession starts cmd as the leader of a session of its own, and so of
@@ -53,19 +55,17 @@ func startCommand(cmd *exec.Cmd) error {
 }
 
 // groupSignals returns how to interrupt p's group and how to kill it.
-// -pid is the group. A group that is gone already is no error: there is
-// nothing left to stop. Codex: interrupt_process_group and
+// -pid is the group. To interrupt a group that is gone already is no
+// error: there is nothing left to stop. Codex: interrupt_process_group and
 // kill_process_group (utils/pty/src/process_group.rs).
 func groupSignals(p *os.Process) (interrupt, kill func() error) {
-	signal := func(sig syscall.Signal) func() error {
-		return func() error {
-			if err := syscall.Kill(-p.Pid, sig); err != nil && !errors.Is(err, syscall.ESRCH) {
-				return err
-			}
-			return nil
+	interrupt = func() error {
+		if err := syscall.Kill(-p.Pid, syscall.SIGINT); err != nil && !errors.Is(err, syscall.ESRCH) {
+			return err
 		}
+		return nil
 	}
-	return signal(syscall.SIGINT), signal(syscall.SIGKILL)
+	return interrupt, func() error { return procgroup.Kill(p) }
 }
 
 // exitCode is how ps says the command exited: its exit code, or 128 plus

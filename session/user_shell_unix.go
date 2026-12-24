@@ -4,7 +4,8 @@ package session
 
 import (
 	"os/exec"
-	"syscall"
+
+	"github.com/programming-pupil/kernel-codex/internal/procgroup"
 )
 
 // killGroup has the end of cmd's context kill its whole process group:
@@ -14,7 +15,5 @@ import (
 // up to Lesson 51, a group of its own, Setpgid). Codex kills the group
 // when the command times out (core/src/exec.rs).
 func killGroup(cmd *exec.Cmd) {
-	cmd.Cancel = func() error {
-		return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) // -pid: the group
-	}
+	cmd.Cancel = func() error { return procgroup.Kill(cmd.Process) }
 }
