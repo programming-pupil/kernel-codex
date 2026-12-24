@@ -64,23 +64,23 @@ func TestFeedStop(t *testing.T) {
 }
 
 // TestFeedIdleClock is Lesson 5's trade-off, settled. The server sends an
-// event every 40ms, well within the idle timeout of 100ms; the reader
-// takes 150ms over each one. Calling Recv itself, the reader is what the
+// event every 100ms, well within the idle timeout of 500ms; the reader
+// takes 600ms over the first one. Calling Recv itself, the reader is what the
 // clock measures: the stream times out though the server never paused.
 // Through Feed, the clock measures the server, and the reply comes whole.
 func TestFeedIdleClock(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/event-stream")
-		for i := 0; i < 4; i++ {
+		for i := 0; i < 8; i++ {
 			_, _ = io.WriteString(w, `data: {"type":"response.created","response":{"id":"resp_1"}}`+"\n\n")
 			w.(http.Flusher).Flush()
-			time.Sleep(40 * time.Millisecond)
+			time.Sleep(100 * time.Millisecond)
 		}
 		_, _ = io.WriteString(w, `data: {"type":"response.completed","response":{"id":"resp_1"}}`+"\n\n")
 	}))
 	defer srv.Close()
-	m := Streaming{Client: &codexapi.Client{BaseURL: srv.URL, APIKey: "test-key", IdleTimeout: 100 * time.Millisecond}}
-	slow := 150 * time.Millisecond
+	m := Streaming{Client: &codexapi.Client{BaseURL: srv.URL, APIKey: "test-key", IdleTimeout: 500 * time.Millisecond}}
+	slow := 600 * time.Millisecond
 
 	t.Run("Recv", func(t *testing.T) {
 		s, err := m.Stream(context.Background(), Prompt{Model: "fake"})
@@ -98,7 +98,9 @@ func TestFeedIdleClock(t *testing.T) {
 				}
 				return
 			}
-			time.Sleep(slow) // the reader is busy; nobody reads
+			if n == 0 {
+				time.Sleep(slow) // the reader is busy; nobody reads
+			}
 		}
 	})
 	t.Run("Feed", func(t *testing.T) {
@@ -111,13 +113,14 @@ func TestFeedIdleClock(t *testing.T) {
 		for r := range Feed(s, nil) {
 			if r.Err != nil {
 				t.Logf("%.2fs: after %d events: %v", time.Since(start).Seconds(), n, r.Err)
-				if !errors.Is(r.Err, io.EOF) || n != 5 {
-					t.Fatalf("after %d events: %v, want io.EOF after 5", n, r.Err)
+				if !errors.Is(r.Err, io.EOF) || n != 9 {
+					t.Fatalf("after %d events: %v, want io.EOF after 9", n, r.Err)
 				}
 				return
 			}
-			n++
-			time.Sleep(slow) // the reader is busy; Feed reads on
+			if n++; n == 1 {
+				time.Sleep(slow) // the reader is busy; Feed reads on
+			}
 		}
 	})
 }

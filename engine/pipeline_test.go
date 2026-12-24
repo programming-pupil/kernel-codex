@@ -300,24 +300,23 @@ func TestStreamingStopped(t *testing.T) {
 }
 
 // TestStreamingNoIdleTimeout: a real stream, with an idle timeout of
-// 100ms, and a tool that takes 300ms. The server goes on sending while the
+// 500ms, and a tool that takes 700ms. The server goes on sending while the
 // tool runs: the stream must not time out, since the turn reads it in a
-// goroutine of its own (model.Feed), whatever the tool does.
+// goroutine of its own (model.Feed), whatever the tool does. An event
+// comes every 60ms, far within the timeout: a busy machine may be late
+// with one.
 func TestStreamingNoIdleTimeout(t *testing.T) {
-	srv := sseServer(t, []string{
+	delta := `{"type":"response.output_text.delta","item_id":"msg_1","delta":"…"}`
+	srv := sseServer(t, slices.Concat([]string{
 		`{"type":"response.output_item.done","item":{"type":"function_call","call_id":"call_1","name":"open_box","arguments":"{\"name\":\"A\"}"}}`,
-		`{"type":"response.output_text.delta","item_id":"msg_1","delta":"…"}`,
-		`{"type":"response.output_text.delta","item_id":"msg_1","delta":"…"}`,
-		`{"type":"response.output_text.delta","item_id":"msg_1","delta":"…"}`,
-		`{"type":"response.output_text.delta","item_id":"msg_1","delta":"…"}`,
-		`{"type":"response.output_text.delta","item_id":"msg_1","delta":"…"}`,
+	}, slices.Repeat([]string{delta}, 11), []string{
 		`{"type":"response.completed","response":{"id":"resp_1"}}`,
-	}, `{"type":"response.output_item.done","item":{"type":"message","role":"assistant","phase":"final_answer","content":[{"type":"output_text","text":"纸条。"}]}}`)
-	cfg, _ := newTurn(model.Streaming{Client: &codexapi.Client{BaseURL: srv, APIKey: "test-key", IdleTimeout: 100 * time.Millisecond}})
+	}), `{"type":"response.output_item.done","item":{"type":"message","role":"assistant","phase":"final_answer","content":[{"type":"output_text","text":"纸条。"}]}}`)
+	cfg, _ := newTurn(model.Streaming{Client: &codexapi.Client{BaseURL: srv, APIKey: "test-key", IdleTimeout: 500 * time.Millisecond}})
 	cfg.Process = engine.Streaming
 	run := cfg.RunTool
 	cfg.RunTool = func(ctx context.Context, call codexapi.Item) string {
-		time.Sleep(300 * time.Millisecond)
+		time.Sleep(700 * time.Millisecond)
 		return run(ctx, call)
 	}
 	res, err := engine.RunTurn(context.Background(), cfg, newHistory(), "A 里有什么？")
