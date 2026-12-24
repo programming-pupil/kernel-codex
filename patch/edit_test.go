@@ -49,19 +49,20 @@ func TestEdit(t *testing.T) {
 		{"only added lines, under a line", "def a():\n    pass\n\ndef b():\n    pass\n", []string{"@@ def a():", "+    print()"}, "def a():\n    print()\n    pass\n\ndef b():\n    pass\n", ""},
 		{"only added lines", "a\nb\n", []string{"@@", "+c"}, "a\nb\nc\n", ""},
 		{"only added lines, and a gap after them", "a\n\nb\n", []string{"@@", "+c", ""}, "a\n\nb\nc\n", ""},
+		{"added between two empty lines", "a\nb\n\n\nc\n", []string{"@@ b", "", "+x", "", ""}, "a\nb\n\nx\n\nc\n", ""},
 		{"added at the end under a line", "a\nb\n", []string{"@@ a", "+c", "*** End of File"}, "a\nb\nc\n", ""},
 		{"at the end of the file", "x\ny\nx\n", []string{"@@", "-x", "+z", "*** End of File"}, "x\ny\nz\n", ""},
 		{"from the top down", "a\nb\na\nb\n", []string{"@@", "-a", "+1", "@@", "-b", "+2", "@@", "-a", "+3"}, "1\n2\n3\nb\n",
-			"f, line 2: the lines changed here were at line 4 too, which stays as it was; if you meant another place, name what it is under with @@."},
+			"f, line 2: the lines changed here were also at line 4, left as they were; if you meant another place, name what it is under with @@."},
 		{"a change above, then lines at the end, then a change", "a\nb\nc\n", []string{"@@", "-a", "@@", "+z", "@@", "-c", "+C"}, "b\nC\nz\n", ""},
 
 		// More than one place.
 		{"the first of two places", "def a():\n    return 0\n\ndef b():\n    return 0\n", []string{"@@", "-    return 0", "+    return 1"},
 			"def a():\n    return 1\n\ndef b():\n    return 0\n",
-			"f, line 2: the lines changed here were at line 5 too, which stays as it was; if you meant another place, name what it is under with @@."},
+			"f, line 2: the lines changed here were also at line 5, left as they were; if you meant another place, name what it is under with @@."},
 		{"every place, one after the other", "0\n0\n0\n", []string{"@@", "-0", "+1", "@@", "-0", "+1", "@@", "-0", "+1"}, "1\n1\n1\n", ""},
 		{"many places", "0\n0\n0\n0\n0\n0\n", []string{"@@", "-0", "+1"}, "1\n0\n0\n0\n0\n0\n",
-			"f, line 1: the lines changed here were at line 2, 3, 4 and 2 more too, which stays as it was; if you meant another place, name what it is under with @@."},
+			"f, line 1: the lines changed here were also at lines 2, 3, 4 and 2 more, left as they were; if you meant another place, name what it is under with @@."},
 
 		// Empty lines at the end of a chunk.
 		{"a gap before the next header", "a\nb\n", []string{"@@", "-a", "+A", ""}, "A\nb\n", ""},
@@ -107,6 +108,8 @@ func TestEditRefuses(t *testing.T) {
 			"Failed to find expected lines in f:\na\nThey are at line 1, but were looked for from line 4 on: below the change before, or the @@ line. Write the changes from the top of the file down"},
 		{"not at the end", "a\nb\n", []string{"@@", "-a", "*** End of File"},
 			"Failed to find expected lines in f:\na\nThey are at line 1, not at the end of the file"},
+		{"the end of the file, which the change before took", "a\nb\n", []string{"@@", "-b", "+B", "@@", "-b", "+C", "*** End of File"},
+			"Failed to find expected lines in f:\nb\nThey are at line 2, but were looked for from line 3 on: below the change before, or the @@ line. Write the changes from the top of the file down"},
 		{"an empty line that is not there", "alpha\nnext\n", []string{"@@", "-alpha", "+changed", " "},
 			"Failed to find expected lines in f:\nalpha\n\nLine 1 on comes closest, but line 2 is not\n\nbut\nnext"},
 		{"several places, none of them exact", "if a:\n    go()\nif b:\n    go()\n", []string{"@@", "-go()", "+stop()"},

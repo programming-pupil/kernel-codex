@@ -89,7 +89,7 @@ func (e *editor) chunk(c Chunk) error {
 	if len(places) > 1 && !sure {
 		if l >= around {
 			return mismatch("Failed to find expected lines in %s:\n%s\nNothing matches exactly. Without regard to "+
-				"indentation and typographic characters, they are at lines %s: copy them from the file as they are, "+
+				"indentation and typographic characters, they are at %s: copy them from the file as they are, "+
 				"or name what they are under with @@", e.name, strings.Join(texts(lines, ' ', '-'), "\n"), numbers(places))
 		}
 		e.repeats = append(e.repeats, repeat{at, places[1:]})
@@ -221,7 +221,7 @@ func (e *editor) noteRepeats() {
 			}
 		}
 		if left != nil {
-			e.note(r.at, "the lines changed here were at line "+numbers(left)+" too, which stays as it was; "+
+			e.note(r.at, "the lines changed here were also at "+numbers(left)+", left as they were; "+
 				"if you meant another place, name what it is under with @@")
 		}
 	}
@@ -234,10 +234,10 @@ func (e *editor) notFound(c Chunk, from int) error {
 	want := texts(c.Lines, ' ', '-')
 	msg := fmt.Sprintf("Failed to find expected lines in %s:\n%s", e.name, strings.Join(want, "\n"))
 	if places, _ := e.x.find(want, 0, false); places != nil {
-		if c.AtEnd {
-			return mismatch("%s\nThey are at line %s, not at the end of the file", msg, numbers(places))
+		if places[len(places)-1] >= from {
+			return mismatch("%s\nThey are at %s, not at the end of the file", msg, numbers(places))
 		}
-		return mismatch("%s\nThey are at line %s, but were looked for from line %d on: "+
+		return mismatch("%s\nThey are at %s, but were looked for from line %d on: "+
 			"below the change before, or the @@ line. Write the changes from the top of the file down",
 			msg, numbers(places), from+1)
 	}
@@ -269,11 +269,11 @@ func (e *editor) closest(want []string) (at, off int) {
 	return at, off
 }
 
-// isGap says whether lines have nothing to look for in the file: no line
-// that stays or goes, but for empty ones that may be a gap in the patch.
+// isGap says whether lines have nothing to look for in the file: they only
+// come, but for empty ones at the end that may be a gap in the patch.
 func isGap(lines []Line) bool {
-	for _, l := range lines {
-		if l.Op != '+' && !l.Bare {
+	for i, l := range lines {
+		if l.Op != '+' && (!l.Bare || i+1 < len(lines) && lines[i+1].Op == '+') {
 			return false
 		}
 	}
@@ -291,23 +291,22 @@ func texts(lines []Line, ops ...byte) []string {
 	return out
 }
 
-// numbers is lines, counted from 1, as text: "3", "3 and 8", "3, 8 and 12",
-// and no more than three of them.
+// numbers is lines, counted from 1, as text: "line 3", "lines 3 and 8",
+// "lines 3, 8, 12 and 5 more".
 func numbers(lines []int) string {
 	const most = 3
-	var b strings.Builder
-	for i, n := range lines[:min(most, len(lines))] {
-		switch {
-		case i == 0:
-		case i == len(lines)-1:
-			b.WriteString(" and ")
-		default:
-			b.WriteString(", ")
-		}
-		fmt.Fprint(&b, n+1)
+	if len(lines) == 1 {
+		return fmt.Sprintf("line %d", lines[0]+1)
 	}
+	var list []string
+	for _, n := range lines[:min(most, len(lines))] {
+		list = append(list, fmt.Sprint(n+1))
+	}
+	last := list[len(list)-1]
 	if n := len(lines) - most; n > 0 {
-		fmt.Fprintf(&b, " and %d more", n)
+		last = fmt.Sprintf("%d more", n)
+	} else {
+		list = list[:len(list)-1]
 	}
-	return b.String()
+	return "lines " + strings.Join(list, ", ") + " and " + last
 }
