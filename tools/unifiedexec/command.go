@@ -4,9 +4,10 @@ import (
 	"context"
 	"os"
 	"os/exec"
-	"strings"
 	"sync"
 	"time"
+
+	"github.com/programming-pupil/kernel-codex/shellenv"
 )
 
 // command is one command running in a session, as the Manager sees it:
@@ -142,19 +143,33 @@ func (c *command) exitsWithin(d time.Duration) {
 // a later lesson. /bin/sh is what the commands the user types run in too.
 const shell = "/bin/sh"
 
-// start runs line with shell -c, in dir, as the command of a session.
+// Command is a command line for the Manager to run, and how. Lesson 53.
+type Command struct {
+	Line string // what the shell runs
+	Dir  string // where; "": the program's working directory
+	TTY  bool   // on a terminal of its own (Lesson 51)
+
+	// Env is where its environment comes from, ThreadID and CallID what
+	// that says of who runs it (shellenv.Command). The zero Env is the
+	// program's environment, all of it. Over it goes execEnv, but for what
+	// the policy sets.
+	Env              shellenv.Env
+	ThreadID, CallID string
+}
+
+// start runs c's line with shell -c, in its dir, as the command of a session.
 // stdin is /dev/null: nothing can be written to it, and a command that
 // reads it reads the end at once instead of waiting forever. stdout and
 // stderr go into one pipe, so they come in the order written (Codex
 // writes both into one buffer too). The command runs in a session,
 // and a process group, of its own: what it starts can be stopped with
 // it, and the terminal kcodex runs on is out of its reach.
-func start(line, dir string) (*command, error) {
+func (c Command) start() (*command, error) {
 	r, w, err := os.Pipe()
 	if err != nil {
 		return nil, err
 	}
-	cmd := shellCommand(line, dir)
+	cmd := c.shell()
 	cmd.Stdout, cmd.Stderr = w, w // Stdin nil: /dev/null
 	ownSession(cmd)
 	err = startCommand(cmd)
@@ -163,21 +178,21 @@ func start(line, dir string) (*command, error) {
 		_ = r.Close()
 		return nil, err
 	}
-	c := follow(cmd, r)
-	c.stopReading = func() { _ = r.Close() } // a Read waiting on r returns
-	return c, nil
+	started := follow(cmd, r)
+	started.stopReading = func() { _ = r.Close() } // a Read waiting on r returns
+	return started, nil
 }
 
-// startTTY runs line as start does, but on a terminal of its own: a
+// startTTY runs c as start does, but on a terminal of its own: a
 // person at a keyboard, as far as the command can tell. What it writes,
 // stdout and stderr alike, is what a screen would show, the echo of what
 // is typed included. Lesson 51.
-func startTTY(line, dir string) (*command, error) {
+func (c Command) startTTY() (*command, error) {
 	master, slave, err := openPTY()
 	if err != nil {
 		return nil, err
 	}
-	cmd := shellCommand(line, dir)
+	cmd := c.shell()
 	attach(cmd, slave)
 	err = startCommand(cmd)
 	_ = slave.Close() // the command has its own; ours would keep the terminal in use
@@ -185,12 +200,12 @@ func startTTY(line, dir string) (*command, error) {
 		_ = master.Close()
 		return nil, err
 	}
-	c := follow(cmd, master)
-	c.typeIn = func(ctx context.Context, s string, deadline time.Time) error {
+	started := follow(cmd, master)
+	started.typeIn = func(ctx context.Context, s string, deadline time.Time) error {
 		return typeIn(ctx, master, s, deadline)
 	}
-	c.hangUp = func() { _ = master.Close() } // a Read waiting on master returns too
-	return c, nil
+	started.hangUp = func() { _ = master.Close() } // a Read waiting on master returns too
+	return started, nil
 }
 
 // StartDetached starts cmd as start starts a command of its own: the
@@ -205,15 +220,18 @@ func StartDetached(cmd *exec.Cmd) error {
 	return startCommand(cmd)
 }
 
-// shellCommand is line, to run with shell -c, in dir.
-func shellCommand(line, dir string) *exec.Cmd {
-	cmd := exec.Command(shell, "-c", line)
-	cmd.Dir = dir
-	// What exec gives a command when told nothing, the program's own
-	// environment, as the commands the user types get it (Lesson 10),
-	// with execEnv set over it. kcodex reads none of it itself.
-	cmd.Env = commandEnv(cmd.Environ())
+// shell is c's line, to run with shell -c, in its dir, with its
+// environment (Lesson 53).
+func (c Command) shell() *exec.Cmd {
+	cmd := exec.Command(shell, "-c", c.Line)
+	cmd.Dir = c.Dir
+	c.Env.Set(cmd, c.labels())
 	return cmd
+}
+
+// labels is c as its environment is to know it.
+func (c Command) labels() shellenv.Command {
+	return shellenv.Command{ThreadID: c.ThreadID, ToolCallID: c.CallID, Defaults: execEnv}
 }
 
 // follow makes a command of cmd, started, which writes to what out reads.
@@ -249,6 +267,9 @@ func follow(cmd *exec.Cmd, out *os.File) *command {
 // UNIFIED_EXEC_ENV (core/src/unified_exec/process_manager.rs), but
 // CODEX_CI, which kcodex calls KCODEX_CI, as it calls CODEX_HOME
 // KCODEX_HOME.
+//
+// What the user's policy sets (Policy.Set) stands: who writes LANG there
+// means it. Codex sets these over that too, without a word. Lesson 53.
 var execEnv = [][2]string{
 	{"NO_COLOR", "1"},
 	{"TERM", "dumb"},
@@ -260,25 +281,4 @@ var execEnv = [][2]string{
 	{"GIT_PAGER", "cat"},
 	{"GH_PAGER", "cat"},
 	{"KCODEX_CI", "1"},
-}
-
-// commandEnv is base, KEY=value lines, with execEnv set over it. Which of
-// the program's variables a command should see at all is a later
-// lesson's question, and the program's to answer; here it sees them all,
-// as in Codex by default.
-func commandEnv(base []string) []string {
-	set := map[string]bool{}
-	for _, kv := range execEnv {
-		set[kv[0]] = true
-	}
-	env := make([]string, 0, len(base)+len(execEnv))
-	for _, line := range base {
-		if k, _, _ := strings.Cut(line, "="); !set[k] {
-			env = append(env, line)
-		}
-	}
-	for _, kv := range execEnv {
-		env = append(env, kv[0]+"="+kv[1])
-	}
-	return env
 }

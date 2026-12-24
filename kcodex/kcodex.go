@@ -125,6 +125,13 @@ type Config struct {
 	// yet. The tools in Tools stay where they were made, an os.Root and
 	// all. Lesson 23.
 	Cwd string
+	// CommandEnv is the environment the commands start from, the model's
+	// (ExecCommand) and the user's, and the policy that says what of it
+	// they see. The zero CommandEnv: all the variables of the process,
+	// which a server that keeps its keys in them does not want: it sets a
+	// Policy, or a Base of its own. kcodex's Policy is
+	// shell_environment_policy in config.toml. Lesson 53.
+	CommandEnv CommandEnv
 	// Instructions, if not "", is a developer message each session starts
 	// with.
 	Instructions string
@@ -449,6 +456,9 @@ func New(cfg Config) (*Agent, error) {
 	if err := allowed(cfg.AllowedModels)(first); err != nil {
 		return nil, fmt.Errorf("kcodex: Config.ModelName: %w", err)
 	}
+	if err := cfg.CommandEnv.Policy.Check(); err != nil { // Lesson 53
+		return nil, fmt.Errorf("kcodex: Config.CommandEnv: %w", err)
+	}
 	a := &Agent{
 		cfg: session.Config{
 			Engine: engine.Config{
@@ -468,6 +478,7 @@ func New(cfg Config) (*Agent, error) {
 			Instructions:   cfg.Instructions,
 			Approval:       approval,
 			Cwd:            cfg.Cwd,
+			CommandEnv:     cfg.CommandEnv.Clone(),
 			Check:          allowed(slices.Clone(cfg.AllowedModels)),
 			Lookup:         look,
 			Verbosity:      cfg.Verbosity,

@@ -10,6 +10,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/models"
+	"github.com/programming-pupil/kernel-codex/shellenv"
 	"github.com/programming-pupil/kernel-codex/tools/unifiedexec"
 )
 
@@ -40,7 +41,7 @@ func (userShellTask) kind() taskKind { return kindUserShell }
 // records it: exit code -1, "command aborted by user".
 func (t userShellTask) run(ctx context.Context, tc *turnContext, _ string) (engine.Result, error) {
 	tc.emit(ShellStarted{Command: t.command, Submission: tc.id})
-	r := runShell(ctx, tc.cfg.Cwd, t.command, t.timeout)
+	r := runShell(ctx, tc.cfg.Cwd, t, tc.cfg.CommandEnv, tc.sessionID)
 	tc.history.Record(r.item(t.command, tc.cfg.model().TruncationPolicy))
 	tc.emit(r.done(t.command, tc.id))
 	return engine.Result{}, ctx.Err()
@@ -88,7 +89,7 @@ const timeoutExitCode = 124
 // errTimedOut is the cause of a command's context ending for its timeout.
 var errTimedOut = errors.New("user shell command timed out")
 
-// runShell runs command with /bin/sh -c, in dir, the working directory of
+// runShell runs t's command with /bin/sh -c, in dir, the working directory of
 // the process if "", and says how it went. What it writes, stdout and
 // stderr, goes into one pipe, and is kept in the order written, 1 MiB of
 // it at most (unifiedexec.Capture). If ctx ends first, the command is
@@ -111,15 +112,21 @@ var errTimedOut = errors.New("user shell command timed out")
 // instead of landing on the user's screen, where neither the history nor
 // the model sees it; and it ignores no signal kcodex was started
 // ignoring. Lesson 52.
-func runShell(ctx context.Context, dir, command string, timeout time.Duration) shellResult {
+//
+// Its environment is env's, by the same policy as the model's commands,
+// with the session's id, threadID; but not what kcodex sets for those
+// (no colors, no pager): it is the user's. Codex does the same. Lesson 53.
+func runShell(ctx context.Context, dir string, t userShellTask, env shellenv.Env, threadID string) shellResult {
+	timeout := t.timeout
 	if timeout <= 0 {
 		timeout = userShellTimeout
 	}
 	ctx, cancel := context.WithTimeoutCause(ctx, timeout, errTimedOut)
 	defer cancel()
 	out := unifiedexec.NewCapture()
-	cmd := exec.CommandContext(ctx, "/bin/sh", "-c", command)
+	cmd := exec.CommandContext(ctx, "/bin/sh", "-c", t.command)
 	cmd.Dir = dir
+	env.Set(cmd, shellenv.Command{ThreadID: threadID})
 	killGroup(cmd)
 	cmd.WaitDelay = waitDelay
 	cmd.Stdout = out

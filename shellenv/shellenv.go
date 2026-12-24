@@ -19,6 +19,7 @@ package shellenv
 import (
 	"fmt"
 	"maps"
+	"os/exec"
 	"slices"
 	"strings"
 )
@@ -115,6 +116,30 @@ type Command struct {
 	// Defaults are what kcodex sets for the command: over what it
 	// inherits, but not over what the policy's Set says.
 	Defaults [][2]string
+}
+
+// Env is where the commands of a session get their environment from.
+type Env struct {
+	Policy Policy
+	// Base is what the policy has to choose from, as KEY=value lines. nil:
+	// the environment of the program kcodex runs in, as exec.Cmd gives it
+	// to a command when told nothing; kcodex reads none of it itself.
+	Base []string
+}
+
+// Set gives cmd, which has its Dir and is not started yet, the environment
+// of c.
+func (e Env) Set(cmd *exec.Cmd, c Command) {
+	cmd.Env = e.Base
+	cmd.Env = e.Policy.Build(cmd.Environ(), c) // Environ: no name twice, and PWD, if Base is nil
+}
+
+// Clone is a copy of e that later changes to e's lists do not reach.
+func (e Env) Clone() Env {
+	p := &e.Policy
+	p.Exclude, p.IncludeOnly, p.Set = slices.Clone(p.Exclude), slices.Clone(p.IncludeOnly), maps.Clone(p.Set)
+	e.Base = slices.Clone(e.Base)
+	return e
 }
 
 // Source is where a variable comes from.

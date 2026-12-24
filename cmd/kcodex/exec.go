@@ -97,7 +97,9 @@ exec_command and write_stdin: it runs shell commands in the working
 directory, with your rights. kcodex has no sandbox yet and asks no
 approval: give it only where anything may run (a container, a throwaway
 checkout). A command still running when its call is done runs on, and
-the model polls it; when kcodex exec ends, it stops them all.
+the model polls it; when kcodex exec ends, it stops them all. A command
+sees every variable of kcodex's environment, keys included, unless
+[shell_environment_policy] in config.toml says otherwise.
 
 Settings come from config files, lowest precedence first: kcodex's
 defaults, /etc/kcodex/config.toml, config.toml in the kcodex home
@@ -639,8 +641,8 @@ func readTyped(ctx context.Context, in io.Reader) (string, error) {
 
 // agentConfig is what of the config goes to the facade: the model, what
 // changes its catalog entry, the effort, the features, when a reply's
-// items are taken up. The catalog model_catalog_json names is a file to
-// read: modelCatalog.
+// items are taken up, which variables the commands see. The catalog
+// model_catalog_json names is a file to read: modelCatalog.
 func agentConfig(cfg config.Values) kc.Config {
 	return kc.Config{
 		ModelName:      cfg.Model,
@@ -653,6 +655,7 @@ func agentConfig(cfg config.Values) kc.Config {
 		ProcessMode:    cfg.Responses.ProcessMode,
 		Metadata:       cfg.ResponsesAPIMetadata,
 		Daybreak:       cfg.Daybreak,
+		CommandEnv:     kc.CommandEnv{Policy: cfg.ShellEnvironmentPolicy.Policy()}, // Lesson 53
 	}
 }
 

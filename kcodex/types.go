@@ -10,6 +10,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/rollout"
+	"github.com/programming-pupil/kernel-codex/shellenv"
 	"github.com/programming-pupil/kernel-codex/tools"
 	"github.com/programming-pupil/kernel-codex/tools/unifiedexec"
 )
@@ -59,6 +60,12 @@ type (
 	// ToolChoice says which tools the model may call
 	// (codexapi.ToolChoice): Config.ToolChoice. Lesson 49.
 	ToolChoice = codexapi.ToolChoice
+
+	// CommandEnv is where the environment of the commands comes from
+	// (shellenv.Env): Config.CommandEnv. EnvPolicy says what of it they
+	// see (shellenv.Policy). Lesson 53.
+	CommandEnv = shellenv.Env
+	EnvPolicy  = shellenv.Policy
 )
 
 // The modes of a ToolChoice (codexapi.ToolChoiceAuto and the rest).

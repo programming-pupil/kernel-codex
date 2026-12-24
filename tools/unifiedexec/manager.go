@@ -91,8 +91,9 @@ type Manager struct {
 	next     int // the next session's ID
 	closed   bool
 
-	start    func(line, dir string) (*command, error) // start; tests swap it
-	startTTY func(line, dir string) (*command, error) // startTTY; so too
+	// start and startTTY, if set, start a command in place of
+	// Command.start and startTTY: tests' fakes.
+	start, startTTY func(line, dir string) (*command, error)
 }
 
 // session is one command the Manager keeps, and can be polled.
@@ -109,7 +110,7 @@ type session struct {
 
 // NewManager returns a Manager with no sessions.
 func NewManager() *Manager {
-	return &Manager{sessions: map[int]*session{}, next: firstSessionID, start: start, startTTY: startTTY}
+	return &Manager{sessions: map[int]*session{}, next: firstSessionID}
 }
 
 // Exec runs line, a shell command line, in dir. It waits up to yield for
@@ -126,7 +127,7 @@ func NewManager() *Manager {
 // it waited and, if the command still runs, its ID. The command goes on:
 // what it wrote stays for the next poll.
 func (m *Manager) Exec(ctx context.Context, line, dir string, yield time.Duration) (Output, error) {
-	return m.exec(ctx, m.start, line, dir, yield)
+	return m.Run(ctx, Command{Line: line, Dir: dir}, yield)
 }
 
 // ExecTTY runs line as Exec does, on a terminal of its own, 24 rows by 80
@@ -135,10 +136,12 @@ func (m *Manager) Exec(ctx context.Context, line, dir string, yield time.Duratio
 // it writes is "\r\n", as a terminal has it. Codex's exec_command with
 // tty=true. Lesson 51.
 func (m *Manager) ExecTTY(ctx context.Context, line, dir string, yield time.Duration) (Output, error) {
-	return m.exec(ctx, m.startTTY, line, dir, yield)
+	return m.Run(ctx, Command{Line: line, Dir: dir, TTY: true}, yield)
 }
 
-func (m *Manager) exec(ctx context.Context, start func(line, dir string) (*command, error), line, dir string, yield time.Duration) (Output, error) {
+// Run runs c as Exec does, or ExecTTY if c.TTY, with the environment c
+// says. Lesson 53.
+func (m *Manager) Run(ctx context.Context, c Command, yield time.Duration) (Output, error) {
 	yield = min(max(yield, minYield), maxYield)
 	m.mu.Lock()
 	closed := m.closed
@@ -146,30 +149,43 @@ func (m *Manager) exec(ctx context.Context, start func(line, dir string) (*comma
 	if closed {
 		return Output{}, errClosed
 	}
-	c, err := start(line, dir)
+	cmd, err := m.startCommand(c)
 	if err != nil {
 		return Output{}, err
 	}
 	begin := time.Now()
 	var s *session
-	if !c.hasExited() {
+	if !cmd.hasExited() {
 		// In the table before the wait, as in Codex: if the turn is
 		// stopped while it waits, the command is still there, to poll or
 		// to stop with the rest.
-		if s, err = m.add(line, c, begin); err != nil {
+		if s, err = m.add(c.Line, cmd, begin); err != nil {
 			return Output{}, err
 		}
 		defer func() { <-s.busy }()
 	}
-	err = wait(ctx, c, begin.Add(yield))
+	err = wait(ctx, cmd, begin.Add(yield))
 	out := Output{Wall: time.Since(begin)}
 	if err != nil {
-		if s != nil && !c.hasExited() {
+		if s != nil && !cmd.hasExited() {
 			out.SessionID = s.id
 		}
 		return out, err
 	}
-	return m.finish(out, s, c), nil
+	return m.finish(out, s, cmd), nil
+}
+
+// startCommand starts c.
+func (m *Manager) startCommand(c Command) (*command, error) {
+	switch {
+	case c.TTY && m.startTTY != nil:
+		return m.startTTY(c.Line, c.Dir)
+	case c.TTY:
+		return c.startTTY()
+	case m.start != nil:
+		return m.start(c.Line, c.Dir)
+	}
+	return c.start()
 }
 
 // Write writes chars to session id, waits for it, and returns what it

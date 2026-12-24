@@ -13,6 +13,7 @@ import (
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/models"
+	"github.com/programming-pupil/kernel-codex/shellenv"
 	"github.com/programming-pupil/kernel-codex/tools"
 	"github.com/programming-pupil/kernel-codex/tools/unifiedexec"
 )
@@ -129,6 +130,27 @@ func TestExecToolsRunAlongsideOthers(t *testing.T) {
 	for _, spec := range r.Specs() {
 		if spec.Strict || tools.Check(spec) != nil {
 			t.Errorf("%s: strict %v, %v", spec.Name, spec.Strict, tools.Check(spec))
+		}
+	}
+}
+
+// TestExecCommandEnv: the command's environment is what the turn's policy
+// leaves, with the session's id and the call's. Every variable is made up.
+// Lesson 53.
+func TestExecCommandEnv(t *testing.T) {
+	r, ctx, _ := execTurn(t)
+	turn := tools.TurnOf(ctx)
+	turn.ThreadID = "th-1"
+	turn.Env = shellenv.Env{
+		Policy: shellenv.Policy{Exclude: []string{"*_KEY"}},
+		Base:   []string{"PATH=/usr/bin:/bin", "DEMO_API_KEY=made-up", "DEMO_REGION=eu-1"},
+	}
+	ctx = tools.WithTurn(ctx, turn)
+	for _, tty := range []string{"false", "true"} {
+		out, ok := r.RunCall(ctx, call("exec_command",
+			`{"cmd":"echo ${DEMO_API_KEY-unset} $DEMO_REGION $KCODEX_THREAD_ID $KCODEX_TOOL_CALL_ID","tty":`+tty+`}`))
+		if !ok || !strings.HasSuffix(strings.TrimSpace(out), "Output:\nunset eu-1 th-1 call_1") {
+			t.Errorf("tty %s: got %q, %v", tty, out, ok)
 		}
 	}
 }

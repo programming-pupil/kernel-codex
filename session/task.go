@@ -147,9 +147,10 @@ func (regularTask) run(ctx context.Context, tc *turnContext, input string) (engi
 		cfg.Preempt = tc.pending.arrived // Lesson 14
 	}
 	// What the turn's calls get to know of it: where it runs, the
-	// session's commands, and how much of a tool's output its model
-	// keeps (Lesson 50).
-	ctx = tools.WithTurn(ctx, tools.Turn{Cwd: tc.cfg.Cwd, Terminals: tc.terminals, Truncation: m.TruncationPolicy, NoTTY: tc.cfg.NoTTY})
+	// session's commands, how much of a tool's output its model keeps
+	// (Lesson 50), and which environment its commands get (Lesson 53).
+	ctx = tools.WithTurn(ctx, tools.Turn{Cwd: tc.cfg.Cwd, Terminals: tc.terminals, Truncation: m.TruncationPolicy,
+		NoTTY: tc.cfg.NoTTY, Env: tc.cfg.CommandEnv, ThreadID: tc.sessionID})
 	return engine.RunTurn(ctx, cfg, h, input)
 }
 

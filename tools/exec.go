@@ -11,6 +11,7 @@ import (
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/models"
+	"github.com/programming-pupil/kernel-codex/shellenv"
 	"github.com/programming-pupil/kernel-codex/tools/unifiedexec"
 )
 
@@ -32,6 +33,10 @@ type Turn struct {
 	// NoTTY refuses a command that asks for a terminal: the feature
 	// unified_exec_tty is off (Lesson 51).
 	NoTTY bool
+	// Env is where the commands' environment comes from, and ThreadID the
+	// session, which it names (shellenv.ThreadID). Lesson 53.
+	Env      shellenv.Env
+	ThreadID string
 }
 
 type turnKey struct{}
@@ -161,12 +166,8 @@ func (execCommand) Handle(ctx context.Context, call Call) (string, error) {
 	if m == nil {
 		return "", errNoTerminals
 	}
-	run := m.Exec
-	if args.TTY {
-		if call.Turn.NoTTY {
-			return "", errNoTTY
-		}
-		run = m.ExecTTY
+	if args.TTY && call.Turn.NoTTY {
+		return "", errNoTTY
 	}
 	// A relative workdir is the turn's cwd's; an absolute one replaces
 	// it. Codex: resolve_cwd (core/src/tools/handlers/unified_exec.rs).
@@ -178,7 +179,9 @@ func (execCommand) Handle(ctx context.Context, call Call) (string, error) {
 			dir = filepath.Join(dir, args.Workdir)
 		}
 	}
-	out, err := run(ctx, args.Cmd, dir, yieldOf(args.YieldTimeMS, unifiedexec.DefaultExecYield))
+	c := unifiedexec.Command{Line: args.Cmd, Dir: dir, TTY: args.TTY,
+		Env: call.Turn.Env, ThreadID: call.Turn.ThreadID, CallID: call.ID} // Lesson 53
+	out, err := m.Run(ctx, c, yieldOf(args.YieldTimeMS, unifiedexec.DefaultExecYield))
 	if ctx.Err() != nil {
 		return stopped(time.Since(start), out.SessionID), nil
 	}

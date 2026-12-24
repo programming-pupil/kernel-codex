@@ -14,6 +14,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/ids"
 	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/rollout"
+	"github.com/programming-pupil/kernel-codex/shellenv"
 	"github.com/programming-pupil/kernel-codex/threadstore"
 	"github.com/programming-pupil/kernel-codex/tools/unifiedexec"
 )
@@ -52,6 +53,11 @@ type Config struct {
 	// parameter, and a call with it is refused. Codex's unified_exec_tty
 	// feature, off. Lesson 51.
 	NoTTY bool
+	// CommandEnv is where the environment of the commands comes from, the
+	// model's and the user's: the variables the program has, and what of
+	// them its policy lets a command see. The zero Env: all of them.
+	// Lesson 53.
+	CommandEnv shellenv.Env
 
 	// Approval and Cwd are the approval policy and the working directory
 	// the session starts with; with Engine.ModelName and the effort of
@@ -349,10 +355,12 @@ type activeTurn struct {
 	// records: Suspend records it if the task never did (Lesson 40).
 	input string
 	// cwd is the turn's working directory, where a command the user types
-	// while it runs runs too, and policy how much its model keeps of what
-	// that command writes (Lesson 52).
+	// while it runs runs too, policy how much its model keeps of what that
+	// command writes (Lesson 52), and env where that command's environment
+	// comes from (Lesson 53).
 	cwd    string
 	policy models.TruncationPolicy
+	env    shellenv.Env
 }
 
 type turnResult struct {
@@ -744,7 +752,7 @@ func (s *Session) startTaskWith(ctx context.Context, id string, t task, input st
 	tc.program = o.program // Lesson 40
 	// A command the user types while the turn runs runs where it does, for
 	// the model it asks (Lesson 52).
-	s.active.cwd, s.active.policy = tc.cfg.Cwd, tc.cfg.model().TruncationPolicy
+	s.active.cwd, s.active.policy, s.active.env = tc.cfg.Cwd, tc.cfg.model().TruncationPolicy, tc.cfg.CommandEnv
 	if t.kind() == kindRegular {
 		tc.warm, s.warm = s.warm, nil // the warmup is the turn's to wait for (Lesson 33)
 	}
