@@ -218,8 +218,9 @@ func (execCommand) Handle(ctx context.Context, call Call) (string, error) {
 	if login {
 		c.Snapshot = call.Turn.Shell.Snapshots.Ready(dir)
 	}
-	call.Turn.Diff.Command() // Lesson 57: it may change files no patch did
+	done := call.Turn.Diff.Command(dir, args.Cmd) // Lesson 57: what it changes
 	out, err := m.Run(ctx, c, yieldOf(args.YieldTimeMS, unifiedexec.DefaultExecYield))
+	done(out.SessionID != 0)
 	if ctx.Err() != nil {
 		return stopped(time.Since(start), out.SessionID), nil
 	}

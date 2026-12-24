@@ -270,7 +270,7 @@ func TestReports(t *testing.T) {
 		}
 	}
 	run(patched("*** Add File: new", "+x"), patched("*** Delete File: new"))
-	tr.Command() // changes nothing
+	tr.Command(dir, "ls")(false) // changes nothing
 	run(refused("*** Update File: a", "@@", "-2", "+3"), patched("*** Update File: a", "@@", " 1"))
 	run(patched("*** Update File: a", "@@", "-1", "+2"))
 	tr.Finish()
@@ -281,10 +281,10 @@ func TestReports(t *testing.T) {
 
 	got = nil
 	tr = New(dir, func(d Diff) { got = append(got, fmt.Sprint(d.Commands)) })
-	tr.Command()
+	tr.Command(dir, "ls")(false)
 	tr.Finish() // no patch: nothing to say
 	run(patched("*** Update File: a", "@@", "-2", "+3"))
-	tr.Command()
+	tr.Command(dir, "ls")(false)
 	tr.Finish()
 	if want := []string{"1", "2"}; !slices.Equal(got, want) {
 		t.Errorf("reported with %q commands, want %q", got, want)
@@ -388,7 +388,7 @@ func TestAtOnce(t *testing.T) {
 	var wg sync.WaitGroup
 	for i := range 20 {
 		wg.Go(func() {
-			tr.Command()
+			tr.Command(dir, "ls")(false)
 			if _, err := tr.Patch(t.Context(), dir, patchOf(fmt.Sprintf("*** Add File: f%02d", i), "+x")); err != nil {
 				t.Error(err)
 			}
@@ -420,7 +420,7 @@ func TestNil(t *testing.T) {
 	var tr *Tracker
 	dir := t.TempDir()
 	patched("*** Add File: x", "+x")(t, tr, dir)
-	tr.Command()
+	tr.Command(dir, "ls")(false)
 	tr.Finish()
 	if got := tree(t, dir); got["x"] != "x\n" {
 		t.Errorf("files after: %q", got)

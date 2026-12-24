@@ -262,6 +262,16 @@ func locate(dir, name string, followLast bool) (*target, error) {
 	return &target{name: name, path: filepath.Join(parent, filepath.Base(path)), info: info}, err
 }
 
+// Locate is where the file name really is, from dir, links followed, and
+// what is there; nil: nothing. Lesson 57.
+func Locate(dir, name string) (path string, info fs.FileInfo, err error) {
+	t, err := locate(dir, name, true)
+	if err != nil {
+		return "", nil, err
+	}
+	return t.path, t.info, nil
+}
+
 // realDir is dir with the links in it followed, as far as it exists.
 func realDir(dir string) (string, error) {
 	real, err := filepath.EvalSymlinks(dir)

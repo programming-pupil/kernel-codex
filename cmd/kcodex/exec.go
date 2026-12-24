@@ -113,9 +113,11 @@ the diff, if it is short. It is what the turn did, not what git diff
 says: your own changes from before the turn are not in it, new files are,
 and no repository is needed. -diff FILE writes the whole of it to FILE,
 empty if nothing changed; in the root of the repository, git apply -R
-FILE takes the turn back and leaves your changes. Files that commands
-changed (sed, a formatter) are not in it, unless a patch changed them too.
-A command that does nothing but apply a patch (apply_patch <<'EOF', maybe
+FILE takes the turn back and leaves your changes. What a command changed
+is in it if the command names the file (sed -i … api.py) or a patch
+changed it too, and it is text and in the repository; what go generate
+writes, or sed with *.py, is not: kcodex says how many commands ran. A
+command that does nothing but apply a patch (apply_patch <<'EOF', maybe
 after cd DIR &&) counts as a patch: kcodex applies it, not the shell.
 
 Commands run in your shell, $SHELL, with what its startup files (~/.zshrc,

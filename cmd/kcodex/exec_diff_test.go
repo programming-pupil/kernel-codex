@@ -138,6 +138,36 @@ func TestExecShellPatch(t *testing.T) {
 	}
 }
 
+// A patch with a command after it is the shell's to run; the diff has what
+// it changed all the same, for its line names the file. So with sed.
+func TestExecNamedFiles(t *testing.T) {
+	t.Setenv("KCODEX_TEST_MAIN", "1") // the commands' apply_patch is this program: be kcodex then
+	useModel(t, modeltest.New(t,
+		modeltest.Calls(modeltest.Call("c1", "exec_command",
+			fmt.Sprintf(`{"cmd":%q}`, "apply_patch <<'EOF'\n*** Begin Patch\n*** Update File: a.txt\n@@\n-one\n+two\n*** End Patch\nEOF\ncat a.txt"))),
+		modeltest.Calls(modeltest.Call("c2", "exec_command", `{"cmd":"sed s/old/new/ b.txt > t && mv t b.txt"}`)),
+		modeltest.Answer("改好了。")))
+	workDir(t)
+	for name, text := range map[string]string{"a.txt": "one\n", "b.txt": "old\n"} {
+		if err := os.WriteFile(name, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"exec", "-yolo", "改"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("exit code = %d, stderr: %s", code, stderr.String())
+	}
+	want := `changed
+M a.txt +1 -1
+M b.txt +1 -1
+note: Something other than a patch changed a.txt, b.txt: a command, or you. The diff has that too.
+note: 2 commands ran too. If they changed other files, the diff does not have them.
+`
+	if !strings.Contains(stderr.String(), want) {
+		t.Errorf("stderr is missing %q:\n%s", want, stderr.String())
+	}
+}
+
 // Nothing changed: nothing is said, and the file of the run before does
 // not stay.
 func TestExecNoDiff(t *testing.T) {

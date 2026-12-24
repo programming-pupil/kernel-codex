@@ -92,3 +92,36 @@ func TestExecCommandPatchStopped(t *testing.T) {
 		t.Error("x is there")
 	}
 }
+
+// Lesson 57: what a command did to a file it names is told as the command
+// ends; if it runs on, as the turn ends.
+func TestExecCommandNamedFiles(t *testing.T) {
+	r, ctx, dir := execTurn(t)
+	if err := os.WriteFile(filepath.Join(dir, "a.txt"), []byte("one\n"), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	var told []string
+	turn := tools.TurnOf(ctx)
+	turn.Diff = turndiff.New(dir, func(d turndiff.Diff) { told = append(told, fmt.Sprint(d.Files)) })
+	ctx = tools.WithTurn(ctx, turn)
+
+	r.RunCall(ctx, call("exec_command", `{"cmd":"sed s/one/two/ a.txt > t && mv t a.txt"}`))
+	if got, want := strings.Join(told, " "), "[M a.txt +1 -1]"; got != want {
+		t.Fatalf("after sed: %s, want %s", got, want)
+	}
+
+	out, _ := r.RunCall(ctx, call("exec_command", `{"cmd":"read n; echo \"$n\" > log.txt","tty":true,"yield_time_ms":250}`))
+	if !strings.Contains(out, "session ID 1001") {
+		t.Fatalf("the command is not waiting for its line: %s", out)
+	}
+	if len(told) != 1 {
+		t.Errorf("told %v, with nothing new", told)
+	}
+	if out, _ := r.RunCall(ctx, call("write_stdin", `{"session_id":1001,"chars":"three\n","yield_time_ms":5000}`)); !strings.Contains(out, "exited with code 0") {
+		t.Fatalf("the command did not end: %s", out)
+	}
+	turn.Diff.Finish()
+	if got, want := told[len(told)-1], "[M a.txt +1 -1 A log.txt +1 -0]"; got != want {
+		t.Errorf("at the end: %s, want %s", got, want)
+	}
+}

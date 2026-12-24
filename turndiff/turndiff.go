@@ -9,7 +9,9 @@
 // what they changed (patch.RunChanges), and that is what is added up.
 // Codex's TurnDiffTracker does the same (core/src/turn_diff_tracker.rs).
 //
-// A command says nothing of what it changes: the diff says how many ran.
+// A command says nothing of what it changes. The files its line names are
+// looked at before it runs and after (command.go); one it changes without
+// naming it is not in the diff, which says how many commands ran.
 package turndiff
 
 import (
@@ -73,6 +75,7 @@ type Tracker struct {
 	mu       sync.Mutex // held while a patch runs: the next starts from what this one left
 	root     string     // what paths are shown from; set by the first patch
 	files    map[string]*file
+	watched  map[string]*watch // command.go
 	commands int
 	reported Diff // the last one
 }
@@ -100,7 +103,7 @@ type shown struct {
 // New is the Tracker of a turn that runs in cwd. report gets the diff each
 // time it changes, from the goroutine that changed it; not twice the same.
 func New(cwd string, report func(Diff)) *Tracker {
-	return &Tracker{cwd: cwd, report: report, files: map[string]*file{}}
+	return &Tracker{cwd: cwd, report: report, files: map[string]*file{}, watched: map[string]*watch{}}
 }
 
 // Patch runs a patch, as patch.Run does, and adds what it changed. A patch
@@ -123,16 +126,6 @@ func (t *Tracker) Patch(ctx context.Context, dir, text string) (string, error) {
 	return out, err
 }
 
-// Command counts a command the turn ran.
-func (t *Tracker) Command() {
-	if t == nil {
-		return
-	}
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	t.commands++
-}
-
 // Finish takes a last look at the files the patches changed, as the turn
 // ends: go fmt may have run over them since, or the user's editor. Codex
 // does not look: what it reports is what its last patch left.
@@ -142,6 +135,7 @@ func (t *Tracker) Finish() {
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	t.look(slices.Sorted(maps.Keys(t.watched))) // of commands that run on
 	for path, f := range t.files {
 		if f.now == nil && t.known(path) != path {
 			continue // README.md, once readme.md: the disk finds it by both names
