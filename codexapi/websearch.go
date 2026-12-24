@@ -77,6 +77,9 @@ func (t *Tool) UnmarshalJSON(b []byte) error {
 	if err := json.Unmarshal(b, (*plain)(t)); err != nil {
 		return err
 	}
+	if t.Type == ToolSearchTool { // Lesson 65: its type is all the name it has
+		t.Name = t.Type
+	}
 	if !t.Hosted() {
 		return nil
 	}

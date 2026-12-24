@@ -146,7 +146,11 @@ type TextControls struct {
 //   - "additional_tools": tool descriptions (Tools) given in the input
 //     instead of the request's tools field (Lesson 25);
 //   - "web_search_call": a search the server ran by itself, or a page it
-//     opened (Action); nothing answers it (Lesson 63).
+//     opened (Action); nothing answers it (Lesson 63);
+//   - "tool_search_call": the model looks for tools it was not given, with
+//     Arguments, labelled CallID (Lesson 65);
+//   - "tool_search_output": the tools found (Tools), which the model may
+//     call from here on.
 //
 // Output items have the same shape as input items, so a reply's items go
 // into the next request as they are.
@@ -158,7 +162,8 @@ type Item struct {
 	Content []ContentPart `json:"content,omitempty"`
 	// Tools belongs to "additional_tools": the tools it gives the model,
 	// a JSON array of namespaces (see Namespaces). Raw JSON, as Codex keeps
-	// it, and so that an item still prints with %q. Lesson 25.
+	// it, and so that an item still prints with %q. Lesson 25. And to
+	// "tool_search_output", for the same (see LoadedTools). Lesson 65.
 	Tools json.RawMessage `json:"tools,omitempty"`
 	// Phase marks the model's messages: "commentary" for a note while it
 	// is still working (say, before calling tools), "partial_answer" for
@@ -172,11 +177,17 @@ type Item struct {
 	Summary          []ContentPart `json:"summary,omitempty"`
 	EncryptedContent string        `json:"encrypted_content,omitempty"`
 
-	// CallID pairs a "function_call" with its "function_call_output", and
-	// a "custom_tool_call" with its "custom_tool_call_output".
+	// CallID pairs a "function_call" with its "function_call_output",
+	// a "custom_tool_call" with its "custom_tool_call_output", and a
+	// "tool_search_call" with its "tool_search_output".
 	CallID string `json:"call_id,omitempty"`
+	// Execution belongs to "tool_search_call" and "tool_search_output":
+	// who searches, "client", the program, or "server". Lesson 65.
+	Execution string `json:"execution,omitempty"`
 	// Name and Arguments belong to "function_call". Arguments is a string
-	// that holds JSON, not a JSON object: the program parses it.
+	// that holds JSON, not a JSON object: the program parses it. A
+	// "tool_search_call" has Arguments and no Name, and there it is the
+	// object itself on the wire: here, its JSON (Lesson 65).
 	Name string `json:"name,omitempty"`
 	// Namespace is the namespace of the tool called, when it is in one
 	// (NamespaceTool): "tickets" for tickets' search. It goes back into
@@ -250,6 +261,12 @@ func (it Item) MarshalJSON() ([]byte, error) {
 			plain
 			Input string `json:"input"` // required, may be ""
 		}{plain(it), it.Input})
+	case "tool_search_call": // Lesson 65
+		return it.marshalToolSearchCall()
+	case "tool_search_output": // Tools is required, may be []
+		if it.Tools == nil {
+			it.Tools = json.RawMessage("[]")
+		}
 	case "function_call_output", "custom_tool_call_output":
 		var output any = it.Output // required, may be ""
 		if it.OutputParts != nil { // Lesson 59
@@ -264,17 +281,28 @@ func (it Item) MarshalJSON() ([]byte, error) {
 }
 
 // UnmarshalJSON reads an item back, from a session's file above all: its
-// output is a string, as every one was up to lesson 58, or an array.
-// Lesson 59.
+// output is a string, as every one was up to lesson 58, or an array
+// (Lesson 59); its arguments are a string, or, those of a tool_search_call,
+// an object (Lesson 65).
 func (it *Item) UnmarshalJSON(b []byte) error {
 	type plain Item
 	v := struct {
 		*plain
-		Output json.RawMessage `json:"output"`
+		Output    json.RawMessage `json:"output"`
+		Arguments json.RawMessage `json:"arguments"`
 	}{plain: (*plain)(it)}
-	it.Output, it.OutputParts = "", nil
+	it.Output, it.OutputParts, it.Arguments = "", nil, ""
 	if err := json.Unmarshal(b, &v); err != nil {
 		return err
+	}
+	switch {
+	case len(v.Arguments) == 0:
+	case it.Type == "tool_search_call":
+		it.Arguments = string(v.Arguments)
+	default:
+		if err := json.Unmarshal(v.Arguments, &it.Arguments); err != nil {
+			return err
+		}
 	}
 	switch {
 	case len(v.Output) == 0:
@@ -344,6 +372,9 @@ func inputMessage(role, text string) Item {
 // can always be told apart. The "functions" namespace is no namespace.
 // Lesson 47.
 func (it Item) QualifiedName() string {
+	if it.Type == "tool_search_call" { // Lesson 65: it says in its type what it calls
+		return ToolSearchTool
+	}
 	return QualifiedName(it.Namespace, it.Name)
 }
 
@@ -363,19 +394,23 @@ func FunctionCallOutput(callID, output string) Item {
 }
 
 // Lesson 56: a call may be of a function, its arguments JSON, or of a
-// custom tool, its input any text. Only what makes a call, reads its
-// input or answers it needs to know which; whatever pairs calls with
-// their results asks IsToolCall and IsToolOutput.
+// custom tool, its input any text; since lesson 65 also of tool_search.
+// Only what makes a call, reads its input or answers it needs to know
+// which; whatever pairs calls with their results asks IsToolCall and
+// IsToolOutput.
 
 // IsToolCall says whether it is a call the program must answer: a
-// function_call or a custom_tool_call.
+// function_call, a custom_tool_call, or a tool_search_call the server did
+// not run itself.
 func (it Item) IsToolCall() bool {
-	return it.Type == "function_call" || it.Type == "custom_tool_call"
+	return it.Type == "function_call" || it.Type == "custom_tool_call" ||
+		it.Type == "tool_search_call" && !it.serverSearch()
 }
 
 // IsToolOutput says whether it answers a call.
 func (it Item) IsToolOutput() bool {
-	return it.Type == "function_call_output" || it.Type == "custom_tool_call_output"
+	return it.Type == "function_call_output" || it.Type == "custom_tool_call_output" ||
+		it.Type == "tool_search_output" && !it.serverSearch()
 }
 
 // CallInput is what the call was made with, as the model wrote it: a
@@ -405,18 +440,26 @@ func ToolOutput(call Item, output string) Item {
 // (NamespaceTool). Since lesson 56 it may be a custom tool: Type
 // "custom", with a Format in place of Parameters (CustomTool). Since
 // lesson 63 it may be one the server runs: Type "web_search", with a
-// WebSearch and nothing else (HostedWebSearch). Codex's ToolSpec has these
-// kinds, and one more to come (tool_search: a later lesson).
+// WebSearch and nothing else (HostedWebSearch). Since lesson 65 it may be
+// the one to look for others with: Type "tool_search", with a Description
+// and Parameters (ToolSearch). Codex's ToolSpec has these kinds.
 type Tool struct {
-	Type        string `json:"type"` // "function", "namespace", "custom" or "web_search"
+	Type        string `json:"type"` // "function", "namespace", "custom", "web_search" or "tool_search"
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	// Strict makes the model's arguments follow Parameters exactly. It
 	// needs every property listed in "required" and
 	// "additionalProperties": false. Lesson 47 checks the rest of what it
 	// needs (tools/jsonschema).
-	Strict     bool            `json:"strict"`
-	Parameters json.RawMessage `json:"parameters"`
+	Strict bool `json:"strict"`
+	// DeferLoading says the function is one the model has to look for
+	// (tool_search). On the wire it is true on the functions a search
+	// found, in a tool_search_output, and nowhere else. In a program's own
+	// lists (tools.Deferred, Registry.Specs) it says the function may be
+	// left out of the requests until then; whether it is, the session
+	// decides. Never on a namespace: each function in it says. Lesson 65.
+	DeferLoading bool            `json:"defer_loading,omitempty"`
+	Parameters   json.RawMessage `json:"parameters"`
 	// FullParameters is the whole schema of the arguments, when
 	// Parameters is a copy of it cut down to fit (Lesson 48): a call's
 	// arguments are checked against it. It is not sent.
@@ -454,18 +497,23 @@ type ToolFormat struct {
 // MarshalJSON writes a function as it always was, and a namespace with
 // only the fields a namespace has: type, name, description (even "", as
 // Codex sends it) and tools; a custom tool with type, name, description
-// and format; one the server runs with type and its settings.
+// and format; one the server runs with type and its settings; tool_search
+// with who searches, its description and its parameters.
 func (t Tool) MarshalJSON() ([]byte, error) {
 	if t.Hosted() { // Lesson 63
 		return t.marshalHosted()
 	}
 	if t.Type == "custom" {
 		return json.Marshal(struct {
-			Type        string      `json:"type"`
-			Name        string      `json:"name"`
-			Description string      `json:"description"`
-			Format      *ToolFormat `json:"format,omitempty"`
-		}{t.Type, t.Name, t.Description, t.Format})
+			Type         string      `json:"type"`
+			Name         string      `json:"name"`
+			Description  string      `json:"description"`
+			DeferLoading bool        `json:"defer_loading,omitempty"` // Lesson 65
+			Format       *ToolFormat `json:"format,omitempty"`
+		}{t.Type, t.Name, t.Description, t.DeferLoading, t.Format})
+	}
+	if t.Type == ToolSearchTool { // Lesson 65
+		return t.marshalToolSearch()
 	}
 	if t.Type == "namespace" {
 		return json.Marshal(struct {
@@ -529,6 +577,19 @@ type Namespace struct {
 	Name        string `json:"name"`
 	Description string `json:"description"` // sent even when "", as Codex does
 	Tools       []Tool `json:"tools"`
+
+	// toolSearch, if not nil, is what is there instead: tool_search, which
+	// goes beside the namespaces and not in one. Lesson 65.
+	toolSearch *Tool
+}
+
+// MarshalJSON writes tool_search as the tool it is.
+func (n Namespace) MarshalJSON() ([]byte, error) {
+	if n.toolSearch != nil {
+		return json.Marshal(*n.toolSearch)
+	}
+	type plain Namespace
+	return json.Marshal(plain(n))
 }
 
 // AdditionalTools is an item that gives the model tools from inside the
@@ -540,7 +601,8 @@ type Namespace struct {
 //
 // A namespace among tools stays a namespace of its own, where it was;
 // "functions" goes where the first plain function was, as Codex puts it.
-// Lesson 47.
+// Lesson 47. So does tool_search stay as it is, beside them: inside
+// "functions" it would be one of them. Lesson 65.
 func AdditionalTools(tools []Tool) (Item, error) {
 	var ns []Namespace
 	at := -1 // where "functions" goes
@@ -548,6 +610,10 @@ func AdditionalTools(tools []Tool) (Item, error) {
 	for _, t := range tools {
 		if t.Type == "namespace" {
 			ns = append(ns, Namespace{Type: "namespace", Name: t.Name, Description: t.Description, Tools: t.Tools})
+			continue
+		}
+		if t.Type == ToolSearchTool {
+			ns = append(ns, Namespace{Type: t.Type, Name: t.Name, Description: t.Description, toolSearch: &t})
 			continue
 		}
 		if at < 0 {
@@ -565,10 +631,16 @@ func AdditionalTools(tools []Tool) (Item, error) {
 	return Item{Type: "additional_tools", Role: "developer", Tools: raw}, nil
 }
 
-// Namespaces reads the tools of an additional_tools item. Lesson 25.
+// Namespaces reads the tools of an additional_tools item. Lesson 25. Its
+// tool_search, if it has one, is among them, by its Type (Lesson 65).
 func (it Item) Namespaces() ([]Namespace, error) {
 	var ns []Namespace
 	err := json.Unmarshal(it.Tools, &ns)
+	for i := range ns {
+		if ns[i].Type == ToolSearchTool {
+			ns[i].Name = ns[i].Type
+		}
+	}
 	return ns, err
 }
 

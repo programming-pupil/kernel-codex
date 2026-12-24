@@ -410,6 +410,8 @@ func item(it codexapi.Item) string {
 		return fmt.Sprintf("function_call %s %s (%s)", it.QualifiedName(), it.Arguments, it.CallID)
 	case "custom_tool_call": // Lesson 56
 		return fmt.Sprintf("custom_tool_call %s %s (%s)", it.QualifiedName(), clip(it.Input), it.CallID)
+	case "tool_search_call": // Lesson 65
+		return fmt.Sprintf("tool_search_call %s (%s)", it.Arguments, it.CallID)
 	case "web_search_call": // Lesson 63
 		return "web_search_call " + clip(websearch.Describe(it))
 	}

@@ -243,6 +243,11 @@ func (s *stream) Close() error {
 // Lesson 56: a custom_tool_call needs its custom_tool_call_output the same
 // way, and the words then say "custom tool call". The API was seen to take
 // a function_call_output for a custom_tool_call; so does this.
+//
+// Lesson 65: a tool_search_call needs its tool_search_output, and the
+// words then say "tool search". They were not seen here: a call without
+// its output is in Codex issue 31053, an output without its call in issue
+// 6681 of UKGovernmentBEIS/inspect_ai.
 func PairingError(input []codexapi.Item) error {
 	calls, outputs := map[string]bool{}, map[string]bool{}
 	for _, it := range input {
@@ -258,11 +263,15 @@ func PairingError(input []codexapi.Item) error {
 		if strings.HasPrefix(it.Type, "custom_tool_call") {
 			kind = "custom tool call"
 		}
+		answered := kind + " output"
+		if strings.HasPrefix(it.Type, "tool_search_") {
+			kind, answered = "tool search call", "tool search output"
+		}
 		switch {
 		case it.IsToolCall() && !outputs[it.CallID]:
 			return badRequest("No tool output found for " + kind + " " + it.CallID + ".")
 		case it.IsToolOutput() && !calls[it.CallID]:
-			return badRequest("No tool call found for " + kind + " output with call_id " + it.CallID + ".")
+			return badRequest("No tool call found for " + answered + " with call_id " + it.CallID + ".")
 		}
 	}
 	return nil
@@ -356,6 +365,13 @@ func Call(callID, name, arguments string) codexapi.Item {
 func CustomCall(callID, name, input string) codexapi.Item {
 	return codexapi.Item{Type: "custom_tool_call", ID: nextID("ctc"), Status: "completed",
 		CallID: callID, Name: name, Input: input}
+}
+
+// ToolSearchCall is a tool_search_call item: the model looks for tools it
+// was not given, with arguments, a JSON object, labelled callID. Lesson 65.
+func ToolSearchCall(callID, arguments string) codexapi.Item {
+	return codexapi.Item{Type: "tool_search_call", ID: nextID("tsc"), Status: "completed",
+		CallID: callID, Execution: "client", Arguments: arguments}
 }
 
 // Recorded is a real reply recorded from the API, read from a JSON file

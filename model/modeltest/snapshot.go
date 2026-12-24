@@ -181,7 +181,9 @@ func itemText(it codexapi.Item, calls map[string]int) string {
 		return fmt.Sprintf("function_call %s %s %s", call, it.Name, it.Arguments)
 	case "custom_tool_call": // Lesson 56: the input on lines of its own, as it is
 		return fmt.Sprintf("custom_tool_call %s %s:\n%s", call, it.Name, strings.TrimRight(it.Input, "\n"))
-	case "function_call_output", "custom_tool_call_output":
+	case "tool_search_call": // Lesson 65
+		return fmt.Sprintf("tool_search_call %s %s", call, it.Arguments)
+	case "function_call_output", "custom_tool_call_output", "tool_search_output":
 		return fmt.Sprintf("%s %s: %s", it.Type, call, strings.TrimRight(it.Result().String(), "\n"))
 	case "additional_tools": // Lesson 25
 		ns, err := it.Namespaces()
@@ -190,6 +192,10 @@ func itemText(it codexapi.Item, calls map[string]int) string {
 		}
 		var groups []string
 		for _, n := range ns {
+			if n.Type == codexapi.ToolSearchTool { // Lesson 65: beside the namespaces, not one
+				groups = append(groups, n.Name)
+				continue
+			}
 			var names []string
 			for _, tool := range n.Tools {
 				names = append(names, tool.Name)

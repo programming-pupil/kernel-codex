@@ -214,6 +214,10 @@ func describe(it codexapi.Item) string {
 		return fmt.Sprintf("%-21s %-9s %-34s %s", "custom_tool_call", it.Name, plural(len(it.Input), "byte"), shortID(it.CallID))
 	case "custom_tool_call_output":
 		return fmt.Sprintf("%-23s %-42s %s", "custom_tool_call_output", resultSize(it), shortID(it.CallID))
+	case "tool_search_call": // Lesson 65
+		return fmt.Sprintf("%-21s %-44s %s", "tool_search_call", searchedFor(it), shortID(it.CallID))
+	case "tool_search_output":
+		return fmt.Sprintf("%-21s %-44s %s", "tool_search_output", it.Result(), shortID(it.CallID))
 	case "web_search_call": // Lesson 63
 		return fmt.Sprintf("%-21s %s", "web_search_call", websearch.Describe(it))
 	}

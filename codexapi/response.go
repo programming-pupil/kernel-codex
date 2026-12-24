@@ -120,9 +120,9 @@ func (it Item) text() string {
 	return b.String()
 }
 
-// ToolCalls returns the calls in Output, in order, of functions and of
-// custom tools: each needs its answer (ToolOutput) in the next request.
-// Lesson 56.
+// ToolCalls returns the calls in Output, in order, of functions, of custom
+// tools (Lesson 56) and of tool_search (Lesson 65): each needs its answer
+// (ToolOutput) in the next request.
 func (r *Response) ToolCalls() []Item {
 	var calls []Item
 	for _, it := range r.Output {

@@ -131,6 +131,8 @@ func (p *pipelinePrinter) print(ev engine.Event) {
 // and arguments.
 func describeItem(it codexapi.Item) string {
 	switch it.Type {
+	case "tool_search_call": // Lesson 65
+		return "tool_search " + searchedFor(it)
 	case "function_call", "custom_tool_call":
 		if what, ok := webRun(it); ok { // Lesson 64
 			return it.QualifiedName() + " " + what

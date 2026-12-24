@@ -13,9 +13,15 @@ import (
 // Result is what a tool gives the model: Text, or, when text is not all of
 // it, Parts, in the order the model is to read them. One of the two, never
 // both. Codex's FunctionCallOutputBody (protocol/src/models.rs).
+//
+// The result of a tool_search is Tools: functions, and namespaces of
+// functions, for the model to call from here on. Its Text, if it has one,
+// says for people why there are none; the model does not get it (ToolResult).
+// Lesson 65.
 type Result struct {
 	Text  string
 	Parts []ContentPart
+	Tools []Tool
 }
 
 // TextPart is a piece of text in a Result.
@@ -35,6 +41,9 @@ func (r Result) HasImage() bool {
 // A picture is "[image]" there, and its base64 nowhere. It is not for the
 // model: what it says of a picture is that there was one.
 func (r Result) String() string {
+	if len(r.Tools) > 0 { // Lesson 65
+		return r.foundTools()
+	}
 	if r.Parts == nil {
 		return r.Text
 	}
@@ -51,6 +60,9 @@ func (r Result) String() string {
 // ToolResult is the program's answer to call, of the call's own kind:
 // ToolOutput for a result that may be more than text.
 func ToolResult(call Item, r Result) Item {
+	if call.Type == "tool_search_call" { // Lesson 65
+		return toolSearchOutput(call, r)
+	}
 	kind := "function_call_output"
 	if call.Type == "custom_tool_call" {
 		kind = "custom_tool_call_output"
@@ -59,4 +71,6 @@ func ToolResult(call Item, r Result) Item {
 }
 
 // Result is the result it holds, if it answers a call.
-func (it Item) Result() Result { return Result{Text: it.Output, Parts: it.OutputParts} }
+func (it Item) Result() Result {
+	return Result{Text: it.Output, Parts: it.OutputParts, Tools: it.LoadedTools()}
+}
