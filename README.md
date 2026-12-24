@@ -76,7 +76,8 @@
 | 54 | `course/54-shell-snapshot` | 登录 shell 与 shell 快照：rc 里配的 PATH、别名、函数怎么带进每条命令，又不用每次都等登录 |
 | 55 | `course/55-apply-patch` | apply_patch：模型怎么可靠地改文件，补丁对不上原文时怎么一级级放宽去找 |
 | 56 | `course/56-freeform` | apply_patch 改成 freeform 工具：补丁不再塞进 JSON 字符串 |
-| 57 | 写作中 | 本轮 diff：这一轮到底改了什么 |
+| 57 | `course/57-turn-diff` | 本轮 diff：这一轮到底改了什么 |
+| 58 | 写作中 | 其他内置工具与工具说明怎么写：update_plan、view_image |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -105,39 +106,43 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 56 课 apply_patch 改成 freeform 工具
+## 本分支：第 57 课 本轮 diff
 
 | | |
 |---|---|
-| 上一课 | `course/55-apply-patch` |
-| 下一课 | 第 57 课 本轮 diff（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/55-apply-patch..course/56-freeform` |
+| 上一课 | `course/56-freeform` |
+| 下一课 | 第 58 课 其他内置工具与工具说明怎么写（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/56-freeform..course/57-turn-diff` |
 
-上一课的补丁装在 JSON 字符串里：每个引号、换行都要转义，转义少写一个反斜杠，JSON 照样合法，文件却写错了。这一课换成 custom 工具（Codex 叫 freeform）：模型写的就是补丁原文，格式由请求里带的语法管着。
+一轮跑完，模型说「改好了」。改了哪些文件？拿 `git diff` 看，你自己没提交的改动混在里面，新建的文件不在里面，不是仓库就什么都看不到。这一课让 kcodex 自己记账：
 
 ```
-函数调用：  {"type":"function_call","arguments":"{\"input\":\"*** Begin Patch\\n…-    print(\\\"Hi\\\")…\"}"}
-custom：    {"type":"custom_tool_call","input":"*** Begin Patch\n…-    print(\"Hi\")…"}
+changed
+M calc.py +2 -2
+A notes.txt +1 -0
+note: 2 commands ran too. If they changed other files, the diff does not have them.
+diff --git a/calc.py b/calc.py
+…
 ```
 
-两行最外面那层 JSON 都是服务器的程序写的，写不错；函数调用里面还有一层，是模型自己一个字一个字写的。
+- 每个文件只记两份：这一轮第一次碰它之前是什么，现在是什么。改三次是一处改动，改回去就没有改动，改名带着来处走。
+- 补丁改了什么，由打补丁的代码自己交回来。写到一半失败，只算写成的那几个。
+- 模型在命令里写的 `apply_patch <<'EOF'` 也算补丁：`exec_command` 认出来，自己打，不交给 shell。拿不准的写法照旧交给 shell。
+- `sed`、脚本不会说自己改了什么，但命令行里多半写着文件名：跑之前、跑之后各看一眼，变了的算进来，并标明不是补丁改的。没点名的看不到，只告诉你跑过几条命令。
+- 轮次结束前再看一眼改过的文件，diff 按磁盘上的来。
+- `kcodex exec -diff FILE` 把整份 diff 写进文件，在仓库根目录 `git apply -R FILE`，只撤这一轮，你原来的改动留着；这一轮进行中你改了它也改过的文件，那几行会一起撤，note 里标着是哪些文件。
 
-- 给哪种看模型：目录里 `apply_patch_tool_type` 是 `freeform` 的给 custom 工具，目录里没有的模型、只会 Chat Completions 的服务照旧给函数。两种调用都收：换过模型的会话，历史里两种都有。
-- 历史里多了一种调用（`custom_tool_call`）和一种结果（`custom_tool_call_output`）。配对、中断、恢复会话、Chat 适配器都问「是不是调用」，不问是哪一种。
-- 回信被截断时，服务器照样把写了一半的调用发过来，`status` 是 `incomplete`。半个 JSON 一看就坏，半段文本看不出来，所以这样的调用一律不跑。
-- 补丁还没写完，就知道在改哪个文件：`kcodex exec` 每开始一个文件打一行 `writing apply_patch: M api.py`。
-- 自己写的工具也能收原文：`kcodex.NewFreeform` 加 `kcodex.CustomTool`。语法里用了没定义的名字，启动时就报错；服务器对这种语法只回一个 500，不说哪里坏。
-
-- `codexapi`：`CustomTool`、`ToolFormat`、`Item.Input`、`IsToolCall`、`IsToolOutput`、`ToolOutput`、`CustomToolCallInputDelta`。`testdata` 里两段是真服务器的回信。
-- `tools`：`Freeform`、`Watcher`、`Registry.Watch`；`tools/codex/apply_patch.lark` 是 Codex 的语法原文，出处和许可见旁边的 README。`patch.Stream` 边收边解析。`engine.ToolWriting` 事件。
-- 和 Codex 不同：Codex 对目录没写的模型不给 `apply_patch`，这里退回函数版；Codex 不看 `incomplete`，靠缺了 `*** End Patch` 拦住半个补丁；Codex 边收边解析的开关默认关着。
+- `diff`：两份文本的行级 diff（Myers），写成 git 的格式，和 `git diff` 的输出一字不差地比过。没用第三方库。
+- `patch`：`RunChanges` 交回改动；`FromShell` 从命令里取补丁，`Bare` 认出整条命令就是补丁的。
+- `turndiff`：`Tracker` 一轮一个；`engine.TurnDiff` 事件带的是这一轮到现在为止的全部改动，不写进会话文件。
+- 和 Codex 不同：Codex 不看命令改了什么；Codex 只要有一次改动说不准（写文件时出错、文件是链接、删掉或盖掉的旧文件不是 UTF-8），整轮的 diff 都不给了，这里只影响那一个文件；Codex 不看别的东西改没改过，也不标；被中断的一轮，Codex 不发最后那次，这里发。
 - 旧测试一行没改。
 
 ```bash
 make test
-go test -run 'Custom|Freeform|CutOff|Writing' -v ./codexapi ./engine ./session ./model ./tools ./kcodex ./cmd/kcodex
-go test -run 'Stream' -v ./patch
-cd "$(mktemp -d)" && printf 'one\n' > a.txt && kcodex exec -yolo "把 a.txt 里的 one 改成 two，再加一个 b.txt"
+go test -run 'Turn|Other|Command' -v ./turndiff
+go test -run 'FromShell' -v ./patch
+cd "$(mktemp -d)" && printf 'one\n' > a.txt && kcodex exec -yolo -diff turn.diff "把 a.txt 里的 one 改成 two，再加一个 b.txt"
 ```
 
 ## 环境
