@@ -113,8 +113,12 @@ func (s *Session) takeResult(r DynamicToolResponse) error {
 	return w.dynamic.answer(r.CallID, r.Result)
 }
 
-// waiting is what turn id waits for, if it is the one running.
+// waiting is what turn id waits for, if it is the one running, or a script
+// of its may still run (Lesson 72).
 func (s *Session) waiting(id string) (*waits, error) {
+	if w := s.late[id]; w != nil {
+		return w, nil
+	}
 	switch a := s.active; {
 	case a == nil:
 		return nil, fmt.Errorf("%w: turn %s is over", ErrNotWaiting, id)

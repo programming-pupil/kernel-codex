@@ -20,6 +20,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/rollout"
 	"github.com/programming-pupil/kernel-codex/shellenv"
 	"github.com/programming-pupil/kernel-codex/threadstore"
+	"github.com/programming-pupil/kernel-codex/tools"
 	"github.com/programming-pupil/kernel-codex/tools/unifiedexec"
 	"github.com/programming-pupil/kernel-codex/turndiff"
 	"github.com/programming-pupil/kernel-codex/userinput"
@@ -294,6 +295,17 @@ type Session struct {
 	noSnapshot chan error
 	// host is what calls to the host's tools have to pass. Lesson 67.
 	host hostGate
+	// cells are the scripts the model started (exec) that may run past
+	// their call, and their turn, and floor is what keeps their calls and
+	// the model's from running together when they must not: both are the
+	// session's. Interrupt stops the scripts, CleanBackgroundTerminals
+	// does, and the end of the session. Lesson 72.
+	cells *tools.Cells
+	floor *engine.Floor
+	// late are what the turns that are over wait for, by turn, while a
+	// script runs: it may have been started in one of them, and call the
+	// host's tools as that turn's. Only the loop touches it. Lesson 72.
+	late map[string]*waits
 }
 
 // Op is an operation a client submits, other than user input: a control
@@ -309,7 +321,9 @@ type Shutdown struct{}
 func (Shutdown) isOp() {}
 
 // Interrupt stops the turn running, and only the turn: the session goes
-// on. The turn's last event is TurnAborted, out before the loop takes
+// on. The scripts that the model has running stop with it, those of earlier
+// turns too (Lesson 72): what they do is the model's work, and the user has
+// had enough of it. The turn's last event is TurnAborted, out before the loop takes
 // the next submission, so a StartTurn submitted right after Interrupt
 // finds the slot free. With no turn running, Interrupt does nothing and
 // sends no event. Codex's Op::Interrupt is the same: it names no turn,
@@ -349,6 +363,9 @@ func (RunUserShellCommand) isOp() {}
 // Op::CleanBackgroundTerminals (its TUI's /stop) is this, and its
 // Op::Interrupt stops the turn alone too ("without terminating
 // background terminal processes"). Lesson 50.
+//
+// The scripts of the model's stop first (Lesson 72): one could start the
+// next command. Codex's stops commands alone.
 type CleanBackgroundTerminals struct {
 	done chan struct{} // closed once they exited (CleanBackgroundTerminalsAndWait)
 }
@@ -483,7 +500,13 @@ func Start(ctx context.Context, cfg Config) *Session {
 
 		besideDone: make(chan besideResult), // Lesson 52
 		noSnapshot: make(chan error, 1),     // Lesson 54
+		floor:      engine.NewFloor(),       // Lesson 72
 	}
+	var before []codexapi.Item
+	if cfg.Restored != nil {
+		before = cfg.Restored.items
+	}
+	s.cells = tools.NewCells(tools.LastCell(before))
 	if s.id == "" {
 		s.id = ids.NewV7()
 	}
@@ -497,11 +520,11 @@ func Start(ctx context.Context, cfg Config) *Session {
 	} else if cfg.Instructions != "" {
 		s.record(codexapi.DeveloperMessage(cfg.Instructions))
 	}
-	var tools []string
+	var names []string
 	for _, t := range cfg.Engine.Tools {
-		tools = append(tools, t.QualifiedNames()...) // Lesson 47: a namespace's tools
+		names = append(names, t.QualifiedNames()...) // Lesson 47: a namespace's tools
 	}
-	s.deliver(Event{Msg: SessionConfigured{Model: cfg.Engine.ModelName, Tools: tools}})
+	s.deliver(Event{Msg: SessionConfigured{Model: cfg.Engine.ModelName, Tools: names}})
 	if m := cfg.Models; m != nil { // Lesson 34
 		s.unwatch = m.Watch(s.catalogChanged)
 		if from := m.Status().From; from == models.FromServer || from == models.FromCache {
@@ -781,6 +804,7 @@ func (s *Session) handle(ctx context.Context, sub submission) (exit bool) {
 	case RunUserShellCommand:
 		s.runUserShellCommand(ctx, sub.id, userShellTask{command: op.Command, timeout: op.Timeout})
 	case CleanBackgroundTerminals:
+		s.stopScripts()            // Lesson 72: first, or one starts the next command
 		s.terminals.TerminateAll() // Lesson 50
 		if op.done != nil {
 			close(op.done)
@@ -954,6 +978,8 @@ func (s *Session) turnContext(id string, p *permit) *turnContext {
 		checks:    &s.checks,
 		last:      turnLast{l: &s.last, h: &s.history, p: p},
 		terminals: s.terminals,
+		cells:     s.cells,
+		floor:     s.floor,
 		waits:     &waits{},
 		inForce:   s.cfg.Load, // Lesson 67, as the next two
 		host:      &s.host,
@@ -978,6 +1004,7 @@ func (s *Session) finishTurn(r turnResult) {
 		s.record(it)
 		s.deliver(Event{ID: r.id, Msg: TurnEvent{engine.InputRecorded{Item: it}}})
 	}
+	s.keepWaits() // Lesson 72
 	s.active.cancel()
 	s.active = nil
 	s.saved(r.id) // Lesson 38
@@ -1019,6 +1046,7 @@ func (s *Session) closeDown(id string) error {
 	// still run beside a turn that is over; the history says so (Lesson
 	// 52).
 	s.stopBesides(func(*beside) bool { return true })
+	s.cells.Close() // Lesson 72: before what their calls use
 	s.terminals.Close()
 	s.snapshots.Close() // after the commands that may read them (Lesson 54)
 	s.checks.wait()     // Lesson 34

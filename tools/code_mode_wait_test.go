@@ -357,7 +357,7 @@ func TestWaitStopped(t *testing.T) {
 func TestCells(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		w := newWorkshop(t, tools.NewCells(4))
-		w.wait(`{"cell_id":"3"}`, 0, "error: script 3 is gone: it ran before this session was resumed, and stopped then. What it had done by then is done. Look at what is there before you run it again")
+		w.wait(`{"cell_id":"3"}`, 0, "error: script 3 is not to be had here: it was started before this session was resumed, or forked. What it did is done; look at what is there before you run it again")
 		w.exec(`text("a"); const w = tools.work({min: 5}); yield_control(); await w`, 0, strings.Replace(runs1, "1", "5", 1)+"a\nCalls it has made so far: work\nOf those, not over yet: work")
 		w.exec(`text("b"); const w = tools.work({min: 5}); yield_control(); await w`, 0, strings.Replace(runs1, "1", "6", 1)+"b\nCalls it has made so far: work\nOf those, not over yet: work")
 		w.wait(`{"cell_id":"6","yield_time_ms":300000}`, 5*time.Minute, "Script completed\nWall time T\nOutput:\n(The script showed nothing: text(value) shows you a value.)")

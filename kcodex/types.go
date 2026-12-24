@@ -342,6 +342,18 @@ func ImageGen(root *os.Root) Tool { return tools.ImageGen(root) }
 // this process. Lesson 70.
 func CodeMode() Tool { return tools.CodeMode() }
 
+// CodeModeWait is the tool wait (tools.CodeModeWait), for beside CodeMode: a
+// script that takes longer than ten seconds, or than it asks for, hands back
+// what it has shown so far, and runs on; with wait the model looks in again,
+// or stops it. The same when the user says something meanwhile (Steer).
+//
+// Such a script is the session's. It may run on when its turn is over, but
+// starts a call only while a turn runs: the Run that reads that turn has the
+// call's events, under the turn before's call (ToolStarted.Parent).
+// Interrupting a turn stops the scripts of all turns, CleanBackgroundTerminals
+// stops them too, and so does Close. Lesson 72.
+func CodeModeWait() Tool { return tools.CodeModeWait() }
+
 // CurrTime is the tool clock.curr_time (tools.CurrTime): the time, in UTC,
 // by Config.Clock. A model whose catalog entry does not list clock is not
 // given it. Lesson 68.

@@ -32,7 +32,7 @@ const (
 // goroutines.
 type Cells struct {
 	mu     sync.Mutex
-	first  int     // the first ID given here; the ones before were given before the session was resumed
+	first  int     // the first ID given here; the ones before were given before the session was resumed, or forked
 	next   int     // the next one
 	cells  []*cell // the oldest first
 	letGo  []int   // over, and gone to make room
@@ -91,7 +91,7 @@ func (t *Cells) find(id int) (*cell, error) {
 	}
 	switch {
 	case id > 0 && id < t.first:
-		return nil, fmt.Errorf("script %d is gone: it ran before this session was resumed, and stopped then. What it had done by then is done. Look at what is there before you run it again", id)
+		return nil, fmt.Errorf("script %d is not to be had here: it was started before this session was resumed, or forked. What it did is done; look at what is there before you run it again", id)
 	case id <= 0 || id >= t.next:
 		return nil, fmt.Errorf("there is no script %d", id)
 	case slices.Contains(t.letGo, id):
@@ -167,6 +167,20 @@ func (t *Cells) Stop(ctx context.Context) []int {
 		}
 	}
 	return ids
+}
+
+// Untold are those of ids that are over and whose end the model has not
+// been told: it can ask.
+func (t *Cells) Untold(ids []int) []int {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	var out []int
+	for _, c := range t.cells {
+		if !c.told && slices.Contains(ids, c.id) {
+			out = append(out, c.id)
+		}
+	}
+	return out
 }
 
 // Close ends the scripts, as Stop does, and lets none start any more. When

@@ -37,6 +37,10 @@ type Result struct {
 // Run reads them at a time: a Run called while another is running waits
 // for it, as a second turn would have to anyway.
 //
+// A script that runs on when its turn is over (CodeModeWait) makes its calls
+// while a later one runs: that Run hears of them too, ToolStarted and
+// ToolDone, their Parent a call of the turn before. Lesson 72.
+//
 // If ctx ends before the turn is over, Run interrupts the turn and waits
 // for it to stop, which the session bounds (100ms for a task that does not
 // listen, Lesson 11); then it returns an error that is both
@@ -101,8 +105,10 @@ func (s *Session) run(ctx context.Context, startTurn func(context.Context) (sess
 	defer interruptWhenDone(ctx, s.s)()
 	open := &openCalls{ctx: ctx}
 	defer open.close()
-	questions := &asking{open, s, s.a.ask}      // Lesson 61
-	hosted := &hosting{open, s, s.a.runDynamic} // Lesson 66
+	questions := &asking{open, s, s.a.ask}                 // Lesson 61
+	hosted := &hosting{open, &s.hosted, s, s.a.runDynamic} // Lesson 66
+	over := s.hosted.endAll
+	defer func() { over() }()
 
 	res := Result{TurnID: start.TurnID}
 	for {
@@ -111,7 +117,7 @@ func (s *Session) run(ctx context.Context, startTurn func(context.Context) (sess
 		if err != nil {
 			return res, err
 		}
-		if ev.ID != start.TurnID {
+		if ev.ID != start.TurnID && !ofScript(ev.Msg) {
 			continue // SessionConfigured, or the answer to some other submission
 		}
 		open.report(on)
@@ -123,12 +129,14 @@ func (s *Session) run(ctx context.Context, startTurn func(context.Context) (sess
 		case session.TurnEvent:
 			if done, ok := m.Event.(ToolDone); ok {
 				open.closed(done.Call.CallID)
+				s.hosted.ended(hostKey(ev.ID, done.Call.CallID))
 			}
 			if on != nil {
 				on(m.Event)
 			}
 		case session.TurnComplete:
 			res.LastMessage, res.Requests = m.Result.LastMessage, m.Result.Requests
+			over = func() { s.hosted.turnOver(s.s.Done()) } // Lesson 72: a script may run on
 			return res, m.Err
 		case session.TurnAborted:
 			if err := ctx.Err(); err != nil {
@@ -139,6 +147,26 @@ func (s *Session) run(ctx context.Context, startTurn func(context.Context) (sess
 			return res, ErrSuspended
 		}
 	}
+}
+
+// ofScript says whether m, of another turn than the one running, is a call
+// that a script makes which that turn started: it runs on, and what it does
+// happens now. Lesson 72. What else such a call says, the change of a file
+// (TurnDiff), a plan, is about its own turn, and is not handed on: it would
+// pass for this one's.
+func ofScript(m session.Msg) bool {
+	switch m := m.(type) {
+	case session.DynamicToolCall:
+		return true
+	case session.TurnEvent:
+		switch ev := m.Event.(type) {
+		case ToolStarted:
+			return ev.Parent != ""
+		case ToolDone:
+			return ev.Parent != ""
+		}
+	}
+	return false
 }
 
 // interruptWhenDone submits Interrupt to sess once ctx ends. Call the func

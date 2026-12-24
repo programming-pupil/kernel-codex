@@ -779,6 +779,7 @@ func toolset(reg *tools.Registry) engine.Toolset {
 		Watch:     reg.Watch, // Lesson 56: what a call is about, while the model writes it
 		// Lesson 49: a tool that finishes its calls itself when the turn is stopped
 		FinishesOnCancel: reg.FinishesOnCancel,
+		MakesCalls:       reg.MakesCalls, // Lesson 72: exec and wait; what they run takes the places
 	}
 }
 
@@ -863,6 +864,9 @@ type Session struct {
 	// returned, before Run notes the turn's id. Tests only: they hold Run
 	// there (TestSteerRightAfterStartTurn).
 	afterStartTurn func()
+	// hosted are the calls the program runs for the session. Lesson 72: they
+	// may outlive the turn, and the Run, they came in.
+	hosted hostCalls
 	// closing is set as Close begins: ResumeID lets the session close,
 	// then opens it anew (Lesson 41).
 	closing atomic.Bool
@@ -982,8 +986,14 @@ func (s *Session) Prewarm(ctx context.Context) error {
 // its ctx, leaves them running. Lesson 50.
 func (s *Session) BackgroundTerminals() []BackgroundTerminal { return s.s.BackgroundTerminals() }
 
+// RunningScripts are the cell IDs of the model's scripts that run, those that
+// run on when their turn is over among them (CodeModeWait), the oldest first.
+// Lesson 72.
+func (s *Session) RunningScripts() []int { return s.s.RunningScripts() }
+
 // CleanBackgroundTerminals stops every command the model started that
-// still runs, and all they started, and returns once they exited. A turn
+// still runs, and all they started, and returns once they exited; and every
+// script of its that runs (RunningScripts, Lesson 72). A turn
 // running goes on. Close stops them too. Codex's TUI does this with
 // /stop. Lesson 50.
 func (s *Session) CleanBackgroundTerminals(ctx context.Context) error {

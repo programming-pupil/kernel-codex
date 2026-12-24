@@ -1,6 +1,8 @@
 package session
 
 import (
+	"fmt"
+	"strings"
 	"time"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
@@ -31,8 +33,10 @@ const interruptGrace = 100 * time.Millisecond
 func (s *Session) abortTurn(reason AbortReason) {
 	a := s.active
 	a.cancel()
+	start := time.Now()
+	stopped := s.stopScripts() // Lesson 72: those of earlier turns, too
 	if !a.reported {
-		s.waitTurn(a.id, interruptGrace)
+		s.waitTurn(a.id, max(interruptGrace-time.Since(start), time.Millisecond))
 	}
 	a.permit.revoke() // stopped or left behind, it is done with the history and the queue
 	// From here on the loop is the only one that writes the history: the
@@ -43,7 +47,7 @@ func (s *Session) abortTurn(reason AbortReason) {
 	// The commands the user typed while it ran stop with it (Lesson 52).
 	s.stopBesides(func(b *beside) bool { return b.turn == a.id })
 	if reason == Interrupted { // Codex records the marker for this reason only
-		s.record(codexapi.UserMessage(s.abortedMarker()))
+		s.record(codexapi.UserMessage(s.abortedMarker(s.cells.Untold(stopped))))
 	}
 	// Input steered in that never reached the model goes with the slot,
 	// unrecorded (Lesson 12): the user stopped the turn, and what they
@@ -98,13 +102,22 @@ const turnAbortedRunning = "<turn_aborted>\n" +
 
 // abortedMarker is the marker for a turn stopped now: turnAbortedRunning
 // if a command the model started still runs, turnAbortedMarker if not.
-func (s *Session) abortedMarker() string {
+// scripts are those that ran on when the user stopped the turn, and were
+// stopped with it: the model thinks that they run (Lesson 72). Codex does
+// not say that they do not.
+func (s *Session) abortedMarker(scripts []int) string {
+	marker := turnAbortedMarker
 	for _, t := range s.terminals.List() {
 		if t.Running {
-			return turnAbortedRunning
+			marker = turnAbortedRunning
+			break
 		}
 	}
-	return turnAbortedMarker
+	if len(scripts) > 0 {
+		marker = strings.Replace(marker, "If any tools", fmt.Sprintf("Scripts that were running were stopped as well: wait says how far each got (cell IDs: %s). If any tools",
+			strings.Trim(strings.ReplaceAll(fmt.Sprint(scripts), " ", ", "), "[]")), 1)
+	}
+	return marker
 }
 
 // unanswered returns the calls in items that have no output, in order. A

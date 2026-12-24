@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/dynamic"
@@ -179,8 +181,98 @@ func (s *Session) DynamicTools() []DynamicTool { return dynamic.Clone(s.s.Config
 // reading, each in a goroutine of its own.
 type hosting struct {
 	*openCalls
+	*hostCalls
 	s   *Session
 	run func(context.Context, DynamicToolCall) (ToolResult, error)
+}
+
+// hostCalls are the calls of a session that the program runs. A turn's are
+// over before the turn is, and with Run's ctx, but for those of a script
+// that runs on (Lesson 72). They go on when the turn is over, and nobody
+// reads the session's events: until a later Run hears that they are over,
+// or the session is.
+type hostCalls struct {
+	mu       sync.Mutex
+	open     map[string]*hostCall // by turn and call
+	watching bool                 // for the session's end
+}
+
+type hostCall struct {
+	cancel context.CancelFunc // ends the program's ctx
+	leave  func() bool        // lets go of Run's ctx; false: it has ended, and the call's with it
+	over   chan struct{}      // closed once nobody waits for the result any more
+	cut    chan struct{}      // closed if leave was too late: the call's ctx has ended, and it is still waited for
+}
+
+func hostKey(turnID, callID string) string { return turnID + " " + callID }
+
+// start is the ctx for the program to work on a call with: it ends once the
+// call is over, after within, if that is not 0, or with run, Run's ctx.
+func (k *hostCalls) start(run context.Context, key string, within time.Duration) (context.Context, *hostCall) {
+	c := &hostCall{over: make(chan struct{}), cut: make(chan struct{})}
+	ctx := context.WithoutCancel(run)
+	if within > 0 {
+		ctx, c.cancel = context.WithTimeout(ctx, within)
+	} else {
+		ctx, c.cancel = context.WithCancel(ctx)
+	}
+	c.leave = context.AfterFunc(run, c.cancel)
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.open == nil {
+		k.open = map[string]*hostCall{}
+	}
+	k.open[key] = c
+	return ctx, c
+}
+
+// ended says that a call is over, if the program runs it.
+func (k *hostCalls) ended(key string) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if c := k.open[key]; c != nil {
+		k.end(key, c)
+	}
+}
+
+func (k *hostCalls) end(key string, c *hostCall) {
+	delete(k.open, key)
+	c.leave()
+	c.cancel()
+	close(c.over)
+}
+
+// endAll says that all are over.
+func (k *hostCalls) endAll() {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	for key, c := range k.open {
+		k.end(key, c)
+	}
+}
+
+// turnOver says that the turn is over that Run was reading, done being
+// closed once its session is. The calls still open are those of scripts:
+// they go on without Run's ctx.
+func (k *hostCalls) turnOver(done <-chan struct{}) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	for _, c := range k.open {
+		if !c.leave() {
+			select {
+			case <-c.cut: // by a turn before
+			default:
+				close(c.cut)
+			}
+		}
+	}
+	if len(k.open) > 0 && !k.watching {
+		k.watching = true
+		go func() {
+			<-done
+			k.endAll()
+		}()
+	}
 }
 
 // put has the program run a call. Its ctx ends when nobody waits for the
@@ -190,14 +282,20 @@ func (k *hosting) put(turnID string, m session.DynamicToolCall) {
 		k.answer(turnID, m, ToolResult{}, dynamic.ErrNobody)
 		return
 	}
-	ctx := k.begin(m.CallID, m.Within)
+	ctx, c := k.start(k.ctx, hostKey(turnID, m.CallID), m.Within)
 	go func() {
 		r, err := k.call(ctx, DynamicToolCall{SessionID: k.s.ID(), TurnID: turnID, CallID: m.CallID, Call: m.Call})
 		if err != nil && ctx.Err() != nil {
 			// Told to stop, it did. Its error, "context canceled" say, is
 			// no news: that the call was cut short, and may be half done,
-			// is what the session says of it.
-			return
+			// is what the session says of it. But if Run's ctx ended when
+			// the turn was over already, nobody stopped the script that
+			// made the call: it would wait for ever.
+			select {
+			case <-c.over:
+				return
+			case <-c.cut:
+			}
 		}
 		// A result it has is worth handing in even now: whether the call
 		// still waits is the session's to say.

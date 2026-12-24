@@ -69,6 +69,10 @@ type turnContext struct {
 	// terminals are the session's commands, for the turn's calls to run
 	// and poll (Lesson 50).
 	terminals *unifiedexec.Manager
+	// cells are the session's scripts, and floor is where its calls run.
+	// Lesson 72.
+	cells *tools.Cells
+	floor *engine.Floor
 	// shell is how the turn's commands start, the model's and the user's.
 	// Lesson 54.
 	shell usershell.Commands
@@ -193,6 +197,7 @@ func (regularTask) run(ctx context.Context, tc *turnContext, _ string) (engine.R
 		cfg.ModelsETag = sawModelsETag(m, tc.checks) // Lesson 34
 	}
 	cfg.Remind = tc.cfg.remind() // Lesson 68
+	cfg.Floor = tc.floor         // Lesson 72
 	cfg.Pending = tc.pending.take
 	if tc.cfg.InstantInterrupt {
 		cfg.Preempt = tc.pending.arrived // Lesson 14
@@ -206,13 +211,13 @@ func (regularTask) run(ctx context.Context, tc *turnContext, _ string) (engine.R
 	// (Lesson 64), which tools there are to look for (Lesson 65), how to
 	// call the host's (Lesson 66), which of those there were (Lesson 67),
 	// what time it is, and when something comes in (Lesson 68), who draws,
-	// and which pictures there are (Lesson 69), and what a script may call,
-	// and how (Lesson 70).
+	// and which pictures there are (Lesson 69), what a script may call, and
+	// how (Lesson 70), and which scripts run on (Lesson 72).
 	turn := tools.Turn{Cwd: tc.cfg.Cwd, Terminals: tc.terminals, Truncation: m.TruncationPolicy,
 		NoTTY: tc.cfg.NoTTY, Env: tc.cfg.CommandEnv, ThreadID: tc.sessionID, Shell: tc.shell, Diff: tc.diff,
 		Plan:   func(u plan.Update) { tc.emit(TurnEvent{engine.PlanUpdate{Update: u}}) },
 		Images: tc.images, NoImages: tc.noImages, Ask: tc.ask, Deferred: b.later, Dynamic: tc.callHost, Gone: tc.gone,
-		Scriptable: b.scripts, Nested: engine.Nested,
+		Scriptable: b.scripts, Nested: engine.Nested, Cells: tc.cells, Outlive: engine.Outlive,
 		Clock: tc.cfg.Clock, Came: tc.pending.came,
 		Post: func(callID string, qs []ask.Posted) {
 			tc.emit(TurnEvent{engine.QuestionsPosted{CallID: callID, Questions: qs}})
