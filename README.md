@@ -83,7 +83,8 @@
 | 61 | `course/61-ask-user` | 向用户提问：模型拿不准时中途停下来问人 |
 | 62 | `course/62-ask-async` | 不等回答的提问：问完接着干，答案当新消息回来 |
 | 63 | `course/63-web-search` | 联网搜索：服务端执行的工具怎么接 |
-| 64 | 写作中 | 独立的联网搜索：自己发搜索请求，结果进历史 |
+| 64 | `course/64-search-client` | 独立的联网搜索：自己发搜索请求，结果进历史 |
+| 65 | 写作中 | tool_search：工具太多时按需加载，又不打断缓存 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -112,44 +113,49 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 63 课 联网搜索
+## 本分支：第 64 课 独立的联网搜索
 
 | | |
 |---|---|
-| 上一课 | `course/62-ask-async` |
-| 下一课 | 第 64 课 独立的联网搜索（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/62-ask-async..course/63-web-search` |
+| 上一课 | `course/63-web-search` |
+| 下一课 | 第 65 课 tool_search（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/63-web-search..course/64-search-client` |
 
-前面的工具都是 kcodex 执行，模型等结果。这一课的 `web_search` 是服务器自己执行：请求里说一声「可以搜」，模型要搜，服务器搜完接着写，搜索和答案在同一封回信里。
+上一课的搜索在服务器里做，搜到的网页只有那一封回信看得见。这一课 kcodex 自己发搜索请求：模型调用 `web.run`，kcodex 去问搜索接口 `POST /v1/alpha/search`，搜到的文字当工具结果交回去，下一轮、恢复以后都还在。
 
 ```
 $ kcodex exec -c web_search=live "SQLite 最新的稳定版是哪一版？"
-tools: read_file, list_dir, view_image, web_search
+tools: read_file, list_dir, view_image, web.run
 web search: live
-web search: SQLite latest stable release (+1 more)
+web search: SQLite latest release (+1 more)
+ succeeded in 1.3s:
+SQLite Release History (https://sqlite.org/chronology.html)
+Release Notes (https://sqlite.org/changes.html)
 kcodex
-最新稳定版是 3.55.0。
+3.55.0，2026-12-07 发布。
 ```
 
-- 请求里加 `{"type":"web_search"}`，没有名字、说明、参数。回信里多一种条目 `web_search_call`，只写搜了什么，不写搜到什么。它不是调用，不用回结果。
-- 四档：`disabled`（不写就是它）、`cached`（只搜服务器存下来的网页）、`indexed`（现抓，只抓索引里有的网址）、`live`（现抓，什么网址都行）。Codex 不写是 `cached`；kcodex 用 API 钥匙，每次搜索另外收钱，所以要自己打开。
-- `[tools.web_search]`：只搜哪些网站（`allowed_domains`）、搜到的内容给模型多少（`context_size`）、人在哪（`location`）。管理员用 `allowed_web_search_modes` 收紧。
-- 搜索条目和别的条目一样进历史、进文件，下一次请求原样带回；恢复、分叉、回滚跟着它那一轮走。
-- 请求里没有 `web_search`（关了、换了供应商、Chat Completions）就不带历史里的搜索条目，历史本身不动。
-- 开了联网，模型不走 Responses Lite：那条路上服务器不收它自己的工具。
-- 搜回来的网页是数据，不是命令。写网页的人不是你的用户，会话能联网时，少给它能改东西的工具。
+- 模型只写要做的事：搜哪几个词、打开哪一页、在哪一页里找。会话 id、哪些网站能去、最多要多少字、对话的最后几句，由会话填。
+- 走 Responses Lite 的模型用 `web.run`，别的模型用上一课的 `web_search`，一个请求里只有一种。开了联网，默认模型不用再离开 Lite。
+- 谁有这个接口：OpenAI 自己的地址直接算有；别的供应商在 `config.toml` 里写 `supports_standalone_web_search = true`（同 Codex）。没写，照上一课用 `web_search`。
+- 搜索请求只发给你配的那家供应商，带的是那一把钥匙。网页由服务器去开，本机不抓搜回来的网址。
+- 随搜索请求出去的对话：你最近两句话，和中间模型说的话。工具结果、图片、指令都不带。每句最多约 1000 token。
+- `turn0search0` 这种引用按会话 id 记在服务器上：恢复的会话认得，分叉的不认得，改用网址打开。
+- 结果最前面写一行今天几号。网页里全是「today」「last month」，不写，模型会挑错版本。
+- 限定了网站，打开网页也得在这些网站里：服务器只管搜索那一步，kcodex 在发请求之前自己查。
+- 服务器出错最多再试 4 次，一共不超过 1 分钟。钥匙不对、没有这个接口，不再试，也告诉模型别再试。
 
-- 新包 `websearch`（四档、怎么搜、一行话说清搜了什么）；协议在 `codexapi/websearch.go`；会话在 `session/websearch.go`；命令行在 `cmd/kcodex/websearch.go`。
-- 自己的程序里用：设 `kcodex.Config.WebSearch`。供应商做不到哪一档，看 `provider.Info.SearchModes`。
-- `config.toml` 里，供应商的 `capabilities` 多了 `external_web_access`（同 Codex）和 `web_search`（kcodex 自己的）。本机的 ollama、lmstudio 不给搜。
-- 和 Codex 不同：默认关；走 Responses Lite 的模型，Codex 不给这个工具，换成自己发请求的 `web.run`（下一课）；历史里有搜索条目时，Codex 不管请求里有没有这个工具都照发。
-- 假服务器多查一条：历史里有搜索条目、工具里没有 `web_search`，回的是 Codex issue 51962 里的错误。
-- 旧测试一行没改。
+- `codexapi/search.go`（请求和回信）、`tools/web_run.go`（工具）、`session/search.go`（去搜）、`websearch/standalone.go`（设置，哪些网站能去）、`cmd/kcodex/websearch.go`（打印）。
+- `tools/codex/` 里 `web.run` 的说明和参数表来自 Codex，Apache-2.0，出处见那里的 README。
+- 自己的程序里用：设 `kcodex.Config.WebSearch`。用自己的 `Model` 或网关时，再把那家的 `*codexapi.Client` 设成 `Searcher`。
+- 和 Codex 不同：默认关；没有功能开关；写今天几号；限定网站也管打开网页；有总时限；引用不认时算失败，并告诉模型改用网址；供应商没有这个接口时退回 `web_search`。
+- `codexapi/apitest` 的假服务器会搜了：`ServeSearch` 加一个 `Web`，引用按会话 id 记。
+- 旧测试改了一处：`TestDebugToolsWebSearch` 换成不走 Responses Lite 的模型，单独一个提交，改前改后都过。
 
 ```bash
 make test
-go test -v ./websearch
-go test -race -run 'WebSearch|SearchModes|SearchError|SearchWithout|Hosted' -v ./codexapi/... ./model/... ./provider ./config ./session ./kcodex ./cmd/kcodex
+go test -v ./websearch ./tools -run 'Settings|Allows|DescribeCommands|WebRun'
+go test -race -run 'Search|WebRun' -v ./codexapi/... ./session ./kcodex ./provider ./cmd/kcodex
 kcodex debug tools -c web_search=live
 ```
 
