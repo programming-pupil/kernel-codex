@@ -51,6 +51,11 @@ type execPrinter struct {
 	session string
 	// search is how the model may search the web, for the header. Lesson 64.
 	search kc.WebSearch
+	// imageGen is how pictures are made, for the header, and drawn what
+	// there is to say of each, by its call, until the call is done. Lesson
+	// 69.
+	imageGen kc.ImageGenConfig
+	drawn    map[string]string
 	// workdir is where the turn runs, for the header: where a session
 	// resumed last ran (Lesson 39); "": the working directory.
 	workdir string
@@ -124,6 +129,9 @@ func (p *execPrinter) header(model, effort string, tools []codexapi.Tool, prompt
 	lines = append(lines, [2]string{"tools", strings.Join(names, ", ")})
 	if s := searchHeader(tools, p.search); s != "" { // Lessons 63 and 64
 		lines = append(lines, [2]string{"web search", s})
+	}
+	if s := imageGenHeader(tools, p.imageGen); s != "" { // Lesson 69
+		lines = append(lines, [2]string{"image generation", s})
 	}
 	if p.session != "" {
 		lines = append(lines, [2]string{"session id", p.session})
@@ -212,10 +220,19 @@ func (p *execPrinter) print(ev engine.Event) {
 		}
 		if failed {
 			fmt.Fprintln(p.w, p.style(" failed in "+took+":", red))
+			if tools.IsImageGen(ev.Call.Namespace, ev.Call.Name) { // Lesson 69: whole, for what it may have cost comes last
+				fmt.Fprintln(p.w, p.style(harmless(ev.Output), red))
+				return
+			}
 			p.lines(readable(ev), 3, red)
 			return
 		}
 		fmt.Fprintln(p.w, p.style(" succeeded in "+took+":", green))
+		if d, ok := p.drawn[ev.Call.CallID]; ok { // Lesson 69: whole, for a path cut short is none
+			delete(p.drawn, ev.Call.CallID)
+			fmt.Fprintln(p.w, d)
+			return
+		}
 		p.lines(readable(ev), 3, dim)
 	case engine.Retrying: // Lesson 15
 		fmt.Fprintln(p.w, p.style(retrying(ev), yellow))
@@ -227,6 +244,11 @@ func (p *execPrinter) print(ev engine.Event) {
 		fmt.Fprintln(p.w, p.style("verification recommended: "+strings.Join(ev.Programs, ", "), yellow))
 	case engine.Warning: // Lesson 38: in Codex's words, its colors
 		fmt.Fprintln(p.w, p.style("warning:", yellow, bold), ev.Message)
+	case engine.ImageDrawn: // Lesson 69
+		if p.drawn == nil {
+			p.drawn = map[string]string{}
+		}
+		p.drawn[ev.CallID] = drawn(ev) // for its ToolDone
 	case engine.PlanUpdate: // Lesson 58
 		p.plan(ev.Update)
 	case engine.TurnDiff: // Lesson 57: kept, for changes to print once
@@ -289,6 +311,11 @@ func (p *execPrinter) item(it codexapi.Item) {
 func (p *execPrinter) call(c codexapi.Item) {
 	if what, ok := webRun(c); ok { // Lesson 64: the same words, whoever searches
 		fmt.Fprintln(p.w, p.style("web search:", bold), what)
+		p.shown = c.CallID
+		return
+	}
+	if what, ok := drawingCall(c); ok { // Lesson 69
+		fmt.Fprintln(p.w, p.style("drawing, which takes a minute or two:", bold), what)
 		p.shown = c.CallID
 		return
 	}

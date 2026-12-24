@@ -272,6 +272,17 @@ says supports_standalone_web_search = true. Ollama and LM Studio get no
 search, nor does a provider whose capabilities say web_search = false; with
 external_web_access = false, "live" and "indexed" become "cached".
 
+The model has no pictures made unless the feature image_generation is on
+(-enable image_generation). Then it has image_gen.imagegen, which asks
+another model for a picture, or for a change to one: by its path, or the
+last ones of the session. Each is a request of its own, paid with the
+provider's key; [tools.image_gen] says which model draws, how well
+(quality, medium if not set), how big (size), and how many times a turn may
+ask (max_per_turn, 10). The files go to generated_images in kcodex's home,
+a directory for each session, and stay there when the session is deleted.
+Not every provider makes pictures: OpenAI does, at its own address, and one
+of yours that says supports_image_generation = true.
+
 A project's files are used only if you trust it: -trust adds it to your
 config.toml as trusted, for this run and the next ones. Even then, a
 project cannot set where requests go (openai_base_url, model_provider,
@@ -567,6 +578,18 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	ac.Model, ac.Instructions, ac.Tools = m, execInstructions, execTools(root, *shell, cfg.Tools, cfg.Features)
+	if no := giveImageGen(&ac, cfg, providerID, prov, root, *shell); no != "" { // Lesson 69
+		fmt.Fprintln(stderr, "kcodex: warning:", no)
+	}
+	if ac.Drawer != nil {
+		// Also of an ephemeral session: the pictures are paid for.
+		home, err := config.Home(os.Getenv("KCODEX_HOME"))
+		if err != nil {
+			fmt.Fprintln(stderr, "kcodex:", err)
+			return 1
+		}
+		ac.ImageGen.Dir = filepath.Join(home, picturesDir)
+	}
 	var asker *execAsker // Lesson 61
 	if canAsk(cfg.Tools, *shell, stderr) {
 		asker = &execAsker{term: newTerminal(stdin)}
@@ -698,7 +721,7 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	}
 	params := info.Params(asked)
 	p := &execPrinter{w: stderr, color: color, model: info, params: params, provider: providerID,
-		hideReasoning: cfg.HideAgentReasoning, session: sess.ID(), search: ac.WebSearch}
+		hideReasoning: cfg.HideAgentReasoning, session: sess.ID(), search: ac.WebSearch, imageGen: ac.ImageGen}
 	if saved != nil {
 		p.workdir = cwd
 	}

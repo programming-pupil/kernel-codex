@@ -103,8 +103,11 @@ func toolsFor(c configFlags, name string, shell bool, stderr io.Writer) (string,
 	if err := setCatalog(context.Background(), &ac, cfg, prov, stderr); err != nil {
 		return "", nil, err
 	}
-	ac.Tools = execTools(nil, shell, cfg.Tools, cfg.Features) // described, not run: no directory
-	if canAsk(cfg.Tools, shell, stderr) {                     // as exec would, run here (Lesson 61)
+	ac.Tools = execTools(nil, shell, cfg.Tools, cfg.Features)         // described, not run: no directory
+	if no := giveImageGen(&ac, cfg, id, prov, nil, shell); no != "" { // Lesson 69
+		fmt.Fprintln(stderr, "kcodex: warning:", no)
+	}
+	if canAsk(cfg.Tools, shell, stderr) { // as exec would, run here (Lesson 61)
 		ac.Ask, ac.AskAsync = (&execAsker{}).ask, true // which of the two, the model decides (Lesson 62)
 	}
 	agent, err := kc.New(ac)

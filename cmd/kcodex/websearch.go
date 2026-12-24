@@ -43,9 +43,15 @@ func webSearch(cfg config.Values, rules config.Rules, id string, prov provider.I
 // requests with, if its provider has the service; its key, its headers,
 // its proxy are the same. nil: nobody, and web_search it is.
 func searcher(m model.Model, prov provider.Info) kc.Searcher {
-	if !prov.SupportsStandaloneWebSearch {
-		return nil
+	if c := clientOf(m); c != nil && prov.SupportsStandaloneWebSearch {
+		return c
 	}
+	return nil
+}
+
+// clientOf is the client m sends its requests with; nil if m does not
+// speak the Responses API.
+func clientOf(m model.Model) *codexapi.Client {
 	switch m := m.(type) {
 	case *model.WebSocket:
 		return m.Client
