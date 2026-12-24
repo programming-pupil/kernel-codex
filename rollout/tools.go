@@ -79,3 +79,22 @@ func (m *SessionMeta) replaced(l Line) ([]dynamic.Tool, bool) {
 	}
 	return d.Tools, true
 }
+
+// ToolsIn are the host's tools l names, whichever session's they are: a
+// first line does, and a DynamicToolsLine. A session forked has calls in its
+// history to the tools of the one it was forked from.
+func ToolsIn(l Line) []dynamic.Tool {
+	switch l.Type {
+	case SessionMetaLine:
+		var m SessionMeta
+		if json.Unmarshal(l.Payload, &m) == nil && m.DynamicTools != nil {
+			return *m.DynamicTools
+		}
+	case DynamicToolsLine:
+		var d DynamicTools
+		if json.Unmarshal(l.Payload, &d) == nil {
+			return d.Tools
+		}
+	}
+	return nil
+}

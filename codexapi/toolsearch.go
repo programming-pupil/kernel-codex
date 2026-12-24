@@ -81,6 +81,12 @@ func (it Item) LoadedTools() []Tool {
 	return ts
 }
 
+// WithLoadedTools is it, a "tool_search_output" item, with ts for the tools
+// it gives the model. Lesson 67.
+func (it Item) WithLoadedTools(ts []Tool) Item {
+	return toolSearchOutput(it, Result{Tools: ts})
+}
+
 // toolSearchOutput answers call, a tool_search_call, with the tools of r.
 // The item has no place for words: r's Text, "aborted" or an error, is for
 // whoever watches, and the model reads that nothing was found. Codex

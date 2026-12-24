@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/dynamic"
 	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/rollout"
 )
@@ -47,6 +48,9 @@ type Restored struct {
 	// task_complete or turn_aborted after; program is the access program
 	// its turn_context line says it asked for. Lesson 40.
 	open, program string
+	// hosted are the tools the file says its host had, those it took away
+	// since among them. Lesson 67.
+	hosted []dynamic.Tool
 }
 
 // Restore reads a session's file, read back already (rollout.Load), into
@@ -59,6 +63,7 @@ func Restore(saved *rollout.Saved) *Restored {
 	answered := map[string]bool{}
 	tokensAt := -1 // the item count when the last usage was written; -1: none
 	for _, l := range saved.Lines {
+		r.hosted = append(r.hosted, rollout.ToolsIn(l)...) // Lesson 67
 		switch l.Type {
 		case rollout.ResponseItemLine:
 			var it codexapi.Item
@@ -188,6 +193,7 @@ func (s *Session) restore(r *Restored) {
 	s.ids.Store(r.turns) // the next turn is the one after the last one written
 	s.resumed = r.last.model
 	s.open = &openTurn{id: r.open, program: r.program} // Lesson 40
+	s.host.add(r.hosted)                               // Lesson 67
 	if st := s.cfg.Load().Settings(); r.set == nil || *r.set != st {
 		it, _ := persisted(Event{Msg: SettingsApplied{Settings: st}})
 		s.persist(it)

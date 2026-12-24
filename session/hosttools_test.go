@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -14,6 +15,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/dynamic"
 	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
+	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/rollout"
 	"github.com/programming-pupil/kernel-codex/tools"
 )
@@ -288,6 +290,63 @@ func TestReplaceWaitsForCall(t *testing.T) {
 	}
 	if got := told(s.Config().Engine.Tools); got != "" {
 		t.Errorf("in force: %q", got)
+	}
+}
+
+// TestGoneTool: a tool the host had, in this process or, by the file,
+// before the session was resumed, is told from one it never had.
+func TestGoneTool(t *testing.T) {
+	meta := rollout.SessionMeta{ID: "019b4a2e-0000-7000-8000-000000000067"}
+	meta.SetDynamicTools(atTill("refund:Pays"))
+	rec, err := rollout.New(t.TempDir(), meta, rollout.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	calls := modeltest.Calls(tillCall("c1", "refund"), tillCall("c2", "ask"), tillCall("c3", "robbery"))
+	want := map[string]string{"c1": refundGone, "c2": strings.Replace(refundGone, "refund", "ask", 1), "c3": "error: unknown tool till.robbery"}
+
+	m := modeltest.New(t, modeltest.Answer("在。"), calls, modeltest.Answer("好了。"))
+	cfg := tillConfig(m, hostTools(t, atTill("refund:Pays")))
+	cfg.ID, cfg.Rollout = meta.ID, rec
+	s := Start(t.Context(), cfg)
+	runTurn(t, s, "在吗")
+	replace(t, s, hostTools(t, atTill("ask:Asks")))
+	replace(t, s, hostTools(t, nil))
+	if _, done := runTurn(t, s, "退 35 元"); done.Err != nil {
+		t.Fatal(done.Err)
+	}
+	if got := outputs(m); !reflect.DeepEqual(got, want) {
+		t.Errorf("the model reads %q,\nwant %q", got, want)
+	}
+	shutdownNow(t, s)
+
+	m = modeltest.New(t, calls, modeltest.Answer("好了。"))
+	s, _ = resume(t, rec.Path(), tillConfig(m, hostTools(t, nil)))
+	if _, done := runTurn(t, s, "退 35 元"); done.Err != nil {
+		t.Fatal(done.Err)
+	}
+	if got := outputs(m); !reflect.DeepEqual(got, want) {
+		t.Errorf("resumed, it reads %q,\nwant %q", got, want)
+	}
+}
+
+// TestGoneNotYet: the model calls a tool the host gives the session while
+// the model writes the call: it is not among those of the request, and is
+// not one that was taken away either. The next request has it.
+func TestGoneNotYet(t *testing.T) {
+	g := modeltest.NewGate()
+	m := modeltest.New(t, modeltest.Calls(tillCall("c1", "ask")).Hold(0, g), modeltest.Answer("好了。"))
+	s := Start(t.Context(), tillConfig(m, hostTools(t, atTill("refund:Pays"))))
+	begin(t, s, "退 35 元")
+	g.Wait(t)
+	replace(t, s, hostTools(t, atTill("ask:Asks")))
+	g.Open()
+	complete(t, s, "1")
+	if got := outputs(m)["c1"]; got != "error: unknown tool till.ask" {
+		t.Errorf("the model reads %q", got)
+	}
+	if got := offers(m)[1]; got != "till.ask:Asks" {
+		t.Errorf("the next request has %q", got)
 	}
 }
 
@@ -566,5 +625,162 @@ func TestReplaceClosed(t *testing.T) {
 	shutdownNow(t, s)
 	if err := s.ReplaceHostTools(t.Context(), HostTools{}); !errors.Is(err, ErrClosed) {
 		t.Errorf("%v, want ErrClosed", err)
+	}
+}
+
+// lookingFor is tillConfig for a model that looks for its tools.
+func lookingFor(m *modeltest.Model, ts HostTools) Config {
+	cfg := tillConfig(m, ts)
+	cfg.ToolSearchFrom = 1
+	cfg.Lookup = func(slug string) models.Info {
+		return models.Info{Slug: slug, SupportsSearchTool: slug == "gpt-6-luna"}
+	}
+	return cfg
+}
+
+func searchCall(id, query string) modeltest.Reply {
+	return modeltest.Calls(modeltest.ToolSearchCall(id, fmt.Sprintf(`{"query":%q}`, query)))
+}
+
+// TestReplaceSearched: tools the model has to look for. The next request
+// says where to look now, a search in it finds the new ones; and what it
+// found before is in the history as it is now, not as it was: gone if it
+// is gone. The user has changed to a model that cannot look for tools: the
+// turn stays with its own, and the new tools are made ready for that one.
+func TestReplaceSearched(t *testing.T) {
+	search := tools.ToolSearch()
+	m := modeltest.New(t, searchCall("s1", "refund list"), modeltest.Calls(tillCall("c1", "refund")),
+		searchCall("s2", "ask refund list"), modeltest.Answer("好了。"))
+	s := Start(t.Context(), lookingFor(m, hostTools(t, atTill("+refund:refund pays", "+list:list lists"), search)))
+	begin(t, s, "退 35 元")
+	turn, _ := hostCall(t, s)
+	if _, err := s.UpdateSettings(t.Context(), SettingsUpdate{Model: Value("gpt-6-sol")}); err != nil {
+		t.Fatal(err)
+	}
+	replace(t, s, hostTools(t, atTill("+ask:ask asks", "+list:list lists"), search))
+	respond(t, s, hostSays(turn, "c1", "R-7001"))
+	if done := complete(t, s, turn); done.Err != nil {
+		t.Fatal(done.Err)
+	}
+	found := func(n int) (s []string) {
+		for _, it := range m.Prompts()[n].Input {
+			if it.Type == "tool_search_output" {
+				s = append(s, told(it.LoadedTools()))
+			}
+		}
+		return s
+	}
+	if got := strings.Fields(strings.ReplaceAll(found(1)[0], "refund pays", "refund")); len(got) != 3 || !strings.Contains(found(1)[0], "till.refund:") {
+		t.Errorf("found first: %q", found(1))
+	}
+	if got := found(2); len(got) != 1 || got[0] != "till.list:list lists" {
+		t.Errorf("after they were replaced, the first search found %q, want list alone", got)
+	}
+	if got := found(3); len(got) != 2 || strings.Contains(got[1], "till.refund") || !strings.Contains(got[1], "till.ask:ask asks") {
+		t.Errorf("the second search found %q, want ask among them, and no refund", got)
+	}
+	heads := m.Prompts()
+	if a, b := heads[0].Tools, heads[3].Tools; !reflect.DeepEqual(a, b) {
+		t.Errorf("as many tools, from the same source, and the head of the request changed:\n%+v\n%+v", a, b)
+	}
+}
+
+// TestReplaceSearchedWarm: getting ready for the next turn, what an earlier
+// search found is as the tools are now, too: the next request goes on from
+// the warmup only if it begins the same.
+func TestReplaceSearchedWarm(t *testing.T) {
+	m := &warming{Model: modeltest.New(t, searchCall("s1", "refund list"), modeltest.Answer("找到了。"), modeltest.Answer("好。"))}
+	cfg := lookingFor(m.Model, hostTools(t, atTill("+refund:refund pays", "+list:list lists"), tools.ToolSearch()))
+	cfg.Engine.Model = m
+	s := Start(t.Context(), cfg)
+	if done := turn(t, s, "能退款吗"); done.Err != nil {
+		t.Fatal(done.Err)
+	}
+	replace(t, s, hostTools(t, atTill("+ask:ask asks", "+list:list lists"), tools.ToolSearch()))
+	submit(t, s, Prewarm{})
+	if done := turn(t, s, "好"); done.Err != nil {
+		t.Fatal(done.Err)
+	}
+	if len(m.warmed()) != 1 {
+		t.Fatalf("%d warmups", len(m.warmed()))
+	}
+	warm, next := m.warmed()[0].Input, m.Prompts()[2].Input
+	if len(warm) == 0 || len(warm) > len(next) || !reflect.DeepEqual(warm, next[:len(warm)]) {
+		t.Errorf("the warmup had\n%+v\nand the request after it\n%+v", warm, next)
+	}
+	if !slices.ContainsFunc(warm, func(it codexapi.Item) bool { return told(it.LoadedTools()) == "till.list:list lists" }) {
+		t.Errorf("the search is not in the warmup, or found other tools: %+v", warm)
+	}
+}
+
+// TestAsNow: what a search found, as the tools are now.
+func TestAsNow(t *testing.T) {
+	fn := func(name, about string) codexapi.Tool {
+		return codexapi.Tool{Type: "function", Name: name, Description: about, Parameters: []byte(`{"type":"object"}`)}
+	}
+	ns := func(name, about string, fns ...codexapi.Tool) codexapi.Tool {
+		return codexapi.NamespaceTool(name, about, fns...)
+	}
+	found := codexapi.ToolResult(modeltest.ToolSearchCall("s1", "{}"), codexapi.Result{Tools: []codexapi.Tool{
+		ns("till", "The till", fn("refund", "Pays <now>"), fn("list", "Lists")), fn("count", "Counts"), ns("crm", "Customers", fn("find", "Finds"))}})
+	text := func(ts []codexapi.Tool) string {
+		var s []string
+		for _, l := range ts {
+			s = append(s, l.Name+":"+l.Description+"("+told([]codexapi.Tool{l})+")")
+		}
+		return strings.Join(s, ", ")
+	}
+	for _, c := range []struct {
+		name  string
+		later []codexapi.Tool
+		want  string // "": the item as it is
+	}{
+		{"the same, in another order, with more", []codexapi.Tool{fn("count", "Counts"), ns("crm", "Customers", fn("find", "Finds")),
+			ns("till", "The till", fn("new", ""), fn("list", "Lists"), fn("refund", "Pays <now>"))}, ""},
+		{"one described otherwise", []codexapi.Tool{fn("count", "Counts"), ns("crm", "Customers", fn("find", "Finds")),
+			ns("till", "The till", fn("refund", "Asks"), fn("list", "Lists"))},
+			"till:The till(till.refund:Asks till.list:Lists), count:Counts(count), crm:Customers(crm.find:Finds)"},
+		{"the namespace described otherwise", []codexapi.Tool{fn("count", "Counts"), ns("crm", "Clients", fn("find", "Finds")),
+			ns("till", "The till", fn("refund", "Pays <now>"), fn("list", "Lists"))},
+			"till:The till(till.refund:Pays <now> till.list:Lists), count:Counts(count), crm:Clients(crm.find:Finds)"},
+		{"one gone, and a namespace", []codexapi.Tool{fn("count", "Counts"), ns("till", "The till", fn("list", "Lists"))},
+			"till:The till(till.list:Lists), count:Counts(count)"},
+		{"a namespace with others in it now", []codexapi.Tool{ns("till", "The till", fn("new", ""))}, "none, []"},
+		{"one without a namespace gone", []codexapi.Tool{ns("crm", "Customers", fn("find", "Finds"), fn("count", "Counts"))}, "crm:Customers(crm.find:Finds)"},
+		{"all gone", nil, "none, []"},
+	} {
+		got := asNow(found, c.later)
+		if c.want == "" {
+			if !reflect.DeepEqual(got, found) {
+				t.Errorf("%s: changed to %s", c.name, got.Tools)
+			}
+			continue
+		}
+		s := text(got.LoadedTools())
+		if s == "" {
+			s = "none, " + string(got.Tools)
+		}
+		if s != c.want {
+			t.Errorf("%s: %q, want %q", c.name, s, c.want)
+		}
+		if got.CallID != "s1" || got.Type != "tool_search_output" {
+			t.Errorf("%s: not the call's result any more: %+v", c.name, got)
+		}
+		for _, l := range got.LoadedTools() {
+			for _, f := range append(l.Tools, l) {
+				if f.Type == "function" && !f.DeferLoading {
+					t.Errorf("%s: %s is not marked as found", c.name, f.Name)
+				}
+			}
+		}
+	}
+	// Written by another version, in another way, it stays as it is written:
+	// the server's cache goes by the bytes.
+	found.Tools = []byte(`[ {"name": "count", "type": "function", "description": "Counts", "strict": false, "parameters": {"type":"object"}, "defer_loading": true} ]`)
+	if got := asNow(found, []codexapi.Tool{fn("count", "Counts")}); string(got.Tools) != string(found.Tools) {
+		t.Errorf("rewritten: %s", got.Tools)
+	}
+	if it := codexapi.UserMessage("hi"); !reflect.DeepEqual(asNow(it, nil), it) {
+		t.Error("changed what is no search")
 	}
 }

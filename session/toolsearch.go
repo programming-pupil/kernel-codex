@@ -17,7 +17,10 @@ import (
 // same from the first request of the session to the last. So nothing is
 // kept beside the history of what was found, and nothing can disagree with
 // it: a session resumed, or forked, has the tools its history has; one
-// rolled back to before the search has to search again.
+// rolled back to before the search has to search again. A tool that was
+// found, and then replaced by its host, or taken away, is the one thing the
+// history does not know of: the requests have it as it is now (asNow,
+// Lesson 67).
 
 // DefaultToolSearchFrom is Config.ToolSearchFrom left at 0: how many bytes
 // of descriptions it takes for looking them up to be worth it. Below, the
@@ -84,14 +87,21 @@ func (c *Config) withToolSearch(ts []codexapi.Tool, m models.Info) (now, later [
 // gpt-6-luna, asked twice with tools it had been given that way and no
 // tool_search in the request, called none of them, and said the second
 // time that it had no such tool.
+//
+// With tool_search, what was found is as it is now (asNow): later are the
+// tools the request leaves out. Lesson 67.
 type loadsView struct {
 	engine.History
 	tools []codexapi.Tool
+	later []codexapi.Tool
 }
 
 func (v loadsView) ForPrompt() []codexapi.Item {
 	items := v.History.ForPrompt()
 	if slices.ContainsFunc(v.tools, func(t codexapi.Tool) bool { return t.Type == codexapi.ToolSearchTool }) {
+		for i, it := range items {
+			items[i] = asNow(it, v.later)
+		}
 		return items
 	}
 	return slices.DeleteFunc(items, func(it codexapi.Item) bool {

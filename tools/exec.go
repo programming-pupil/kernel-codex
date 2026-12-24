@@ -70,6 +70,9 @@ type Turn struct {
 	// id, and waits for what came of it; the error says why nothing did.
 	// nil: there is no host. Lesson 66.
 	Dynamic func(ctx context.Context, callID string, c dynamic.Call) (dynamic.Result, error)
+	// Gone says whether the host had the function name of namespace in
+	// this session, and took it away. nil: it never did. Lesson 67.
+	Gone func(namespace, name string) bool
 	// Images is how big a picture the turn's model takes from a tool. The
 	// zero Budget: it takes none, and NoImages is why, in words that end a
 	// sentence begun with "because". Lesson 59.

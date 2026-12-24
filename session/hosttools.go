@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sync"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
@@ -84,7 +85,7 @@ func (s *Session) replaceHostTools(ctx context.Context, t HostTools) error {
 	if err := s.writeHostTools(cur.HostTools, t.Host); err != nil {
 		return fmt.Errorf("session: the tools stay as they were: %w", err)
 	}
-	s.host.replace(func() { s.publishTools(t) })
+	s.host.replace(t.Host, func() { s.publishTools(t) })
 	s.warnings = nil // what there was to say of the tools it was opened with
 	if s.active == nil && s.warm != nil {
 		// Whoever had the model get ready for the next turn had it get
@@ -134,12 +135,34 @@ func (s *Session) publishTools(t HostTools) {
 // has returned, no call to a tool that went goes out.
 type hostGate struct {
 	mu sync.Mutex
+	// ever are the names of the tools the host has had in this session,
+	// from its first turn on, also before it was resumed.
+	ever map[string]bool
 }
 
-func (g *hostGate) replace(publish func()) {
+func (g *hostGate) replace(ts []dynamic.Tool, publish func()) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
+	g.add(ts)
 	publish()
+}
+
+// add notes the names of ts. g.mu is held, or nobody else has g yet.
+func (g *hostGate) add(ts []dynamic.Tool) {
+	if g.ever == nil {
+		g.ever = map[string]bool{}
+	}
+	dynamic.Each(ts, func(ns, fn dynamic.Tool) { g.ever[codexapi.QualifiedName(ns.Name, fn.Name)] = true })
+}
+
+// gone says whether the host had the function name of namespace, and has
+// it no more (tools.Turn.Gone). One it never had is not gone; nor is one it
+// has just given the session, which the model called by a guess, or by what
+// the user said, in reply to a request that did not have it yet.
+func (g *hostGate) gone(namespace, name string, now func() *Config) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.ever[codexapi.QualifiedName(namespace, name)] && toolOf(now().Engine.Tools, namespace, name) == nil
 }
 
 // pass lets call c out to the host, if its tool, described among given to
@@ -190,7 +213,7 @@ func sameTool(a, b codexapi.Tool) bool {
 // requestTools are the tools of the request a turn is at: what the views
 // of the history go by. Only the turn's goroutine touches them, and no call
 // runs while it changes them.
-type requestTools struct{ now []codexapi.Tool }
+type requestTools struct{ now, later []codexapi.Tool }
 
 // forTools is the history as a request with the tools of req reads it:
 // searchesView, then loadsView. The tools may change from one request of a
@@ -201,8 +224,8 @@ type forTools struct {
 }
 
 func (v forTools) ForPrompt() []codexapi.Item {
-	h := searchesView{History: v.History, tools: v.req.now}    // Lesson 63
-	return loadsView{History: h, tools: v.req.now}.ForPrompt() // Lesson 65
+	h := searchesView{History: v.History, tools: v.req.now}                        // Lesson 63
+	return loadsView{History: h, tools: v.req.now, later: v.req.later}.ForPrompt() // Lesson 65
 }
 
 // retool is the engine.Config.Retool of a turn that started with the tools
@@ -221,11 +244,16 @@ func (tc *turnContext) retool(req *requestTools, warn func(error)) func() *engin
 		c.Engine.SetToolset(now.Engine.Toolset())
 		cfg, later, err := c.requests(c.model())
 		warn(err)
-		req.now = cfg.Tools
+		req.now, req.later = cfg.Tools, later
 		tc.given = c.Engine.Tools
 		ts := knowing(cfg.Toolset(), later)
 		return &ts
 	}
+}
+
+// gone is the tools.Turn.Gone of the turn.
+func (tc *turnContext) gone(namespace, name string) bool {
+	return tc.host.gone(namespace, name, tc.inForce)
 }
 
 // knowing is ts, whose calls know that the model was not given the tools
@@ -247,4 +275,52 @@ func knowing(ts engine.Toolset, later []codexapi.Tool) engine.Toolset {
 		ts.RunOutput = func(ctx context.Context, c codexapi.Item) (codexapi.Result, bool) { return run(in(ctx), c) }
 	}
 	return ts
+}
+
+// asNow is it, a search's result in the history, with the tools it gave
+// the model as they are now, later being those there are to find: one that
+// was replaced is the new one, one that is gone is left out. Else the model
+// goes on calling the tool it found, the way it was. A result none of whose
+// tools changed is the same, byte for byte.
+//
+// Codex leaves them in, and the model reads "unsupported call" when it
+// tries (context_manager/normalize.rs looks at the pairs alone).
+func asNow(it codexapi.Item, later []codexapi.Tool) codexapi.Item {
+	loaded := it.LoadedTools()
+	if len(loaded) == 0 {
+		return it
+	}
+	same := true
+	var ts []codexapi.Tool
+	for _, t := range loaded {
+		if t.Type != "namespace" {
+			is := toolOf(later, "", t.Name)
+			if is != nil {
+				ts = append(ts, *is)
+			}
+			same = same && is != nil && sameTool(t, *is)
+			continue
+		}
+		i := slices.IndexFunc(later, func(l codexapi.Tool) bool { return l.Type == "namespace" && l.Name == t.Name })
+		if i < 0 {
+			same = false
+			continue
+		}
+		ns := codexapi.NamespaceTool(t.Name, later[i].Description)
+		same = same && t.Description == ns.Description
+		for _, fn := range t.Tools {
+			is := toolOf(later[i].Tools, "", fn.Name)
+			if is != nil {
+				ns.Tools = append(ns.Tools, *is)
+			}
+			same = same && is != nil && sameTool(fn, *is)
+		}
+		if len(ns.Tools) > 0 {
+			ts = append(ts, ns)
+		}
+	}
+	if same {
+		return it
+	}
+	return it.WithLoadedTools(ts)
 }

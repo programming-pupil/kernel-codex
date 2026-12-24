@@ -296,6 +296,9 @@ func (r *Registry) RunOutput(ctx context.Context, call codexapi.Item) (out codex
 	}
 	e, ok := r.tools[keyOf(call.Namespace, name)]
 	if !ok {
+		if gone := TurnOf(ctx).Gone; gone != nil && gone(call.Namespace, call.Name) { // Lesson 67
+			return fail(noLonger, call.QualifiedName())
+		}
 		return fail("unknown tool %s", call.QualifiedName())
 	}
 	freeform := call.Type == "custom_tool_call" // Lesson 56

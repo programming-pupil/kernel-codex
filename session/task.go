@@ -164,7 +164,7 @@ func (regularTask) run(ctx context.Context, tc *turnContext, _ string) (engine.R
 		}
 		h = updatesView{History: h, reads: m.SupportsReasoningEffortUpdates}
 	}
-	req := &requestTools{now: cfg.Tools}
+	req := &requestTools{now: cfg.Tools, later: later}
 	h = forTools{History: h, req: req} // Lessons 63 and 65
 	cfg.Retool = tc.retool(req, warn)  // Lesson 67
 	cfg.Meta = tc.metadata()
@@ -198,12 +198,13 @@ func (regularTask) run(ctx context.Context, tc *turnContext, _ string) (engine.R
 	// shell (Lesson 54), where it adds up its changes (Lesson 57), who is
 	// told of its plan (Lesson 58), what pictures its model takes (Lesson
 	// 59), how to ask the user (Lessons 61 and 62), how to search the web
-	// (Lesson 64), which tools there are to look for (Lesson 65), and how
-	// to call the host's (Lesson 66).
+	// (Lesson 64), which tools there are to look for (Lesson 65), how to
+	// call the host's (Lesson 66), and which of those there were (Lesson
+	// 67).
 	turn := tools.Turn{Cwd: tc.cfg.Cwd, Terminals: tc.terminals, Truncation: m.TruncationPolicy,
 		NoTTY: tc.cfg.NoTTY, Env: tc.cfg.CommandEnv, ThreadID: tc.sessionID, Shell: tc.shell, Diff: tc.diff,
 		Plan:   func(u plan.Update) { tc.emit(TurnEvent{engine.PlanUpdate{Update: u}}) },
-		Images: tc.images, NoImages: tc.noImages, Ask: tc.ask, Deferred: later, Dynamic: tc.callHost,
+		Images: tc.images, NoImages: tc.noImages, Ask: tc.ask, Deferred: later, Dynamic: tc.callHost, Gone: tc.gone,
 		Post: func(callID string, qs []ask.Posted) {
 			tc.emit(TurnEvent{engine.QuestionsPosted{CallID: callID, Questions: qs}})
 		}}
