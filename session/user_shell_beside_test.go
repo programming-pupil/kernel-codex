@@ -248,6 +248,11 @@ func TestUserShellAsTurnEnds(t *testing.T) {
 					break
 				}
 			}
+			if typed {
+				// Its own turn ends after ShellDone. Shutting down before
+				// that interrupts it, and the history ends with a marker.
+				complete(t, s, id)
+			}
 			if err := within(t, "ShutdownAndWait", func() error { return s.ShutdownAndWait(t.Context()) }); err != nil {
 				t.Fatal(err)
 			}
