@@ -13,6 +13,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/shellenv"
 	"github.com/programming-pupil/kernel-codex/tools/unifiedexec"
+	"github.com/programming-pupil/kernel-codex/usershell"
 )
 
 // Lesson 50: tools that run commands, and what a call knows of its turn.
@@ -37,6 +38,9 @@ type Turn struct {
 	// session, which it names (shellenv.ThreadID). Lesson 53.
 	Env      shellenv.Env
 	ThreadID string
+	// Shell is how the commands start: in which shell, as a login shell or
+	// not. Lesson 54.
+	Shell usershell.Commands
 }
 
 type turnKey struct{}
@@ -79,11 +83,12 @@ func WriteStdin() Tool { return Parallel(writeStdin{}) }
 // The descriptions are Codex's (core/src/tools/handlers/shell_spec.rs),
 // word for word: exec_command's says "in a PTY" though a command gets one
 // only with tty, as the parameter's own description says. The parameters
-// are the ones Codex keeps with no choice of shell, no sandbox and one
-// environment: cmd, workdir, tty, yield_time_ms and max_output_tokens.
+// are the ones Codex keeps with no sandbox and one environment: cmd,
+// workdir, tty, shell, login, yield_time_ms and max_output_tokens. A call
+// is checked against all of them; a model may be offered fewer (Offer).
 // strict is false, as in Codex: the optional parameters may be left out.
 var (
-	execCommandSpec = execCommandTool(true)
+	execCommandSpec = execCommandTool(execParams{tty: true, shell: true, login: true})
 	writeStdinSpec  = codexapi.Tool{
 		Type: "function", Name: "write_stdin", Strict: false,
 		Description: "Writes characters to an existing unified exec session and returns recent output.",
@@ -96,13 +101,22 @@ var (
 	}
 )
 
-// execCommandTool is exec_command's description; without tty, one with no
-// such parameter, nor a word of a PTY.
-func execCommandTool(tty bool) codexapi.Tool {
-	in, param := "", ""
-	if tty {
+// execParams are the parameters exec_command may do without.
+type execParams struct{ tty, shell, login bool }
+
+// execCommandTool is exec_command's description, with the parameters in p;
+// without tty, it says no word of a PTY either.
+func execCommandTool(p execParams) codexapi.Tool {
+	in, tty, sh := "", "", ""
+	if p.tty {
 		in = " in a PTY"
-		param = `"tty":{"type":"boolean","description":"True allocates a PTY for the command; false or omitted uses plain pipes."},`
+		tty = `"tty":{"type":"boolean","description":"True allocates a PTY for the command; false or omitted uses plain pipes."},`
+	}
+	if p.shell {
+		sh = `"shell":{"type":"string","description":"Shell binary to launch. Defaults to the user's default shell."},`
+	}
+	if p.login {
+		sh += `"login":{"type":"boolean","description":"Request login-shell startup. Omit to inherit."},`
 	}
 	return codexapi.Tool{
 		Type: "function", Name: "exec_command", Strict: false,
@@ -110,20 +124,24 @@ func execCommandTool(tty bool) codexapi.Tool {
 		Parameters: json.RawMessage(`{"type":"object","properties":{` +
 			`"cmd":{"type":"string","description":"Shell command to execute."},` +
 			`"workdir":{"type":"string","description":"Working directory for the command. Defaults to the turn cwd."},` +
-			param +
+			tty + sh +
 			`"yield_time_ms":{"type":"number","description":"Wait before yielding output. Defaults to 10000 ms; effective range is 250-30000 ms."},` +
 			`"max_output_tokens":{"type":"number","description":"Output token budget. Defaults to 10000 tokens; larger requests may be capped by policy."}` +
 			`},"required":["cmd"],"additionalProperties":false}`),
 	}
 }
 
-// WithoutTTY is t for a model that gets no terminals: exec_command loses
-// its tty parameter. Any other tool, a program's own exec_command
-// included, is t as it is. Codex takes the parameter out when its feature
-// unified_exec_tty is off (ExecCommandHandler's spec). Lesson 51.
-func WithoutTTY(t codexapi.Tool) codexapi.Tool {
+// Offer is t as the model of a turn gets it. exec_command loses its tty
+// parameter if the model gets no terminals: Codex takes it out when its
+// feature unified_exec_tty is off (ExecCommandHandler's spec). Lesson 51.
+// It has shell and login if sh runs the commands in the user's shell;
+// login not if there are to be no login shells: Codex leaves it in, for
+// calls it then refuses. Lesson 54. Any other tool, a program's own
+// exec_command included, is t as it is.
+func Offer(t codexapi.Tool, noTTY bool, sh usershell.Commands) codexapi.Tool {
 	if t.Name == execCommandSpec.Name && bytes.Equal(t.Parameters, execCommandSpec.Parameters) {
-		return execCommandTool(false)
+		known := sh.User.Known()
+		return execCommandTool(execParams{tty: !noTTY, shell: known, login: known && !sh.NoLogin})
 	}
 	return t
 }
@@ -156,6 +174,8 @@ func (execCommand) Handle(ctx context.Context, call Call) (string, error) {
 		Cmd             string  `json:"cmd"`
 		Workdir         string  `json:"workdir"`
 		TTY             bool    `json:"tty"`
+		Shell           string  `json:"shell"`
+		Login           *bool   `json:"login"`
 		YieldTimeMS     *uint64 `json:"yield_time_ms"`
 		MaxOutputTokens *uint   `json:"max_output_tokens"`
 	}
@@ -169,6 +189,10 @@ func (execCommand) Handle(ctx context.Context, call Call) (string, error) {
 	if args.TTY && call.Turn.NoTTY {
 		return "", errNoTTY
 	}
+	sh, login, err := call.Turn.Shell.ForCall(args.Shell, args.Login) // Lesson 54
+	if err != nil {
+		return "", err
+	}
 	// A relative workdir is the turn's cwd's; an absolute one replaces
 	// it. Codex: resolve_cwd (core/src/tools/handlers/unified_exec.rs).
 	dir := call.Turn.Cwd
@@ -180,7 +204,8 @@ func (execCommand) Handle(ctx context.Context, call Call) (string, error) {
 		}
 	}
 	c := unifiedexec.Command{Line: args.Cmd, Dir: dir, TTY: args.TTY,
-		Env: call.Turn.Env, ThreadID: call.Turn.ThreadID, CallID: call.ID} // Lesson 53
+		Env: call.Turn.Env, ThreadID: call.Turn.ThreadID, CallID: call.ID, // Lesson 53
+		Shell: sh, Login: login}
 	out, err := m.Run(ctx, c, yieldOf(args.YieldTimeMS, unifiedexec.DefaultExecYield))
 	if ctx.Err() != nil {
 		return stopped(time.Since(start), out.SessionID), nil

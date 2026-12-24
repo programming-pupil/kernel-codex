@@ -132,6 +132,17 @@ type Config struct {
 	// Policy, or a Base of its own. kcodex's Policy is
 	// shell_environment_policy in config.toml. Lesson 53.
 	CommandEnv CommandEnv
+	// Shell is the user's shell, UserShell($SHELL) as a rule: the
+	// commands, the model's (ExecCommand) and the user's, run in it as
+	// login shells, and the model may ask for another. The zero Shell:
+	// /bin/sh -c, which reads no startup file: right for a server, whose
+	// account's files are nobody's settings. Lesson 54.
+	Shell Shell
+	// NoLoginShell keeps the model's commands from login shells, and
+	// refuses a call that asks for one. The commands the user types run
+	// in one all the same. kcodex's is allow_login_shell in config.toml,
+	// the other way round, as Codex's is. Lesson 54.
+	NoLoginShell bool
 	// Instructions, if not "", is a developer message each session starts
 	// with.
 	Instructions string
@@ -479,6 +490,8 @@ func New(cfg Config) (*Agent, error) {
 			Approval:       approval,
 			Cwd:            cfg.Cwd,
 			CommandEnv:     cfg.CommandEnv.Clone(),
+			Shell:          cfg.Shell,
+			NoLoginShell:   cfg.NoLoginShell,
 			Check:          allowed(slices.Clone(cfg.AllowedModels)),
 			Lookup:         look,
 			Verbosity:      cfg.Verbosity,

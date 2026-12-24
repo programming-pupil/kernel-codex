@@ -27,16 +27,15 @@ func (c *Config) requested() models.Requested {
 // effort, the summary, the verbosity and the tier worked out from the
 // entry of the model, m, and Responses Lite if the entry says so (Lesson
 // 25), and no shell tools if the entry says shell_type "disabled"
-// (Lesson 50); without, c.Engine as it is. With NoTTY, exec_command has
-// no tty parameter either way (Lesson 51). It changes neither c nor what
+// (Lesson 50); without, c.Engine as it is. exec_command has the parameters
+// that go with NoTTY (Lesson 51), Shell and NoLoginShell (Lesson 54)
+// either way. It changes neither c nor what
 // c points to: the Reasoning is a new one, Context kept.
 func (c *Config) forRequests(m models.Info) engine.Config {
 	cfg := c.Engine
-	if c.NoTTY {
-		cfg.Tools = slices.Clone(cfg.Tools)
-		for i, t := range cfg.Tools {
-			cfg.Tools[i] = tools.WithoutTTY(t)
-		}
+	cfg.Tools = slices.Clone(cfg.Tools)
+	for i, t := range cfg.Tools {
+		cfg.Tools[i] = tools.Offer(t, c.NoTTY, c.commands())
 	}
 	if c.Lookup == nil {
 		return cfg

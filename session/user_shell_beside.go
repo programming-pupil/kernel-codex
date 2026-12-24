@@ -7,6 +7,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/shellenv"
+	"github.com/programming-pupil/kernel-codex/usershell"
 )
 
 // Lesson 52: a command the user types while a turn runs runs beside it.
@@ -46,12 +47,12 @@ func (s *Session) runBeside(ctx context.Context, id string, t userShellTask) {
 	b := &beside{id: id, turn: a.id, command: t.command, policy: a.policy, cancel: cancel}
 	s.besides = append(s.besides, b)
 	s.deliver(Event{ID: b.turn, Msg: ShellStarted{Command: t.command, Submission: id}})
-	go func(cwd string, env shellenv.Env) {
-		r := runShell(ctx, cwd, t, env, s.id)
+	go func(cwd string, sh usershell.Commands, env shellenv.Env) {
+		r := runShell(ctx, cwd, t, sh, env, s.id)
 		// The loop takes every result before it stops: abortTurn waits for
 		// the turn's commands, closeDown for the rest.
 		s.besideDone <- besideResult{b: b, shellResult: r}
-	}(a.cwd, a.env)
+	}(a.cwd, a.shell, a.env)
 }
 
 // besideOver hands what a command did to the turn running, for its next

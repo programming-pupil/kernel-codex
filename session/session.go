@@ -17,6 +17,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/shellenv"
 	"github.com/programming-pupil/kernel-codex/threadstore"
 	"github.com/programming-pupil/kernel-codex/tools/unifiedexec"
+	"github.com/programming-pupil/kernel-codex/usershell"
 )
 
 // SubmissionCapacity is how many submissions can wait in the queue. When
@@ -58,6 +59,13 @@ type Config struct {
 	// them its policy lets a command see. The zero Env: all of them.
 	// Lesson 53.
 	CommandEnv shellenv.Env
+	// Shell is the user's shell: the commands, the model's and the user's,
+	// run in it, as login shells, and the model may ask for another. The
+	// zero Shell: /bin/sh -c, and no startup file is read. NoLoginShell
+	// has the model's run in shells that are not login shells: Codex's
+	// allow_login_shell, off. Lesson 54.
+	Shell        usershell.Shell
+	NoLoginShell bool
 
 	// Approval and Cwd are the approval policy and the working directory
 	// the session starts with; with Engine.ModelName and the effort of
@@ -361,6 +369,8 @@ type activeTurn struct {
 	cwd    string
 	policy models.TruncationPolicy
 	env    shellenv.Env
+	// shell is how that command starts (Lesson 54).
+	shell usershell.Commands
 }
 
 type turnResult struct {
@@ -753,6 +763,8 @@ func (s *Session) startTaskWith(ctx context.Context, id string, t task, input st
 	// A command the user types while the turn runs runs where it does, for
 	// the model it asks (Lesson 52).
 	s.active.cwd, s.active.policy, s.active.env = tc.cfg.Cwd, tc.cfg.model().TruncationPolicy, tc.cfg.CommandEnv
+	tc.shell = tc.cfg.commands() // Lesson 54
+	s.active.shell = tc.shell
 	if t.kind() == kindRegular {
 		tc.warm, s.warm = s.warm, nil // the warmup is the turn's to wait for (Lesson 33)
 	}

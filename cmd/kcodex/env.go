@@ -10,6 +10,7 @@ import (
 	kc "github.com/programming-pupil/kernel-codex/kcodex"
 	"github.com/programming-pupil/kernel-codex/shellenv"
 	"github.com/programming-pupil/kernel-codex/tools/unifiedexec"
+	"github.com/programming-pupil/kernel-codex/usershell"
 )
 
 // Lesson 53: kcodex debug env shows what shell_environment_policy comes
@@ -43,7 +44,11 @@ func runDebugEnv(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "kcodex:", err)
 		return 1
 	}
-	printEnv(stdout, agentConfig(cfg).CommandEnv)
+	ac := agentConfig(cfg)
+	printEnv(stdout, ac.CommandEnv)
+	if ac.Shell.Kind != usershell.Sh && !ac.NoLoginShell { // Lesson 54
+		fmt.Fprintf(stdout, "the startup files of %s may set more, or others\n", ac.Shell.Path)
+	}
 	return 0
 }
 

@@ -102,6 +102,9 @@ sees every variable of kcodex's environment, keys included, unless
 [shell_environment_policy] in config.toml says otherwise: kcodex debug
 env shows which it sees.
 
+Commands run in your shell, $SHELL, as a login shell; allow_login_shell =
+false, in one that is not.
+
 Settings come from config files, lowest precedence first: kcodex's
 defaults, /etc/kcodex/config.toml, config.toml in the kcodex home
 ($KCODEX_HOME, else ~/.kcodex), with -p work the profile work.config.toml
@@ -657,6 +660,8 @@ func agentConfig(cfg config.Values) kc.Config {
 		Metadata:       cfg.ResponsesAPIMetadata,
 		Daybreak:       cfg.Daybreak,
 		CommandEnv:     kc.CommandEnv{Policy: cfg.ShellEnvironmentPolicy.Policy()}, // Lesson 53
+		Shell:          kc.UserShell(os.Getenv("SHELL")),                           // Lesson 54
+		NoLoginShell:   cfg.AllowLoginShell != nil && !*cfg.AllowLoginShell,
 	}
 }
 

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/programming-pupil/kernel-codex/shellenv"
+	"github.com/programming-pupil/kernel-codex/usershell"
 )
 
 // command is one command running in a session, as the Manager sees it:
@@ -138,11 +139,6 @@ func (c *command) exitsWithin(d time.Duration) {
 	}
 }
 
-// shell is the shell a command line runs in. Codex runs it in the user's
-// shell, as a login shell (-lc); which shell, and login or not, comes in
-// a later lesson. /bin/sh is what the commands the user types run in too.
-const shell = "/bin/sh"
-
 // Command is a command line for the Manager to run, and how. Lesson 53.
 type Command struct {
 	Line string // what the shell runs
@@ -155,9 +151,14 @@ type Command struct {
 	// the policy sets.
 	Env              shellenv.Env
 	ThreadID, CallID string
+
+	// Shell is the shell that runs Line, /bin/sh if zero; Login, as a
+	// login shell. Lesson 54.
+	Shell usershell.Shell
+	Login bool
 }
 
-// start runs c's line with shell -c, in its dir, as the command of a session.
+// start runs c's line in its shell, in its dir, as the command of a session.
 // stdin is /dev/null: nothing can be written to it, and a command that
 // reads it reads the end at once instead of waiting forever. stdout and
 // stderr go into one pipe, so they come in the order written (Codex
@@ -169,7 +170,7 @@ func (c Command) start() (*command, error) {
 	if err != nil {
 		return nil, err
 	}
-	cmd := c.shell()
+	cmd := c.cmd()
 	cmd.Stdout, cmd.Stderr = w, w // Stdin nil: /dev/null
 	ownSession(cmd)
 	err = startCommand(cmd)
@@ -192,7 +193,7 @@ func (c Command) startTTY() (*command, error) {
 	if err != nil {
 		return nil, err
 	}
-	cmd := c.shell()
+	cmd := c.cmd()
 	attach(cmd, slave)
 	err = startCommand(cmd)
 	_ = slave.Close() // the command has its own; ours would keep the terminal in use
@@ -220,10 +221,11 @@ func StartDetached(cmd *exec.Cmd) error {
 	return startCommand(cmd)
 }
 
-// shell is c's line, to run with shell -c, in its dir, with its
+// cmd is c's line, to run in its shell (Lesson 54), in its dir, with its
 // environment (Lesson 53).
-func (c Command) shell() *exec.Cmd {
-	cmd := exec.Command(shell, "-c", c.Line)
+func (c Command) cmd() *exec.Cmd {
+	args := c.Shell.Args(c.Line, c.Login)
+	cmd := exec.Command(args[0], args[1:]...)
 	cmd.Dir = c.Dir
 	c.Env.Set(cmd, c.labels())
 	return cmd
@@ -232,7 +234,7 @@ func (c Command) shell() *exec.Cmd {
 // Environment is every variable that comes up in making c's environment,
 // and what becomes of it. Nothing runs. Lesson 53.
 func (c Command) Environment() []shellenv.Var {
-	cmd := exec.Command(shell)
+	cmd := exec.Command(c.Shell.Args("", false)[0])
 	cmd.Dir = c.Dir
 	return c.Env.Explain(cmd, c.labels())
 }

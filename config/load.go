@@ -373,6 +373,10 @@ type Values struct {
 	// ShellEnvironmentPolicy says which of the program's variables the
 	// commands kcodex runs see (shell_environment.go). Lesson 53.
 	ShellEnvironmentPolicy ShellEnvironmentPolicy `toml:"shell_environment_policy"`
+	// AllowLoginShell, if false, keeps the model's commands from login
+	// shells: a call that asks for one is refused. Not set: true. The
+	// commands the user types run in one either way. Lesson 54.
+	AllowLoginShell *bool `toml:"allow_login_shell"`
 }
 
 // ResponsesConfig is the [responses] table.

@@ -11,7 +11,8 @@ package config
 //
 //   - a list of the values allowed: allowed_models. One that is not in it
 //     falls back to the first;
-//   - one value: openai_base_url, model_provider. It replaces the one set;
+//   - one value: openai_base_url, model_provider, allow_login_shell. It
+//     replaces the one set;
 //   - a definition: [model_providers.<id>] (Lesson 26). It replaces the
 //     user's provider of that id, whole;
 //   - a pin: [features], each feature named on or off.
@@ -69,6 +70,9 @@ type Rules struct {
 	ModelProviders map[string]provider.Info `toml:"model_providers"`
 	// Features pin features on or off, by key.
 	Features map[string]bool `toml:"features" keys:"features"`
+	// AllowLoginShell, if set, says whether the model's commands may run
+	// in login shells, whatever the layers say. Lesson 54.
+	AllowLoginShell *bool `toml:"allow_login_shell"`
 	// ConfigServer is where the rest of the admin's config comes from
 	// (cloud.go).
 	ConfigServer ConfigServer `toml:"config_server"`
@@ -196,6 +200,16 @@ func (s *Stack) enforce() (Values, []string, map[string]any, error) {
 			replaced["model_provider"] = id
 		}
 		v.ModelProvider = id
+	}
+	if want := rules.AllowLoginShell; want != nil {
+		const key = "allow_login_shell"
+		if was := v.AllowLoginShell; was == nil || *was != *want {
+			if by := set(key); by != "" {
+				warnings = append(warnings, fmt.Sprintf("%s = %t (%s) is overridden by %s.", key, *was, by, why(key, *want)))
+			}
+			replaced[key] = *want
+		}
+		v.AllowLoginShell = want
 	}
 	for _, id := range sortedKeys(rules.ModelProviders) {
 		def := rules.ModelProviders[id]

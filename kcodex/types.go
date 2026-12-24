@@ -13,6 +13,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/shellenv"
 	"github.com/programming-pupil/kernel-codex/tools"
 	"github.com/programming-pupil/kernel-codex/tools/unifiedexec"
+	"github.com/programming-pupil/kernel-codex/usershell"
 )
 
 // What a program needs from the packages below, under this package's
@@ -66,7 +67,15 @@ type (
 	// see (shellenv.Policy). Lesson 53.
 	CommandEnv = shellenv.Env
 	EnvPolicy  = shellenv.Policy
+
+	// Shell is a shell the commands run in (usershell.Shell):
+	// Config.Shell. UserShell makes one of $SHELL. Lesson 54.
+	Shell = usershell.Shell
 )
+
+// UserShell is the shell of a user whose $SHELL is path
+// (usershell.User). Lesson 54.
+func UserShell(path string) Shell { return usershell.User(path) }
 
 // The modes of a ToolChoice (codexapi.ToolChoiceAuto and the rest).
 const (
