@@ -193,6 +193,18 @@ func startTTY(line, dir string) (*command, error) {
 	return c, nil
 }
 
+// StartDetached starts cmd as start starts a command of its own: the
+// leader of a session of its own, out of reach of the terminal kcodex runs
+// on, and with no signal ignored that kcodex was started ignoring. The
+// commands the user types start so too (Lesson 52): they are no less a
+// command of kcodex's than the model's. Codex starts the user's in a
+// session of its own as well (detach_from_tty, core/src/spawn.rs), but
+// leaves the signals as they are.
+func StartDetached(cmd *exec.Cmd) error {
+	ownSession(cmd)
+	return startCommand(cmd)
+}
+
 // shellCommand is line, to run with shell -c, in dir.
 func shellCommand(line, dir string) *exec.Cmd {
 	cmd := exec.Command(shell, "-c", line)

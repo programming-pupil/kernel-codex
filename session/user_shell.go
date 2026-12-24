@@ -10,6 +10,7 @@ import (
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/engine"
+	"github.com/programming-pupil/kernel-codex/tools/unifiedexec"
 )
 
 // Lesson 10: the second kind of task, a command the user types. It asks
@@ -52,10 +53,17 @@ const waitDelay = 2 * time.Second
 // runShell runs command with /bin/sh -c, in dir, the working directory of
 // the process if "", and says how it exited: its exit code, or -1 if it
 // did not exit on its own or never started; how long it took; what it
-// wrote, stdout and stderr in one, in the order written (Codex:
-// aggregated_output), or why it never started. Codex runs a user shell
-// command in the cwd of the turn the same way (core/src/tasks/
-// user_shell.rs).
+// wrote, stdout and stderr in one pipe, in the order written, or why it
+// never started. Codex runs a user shell command in the cwd of the turn
+// the same way (core/src/tasks/user_shell.rs), but reads stdout and
+// stderr apart, and puts all of stdout first (aggregate_output, core/src/
+// exec.rs).
+//
+// The command leads a session of its own, as the model's commands do
+// (Lesson 51): what it writes to /dev/tty, asking for a password, fails,
+// instead of landing on the user's screen, where neither the history nor
+// the model sees it; and it ignores no signal kcodex was started
+// ignoring. Lesson 52.
 func runShell(ctx context.Context, dir, command string) (exitCode int, took time.Duration, output string) {
 	cmd := exec.CommandContext(ctx, "/bin/sh", "-c", command)
 	cmd.Dir = dir
@@ -65,7 +73,10 @@ func runShell(ctx context.Context, dir, command string) (exitCode int, took time
 	cmd.Stdout = &out
 	cmd.Stderr = &out
 	start := time.Now()
-	err := cmd.Run()
+	err := unifiedexec.StartDetached(cmd)
+	if err == nil {
+		err = cmd.Wait()
+	}
 	took = time.Since(start)
 	var exit *exec.ExitError
 	switch {
