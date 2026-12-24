@@ -337,7 +337,7 @@ func prompt(req codexapi.ResponsesRequest, lite bool) model.Prompt {
 	if err != nil || len(ns) != 1 || ns[0].Name != codexapi.FunctionsNamespace {
 		return p // not one kcodex writes: left as it came
 	}
-	p.Tools, p.Input = ns[0].Tools, p.Input[1:]
+	p.Tools, p.Input = append(ns[0].Tools, req.Tools...), p.Input[1:] // req.Tools: left where Lite takes none (Lesson 63)
 	return p
 }
 
@@ -421,6 +421,11 @@ func liteError(req codexapi.ResponsesRequest) *codexapi.APIError {
 	}
 	if req.ParallelToolCalls == nil || *req.ParallelToolCalls { // left out, the API takes true
 		return refuse("parallel_tool_calls", "false")
+	}
+	if slices.ContainsFunc(req.Tools, codexapi.Tool.Hosted) { // Lesson 63
+		return &codexapi.APIError{StatusCode: http.StatusBadRequest, Type: "invalid_request_error",
+			Code: "unsupported_value", Param: "tools", Message: "X-OpenAI-Internal-Codex-Responses-Lite only supports " +
+				"function tools, custom tools, and client-executed tool search."}
 	}
 	return nil
 }

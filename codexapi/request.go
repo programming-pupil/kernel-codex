@@ -144,7 +144,9 @@ type TextControls struct {
 //     that leaves the request's own reasoning field, and the prefix, as
 //     they were (Lesson 24);
 //   - "additional_tools": tool descriptions (Tools) given in the input
-//     instead of the request's tools field (Lesson 25).
+//     instead of the request's tools field (Lesson 25);
+//   - "web_search_call": a search the server ran by itself, or a page it
+//     opened (Action); nothing answers it (Lesson 63).
 //
 // Output items have the same shape as input items, so a reply's items go
 // into the next request as they are.
@@ -201,6 +203,12 @@ type Item struct {
 	// item still prints with %q; omitzero leaves it out of other items.
 	// Lesson 24.
 	Reasoning ConfigurationReasoning `json:"reasoning,omitzero"`
+	// Action belongs to "web_search_call": what the server did, a JSON
+	// object (WebSearchAction reads it). Raw, and it goes back as it came:
+	// it is all the history has of a search. Without it the server takes
+	// the item all the same, and the model does not know it has searched.
+	// Lesson 63.
+	Action json.RawMessage `json:"action,omitempty"`
 }
 
 // ConfigurationReasoning is what a configuration_update changes: the
@@ -395,11 +403,12 @@ func ToolOutput(call Item, output string) Item {
 // Since lesson 47 a Tool may also be a namespace: Type "namespace", a
 // Name and Description of its own, and the functions in it in Tools
 // (NamespaceTool). Since lesson 56 it may be a custom tool: Type
-// "custom", with a Format in place of Parameters (CustomTool). Codex's
-// ToolSpec has these kinds, and more to come (web_search, tool_search:
-// later lessons).
+// "custom", with a Format in place of Parameters (CustomTool). Since
+// lesson 63 it may be one the server runs: Type "web_search", with a
+// WebSearch and nothing else (HostedWebSearch). Codex's ToolSpec has these
+// kinds, and one more to come (tool_search: a later lesson).
 type Tool struct {
-	Type        string `json:"type"` // "function", "namespace" or "custom"
+	Type        string `json:"type"` // "function", "namespace", "custom" or "web_search"
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	// Strict makes the model's arguments follow Parameters exactly. It
@@ -426,6 +435,9 @@ type Tool struct {
 	// models that take it so: a request has one of the two. It is not
 	// sent as part of the function. Lesson 56.
 	Freeform *Tool `json:"-"`
+	// WebSearch belongs to "web_search": how the server is to search.
+	// Its fields go beside type. Lesson 63.
+	WebSearch *WebSearch `json:"-"`
 }
 
 // ToolFormat is the "format" of a custom tool: a grammar its input keeps
@@ -442,8 +454,11 @@ type ToolFormat struct {
 // MarshalJSON writes a function as it always was, and a namespace with
 // only the fields a namespace has: type, name, description (even "", as
 // Codex sends it) and tools; a custom tool with type, name, description
-// and format.
+// and format; one the server runs with type and its settings.
 func (t Tool) MarshalJSON() ([]byte, error) {
+	if t.Hosted() { // Lesson 63
+		return t.marshalHosted()
+	}
 	if t.Type == "custom" {
 		return json.Marshal(struct {
 			Type        string      `json:"type"`

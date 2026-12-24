@@ -97,3 +97,40 @@ func TestLitePrompt(t *testing.T) {
 		}
 	}
 }
+
+// TestLiteHostedTool: a tool the server runs, in the tools of a Responses
+// Lite request, is refused, in the words the API was seen to use; a
+// function there is not, and without the header neither is.
+func TestLiteHostedTool(t *testing.T) {
+	s := apitest.New(t, modeltest.Answer("ok"), modeltest.Answer("ok"))
+	c := &codexapi.Client{BaseURL: s.URL(), APIKey: "test"}
+	search, no := codexapi.HostedWebSearch(codexapi.WebSearch{}), false
+	for _, tc := range []struct {
+		name  string
+		lite  bool
+		tools []codexapi.Tool
+		want  string
+	}{
+		{"with a function", true, []codexapi.Tool{readFile, search}, "X-OpenAI-Internal-Codex-Responses-Lite only supports " +
+			"function tools, custom tools, and client-executed tool search."},
+		{"a function alone", true, []codexapi.Tool{readFile}, ""},
+		{"not Lite", false, []codexapi.Tool{readFile, search}, ""},
+	} {
+		st, err := c.Stream(context.Background(), codexapi.ResponsesRequest{Model: "gpt-6-luna", Tools: tc.tools,
+			Input: []codexapi.Item{codexapi.UserMessage("hi")}, Reasoning: &codexapi.Reasoning{Context: "all_turns"},
+			ParallelToolCalls: &no, ResponsesLite: tc.lite})
+		var ae *codexapi.APIError
+		switch {
+		case tc.want == "" && err != nil:
+			t.Errorf("%s: %v", tc.name, err)
+		case tc.want == "":
+			_ = st.Close()
+		case !errors.As(err, &ae) || ae.StatusCode != 400 || ae.Param != "tools" || ae.Message != tc.want:
+			t.Errorf("%s: %v (param %q), want a 400: %s", tc.name, err, paramOf(ae), tc.want)
+		}
+	}
+	last := s.Prompts()[2]
+	if got := last.Tools; len(got) != 2 || !got[1].Hosted() || got[1].Name != codexapi.WebSearchTool {
+		t.Errorf("the tools in Prompts: %+v", got)
+	}
+}

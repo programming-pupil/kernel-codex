@@ -73,7 +73,8 @@ type streamResponse struct {
 
 // decodeEvent turns the data of one event into an Event. It returns nil,
 // nil for the kinds the engine does not need (response.in_progress,
-// content_part.added, output_text.done…) and for kinds it has never seen,
+// content_part.added, output_text.done, response.web_search_call.searching:
+// the item says as much, Lesson 63…) and for kinds it has never seen,
 // so a server that adds new events does not break kcodex. An event that
 // ends the reply without completing it comes back as a *StreamError.
 func decodeEvent(data string) (Event, error) {
