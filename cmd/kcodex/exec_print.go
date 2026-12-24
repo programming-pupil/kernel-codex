@@ -159,8 +159,15 @@ func (p *execPrinter) print(ev engine.Event) {
 			fmt.Fprintln(p.w, p.style(" aborted after "+took, red))
 			return
 		}
-		// Every tool answers "error: …" when it fails (Registry.Run).
-		if strings.HasPrefix(ev.Output, "error:") {
+		// Whether it failed, as the tool's runner said (Lesson 49): the
+		// output may start with "error:" and be a file read out. Only a
+		// runner that does not say leaves it to the words, which every
+		// failure starts with (Registry.Run).
+		failed := strings.HasPrefix(ev.Output, "error:")
+		if ev.Success != nil {
+			failed = !*ev.Success
+		}
+		if failed {
 			fmt.Fprintln(p.w, p.style(" failed in "+took+":", red))
 			p.lines(ev.Output, 3, red)
 			return

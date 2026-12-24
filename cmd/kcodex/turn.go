@@ -79,7 +79,7 @@ func runDebugTurn(args []string, stdout, stderr io.Writer) int {
 		ModelName: *name,
 		Reasoning: reasoning,
 		Tools:     reg.Specs(),
-		RunTool:   reg.Run,
+		RunCall:   reg.RunCall,
 		Notify: func(ev engine.Event) {
 			if sent, ok := ev.(engine.RequestSent); ok {
 				last = sent.Input

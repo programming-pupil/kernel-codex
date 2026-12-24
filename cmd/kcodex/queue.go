@@ -117,7 +117,7 @@ func runDebugQueue(args []string, stdout, stderr io.Writer) int {
 			ModelName: *name,
 			Reasoning: &codexapi.Reasoning{Effort: *effort},
 			Tools:     reg.Specs(),
-			RunTool:   reg.Run,
+			RunCall:   reg.RunCall,
 		},
 		Instructions: turnInstructions,
 	}

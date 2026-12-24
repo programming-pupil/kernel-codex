@@ -438,6 +438,7 @@ func New(cfg Config) (*Agent, error) {
 				ServiceTier: cfg.ServiceTier,
 				Tools:       reg.Specs(),
 				RunTool:     reg.Run,
+				RunCall:     reg.RunCall, // Lesson 49: runs the calls, and says whether each succeeded
 				Process:     process,
 				Parallel:    reg.Parallel,
 			},

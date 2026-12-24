@@ -44,6 +44,13 @@ type Config struct {
 	// set, several calls may run at once: RunTool must allow that.
 	Tools   []codexapi.Tool
 	RunTool func(ctx context.Context, call codexapi.Item) string
+	// RunCall, if set, runs the calls instead of RunTool, as RunTool
+	// says, and says besides whether the call succeeded. The model never
+	// sees that: it reads the output, which must say so itself. The
+	// program does, in ToolDone.Success, and need not guess it from the
+	// output. Codex keeps it the same way, beside the output it sends
+	// (FunctionCallOutputPayload's success). Lesson 49.
+	RunCall func(ctx context.Context, call codexapi.Item) (output string, success bool)
 
 	// Process says when the turn takes up the items of a reply: once it
 	// is whole (AfterComplete, the zero value), or as each one comes in
@@ -203,6 +210,10 @@ type ToolDone struct {
 	Call    codexapi.Item
 	Output  string
 	Aborted bool
+	// Success says whether the call succeeded, as Config.RunCall said;
+	// nil if nobody said: the call ran through Config.RunTool, or was
+	// aborted. Lesson 49.
+	Success *bool
 }
 
 // Preempted: input came in while reply N was on its way (Config.Preempt),
@@ -511,8 +522,9 @@ type call struct {
 }
 
 type finished struct {
-	c      *call
-	output string
+	c       *call
+	output  string
+	success *bool // nil: RunTool, which does not say (Lesson 49)
 }
 
 // take takes up one event of the reply.
@@ -608,9 +620,15 @@ func (r *round) admit() {
 // If the round is over by then, nobody takes it: the goroutine gives up,
 // having touched neither the history nor the events.
 func (r *round) run(c *call) {
-	out := r.cfg.RunTool(r.ctx, c.item)
+	f := finished{c: c}
+	if r.cfg.RunCall != nil { // Lesson 49
+		out, ok := r.cfg.RunCall(r.ctx, c.item)
+		f.output, f.success = out, &ok
+	} else {
+		f.output = r.cfg.RunTool(r.ctx, c.item)
+	}
 	select {
-	case r.finished <- finished{c, out}:
+	case r.finished <- f:
 	case <-r.stop:
 	}
 }
@@ -625,7 +643,7 @@ func (r *round) finish(f finished) {
 		r.alone = false
 	}
 	r.flush()
-	r.cfg.notify(ToolDone{Call: c.item, Output: c.output})
+	r.cfg.notify(ToolDone{Call: c.item, Output: c.output, Success: f.success})
 	r.admit()
 }
 

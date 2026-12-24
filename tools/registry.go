@@ -212,7 +212,8 @@ func (r *Registry) Specs() []codexapi.Tool {
 // one, because every call needs exactly one function_call_output: a call
 // to a tool that is not here, arguments that do not decode, an error from
 // the tool, even a panic in it, all come back as "error: …", text the
-// model reads and acts on. Run fits engine.Config's RunTool.
+// model reads and acts on. Run fits engine.Config's RunTool; RunCall says
+// besides whether the call failed (Lesson 49).
 //
 // Arguments that are JSON but do not fit the tool's schema come back too,
 // before the tool runs, with every place they do not fit (Lesson 47).
@@ -228,10 +229,27 @@ func (r *Registry) Specs() []codexapi.Tool {
 //
 // A panic is recovered only in the goroutine that runs Handle; a tool
 // must not panic in goroutines of its own.
-func (r *Registry) Run(ctx context.Context, call codexapi.Item) (out string) {
+func (r *Registry) Run(ctx context.Context, call codexapi.Item) string {
+	out, _ := r.RunCall(ctx, call)
+	return out
+}
+
+// RunCall is Run, and says whether the call succeeded: false for each of
+// the failures Run lists, true when the tool returned without an error.
+// It fits engine.Config's RunCall. Lesson 49.
+//
+// The answer is for the program, not the model: a function_call_output
+// has no place for it (the API refuses a "success" field there with a
+// 400), so the model knows a call failed only from the text, which says
+// "error: …". The program should not guess it from the text: a tool's
+// output may start with "error:" and be no error at all, a log file read
+// out. Codex keeps it the same way, beside the text
+// (FunctionCallOutputPayload's success, protocol/src/models.rs), and
+// writes only the text into the request.
+func (r *Registry) RunCall(ctx context.Context, call codexapi.Item) (out string, success bool) {
 	e, ok := r.tools[keyOf(call.Namespace, call.Name)]
 	if !ok {
-		return "error: unknown tool " + call.QualifiedName()
+		return "error: unknown tool " + call.QualifiedName(), false
 	}
 	schema := e.fn.Parameters
 	if len(e.fn.FullParameters) > 0 {
@@ -239,19 +257,19 @@ func (r *Registry) Run(ctx context.Context, call codexapi.Item) (out string) {
 	}
 	if len(schema) > 0 && json.Valid([]byte(call.Arguments)) {
 		if err := jsonschema.Validate(schema, json.RawMessage(call.Arguments)); err != nil {
-			return "error: the arguments do not fit the schema of " + call.QualifiedName() + ":\n" + err.Error()
+			return "error: the arguments do not fit the schema of " + call.QualifiedName() + ":\n" + err.Error(), false
 		}
 	}
 	defer func() {
 		if v := recover(); v != nil {
-			out = fmt.Sprintf("error: %s panicked: %v", call.QualifiedName(), v)
+			out, success = fmt.Sprintf("error: %s panicked: %v", call.QualifiedName(), v), false
 		}
 	}()
 	res, err := e.tool.Handle(ctx, Call{ID: call.CallID, Namespace: call.Namespace, Name: call.Name, Arguments: call.Arguments})
 	if err != nil {
-		return "error: " + err.Error()
+		return "error: " + err.Error(), false
 	}
-	return res
+	return res, true
 }
 
 // Parallel says whether calls to the tool named may run alongside other
