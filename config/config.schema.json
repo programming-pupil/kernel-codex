@@ -223,6 +223,51 @@
     "service_tier": {
       "type": "string"
     },
+    "shell_environment_policy": {
+      "additionalProperties": false,
+      "properties": {
+        "exclude": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "filters": {
+          "additionalProperties": {
+            "enum": [
+              "include",
+              "exclude"
+            ],
+            "type": "string"
+          },
+          "type": "object"
+        },
+        "ignore_default_excludes": {
+          "type": "boolean"
+        },
+        "include_only": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "inherit": {
+          "enum": [
+            "all",
+            "core",
+            "none"
+          ],
+          "type": "string"
+        },
+        "set": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "type": "object"
+        }
+      },
+      "type": "object"
+    },
     "suppress_unstable_features_warning": {
       "type": "boolean"
     },

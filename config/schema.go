@@ -57,7 +57,11 @@ func schemaOf(typ reflect.Type, keys string) map[string]any {
 			f := typ.Field(i)
 			p := schemaOf(f.Type, f.Tag.Get("keys"))
 			if enum := f.Tag.Get("enum"); enum != "" {
-				p["enum"] = strings.Split(enum, ",")
+				of := p
+				if f.Type.Kind() == reflect.Map { // of each entry (Lesson 53)
+					of = p["additionalProperties"].(map[string]any)
+				}
+				of["enum"] = strings.Split(enum, ",")
 			}
 			props[tomlName(f)] = p
 		}

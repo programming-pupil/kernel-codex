@@ -208,6 +208,11 @@ func (s *Stack) writeWarnings(user int, edits []Edit) []string {
 			continue
 		}
 		v, ok := lookup(eff, e.Path)
+		if !ok && set {
+			if l := s.displacedBy(user, e.Path); l != nil {
+				out = append(out, fmt.Sprintf("%s, but %s has shell environment filters that replace it: those are in force.", written, l.Name()))
+			}
+		}
 		if !ok || set && reflect.DeepEqual(v, mine) {
 			continue
 		}

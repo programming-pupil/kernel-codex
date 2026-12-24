@@ -369,6 +369,10 @@ type Values struct {
 	// the way or at the server; the model never sees it. A project may
 	// not set it (denied). Values checks it (model.CheckExtra). Lesson 30.
 	ResponsesAPIMetadata map[string]string `toml:"responses_api_metadata"`
+
+	// ShellEnvironmentPolicy says which of the program's variables the
+	// commands kcodex runs see (shell_environment.go). Lesson 53.
+	ShellEnvironmentPolicy ShellEnvironmentPolicy `toml:"shell_environment_policy"`
 }
 
 // ResponsesConfig is the [responses] table.
@@ -390,6 +394,9 @@ type ProjectConfig struct {
 // error that says which layer set it.
 func (s *Stack) Values() (Values, error) {
 	var v Values
+	if err := s.checkShellEnvironment(); err != nil {
+		return v, err
+	}
 	b, err := toml.Marshal(s.Effective())
 	if err != nil {
 		return v, fmt.Errorf("config: %w", err)
