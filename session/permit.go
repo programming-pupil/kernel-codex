@@ -51,8 +51,9 @@ type turnHistory struct {
 	h   *history.History
 	p   *permit
 	rec threadstore.Thread // the session's, if any: every item goes to its file too (Lesson 38)
-	// images is how big the pictures recorded may be; or, if none may be,
-	// noImages is why (Config.toolImages). Lesson 59.
+	// images is how big the pictures recorded may be (pictureBudget);
+	// noImages, if not "", why the results of tools may have none
+	// (toolImages). Lesson 59.
 	images   images.Budget
 	noImages string
 }

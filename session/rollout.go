@@ -47,8 +47,17 @@ func recordItems(h *history.History, rec threadstore.Thread, items ...codexapi.I
 }
 
 // record is record for the loop: it writes the history while no turn does.
+//
+// What it writes may have a picture in it too: a message steered into a
+// turn that ended before it took it, or the input of a turn suspended
+// before it wrote it. It has to go in as it can be sent, here as in a turn
+// (turnHistory.Record). The loop does not wait for that as a rule: the
+// picture was opened, at the size the model takes, as it was submitted
+// (submitInput), and images.Prepare has its answer still. Lesson 60.
 func (s *Session) record(items ...codexapi.Item) {
-	recordItems(&s.history, s.rec, items...)
+	c := s.cfg.Load()
+	_, refused := c.toolImages(c.model())
+	recordItems(&s.history, s.rec, readyImages(items, c.pictureBudget(c.model()), refused)...)
 }
 
 // deliver puts ev on the event queue, written to the file first if it is

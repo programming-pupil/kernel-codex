@@ -850,7 +850,7 @@ func (s *Session) turnContext(id string, p *permit) *turnContext {
 		id:        id,
 		sessionID: s.id,
 		cfg:       cfg,
-		history:   turnHistory{h: &s.history, p: p, rec: s.rec, images: budget, noImages: refused},
+		history:   turnHistory{h: &s.history, p: p, rec: s.rec, images: cfg.pictureBudget(cfg.model()), noImages: refused},
 		images:    budget,
 		noImages:  refused,
 		emit:      func(m Msg) { p.do(func() { s.deliver(Event{ID: id, Msg: m}) }) },

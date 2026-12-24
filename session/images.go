@@ -54,38 +54,53 @@ func (c *Config) pictureBudget(m models.Info) images.Budget {
 	return images.High
 }
 
-// readyImages returns items with the pictures in the results of tools
-// ready to be sent: each is one the server can read, no bigger than b.
+// readyImages returns items with the pictures in them ready to be sent,
+// those in the results of tools and, since Lesson 60, in the user's
+// messages: each is one the server can read, no bigger than b.
 // One that was made smaller is followed by a line that says so: a model
 // that points at something in the picture, or cuts a piece out of the
 // file, has to know the scale. (Codex says it in a message of its own,
 // with the feature image_resize_notice, off by default.) One that cannot
 // be sent becomes a line that says why. items stay as they are: the tool's
 // caller has them too.
+//
+// refused is for the results of tools. A picture of the user's is kept
+// whatever model comes next: b is how big it may be.
 func readyImages(items []codexapi.Item, b images.Budget, refused string) []codexapi.Item {
-	for i, it := range items {
-		if !it.Result().HasImage() {
-			continue
-		}
-		items = slices.Clone(items)
-		var parts []codexapi.ContentPart
-		for _, p := range it.OutputParts {
-			if p.Type != "input_image" {
-				parts = append(parts, p)
-				continue
-			}
-			parts = append(parts, readyImage(p.ImageURL, b, refused)...)
-		}
-		items[i].OutputParts = parts
+	items = slices.Clone(items)
+	for i := range items {
+		it := &items[i]
+		it.Content = readyParts(it.Content, b, "")
+		it.OutputParts = readyParts(it.OutputParts, b, refused)
 	}
 	return items
+}
+
+// readyParts is readyImages for the parts of one item.
+func readyParts(in []codexapi.ContentPart, b images.Budget, refused string) []codexapi.ContentPart {
+	if !hasImage(in) {
+		return in
+	}
+	var out []codexapi.ContentPart
+	for _, p := range in {
+		if p.Type != "input_image" {
+			out = append(out, p)
+			continue
+		}
+		out = append(out, readyImage(p.ImageURL, b, refused)...)
+	}
+	return out
+}
+
+func hasImage(parts []codexapi.ContentPart) bool {
+	return codexapi.Result{Parts: parts}.HasImage()
 }
 
 func readyImage(url string, b images.Budget, refused string) []codexapi.ContentPart {
 	omitted := func(why string) []codexapi.ContentPart {
 		return []codexapi.ContentPart{codexapi.TextPart("image content omitted because " + why)}
 	}
-	if b == (images.Budget{}) {
+	if refused != "" {
 		return omitted(refused)
 	}
 	if !strings.HasPrefix(url, "data:") {
@@ -115,9 +130,12 @@ func readyImage(url string, b images.Budget, refused string) []codexapi.ContentP
 // for as much as most models let a picture take.
 func itemTokens(it codexapi.Item) int64 {
 	var pictures int64
-	if it.Result().HasImage() {
-		it.OutputParts = slices.Clone(it.OutputParts)
-		for i, p := range it.OutputParts {
+	for _, parts := range []*[]codexapi.ContentPart{&it.Content, &it.OutputParts} {
+		if !hasImage(*parts) {
+			continue
+		}
+		*parts = slices.Clone(*parts)
+		for i, p := range *parts {
 			if p.Type != "input_image" {
 				continue
 			}
@@ -126,7 +144,7 @@ func itemTokens(it codexapi.Item) int64 {
 			} else {
 				pictures += int64(images.High.MaxPatches) * 6 / 5
 			}
-			it.OutputParts[i].ImageURL = ""
+			(*parts)[i].ImageURL = ""
 		}
 	}
 	b, _ := json.Marshal(it)

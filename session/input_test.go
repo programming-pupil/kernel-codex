@@ -38,15 +38,17 @@ func seen(items []codexapi.Item) []string {
 }
 
 // TestPictureOnEveryRoad: however a message with a picture comes into the
-// conversation, the next request has it, and the session's file, and the
-// first request of a session that goes on from that file.
+// conversation, the next request has it, as it can be sent, and the
+// session's file, and the first request of a session that goes on from
+// that file.
 func TestPictureOnEveryRoad(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "a.png")
-	if err := os.WriteFile(path, flat(t, 640, 480), 0o600); err != nil {
+	if err := os.WriteFile(path, flat(t, 2560, 64), 0o600); err != nil { // the model takes 2048 at most
 		t.Fatal(err)
 	}
 	in := userinput.Input{userinput.File(path), userinput.Text("这是什么？")}
-	want := []string{`<image name=[Image #1] path="` + path + `">`, "PNG 640x480", "</image>", "这是什么？"}
+	want := []string{`<image name=[Image #1] path="` + path + `">`, "PNG 2048x51",
+		"The image was resized from 2560x64 to 2048x51 pixels.", "</image>", "这是什么？"}
 
 	for _, tt := range []struct {
 		name string
@@ -203,5 +205,19 @@ func TestInputTakenAsItWas(t *testing.T) {
 	complete(t, s, id)
 	if got := seen(m.Prompts()[1].Input); len(got) != 3 || got[1] != "PNG 640x480" {
 		t.Errorf("sent %q", got)
+	}
+}
+
+// TestEstimateCountsTheUsersPictures: a picture in a message of the user's
+// counts by its size in pixels, as one in a tool's result does.
+func TestEstimateCountsTheUsersPictures(t *testing.T) {
+	in, err := userinput.Input{userinput.Image(flat(t, 1024, 1024)), userinput.Text("看看")}.Load(images.High)
+	if err != nil {
+		t.Fatal(err)
+	}
+	it := in.Message()
+	url := it.Content[1].ImageURL
+	if n := itemTokens(it); n < 1229 || n > 1229+80 || it.Content[1].ImageURL != url {
+		t.Errorf("%d tokens for a picture of 1229 and few words", n)
 	}
 }
