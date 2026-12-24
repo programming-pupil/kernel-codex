@@ -63,6 +63,7 @@ func TestSaysWhereItWentWrong(t *testing.T) {
 		{"text('kept')\nconst o = {}\ntext(o.items.map(x => x))", "TypeError: Cannot read property 'map' of undefined or null\n    at line 3, column 8"},
 		{"const f = () => {\n  throw new Error('no')\n}\nf()", "Error: no\n    at line 2, column 9\n    at line 4, column 2"},
 		{"throw new Error('no')", "Error: no\n    at line 1, column 7"},
+		{"await null\nthrow new Error('no')", "Error: no\n    at line 2, column 7"},
 		{"throw 'only words'", "only words"},
 		{"throw {code: 7}", `{"code":7}`},
 		{"nothing()", "ReferenceError: nothing is not defined\n    at line 1, column 8"},
@@ -77,6 +78,7 @@ func TestSaysWhereItWentWrong(t *testing.T) {
 		{"text(Promise.resolve(1))", "TypeError: this is a promise, not its value yet: await it first\n    at line 1, column 5"},
 		{"image('https://example.com/cup.png')", "TypeError: image() takes a picture as a tool gave it, or a data:image/ URL; nothing is fetched from the web\n    at line 1, column 6"},
 		{"text({toJSON() { throw 1 }})", "1"},
+		{"const e = new Error('no'); Object.defineProperty(e, 'stack', {get() { throw 1 }}); throw e", "the script threw something that cannot be shown"},
 		{"throw {toJSON() { throw 1 }}", "the script threw something that cannot be shown"},
 	} {
 		_, err := run(t, tc.src)
@@ -100,7 +102,7 @@ func TestFindsOnlyTheLanguage(t *testing.T) {
 	want := strings.Fields(`AggregateError Array BigInt Boolean Date Error EvalError Infinity JSON Map Math NaN Number Object
 		Promise Proxy RangeError ReferenceError Reflect RegExp Set String Symbol SyntaxError TypeError URIError WeakMap WeakSet
 		decodeURI decodeURIComponent encodeURI encodeURIComponent escape exit globalThis image isFinite isNaN parseFloat parseInt
-		text undefined unescape`)
+		text tools undefined unescape`)
 	slices.Sort(want)
 	if got != strings.Join(want, " ") {
 		t.Errorf("a script finds\n%s\nwant\n%s", got, strings.Join(want, " "))
@@ -123,6 +125,10 @@ func TestNoWayOut(t *testing.T) {
 	got, err := run(t, "return [Object.getOwnPropertyNames(text).sort(), Object.getOwnPropertyNames(exit).sort()]")
 	if err != nil || strings.Contains(got, "Call") {
 		t.Errorf("text and exit have %s, %v", got, err)
+	}
+	// tools has the tools, and nothing else.
+	if got, err := run(t, "return [typeof tools.toString, Object.keys(tools)]"); got != `["undefined",[]]` || err != nil {
+		t.Errorf("tools has %s, %v", got, err)
 	}
 	// Nothing of one script is there for the next.
 	if got, err := run(t, "globalThis.left = 1; String.prototype.trim = 1; return left"); got != "1" || err != nil {
@@ -163,10 +169,13 @@ func TestStopsAtItsLimits(t *testing.T) {
 		{"const a = []; while (true) a.push(new Array(1000).fill(7))", "MB of memory"},
 		{"let s = 'x'; while (true) s += s", "MB of memory"},
 		{"let a = []; while (true) a = [a]", "MB of memory"},
+		{"throw {toJSON() { while (true) {} }}", "cannot be shown"},
+		{"text({toJSON() { while (true) {} }})", compute},
 		{"const f = () => f(); f()", "called itself too many times"},
 		{"const f = () => [1].map(f); f()", "called itself too many times"},
 		{"const o = {get x() { return this.x }}; o.x", "called itself too many times"},
 		{"'x'.repeat(2 ** 40)", "RangeError: repeat: the string would be longer than"},
+		{"let n = 1; 'x'.repeat({valueOf: () => n *= 2 ** 40})", "RangeError: repeat: the string would be longer than"},
 		{"''.padEnd(2 ** 40)", "RangeError: padEnd: the string would be longer than"},
 		{"new Array(2 ** 32 - 1).fill(0)", "RangeError: fill: the array would be longer than"},
 		{"new Array(2 ** 32 - 1).join('x')", "RangeError: join: the array would be longer than"},
@@ -178,7 +187,7 @@ func TestStopsAtItsLimits(t *testing.T) {
 	} {
 		start := time.Now()
 		limits := small
-		if tc.want == compute {
+		if tc.want == compute || tc.want == "cannot be shown" {
 			limits = short
 		}
 		out := codemode.Run(t.Context(), codemode.Script{Source: tc.src, Limits: limits})
@@ -211,11 +220,18 @@ func TestDoesNotWaitForWhatCannotStop(t *testing.T) {
 	}
 }
 
-// TestStopsWithTheTurn: ctx ends, and Run returns with what there was.
+// TestStopsWithTheTurn: ctx ends while the script computes, and Run returns
+// with what there was.
 func TestStopsWithTheTurn(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
-	defer time.AfterFunc(50*time.Millisecond, cancel).Stop()
-	out := codemode.Run(ctx, codemode.Script{Source: "text('before'); while (true) {}"})
+	defer cancel()
+	out := codemode.Run(ctx, codemode.Script{
+		Source: "text('before'); tools.soon(); while (true) {}",
+		Tools: []codemode.Tool{{Name: "soon", Call: func(context.Context, string) func() codemode.Reply {
+			time.AfterFunc(20*time.Millisecond, cancel)
+			return func() codemode.Reply { return codemode.Reply{} }
+		}}},
+	})
 	if got := shown(out); got != "before" || !errors.Is(out.Err, context.Canceled) {
 		t.Errorf("showed %q, %v", got, out.Err)
 	}

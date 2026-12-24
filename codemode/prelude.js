@@ -1,10 +1,12 @@
 // What a script finds besides the language, and what it finds gone. It runs
 // before the script, in the same engine; what it keeps in its own variables
 // (stringify, the functions of Go), a script cannot change.
-(function (show, picture, exit, maxString, maxArray) {
+(function (tools, call, show, picture, exit, maxString, maxArray) {
 	"use strict";
-	const stringify = JSON.stringify;
+	const { parse, stringify } = JSON;
+	const E = Error;
 	const { defineProperty, getPrototypeOf } = Object;
+	const { apply } = Reflect;
 
 	// No script made by a script: this one was looked at before it ran, how
 	// long it is and how deep, and another would not be.
@@ -20,32 +22,33 @@
 	for (const name of buffers) delete globalThis[name];
 
 	// The same of strings and arrays, which scripts do need: so much at most.
-	const guard = (proto, name, size, max, what) => {
-		const f = proto[name];
-		defineProperty(proto, name, {
+	const guard = (on, name, size, max, what) => {
+		const f = on[name];
+		defineProperty(on, name, {
 			writable: true, configurable: true,
 			value(...args) {
 				if (size(this, args) > max) throw new RangeError(`${name}: the ${what} would be longer than ${max}`);
-				return f.apply(this, args);
+				return apply(f, this, args);
 			},
 		});
 	};
+	const number = (args) => (args[0] = Number(args[0])); // once: an object may give another each time
+	guard(String.prototype, "repeat", (s, args) => String(s).length * number(args), maxString, "string");
+	guard(String.prototype, "padStart", (_, args) => number(args), maxString, "string");
+	guard(String.prototype, "padEnd", (_, args) => number(args), maxString, "string");
 	const length = (x) => Number(x?.length) || 0;
-	guard(String.prototype, "repeat", (s, [n]) => String(s).length * n, maxString, "string");
-	guard(String.prototype, "padStart", (s, [n]) => n, maxString, "string");
-	guard(String.prototype, "padEnd", (s, [n]) => n, maxString, "string");
 	guard(Array.prototype, "fill", length, maxArray, "array");
 	guard(Array.prototype, "join", length, maxArray, "array");
-	guard(Array, "from", (_, [x]) => length(x), maxArray, "array");
+	guard(Array, "from", (_, args) => length(args[0]), maxArray, "array");
 
 	// What JSON has no word for, and would write as {} or refuse.
 	const plain = (_, v) =>
-		v instanceof Error ? String(v)
+		v instanceof E ? String(v)
 		: v instanceof Map || v instanceof Set ? [...v]
 		: typeof v === "bigint" ? String(v)
 		: v;
 	const string = (v) => {
-		if (typeof v === "string" || v instanceof Error) return String(v);
+		if (typeof v === "string" || v instanceof E) return String(v);
 		if (v instanceof Promise) throw new TypeError("this is a promise, not its value yet: await it first");
 		return (typeof v === "object" && v !== null && stringify(v, plain)) || String(v);
 	};
@@ -57,12 +60,34 @@
 		}
 		return url;
 	};
+	// tools.name(input): a call starts at once, in the order the script makes
+	// them; what comes back is the promise of its result.
+	const functions = { __proto__: null };
+	tools.forEach(({ name, text }, i) => {
+		functions[name] = async (input) => {
+			if (text && typeof input !== "string") throw new TypeError(`tools.${name} takes a string`);
+			if (!text && input !== undefined && (typeof input !== "object" || input === null)) {
+				throw new TypeError(`tools.${name} takes an object: {name: value, ...}`);
+			}
+			return call(i, text ? input : input === undefined ? "{}" : stringify(input));
+		};
+	});
 	Object.assign(globalThis, {
+		tools: Object.freeze(functions),
 		text(value) { show(string(value)); },
 		image(value) {
 			for (const v of Array.isArray(value?.images) ? value.images : [value]) picture(dataURL(v));
 		},
 		exit() { exit(); },
 	});
-	return string;
+	return {
+		string, parse,
+		stack: (v) => v instanceof E ? String(v.stack) : "",
+		// failure is a call's, thrown where the script awaits it; at is where
+		// the script made it: goja keeps no such line of its own.
+		failure(message, at) {
+			const e = new E(message);
+			return defineProperty(e, "stack", { value: `${e}\n${at}`, writable: true, configurable: true });
+		},
+	};
 });

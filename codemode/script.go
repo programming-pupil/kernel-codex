@@ -24,6 +24,8 @@ type Script struct {
 	// Source is what the model wrote: the body of an async function, in
 	// strict mode. await works in it, and so does return.
 	Source string
+	// Tools are what it may call, as functions of the object tools.
+	Tools []Tool
 	// Limits is what it may use up; a field left at 0 is DefaultLimits'.
 	Limits Limits
 }
@@ -35,6 +37,12 @@ type Outcome struct {
 	Shown []codexapi.ContentPart
 	// Omitted is how many bytes of text it showed beyond Limits.Shown.
 	Omitted int
+	// Calls are the calls it made, in order.
+	Calls []Called
+	// Unseen are the errors nobody looked at: a call that failed, or
+	// something thrown in an async function, that the script neither
+	// awaited nor caught.
+	Unseen []string
 	// Err says why it did not get to its end; nil: it did, or called
 	// exit(). A *ScriptError is the script's own fault, ctx's error the
 	// caller's doing, any other a limit.
@@ -57,26 +65,41 @@ func (e *ScriptError) Error() string {
 // It never fails: what went wrong is in the Outcome, with what the script
 // had shown by then.
 //
+// Every call the script made is over when Run returns: one it did not wait
+// for runs to its end all the same, and its Called says Late. Killed half
+// way, it would leave who knows what behind. Only ctx stops the calls.
+//
 // The script runs in a goroutine of its own. If it does not stop when it
 // is told to, Run returns without it: it is in a function of the
 // language's, say a regular expression that tries every way there is, and
 // goes on by itself until that returns. What it does then goes nowhere.
 func Run(ctx context.Context, s Script) Outcome {
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	r := &run{ctx: ctx, vm: goja.New(), limits: s.Limits.orDefault(), stuck: make(chan struct{})}
+	r := &run{ctx: ctx, vm: goja.New(), last: lastLine(s.Source), tools: s.Tools, limits: s.Limits.orDefault(),
+		arrived: make(chan struct{}, 1), stuck: make(chan struct{})}
 	r.watch = &watch{limits: r.limits, stop: r.stop}
 	done := make(chan error, 1)
-	go func() { done <- r.script(s.Source) }()
+	go func() {
+		defer func() {
+			if v := recover(); v != nil { // the engine's own fault, not the end of kcodex
+				done <- fmt.Errorf("the script engine panicked: %v", v)
+			}
+		}()
+		done <- r.script(s.Source)
+	}()
+	var err error
 	select {
-	case r.out.Err = <-done:
+	case err = <-done:
 	case <-ctx.Done():
-		r.vm.Interrupt(ctx.Err())
-		r.end(ctx.Err())
+		select {
+		case err = <-done: // it was over, just then
+		default:
+			err = ctx.Err()
+			r.vm.Interrupt(err)
+		}
 	case <-r.stuck:
-		r.end(r.why)
+		err = r.why
 	}
-	return r.out
+	return r.end(err)
 }
 
 func (l Limits) orDefault() Limits {
@@ -90,16 +113,28 @@ func (l Limits) orDefault() Limits {
 type run struct {
 	ctx    context.Context
 	vm     *goja.Runtime
+	last   int // the script's last line
+	tools  []Tool
 	limits Limits
 	watch  *watch
-	string goja.Callable // the prelude's: a value as text
+
+	// The prelude's functions: a value as text; an error's stack;
+	// JSON.parse; an Error.
+	string, stack, parse, failure goja.Callable
+	unseen                        []*goja.Promise // rejected, and nobody looks
 
 	stuck chan struct{} // closed when the script was told to stop, and has not
 	why   error         // what it was told; set before stuck is closed
 
-	mu   sync.Mutex // guards what is below: Run may go on without the script
-	out  Outcome
-	over bool // Run has returned, or is about to
+	arrived chan struct{}  // has something in it when replies has
+	running sync.WaitGroup // the calls that have no reply yet
+
+	mu      sync.Mutex // guards what is below: Run may go on without the script
+	out     Outcome
+	calls   []*call
+	replies []*call // those with a reply the script has not got, as they came
+	waiting int     // how many have none
+	over    bool    // Run is about to return: no more calls, nothing more shown
 }
 
 // exited is what exit() stops the engine with: no catch sees it, and no
@@ -113,11 +148,17 @@ func (r *run) stop(reason error) {
 	time.AfterFunc(grace, func() { close(r.stuck) })
 }
 
-// end closes the outcome: what the script still does is not in it.
-func (r *run) end(err error) {
+// end closes the outcome: what the script still does is not in it. It
+// waits for the calls.
+func (r *run) end(err error) Outcome {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	r.over, r.out.Err = true, err
+	r.mu.Unlock()
+	r.running.Wait() // none is added once over is set
+	for _, c := range r.calls {
+		r.out.Calls = append(r.out.Calls, c.called())
+	}
+	return r.out
 }
 
 // script runs src to its end.
@@ -129,25 +170,47 @@ func (r *run) script(src string) error {
 	if err := r.prepare(); err != nil {
 		return err
 	}
-	var v goja.Value
-	if err := r.engine(func() (err error) { v, err = r.vm.RunProgram(prg); return err }); err != nil {
-		return r.ended(err)
+	var main *goja.Promise
+	err = r.engine(func() error {
+		v, err := r.vm.RunProgram(prg)
+		if err == nil {
+			main = v.Export().(*goja.Promise)
+		}
+		return err
+	})
+	for err == nil && main.State() == goja.PromiseStatePending { // it waits for a call
+		err = r.next()
 	}
-	main := v.Export().(*goja.Promise)
-	switch main.State() {
-	case goja.PromiseStatePending:
-		return errNobodySettles
-	case goja.PromiseStateRejected:
+	if err == nil {
+		err = r.settled(main)
+	} else {
+		err = r.ended(err)
+	}
+	var wrong *ScriptError
+	if err == nil || errors.As(err, &wrong) { // not stopped: there is time
+		r.lookBack(main)
+	}
+	return err
+}
+
+// settled says how the script ended, now that its promise is settled: what
+// it returned is shown, what it threw is the error.
+func (r *run) settled(main *goja.Promise) error {
+	if main.State() == goja.PromiseStateRejected {
 		return r.thrown(main.Result())
 	}
-	if v := main.Result(); !goja.IsUndefined(v) {
-		return r.engine(func() error {
-			s, err := r.string(goja.Undefined(), v)
-			if err == nil {
-				r.show(s.String())
-			}
-			return err
-		})
+	if goja.IsUndefined(main.Result()) {
+		return nil
+	}
+	err := r.engine(func() error {
+		s, err := r.string(goja.Undefined(), main.Result())
+		if err == nil {
+			r.show(s.String())
+		}
+		return err
+	})
+	if err != nil {
+		return r.ended(err)
 	}
 	return nil
 }
@@ -162,18 +225,15 @@ func (r *run) engine(f func() error) error {
 	return f()
 }
 
-// ended says what an error of the engine's means: it was stopped, or the
-// script threw something.
+// ended says what an error of the engine's means: nil for exit().
 func (r *run) ended(err error) error {
 	var stopped *goja.InterruptedError
 	var deep *goja.StackOverflowError
 	var ex *goja.Exception
 	switch {
 	case errors.As(err, &stopped):
-		if _, ok := stopped.Value().(exited); ok {
-			return nil
-		}
-		return stopped.Value().(error)
+		reason, _ := stopped.Value().(error) // not exited{}
+		return reason
 	case errors.As(err, &deep):
 		return &ScriptError{Message: tooDeep}
 	case errors.As(err, &ex):
@@ -184,22 +244,17 @@ func (r *run) ended(err error) error {
 
 // thrown is what the script threw, and did not catch, as an error.
 func (r *run) thrown(v goja.Value) error {
-	var said, stack string
-	err := r.engine(func() error {
-		s, err := r.string(goja.Undefined(), v)
-		if err != nil {
-			return err
+	var said, stack goja.Value
+	err := r.engine(func() (err error) {
+		if said, err = r.string(goja.Undefined(), v); err == nil {
+			stack, err = r.stack(goja.Undefined(), v)
 		}
-		said = s.String()
-		if o, ok := v.(*goja.Object); ok && o.ClassName() == "Error" {
-			stack = o.Get("stack").String()
-		}
-		return nil
+		return err
 	})
 	if err != nil { // the error is one that throws as it is looked at
 		return &ScriptError{Message: "the script threw something that cannot be shown"}
 	}
-	return &ScriptError{Message: said, Lines: lines(stack)}
+	return &ScriptError{Message: said.String(), Lines: places(stack.String(), r.last)}
 }
 
 // show adds text to what the script shows, as far as there is room.
@@ -253,7 +308,16 @@ func (r *run) prepare() error {
 	fn := func(f func(args []goja.Value)) goja.Value {
 		return r.vm.ToValue(func(c goja.FunctionCall) goja.Value { f(c.Arguments); return goja.Undefined() })
 	}
-	str, err := setUp(goja.Undefined(),
+	tools := make([]any, len(r.tools))
+	for i, t := range r.tools {
+		o := r.vm.NewObject()
+		if err := errors.Join(o.Set("name", t.Name), o.Set("text", t.Text)); err != nil {
+			return err
+		}
+		tools[i] = o
+	}
+	r.vm.SetPromiseRejectionTracker(r.track)
+	made, err := setUp(goja.Undefined(), r.vm.NewArray(tools...), r.vm.ToValue(r.call),
 		fn(func(a []goja.Value) { r.show(a[0].String()) }),
 		fn(func(a []goja.Value) { r.picture(a[0].String()) }),
 		fn(func([]goja.Value) { r.vm.Interrupt(exited{}) }),
@@ -261,7 +325,11 @@ func (r *run) prepare() error {
 	if err != nil {
 		return fmt.Errorf("codemode: prelude: %w", err)
 	}
-	r.string, _ = goja.AssertFunction(str)
+	fns := made.ToObject(r.vm)
+	r.string, _ = goja.AssertFunction(fns.Get("string"))
+	r.stack, _ = goja.AssertFunction(fns.Get("stack"))
+	r.parse, _ = goja.AssertFunction(fns.Get("parse"))
+	r.failure, _ = goja.AssertFunction(fns.Get("failure"))
 	return nil
 }
 
@@ -269,14 +337,19 @@ func (r *run) prepare() error {
 // no await outside of one. What comes before the script is on its first
 // line, so that the lines of the errors are the script's own.
 const (
+	source = "exec" // what the engine calls the script, in its errors
 	before = `(async () => {"use strict"; `
 	after  = "\n})()"
 )
 
+func lastLine(src string) int { return strings.Count(src, "\n") + 1 }
+
 // compile reads src, and says where it is no JavaScript.
 //
-// The parser is told to leave source maps alone: by default a comment,
-// //# sourceMappingURL=…, has goja open the file it names.
+// The parser is told to leave source maps alone. By default goja opens the
+// file that a comment on the last line names, //# sourceMappingURL=…. The
+// last line here is not the script's, so there would be none; but what a
+// script may open is not to hang on that.
 func compile(src string) (*goja.Program, error) {
 	if len(src) > maxSource {
 		return nil, &ScriptError{Message: fmt.Sprintf("the script is %d bytes long, more than %d: put data in files, not in the script", len(src), maxSource)}
@@ -284,11 +357,11 @@ func compile(src string) (*goja.Program, error) {
 	if strings.TrimSpace(src) == "" {
 		return nil, &ScriptError{Message: "the script is empty"}
 	}
-	tree, err := parser.ParseFile(nil, "exec", before+src+after, 0, parser.WithDisableSourceMaps)
+	tree, err := parser.ParseFile(nil, source, before+src+after, 0, parser.WithDisableSourceMaps)
 	var errs parser.ErrorList
 	if errors.As(err, &errs) && len(errs) > 0 {
 		e := &ScriptError{Message: "SyntaxError: " + errs[0].Message}
-		if p := errs[0].Position; p.Line <= strings.Count(src, "\n")+1 {
+		if p := errs[0].Position; p.Line <= lastLine(src) {
 			e.Lines = []string{place(p.Line, p.Column)}
 		} else {
 			e.Message = "SyntaxError: the script ends too soon, something is not closed"
@@ -320,19 +393,19 @@ func compile(src string) (*goja.Program, error) {
 // engine's own.
 var frame = regexp.MustCompile(`(?m)^\s*at .*\bexec:(\d+):(\d+)\(\d+\)`)
 
-// lines are the places of the script in stack, an error's, but for the
-// last: that is where Run called it.
-func lines(stack string) []string {
+// places are where in the script an error went through, from its stack,
+// the innermost first, five at most. The script is as many lines long as
+// last says: what is below is where Run calls it.
+func places(stack string, last int) []string {
 	var at []string
 	for _, m := range frame.FindAllStringSubmatch(stack, -1) {
 		line, _ := strconv.Atoi(m[1])
 		col, _ := strconv.Atoi(m[2])
-		at = append(at, place(line, col))
+		if line <= last && len(at) < 5 {
+			at = append(at, place(line, col))
+		}
 	}
-	if len(at) > 0 {
-		at = at[:len(at)-1]
-	}
-	return at[:min(len(at), 5)]
+	return at
 }
 
 // place is where the engine says something is, as the script's writer
