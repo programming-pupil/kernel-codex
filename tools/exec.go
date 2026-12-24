@@ -13,6 +13,7 @@ import (
 
 	"github.com/programming-pupil/kernel-codex/ask"
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/dynamic"
 	"github.com/programming-pupil/kernel-codex/images"
 	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/patch"
@@ -65,6 +66,10 @@ type Turn struct {
 	// Search looks something up on the web, for web.run, and returns what
 	// the model reads. nil: the session cannot. Lesson 64.
 	Search func(ctx context.Context, c codexapi.SearchCommands) (string, error)
+	// Dynamic hands a call to the host whose tool it is, under the call's
+	// id, and waits for what came of it; the error says why nothing did.
+	// nil: there is no host. Lesson 66.
+	Dynamic func(ctx context.Context, callID string, c dynamic.Call) (dynamic.Result, error)
 	// Images is how big a picture the turn's model takes from a tool. The
 	// zero Budget: it takes none, and NoImages is why, in words that end a
 	// sentence begun with "because". Lesson 59.

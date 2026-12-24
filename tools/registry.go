@@ -217,6 +217,13 @@ func MustRegistry(ts ...Tool) *Registry {
 	return r
 }
 
+// Has says whether there is a tool called name in namespace, "" for none.
+// Lesson 66.
+func (r *Registry) Has(namespace, name string) bool {
+	_, ok := r.tools[keyOf(namespace, name)]
+	return ok
+}
+
 // Specs returns the descriptions, in the order registered: the same list
 // every time. It goes into the request's tools.
 func (r *Registry) Specs() []codexapi.Tool {
