@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -255,4 +256,26 @@ func TestToolHoldsUpTheScript(t *testing.T) {
 			t.Errorf("showed %q, %v", got, out.Err)
 		}
 	})
+}
+
+// TestReplyIsNeverNowhere: a reply is there from the moment on that its call
+// is not waited for any more. A moment in between, and a script that looks
+// just then finds nothing to wait for, and is told that it waits for a
+// promise nobody will settle. Eight at a time, so that some do look then.
+func TestReplyIsNeverNowhere(t *testing.T) {
+	now := codemode.Tool{Name: "now", Call: func(context.Context, string) func() codemode.Reply {
+		return func() codemode.Reply { return codemode.Reply{Text: "now"} }
+	}}
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			for range 10 {
+				if out := codemode.Run(t.Context(), codemode.Script{Source: `for (let i = 0; i < 400; i++) await tools.now()`, Tools: []codemode.Tool{now}}); out.Err != nil {
+					t.Error(out.Err)
+					return
+				}
+			}
+		})
+	}
+	wg.Wait()
 }

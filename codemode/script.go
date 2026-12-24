@@ -101,20 +101,23 @@ type run struct {
 	// JSON.parse; an Error.
 	string, stack, parse, failure goja.Callable
 	unseen                        []*goja.Promise // rejected, and nobody looks
+	timers                        map[int]*timer  // those set, and not run yet (timer.go)
+	lastTimer                     int
 
 	stuck chan struct{} // closed when the script was told to stop, and has not
 	why   error         // what it was told; set before stuck is closed
 
-	arrived chan struct{}  // has something in it when replies has
+	arrived chan struct{}  // has something in it when came has
+	yield   chan struct{}  // has something in it when the script asks to be looked at
 	running sync.WaitGroup // the calls that have no reply yet
 
 	mu      sync.Mutex // guards what is below: others may look, and go on without the script
 	out     Outcome    // Shown and Omitted: since they were last taken
 	calls   []*call
-	replies []*call // those with a reply the script has not got, as they came
-	waiting int     // how many have none
-	closed  bool    // the script is over, or left behind: no more calls, nothing more shown
-	final   bool    // so are its calls: out is what came of it
+	came    []arrival // what the script has not got yet, in the order it came
+	waiting int       // how many calls have no reply
+	closed  bool      // the script is over, or left behind: no more calls, nothing more shown
+	final   bool      // so are its calls: out is what came of it
 }
 
 // exited is what exit() stops the engine with: no catch sees it, and no
@@ -142,6 +145,7 @@ func (r *run) end(err error) {
 
 // script runs src to its end.
 func (r *run) script(src string) error {
+	defer r.stopTimers()
 	prg, err := compile(src)
 	if err != nil {
 		return err
@@ -157,7 +161,7 @@ func (r *run) script(src string) error {
 		}
 		return err
 	})
-	for err == nil && main.State() == goja.PromiseStatePending { // it waits for a call
+	for err == nil && main.State() == goja.PromiseStatePending { // it waits for a call, or a timer
 		err = r.next()
 	}
 	if err == nil {
@@ -304,7 +308,8 @@ func (r *run) prepare() error {
 		fn(func(a []goja.Value) { r.show(a[0].String()) }),
 		fn(func(a []goja.Value) { r.picture(a[0].String()) }),
 		fn(func([]goja.Value) { r.vm.Interrupt(exited{}) }),
-		r.vm.ToValue(maxString), r.vm.ToValue(maxArray), docs)
+		r.vm.ToValue(maxString), r.vm.ToValue(maxArray), docs,
+		r.vm.ToValue(r.setTimeout), fn(func(a []goja.Value) { r.clearTimeout(a[0]) }), fn(func([]goja.Value) { r.handOver() }))
 	if err != nil {
 		return fmt.Errorf("codemode: prelude: %w", err)
 	}

@@ -1,7 +1,7 @@
 // What a script finds besides the language, and what it finds gone. It runs
 // before the script, in the same engine; what it keeps in its own variables
 // (stringify, the functions of Go), a script cannot change.
-(function (tools, call, show, picture, exit, maxString, maxArray, docs) {
+(function (tools, call, show, picture, exit, maxString, maxArray, docs, setTimer, clearTimer, yieldNow) {
 	"use strict";
 	const { parse, stringify } = JSON;
 	const E = Error;
@@ -79,6 +79,14 @@
 			for (const v of Array.isArray(value?.images) ? value.images : [value]) picture(dataURL(v));
 		},
 		exit() { exit(); },
+		// Go gets the function and the time; what else there is goes to the
+		// function, as in a browser. NaN is no time: 0.
+		setTimeout(f, ms, ...args) {
+			if (typeof f !== "function") throw new TypeError("setTimeout takes a function: setTimeout(() => {...}, ms)");
+			return setTimer(args.length ? () => f(...args) : f, Number(ms) || 0);
+		},
+		clearTimeout(id) { clearTimer(Number(id) || 0); },
+		yield_control() { yieldNow(); },
 	});
 	// ALL_TOOLS: [{name, description}], made when it is first looked at.
 	if (docs) {

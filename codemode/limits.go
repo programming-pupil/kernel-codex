@@ -46,6 +46,10 @@ const (
 	// a script asks for by its length.
 	maxString = 16 << 20
 	maxArray  = 1 << 20
+	// maxTimers is how many timers may be set at a time, and longestTimer
+	// how far off one may be: JavaScript has them no longer than that.
+	maxTimers    = 1000
+	longestTimer = (1<<31 - 1) * time.Millisecond
 	// tick is how often a script that computes is looked at.
 	tick = 10 * time.Millisecond
 	// grace is how long Run waits for a script told to stop: past that, it
@@ -77,7 +81,8 @@ type watch struct {
 	timer *time.Timer // nil: the script does not compute
 	since time.Time
 	used  time.Duration // before since
-	heap  uint64        // the heap as the script began; 0: it has not
+	heap  uint64        // the heap as the script began, and what the program added to it while the script waited
+	left  uint64        // the heap as the script last began to wait; 0: it has not begun
 	fired bool
 }
 
@@ -86,8 +91,10 @@ func (w *watch) on() {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	w.since = time.Now()
-	if w.heap == 0 {
-		w.heap = heapBytes()
+	// What grew while the script waited is not its doing: it may wait for
+	// an hour, and the program go on meanwhile. Lesson 72.
+	if now := heapBytes(); now > w.left {
+		w.heap += now - w.left
 	}
 	w.timer = time.AfterFunc(tick, w.look)
 }
@@ -98,6 +105,7 @@ func (w *watch) off() {
 	w.timer.Stop()
 	w.timer = nil
 	w.used += time.Since(w.since)
+	w.left = heapBytes()
 }
 
 func (w *watch) look() {

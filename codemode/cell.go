@@ -6,8 +6,6 @@ import (
 	"time"
 
 	"github.com/dop251/goja"
-
-	"github.com/programming-pupil/kernel-codex/codexapi"
 )
 
 // Lesson 72: a script that takes long. Whoever started it need not wait for
@@ -28,7 +26,7 @@ type Cell struct {
 func Start(ctx context.Context, s Script) *Cell {
 	ctx, stop := context.WithCancelCause(ctx)
 	r := &run{ctx: ctx, vm: goja.New(), last: lastLine(s.Source), tools: s.Tools, limits: s.Limits.orDefault(),
-		arrived: make(chan struct{}, 1), stuck: make(chan struct{})}
+		arrived: make(chan struct{}, 1), yield: make(chan struct{}, 1), stuck: make(chan struct{}), timers: map[int]*timer{}}
 	r.watch = &watch{limits: r.limits, stop: r.stop}
 	c := &Cell{r: r, stop: stop, over: make(chan struct{}), gone: make(chan struct{})}
 	done := make(chan error, 1)
@@ -82,7 +80,8 @@ func (c *Cell) Over() <-chan struct{} { return c.over }
 func (c *Cell) Gone() <-chan struct{} { return c.gone }
 
 // Wait waits until the script is over, d has passed, something comes on
-// wake, or ctx ends; whichever is first. wake may be nil.
+// wake, ctx ends, or the script asks to be looked at (yield_control());
+// whichever is first. wake may be nil.
 //
 // It does not say which it was, for that says nothing: a script may be over
 // just as the time is up, and Go takes either. Ask Take, which looks.
@@ -91,6 +90,7 @@ func (c *Cell) Wait(ctx context.Context, d time.Duration, wake <-chan struct{}) 
 	defer t.Stop()
 	select {
 	case <-c.over:
+	case <-c.r.yield:
 	case <-t.C:
 	case <-wake:
 	case <-ctx.Done():
@@ -110,7 +110,11 @@ func (c *Cell) Take() (out Outcome, over bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	out = Outcome{Shown: r.out.Shown, Omitted: r.out.Omitted}
-	r.out.Shown, r.out.Omitted = []codexapi.ContentPart(nil), 0
+	r.out.Shown, r.out.Omitted = nil, 0
+	select {
+	case <-r.yield: // whatever it was to be looked at for, is in out
+	default:
+	}
 	for _, k := range r.calls {
 		out.Calls = append(out.Calls, k.called(r.final))
 	}

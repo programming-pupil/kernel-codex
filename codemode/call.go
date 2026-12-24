@@ -97,18 +97,34 @@ func (r *run) call(fc goja.FunctionCall) goja.Value {
 	}()
 	go func() {
 		defer r.running.Done()
-		reply := wait()
-		r.mu.Lock()
-		c.reply, c.failed, c.done = reply, reply.Failed, true
-		r.replies = append(r.replies, c)
-		r.waiting--
-		r.mu.Unlock()
-		select {
-		case r.arrived <- struct{}{}:
-		default: // it has been told, and will find them all
-		}
+		r.arrive(arrival{call: c, reply: wait()})
 	}()
 	return r.vm.ToValue(p)
+}
+
+// arrival is something the script waits for: reply, the reply of call, or
+// that the time of timer has come. call or timer is set.
+type arrival struct {
+	call  *call
+	reply Reply
+	timer *timer
+}
+
+// arrive puts a in the script's way. A call is waited for till then, not a
+// moment less: a script that finds nothing there, and nothing to wait for,
+// gives up (next).
+func (r *run) arrive(a arrival) {
+	r.mu.Lock()
+	if c := a.call; c != nil {
+		c.reply, c.failed, c.done = a.reply, a.reply.Failed, true
+		r.waiting--
+	}
+	r.came = append(r.came, arrival{call: a.call, timer: a.timer}) // the reply is the call's now
+	r.mu.Unlock()
+	select {
+	case r.arrived <- struct{}{}:
+	default: // it has been told, and will find them all
+	}
 }
 
 // add puts c among the calls; false: there are as many as there may be, or
@@ -125,8 +141,9 @@ func (r *run) add(c *call) bool {
 	return true
 }
 
-// next waits for a reply, and gives it to the script, which goes on till
-// it waits again. An error is the engine's, or that nothing can come.
+// next waits for something to arrive, and gives it to the script, which
+// goes on till it waits again. An error is the engine's, or that nothing can
+// come.
 func (r *run) next() error {
 	for {
 		r.mu.Lock()
@@ -140,9 +157,14 @@ func (r *run) next() error {
 			r.mu.Unlock()
 			return context.Cause(r.ctx)
 		}
-		if len(r.replies) > 0 {
-			c := r.replies[0]
-			r.replies = r.replies[1:]
+		if len(r.came) > 0 {
+			a := r.came[0]
+			r.came = r.came[1:]
+			if t := a.timer; t != nil {
+				r.mu.Unlock()
+				return r.engine(func() error { return r.fire(t) })
+			}
+			c := a.call
 			reply := c.reply
 			if c.seen = true; !c.failed {
 				c.reply = Reply{} // it may be large, and nobody asks for it again
@@ -152,7 +174,7 @@ func (r *run) next() error {
 		}
 		waiting := r.waiting
 		r.mu.Unlock()
-		if waiting == 0 {
+		if waiting == 0 && len(r.timers) == 0 {
 			return errNobodySettles
 		}
 		select {
