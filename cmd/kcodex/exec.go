@@ -17,6 +17,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/config"
 	"github.com/programming-pupil/kernel-codex/features"
 	"github.com/programming-pupil/kernel-codex/ids"
+	"github.com/programming-pupil/kernel-codex/images"
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/rollout"
@@ -84,7 +85,7 @@ import (
 // Lesson 45: kcodex exec fork starts a new session from one written down
 // before (exec_fork.go).
 
-const execUsage = `Usage: kcodex exec [-m model] [-e effort] [-p profile] [-c key=value]... [-enable NAME]... [-disable NAME]... [-strict-config] [-trust] [-oss [-local-provider ollama|lmstudio]] [-cyber-access-program PROGRAM] [-color auto|always|never] [-ephemeral] [-diff FILE] [-dangerously-bypass-approvals-and-sandbox] [PROMPT | -]
+const execUsage = `Usage: kcodex exec [-m model] [-e effort] [-p profile] [-c key=value]... [-enable NAME]... [-disable NAME]... [-strict-config] [-trust] [-oss [-local-provider ollama|lmstudio]] [-cyber-access-program PROGRAM] [-color auto|always|never] [-ephemeral] [-diff FILE] [-dangerously-bypass-approvals-and-sandbox] [-i FILE]... [PROMPT | -]
        kcodex exec resume [those flags, but -ephemeral] [-last [-all] | [-all] NAME | SESSION_ID] [PROMPT | -]
        kcodex exec fork [those flags] [-copy] [-through TURN | -before TURN] (NAME | SESSION_ID) [PROMPT | -]
 
@@ -107,6 +108,13 @@ It gives the model apply_patch too, which changes files with a patch: any
 file you may change, not only those below the working directory. The
 commands it runs find an apply_patch in their PATH too, which is kcodex
 itself under another name.
+
+-i FILE attaches a picture to the prompt, PNG, JPEG or GIF; give it once
+for each. The model has them in its first request, and is told each one's
+path. A file that is none of these is an error, and nothing is sent: name
+a text file in the prompt instead, or pipe it in, and have a PDF turned
+into text or pictures. So is a picture for a model that takes none
+(kcodex debug models says which do: input).
 
 view_image shows the model an image file, PNG, JPEG or GIF: with a shell,
 any you may read, not only those below the working directory. A picture
@@ -282,6 +290,9 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	shell := fs.Bool("dangerously-bypass-approvals-and-sandbox", false,
 		"also give the model exec_command and write_stdin: shell commands, run with your rights, no sandbox, no approval")
 	fs.BoolVar(shell, "yolo", false, "same as -dangerously-bypass-approvals-and-sandbox")
+	var files imageFlags // Lesson 60
+	fs.Var(&files, "i", "attach a picture to the prompt: a PNG, JPEG or GIF file")
+	fs.Var(&files, "image", "same as -i")
 	var last, all bool
 	if resume {
 		fs.BoolVar(&last, "last", false, "go on with the session that ran here last")
@@ -357,6 +368,11 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "kcodex: Daybreak requires the OpenAI model provider")
 		return 1
 	}
+	pictures, err := attach(files, images.Original) // before stdin, which may keep kcodex waiting
+	if err != nil {
+		fmt.Fprintln(stderr, "kcodex:", err)
+		return 2
+	}
 	arg := strings.Join(words, " ")
 	// typed: the user types the prompt now, at the terminal (Lesson 33).
 	typed := arg == "-" && isTerminal(stdin)
@@ -371,6 +387,10 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 			}
 			noPrompt = err
 		}
+	}
+	if len(files) > 0 && noPrompt != nil {
+		fmt.Fprintln(stderr, "kcodex: -i: a picture goes with a prompt: say what to do with it")
+		return 2
 	}
 	providerID, prov, err := selectProvider(cfg, rules.OpenAIBaseURL != "", stderr)
 	if err != nil {
@@ -449,6 +469,10 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	cwd := "." // the tools work below the working directory
 	if saved != nil {
 		cwd = cmp.Or(saved.Cwd(), cwd) // where the session last ran (Lesson 39)
+		if pictures, err = seenFrom(pictures); err != nil {
+			fmt.Fprintln(stderr, "kcodex:", err)
+			return 1
+		}
 	}
 	root, err := os.OpenRoot(cwd)
 	if err != nil {
@@ -549,6 +573,12 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	if info.Origin == models.Synthetic {
 		fmt.Fprintln(stderr, "kcodex: warning:", models.FallbackWarning(info.Slug))
 	}
+	if len(pictures) > 0 && !info.TakesImages() {
+		// Codex's TUI does not let such a message go either; its exec
+		// does, and the model is told there was a picture.
+		fmt.Fprintf(stderr, "kcodex: -i: model %s does not support image inputs: leave the pictures out, or switch models (-m)\n", info.Slug)
+		return 2
+	}
 	// What the requests send, by the model's entry (Lesson 24): the
 	// header says that, not what the config left to the model.
 	asked := models.Requested{Effort: cfg.ReasoningEffort, Summary: cfg.ReasoningSummary,
@@ -613,7 +643,7 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 			return 2
 		}
 	}
-	p.goOn = goOn
+	p.goOn, p.attached = goOn, attached(pictures)
 	p.header(cfg.Model, cmp.Or(params.Effort, "none"), agent.ToolSpecs(), prompt)
 	// SIGTERM suspends the turn, for exec resume to go on with (Lesson 40).
 	suspended := suspendOnTerm(sess, stop)
@@ -621,7 +651,7 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	if goOn != "" {
 		res, err = sess.Recover(ctx, goOn, p.print)
 	} else {
-		res, err = sess.Run(ctx, prompt, p.print)
+		res, err = sess.RunInput(ctx, append(pictures, kc.InputText(prompt)), kc.SettingsUpdate{}, p.print)
 	}
 	turn, serr := suspended()
 	if serr != nil {

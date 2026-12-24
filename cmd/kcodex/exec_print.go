@@ -47,6 +47,9 @@ type execPrinter struct {
 	// goOn, if not "", is the turn suspended that goes on, with no prompt
 	// (Lesson 40).
 	goOn string
+	// attached are the pictures that go with the prompt, a line each
+	// (Lesson 60).
+	attached []string
 
 	usage codexapi.Usage
 	diff  turndiff.Diff // what the turn has changed so far. Lesson 57
@@ -119,6 +122,9 @@ func (p *execPrinter) header(model, effort string, tools []codexapi.Tool, prompt
 		return
 	}
 	fmt.Fprintf(p.w, "--------\n%s\n", p.style("user", cyan))
+	for _, line := range p.attached {
+		fmt.Fprintln(p.w, line)
+	}
 	p.lines(prompt, 10)
 }
 

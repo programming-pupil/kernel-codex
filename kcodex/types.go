@@ -16,6 +16,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/tools"
 	"github.com/programming-pupil/kernel-codex/tools/unifiedexec"
 	"github.com/programming-pupil/kernel-codex/turndiff"
+	"github.com/programming-pupil/kernel-codex/userinput"
 	"github.com/programming-pupil/kernel-codex/usershell"
 )
 
@@ -146,6 +147,23 @@ func TextPart(text string) ContentPart { return codexapi.TextPart(text) }
 // ImagePart is a picture in a ToolResult: the bytes of a PNG, JPEG or GIF
 // file.
 func ImagePart(file []byte) ContentPart { return codexapi.ImagePart(images.FileURL(file)) }
+
+// Input is what the user says, when it is more than a string: text and
+// pictures, in the order the model is to read them (userinput.Input).
+// Pictures first, then what is said of them, as Codex has it. Lesson 60.
+type Input = userinput.Input
+
+// InputText is text in an Input.
+func InputText(text string) userinput.Part { return userinput.Text(text) }
+
+// InputFile is the picture in the file at path, a PNG, JPEG or GIF. The
+// model is told the path, and may name the file to its tools: give one
+// that holds in Config.Cwd.
+func InputFile(path string) userinput.Part { return userinput.File(path) }
+
+// InputImage is a picture the program has in memory, one the user pasted
+// say: the bytes of a PNG, JPEG or GIF file.
+func InputImage(file []byte) userinput.Part { return userinput.Image(file) }
 
 // NewFreeform makes a Tool of a custom tool's description (CustomTool) and
 // a function that gets the text the model wrote, as it wrote it

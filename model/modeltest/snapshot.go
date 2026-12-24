@@ -157,6 +157,9 @@ func itemText(it codexapi.Item, calls map[string]int) string {
 		}
 		var text []string
 		for _, c := range it.Content {
+			if c.Type == "input_image" { // Lesson 60
+				c.Text = "[image]"
+			}
 			text = append(text, c.Text)
 		}
 		return who + ": " + strings.Join(text, "")

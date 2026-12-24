@@ -393,6 +393,9 @@ func item(it codexapi.Item) string {
 	case "message":
 		var text strings.Builder
 		for _, c := range it.Content {
+			if c.Type == "input_image" { // Lesson 60
+				c.Text = "[image]"
+			}
 			text.WriteString(c.Text)
 		}
 		who := it.Role

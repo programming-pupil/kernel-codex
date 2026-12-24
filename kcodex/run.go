@@ -52,8 +52,18 @@ func (s *Session) Run(ctx context.Context, prompt string, on func(Event)) (Resul
 // refused runs no turn: the error is ErrSettings, and the prompt goes
 // nowhere. Codex's turn/start takes settings the same way. Lesson 23.
 func (s *Session) RunWith(ctx context.Context, prompt string, u SettingsUpdate, on func(Event)) (Result, error) {
+	return s.RunInput(ctx, Input{InputText(prompt)}, u, on)
+}
+
+// RunInput is RunWith for a prompt with pictures in it. A file that
+// cannot be read, or holds no picture, is an error, and no turn runs: the
+// prompt goes nowhere. For a model that takes no pictures, the turn runs,
+// and a line in the place of each tells the model so (Session.Model says
+// what the model takes); the conversation keeps them, and a later turn on
+// a model that does has them. Lesson 60.
+func (s *Session) RunInput(ctx context.Context, in Input, u SettingsUpdate, on func(Event)) (Result, error) {
 	return s.run(ctx, func(ctx context.Context) (session.TurnStart, error) {
-		return s.s.StartTurnWith(ctx, prompt, u)
+		return s.s.StartTurnInput(ctx, in, u)
 	}, on)
 }
 
@@ -147,6 +157,11 @@ func interruptWhenDone(ctx context.Context, sess *session.Session) (stop func())
 // before Run knows its id, and Steer waits for the id (or for ctx). Till
 // Lesson 20 it said ErrNoTurn then.
 func (s *Session) Steer(ctx context.Context, text string) error {
+	return s.SteerInput(ctx, Input{InputText(text)})
+}
+
+// SteerInput is Steer for input with pictures in it. Lesson 60.
+func (s *Session) SteerInput(ctx context.Context, in Input) error {
 	s.mu.Lock()
 	id, known := s.turnID, s.known
 	s.mu.Unlock()
@@ -163,7 +178,7 @@ func (s *Session) Steer(ctx context.Context, text string) error {
 	if id == "" {
 		return ErrNoTurn
 	}
-	r, err := s.s.Steer(ctx, text, id)
+	r, err := s.s.SteerInput(ctx, in, id)
 	if err != nil {
 		return err
 	}
