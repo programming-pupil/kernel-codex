@@ -153,9 +153,11 @@ type Command struct {
 	ThreadID, CallID string
 
 	// Shell is the shell that runs Line, /bin/sh if zero; Login, as a
-	// login shell. Lesson 54.
-	Shell usershell.Shell
-	Login bool
+	// login shell. Snapshot, if not nil, is what its startup files set up,
+	// for it to source instead of reading them. Lesson 54.
+	Shell    usershell.Shell
+	Login    bool
+	Snapshot *usershell.Snapshot
 }
 
 // start runs c's line in its shell, in its dir, as the command of a session.
@@ -225,10 +227,27 @@ func StartDetached(cmd *exec.Cmd) error {
 // environment (Lesson 53).
 func (c Command) cmd() *exec.Cmd {
 	args := c.Shell.Args(c.Line, c.Login)
+	if c.Snapshot != nil {
+		args = c.Snapshot.Args(c.Shell, c.Line, c.again())
+	}
 	cmd := exec.Command(args[0], args[1:]...)
 	cmd.Dir = c.Dir
 	c.Env.Set(cmd, c.labels())
 	return cmd
+}
+
+// again are the variables of execEnv a command has, to set once more after
+// a snapshot, which says what a startup file made of them: export
+// PAGER=less, say, for the user, not for the model. What the policy sets
+// is not among them, nor in the snapshot. Lesson 54.
+func (c Command) again() [][2]string {
+	var again [][2]string
+	for _, v := range execEnv {
+		if _, set := c.Env.Policy.Set[v[0]]; !set {
+			again = append(again, v)
+		}
+	}
+	return again
 }
 
 // Environment is every variable that comes up in making c's environment,

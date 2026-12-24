@@ -129,7 +129,7 @@ func runShell(ctx context.Context, dir string, t userShellTask, sh usershell.Com
 	ctx, cancel := context.WithTimeoutCause(ctx, timeout, errTimedOut)
 	defer cancel()
 	out := unifiedexec.NewCapture()
-	args := sh.ForUser(t.command)
+	args := sh.ForUser(t.command, dir)
 	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
 	cmd.Dir = dir
 	env.Set(cmd, shellenv.Command{ThreadID: threadID})

@@ -28,22 +28,33 @@ func init() {
 	}
 }
 
-// TestExecShell: kcodex exec runs the model's commands in $SHELL, a login
-// shell, but not with allow_login_shell off. Lesson 54.
+// TestExecShell: kcodex exec runs the model's commands in $SHELL, with
+// what its startup files set up; an admin's allow_login_shell, or the
+// user's, keeps them out. A command waits for the snapshot's file to be
+// there: the model of the test answers at once, as no real one does.
+// Lesson 54.
 func TestExecShell(t *testing.T) {
 	bash := shelltest.Need(t, usershell.Bash)
+	const wait = `for i in $(seq 1000); do ls "$KCODEX_HOME"/shell_snapshots/*.sh >/dev/null 2>&1 && break; sleep 0.01; done`
 	for _, tt := range []struct {
-		name, config, want string
+		name, config string
+		first        string // the first command
+		want         string
 	}{
-		{"nothing said", "", "login 1"},
-		{"no login shell", "allow_login_shell = false\n", "login 0"},
+		{"snapshot", "", wait, "alias says hi, login 1"},
+		{"snapshot off", "[features]\nshell_snapshot = false\n", "true", "no alias, login 1"},
+		{"no login shell", "allow_login_shell = false\n", "true", "no alias, login 0"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			home := shelltest.Home(t, map[string]string{".bash_profile": "export DEMO_LOGIN=1\n"})
+			home := shelltest.Home(t, map[string]string{
+				".bash_profile": "export DEMO_LOGIN=1\n",
+				".bashrc":       "alias hi='echo alias says hi, login'\n",
+			})
 			t.Setenv("HOME", home)
 			t.Setenv("ZDOTDIR", home)
 			t.Setenv("SHELL", bash.Path)
 			shelltest.Guard(t, os.Environ())
+			second := `hi ${DEMO_LOGIN-0} 2>/dev/null || echo "no alias, login ${DEMO_LOGIN-0}"`
 			call := func(id, cmd string) modeltest.Reply {
 				args, err := json.Marshal(map[string]string{"cmd": cmd})
 				if err != nil {
@@ -51,7 +62,7 @@ func TestExecShell(t *testing.T) {
 				}
 				return modeltest.Calls(modeltest.Call(id, "exec_command", string(args)))
 			}
-			m := modeltest.New(t, call("call_1", `echo "login ${DEMO_LOGIN-0}"`), modeltest.Answer("好。"))
+			m := modeltest.New(t, call("call_1", tt.first), call("call_2", second), modeltest.Answer("好。"))
 			useModel(t, m)
 			workDir(t)
 			configHome(t, tt.config, "")
@@ -60,13 +71,17 @@ func TestExecShell(t *testing.T) {
 				t.Fatalf("exit code %d, stderr:\n%s", code, stderr)
 			}
 			var got string
-			for _, it := range m.Prompts()[1].Input {
+			for _, it := range m.Prompts()[2].Input {
 				if it.Type == "function_call_output" {
 					got = it.Output
 				}
 			}
 			if !strings.HasSuffix(got, "Output:\n"+tt.want+"\n") {
 				t.Errorf("got %q, want it to end with %q", got, tt.want)
+			}
+			files, err := filepath.Glob(filepath.Join(os.Getenv("KCODEX_HOME"), "shell_snapshots", "*"))
+			if err != nil || len(files) != 0 {
+				t.Errorf("left: %q, %v", files, err)
 			}
 		})
 	}

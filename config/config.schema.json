@@ -27,6 +27,10 @@
           "description": "Compress the session files not written to for a week, in the background. Under development; off by default.",
           "type": "boolean"
         },
+        "shell_snapshot": {
+          "description": "Run the shell's startup files once per session, for all its commands. Stable; on by default.",
+          "type": "boolean"
+        },
         "unbounded_connection_retries": {
           "description": "Wait for a server that cannot be reached, without counting the tries. Stable; on by default.",
           "type": "boolean"

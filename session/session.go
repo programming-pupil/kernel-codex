@@ -66,6 +66,11 @@ type Config struct {
 	// allow_login_shell, off. Lesson 54.
 	Shell        usershell.Shell
 	NoLoginShell bool
+	// SnapshotDir, if not "", is where the session keeps its snapshots of
+	// what the startup files of Shell set up, for the commands to source
+	// instead of reading the files each time. Codex's shell_snapshot
+	// feature. Lesson 54.
+	SnapshotDir string
 
 	// Approval and Cwd are the approval policy and the working directory
 	// the session starts with; with Engine.ModelName and the effort of
@@ -214,6 +219,11 @@ type Session struct {
 	// Codex keeps them in its session too (unified_exec_manager).
 	// Lesson 50.
 	terminals *unifiedexec.Manager
+	// snapshots are the session's (Lesson 54): nil until a turn, or the
+	// session's start, has one taken. Only the loop touches it. noSnapshot
+	// tells the loop why one could not be taken.
+	snapshots  *usershell.Snapshots
+	noSnapshot chan error
 }
 
 // Op is an operation a client submits, other than user input: a control
@@ -394,6 +404,7 @@ func Start(ctx context.Context, cfg Config) *Session {
 		terminals: unifiedexec.NewManager(), // Lesson 50
 
 		besideDone: make(chan besideResult), // Lesson 52
+		noSnapshot: make(chan error, 1),     // Lesson 54
 	}
 	if s.id == "" {
 		s.id = ids.NewV7()
@@ -420,6 +431,7 @@ func Start(ctx context.Context, cfg Config) *Session {
 			s.fitSettings()
 		}
 	}
+	s.commands(&cfg) // the snapshot is to be there by the first command (Lesson 54)
 	go s.loop(ctx)
 	return s
 }
@@ -650,6 +662,8 @@ func (s *Session) loop(ctx context.Context) {
 			}
 		case r := <-s.besideDone: // Lesson 52
 			s.besideOver(r)
+		case err := <-s.noSnapshot: // Lesson 54
+			s.warnNoSnapshot(err)
 		case <-ctx.Done():
 			// Like Shutdown, with no submission to answer. Codex's loop
 			// tears down the same way when its channel closes.
@@ -763,7 +777,7 @@ func (s *Session) startTaskWith(ctx context.Context, id string, t task, input st
 	// A command the user types while the turn runs runs where it does, for
 	// the model it asks (Lesson 52).
 	s.active.cwd, s.active.policy, s.active.env = tc.cfg.Cwd, tc.cfg.model().TruncationPolicy, tc.cfg.CommandEnv
-	tc.shell = tc.cfg.commands() // Lesson 54
+	tc.shell = s.commands(&tc.cfg) // Lesson 54
 	s.active.shell = tc.shell
 	if t.kind() == kindRegular {
 		tc.warm, s.warm = s.warm, nil // the warmup is the turn's to wait for (Lesson 33)
@@ -901,7 +915,8 @@ func (s *Session) closeDown(id string) error {
 	// 52).
 	s.stopBesides(func(*beside) bool { return true })
 	s.terminals.Close()
-	s.checks.wait() // Lesson 34
+	s.snapshots.Close() // after the commands that may read them (Lesson 54)
+	s.checks.wait()     // Lesson 34
 	if s.rec != nil {
 		s.closeErr = s.rec.Close() // Lesson 38
 	}

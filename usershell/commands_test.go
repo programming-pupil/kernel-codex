@@ -32,10 +32,10 @@ func TestForCall(t *testing.T) {
 			t.Errorf("%s: %+v, %v, %v", tt.what, got, login, err)
 		}
 	}
-	if got := (Commands{User: bash, NoLogin: true}).ForUser("ls"); !slices.Equal(got, []string{bash.Path, "-lc", "ls"}) {
+	if got := (Commands{User: bash, NoLogin: true}).ForUser("ls", ""); !slices.Equal(got, []string{bash.Path, "-lc", "ls"}) {
 		t.Errorf("the user's: %q", got)
 	}
-	if got := (Commands{}).ForUser("ls"); !slices.Equal(got, []string{"/bin/sh", "-c", "ls"}) {
+	if got := (Commands{}).ForUser("ls", ""); !slices.Equal(got, []string{"/bin/sh", "-c", "ls"}) {
 		t.Errorf("the user's, no shell known: %q", got)
 	}
 }

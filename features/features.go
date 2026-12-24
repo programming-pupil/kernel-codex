@@ -93,6 +93,10 @@ const (
 	// command a terminal; off, the model is not offered it, and a call
 	// that asks for one all the same is refused (Lesson 51).
 	UnifiedExecTTY = "unified_exec_tty"
+	// ShellSnapshot: a session runs the startup files of the user's shell
+	// once, and its commands source what they set up; off, each command
+	// runs in a login shell (Lesson 54).
+	ShellSnapshot = "shell_snapshot"
 )
 
 // All is kcodex's features. Their stages and defaults are Codex's: its
@@ -121,6 +125,10 @@ var All = Registry{
 	{
 		Key: UnifiedExecTTY, Stage: Stable, Default: true,
 		Doc: "let the model ask for a terminal for a command it runs",
+	},
+	{
+		Key: ShellSnapshot, Stage: Stable, Default: true,
+		Doc: "run the shell's startup files once per session, for all its commands",
 	},
 }
 

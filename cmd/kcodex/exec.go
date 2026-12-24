@@ -21,6 +21,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/rollout"
 	"github.com/programming-pupil/kernel-codex/state"
+	"github.com/programming-pupil/kernel-codex/usershell"
 	// Named kc here: the tests of package main have a func kcodex.
 	kc "github.com/programming-pupil/kernel-codex/kcodex"
 )
@@ -102,8 +103,12 @@ sees every variable of kcodex's environment, keys included, unless
 [shell_environment_policy] in config.toml says otherwise: kcodex debug
 env shows which it sees.
 
-Commands run in your shell, $SHELL, as a login shell; allow_login_shell =
-false, in one that is not.
+Commands run in your shell, $SHELL, with what its startup files (~/.zshrc,
+~/.bashrc) set up: kcodex runs those once per session, in the background,
+and writes what they set up to shell_snapshots in the kcodex home, which
+only you can read, until the session ends. [features] shell_snapshot =
+false has each command run in a login shell instead; allow_login_shell =
+false, in one that reads neither.
 
 Settings come from config files, lowest precedence first: kcodex's
 defaults, /etc/kcodex/config.toml, config.toml in the kcodex home
@@ -483,6 +488,14 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	// the requests may carry one (Lesson 37).
 	ac.AccessProgram = *program
 	ac.NoAccessPrograms = !prov.SupportsCyberAccessPrograms(providerID)
+	if *shell { // the model runs commands: run the startup files once (Lesson 54)
+		home, err := config.Home(os.Getenv("KCODEX_HOME"))
+		if err != nil {
+			fmt.Fprintln(stderr, "kcodex:", err)
+			return 1
+		}
+		ac.SnapshotDir = filepath.Join(home, usershell.SubDir)
+	}
 	if !*ephemeral { // the session writes itself down (Lesson 38)
 		home, err := config.Home(os.Getenv("KCODEX_HOME"))
 		if err != nil {

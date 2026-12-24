@@ -4,9 +4,13 @@ package session
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
 	"github.com/programming-pupil/kernel-codex/shellenv"
 	"github.com/programming-pupil/kernel-codex/usershell"
@@ -23,7 +27,18 @@ func bashConfig(t *testing.T, m *modeltest.Model, files map[string]string) Confi
 	cfg.ID = "s-1"
 	cfg.Shell = shelltest.Need(t, usershell.Bash)
 	cfg.CommandEnv = shellenv.Env{Base: shelltest.Env(t, shelltest.Home(t, files))}
+	cfg.SnapshotDir = filepath.Join(t.TempDir(), "shell_snapshots")
 	return cfg
+}
+
+// snapshotReady waits for the session's snapshot.
+func snapshotReady(t *testing.T, s *Session) {
+	t.Helper()
+	for deadline := time.Now().Add(20 * time.Second); s.snapshots.Ready(s.Config().Cwd) == nil; time.Sleep(5 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("no snapshot")
+		}
+	}
 }
 
 // ran is a model that calls exec_command once for each of args, and a
@@ -58,11 +73,59 @@ var bashFiles = map[string]string{
 	".bashrc":       "export DEMO_RC=1 PAGER=less\nalias hi='echo alias says hi'\n",
 }
 
-// TestShellLogin: a command runs in a login
+const show = `hi; echo "${DEMO_LOGIN-0} ${DEMO_RC-0} $PAGER"`
+
+// TestShellSnapshot: the model's commands and the user's have what the
+// startup files set up; the model's keep the pager kcodex gives them. The
+// file goes with the session.
+func TestShellSnapshot(t *testing.T) {
+	m, answers := ran(t, map[string]any{"cmd": show}, map[string]any{"cmd": show, "tty": true},
+		map[string]any{"cmd": "hi 2>/dev/null; echo ${DEMO_RC-0}", "shell": "sh"},
+		map[string]any{"cmd": "echo ${DEMO_RC-0}", "login": false})
+	cfg := bashConfig(t, m, bashFiles)
+	s := Start(t.Context(), cfg)
+	defer shutdown(s)
+	snapshotReady(t, s)
+	turn(t, s, "打个招呼")
+	want := []string{"alias says hi\n1 1 cat\n", "alias says hi\r\n1 1 cat\r\n", "1\n", "0\n"}
+	if got := answers(s); strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Errorf("the model's commands: %q, want %q", got, want)
+	}
+	complete(t, s, shell(t, s, show))
+	if got := lastRecord(s); !strings.Contains(got, "Output:\nalias says hi\n1 1 less\n") {
+		t.Errorf("the user's command: %q", got)
+	}
+	if files, _ := filepath.Glob(filepath.Join(cfg.SnapshotDir, "s-1.*.sh")); len(files) != 1 {
+		t.Errorf("files: %q", files)
+	}
+	if err := within(t, "ShutdownAndWait", func() error { return s.ShutdownAndWait(t.Context()) }); err != nil {
+		t.Fatal(err)
+	}
+	if files, _ := filepath.Glob(filepath.Join(cfg.SnapshotDir, "*")); len(files) != 0 {
+		t.Errorf("left: %q", files)
+	}
+}
+
+// TestShellBesideATurn: a command the user types while a turn runs has the
+// snapshot too.
+func TestShellBesideATurn(t *testing.T) {
+	g := modeltest.NewGate()
+	s := Start(t.Context(), bashConfig(t, modeltest.New(t, modeltest.Answer("好。").Hold(0, g), modeltest.Answer("看到了。")), bashFiles))
+	defer shutdown(s)
+	snapshotReady(t, s)
+	id := held(t, s, g, "想想")
+	if _, done := shellDone(t, s, shellBeside(t, s, show)); done.Output != "alias says hi\n1 1 less\n" {
+		t.Errorf("got %q", done.Output)
+	}
+	g.Open()
+	complete(t, s, id)
+}
+
+// TestShellWithoutSnapshot: with none taken, a command runs in a login
 // shell, which has not read ~/.bashrc; with none of these allowed, in one
 // that has read nothing, and a call that asks for one is refused. The
 // user's command runs in one all the same.
-func TestShellLogin(t *testing.T) {
+func TestShellWithoutSnapshot(t *testing.T) {
 	const line = `echo "${DEMO_LOGIN-0} ${DEMO_RC-0}"`
 	for _, tt := range []struct {
 		name string
@@ -74,7 +137,7 @@ func TestShellLogin(t *testing.T) {
 	} {
 		m, answers := ran(t, map[string]any{"cmd": line}, map[string]any{"cmd": line, "login": true})
 		cfg := bashConfig(t, m, bashFiles)
-		cfg.NoLoginShell = tt.no
+		cfg.SnapshotDir, cfg.NoLoginShell = "", tt.no
 		s := Start(t.Context(), cfg)
 		defer shutdown(s)
 		turn(t, s, "看看")
@@ -88,6 +151,43 @@ func TestShellLogin(t *testing.T) {
 	}
 }
 
+// TestShellSnapshotNotWaitedFor: a command does not wait for startup files
+// that take long, nor does the end of the session.
+func TestShellSnapshotNotWaitedFor(t *testing.T) {
+	m, answers := ran(t, map[string]any{"cmd": "echo ${DEMO_RC-0}"})
+	cfg := bashConfig(t, m, map[string]string{".bashrc": "echo $$ > ~/pid; sleep 60; export DEMO_RC=1\n"})
+	s := Start(t.Context(), cfg)
+	start := time.Now()
+	turn(t, s, "看看")
+	if got := answers(s); len(got) != 1 || got[0] != "0\n" {
+		t.Errorf("got %q", got)
+	}
+	if err := within(t, "ShutdownAndWait", func() error { return s.ShutdownAndWait(t.Context()) }); err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(start); d > 9*time.Second { // the snapshot's own timeout is 10 s
+		t.Errorf("took %v", d)
+	}
+}
+
+// TestShellSnapshotWarning: when the startup files leave no snapshot, the
+// client hears why, and the commands run in login shells.
+func TestShellSnapshotWarning(t *testing.T) {
+	s := Start(t.Context(), bashConfig(t, modeltest.New(t), map[string]string{".bashrc": "exit 1\n"}))
+	defer shutdown(s)
+	for {
+		ev, ok := next(t, s).Msg.(TurnEvent)
+		if !ok {
+			continue
+		}
+		w, ok := ev.Event.(engine.Warning)
+		if want := "commands run without a shell snapshot, as login shells: the shell ended before it had said what its startup files set up"; !ok || w.Message != want {
+			t.Errorf("got %+v, want the warning %q", ev.Event, want)
+		}
+		return
+	}
+}
+
 // TestShellZero: a program that names no shell has none of this: its
 // commands run with /bin/sh -c, and the model is offered neither shell nor
 // login.
@@ -96,6 +196,7 @@ func TestShellZero(t *testing.T) {
 	home := shelltest.Home(t, map[string]string{".profile": "export DEMO_LOGIN=1\n"})
 	cfg, _ := execConfig(t, m)
 	cfg.CommandEnv = shellenv.Env{Base: shelltest.Env(t, home)}
+	cfg.SnapshotDir = filepath.Join(home, "shell_snapshots")
 	s := Start(t.Context(), cfg)
 	defer shutdown(s)
 	turn(t, s, "看看")
@@ -104,5 +205,8 @@ func TestShellZero(t *testing.T) {
 	}
 	if p := string(m.Prompts()[0].Tools[0].Parameters); strings.Contains(p, `"login"`) || strings.Contains(p, `"shell"`) {
 		t.Errorf("offered: %s", p)
+	}
+	if _, err := os.Stat(cfg.SnapshotDir); !os.IsNotExist(err) {
+		t.Error("a folder for snapshots nobody takes:", err)
 	}
 }

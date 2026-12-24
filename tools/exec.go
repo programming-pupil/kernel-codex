@@ -39,7 +39,7 @@ type Turn struct {
 	Env      shellenv.Env
 	ThreadID string
 	// Shell is how the commands start: in which shell, as a login shell or
-	// not. Lesson 54.
+	// not, with a snapshot of its startup files or without. Lesson 54.
 	Shell usershell.Commands
 }
 
@@ -206,6 +206,9 @@ func (execCommand) Handle(ctx context.Context, call Call) (string, error) {
 	c := unifiedexec.Command{Line: args.Cmd, Dir: dir, TTY: args.TTY,
 		Env: call.Turn.Env, ThreadID: call.Turn.ThreadID, CallID: call.ID, // Lesson 53
 		Shell: sh, Login: login}
+	if login {
+		c.Snapshot = call.Turn.Shell.Snapshots.Ready(dir)
+	}
 	out, err := m.Run(ctx, c, yieldOf(args.YieldTimeMS, unifiedexec.DefaultExecYield))
 	if ctx.Err() != nil {
 		return stopped(time.Since(start), out.SessionID), nil

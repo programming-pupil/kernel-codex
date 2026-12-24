@@ -11,6 +11,8 @@ type Commands struct {
 	// false. The commands the user types run in a login shell all the
 	// same, as in Codex: it is their shell.
 	NoLogin bool
+	// Snapshots are the session's; nil: none.
+	Snapshots *Snapshots
 }
 
 // noLogin is an error in Codex's own words, which end in a full stop.
@@ -40,7 +42,10 @@ func (c Commands) ForCall(name string, login *bool) (Shell, bool, error) {
 	return sh, *login, nil
 }
 
-// ForUser is the command that runs line, which the user typed.
-func (c Commands) ForUser(line string) []string {
+// ForUser is the command that runs line, which the user typed, in dir.
+func (c Commands) ForUser(line, dir string) []string {
+	if n := c.Snapshots.Ready(dir); n != nil {
+		return n.Args(c.User, line, nil)
+	}
 	return c.User.Args(line, c.User.Known())
 }

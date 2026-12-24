@@ -143,6 +143,14 @@ type Config struct {
 	// in one all the same. kcodex's is allow_login_shell in config.toml,
 	// the other way round, as Codex's is. Lesson 54.
 	NoLoginShell bool
+	// SnapshotDir, if not "", is the folder where each session keeps a
+	// snapshot of what the startup files of Shell set up: it runs them
+	// once, in the background, as it starts, and the commands source the
+	// snapshot instead of running them again. The files hold what those
+	// files export: only the user can read them, and Close deletes them.
+	// kcodex exec's is shell_snapshots in the kcodex home. The feature
+	// shell_snapshot, off, takes none. Lesson 54.
+	SnapshotDir string
 	// Instructions, if not "", is a developer message each session starts
 	// with.
 	Instructions string
@@ -187,7 +195,7 @@ type Config struct {
 	// has its default; a key that is no feature's is an error. All of
 	// them are the facade's: instant_interrupt, unbounded_connection_retries
 	// (Lesson 19), cli_daybreak, api_key_cyber_access_programs (Lesson 37),
-	// unified_exec_tty (Lesson 51).
+	// unified_exec_tty (Lesson 51), shell_snapshot (Lesson 54).
 	Features map[string]bool
 	// ProcessMode says when the items of a reply are taken up:
 	// ProcessStreaming, or ProcessAfterCompleteResponse. "": streaming.
@@ -319,6 +327,8 @@ type Agent struct {
 	// creates each session's writer in it, ResumeID resumes one from it.
 	// nil: nothing is kept. Lesson 43.
 	store threadstore.Store
+	// snapshotDir is Config's: setFeatures reads it (Lesson 54).
+	snapshotDir string
 
 	// mu guards sessions, the Agent's table: each session open on it,
 	// under its id (Lesson 41).
@@ -332,11 +342,16 @@ type Agent struct {
 
 // setFeatures sets what the features decide in c: the facade's
 // (Config.Features), the retries, which one of them decides in part,
-// what the access programs may do (Lesson 37), and whether the model gets
-// terminals (Lesson 51).
+// what the access programs may do (Lesson 37), whether the model gets
+// terminals (Lesson 51), and whether the session takes shell snapshots
+// (Lesson 54).
 func (a *Agent) setFeatures(c *session.Config, on features.Set) {
 	c.InstantInterrupt = on.Enabled(features.InstantInterrupt)
 	c.NoTTY = !on.Enabled(features.UnifiedExecTTY)
+	c.SnapshotDir = ""
+	if on.Enabled(features.ShellSnapshot) {
+		c.SnapshotDir = a.snapshotDir
+	}
 	c.Access.Auto = on.Enabled(features.CliDaybreak)
 	switch {
 	case a.noAccessPrograms:
@@ -513,6 +528,7 @@ func New(cfg Config) (*Agent, error) {
 		meta:             cfg.SessionMeta,
 		index:            cfg.Index,
 		store:            store,
+		snapshotDir:      cfg.SnapshotDir,
 		sessions:         make(map[string]*entry),
 	}
 	if cfg.NoParallelToolCalls { // Lesson 49

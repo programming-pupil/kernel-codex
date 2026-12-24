@@ -35,7 +35,7 @@ func (c *Config) forRequests(m models.Info) engine.Config {
 	cfg := c.Engine
 	cfg.Tools = slices.Clone(cfg.Tools)
 	for i, t := range cfg.Tools {
-		cfg.Tools[i] = tools.Offer(t, c.NoTTY, c.commands())
+		cfg.Tools[i] = tools.Offer(t, c.NoTTY, c.commands(nil))
 	}
 	if c.Lookup == nil {
 		return cfg
