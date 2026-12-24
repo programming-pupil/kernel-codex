@@ -81,7 +81,7 @@ func interactiveShell(t *testing.T, m *Manager) (id int) {
 	if _, err := exec.LookPath("bash"); err != nil {
 		t.Skip("no bash")
 	}
-	out, err := m.ExecTTY(t.Context(), "PS1='$ ' exec bash --norc --noprofile -i", t.TempDir(), minYield)
+	out, err := m.ExecTTY(t.Context(), "PS1='$ ' HISTFILE= exec bash --norc --noprofile -i", t.TempDir(), minYield)
 	if err != nil {
 		t.Fatal(err)
 	}
