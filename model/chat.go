@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
@@ -42,9 +43,8 @@ func (m Chat) Stream(ctx context.Context, p Prompt) (Stream, error) {
 // summary of the reasoning, Responses Lite, a Responses server's
 // encrypted reasoning. Some of it OpenAI's Chat Completions has, and not
 // every server that speaks it does, and kcodex writes none of it yet: a
-// custom tool, an image, tool_choice, parallel_tool_calls. Sending the
-// rest would leave it out
-// with nobody told: a tool the model never sees, a summary that never
+// custom tool, tool_choice, parallel_tool_calls. Sending the rest would
+// leave it out with nobody told: a tool the model never sees, a summary that never
 // comes. Sending it again cannot help (Classify: Fatal).
 type Unsupported struct {
 	What string
@@ -61,6 +61,8 @@ func (e *Unsupported) Error() string {
 //   - what the model wrote in one reply, its reasoning, its text, its
 //     calls, is one assistant message: the reasoning as text in
 //     reasoning_content, the calls in tool_calls;
+//   - a picture in a message of the user's is an "image_url" part, the
+//     words around it "text" parts (Lesson 60);
 //   - a call's output is a "tool" message, its text: a picture in it is
 //     refused (Lesson 59);
 //   - a call of a custom tool, which a session that comes from a
@@ -134,6 +136,13 @@ func messages(input []codexapi.Item) ([]codexapi.ChatMessage, error) {
 				reply = &codexapi.ChatMessage{Role: "assistant"}
 			}
 			reply.Content = &text // its phase has nowhere to go: Chat has none
+		case it.Role == "user" && slices.ContainsFunc(it.Content, isPicture): // Lesson 60
+			flush()
+			parts, err := chatParts(it)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, codexapi.ChatMessage{Role: "user", Parts: parts})
 		case it.Type == "message":
 			text, err := plainText(it)
 			if err != nil {
@@ -211,9 +220,9 @@ func chatArguments(it codexapi.Item) (string, error) {
 // chatOutput is the result of a call as a "tool" message holds it: text,
 // and OpenAI's Chat Completions takes nothing else there. An image is
 // refused: "[image]" in its place would have the model talk of a picture
-// it never saw. A session over Chat Completions never gets one
-// (Capabilities.ToolImages); one that began over the Responses API may
-// have one in its history. Lesson 59.
+// it never saw. Lesson 59. A session sends none this way: what goes out
+// has a line in its place, which says why (Capabilities.ToolImages,
+// Lesson 60).
 func chatOutput(it codexapi.Item) (string, error) {
 	r := it.Result()
 	if r.HasImage() {
@@ -222,8 +231,28 @@ func chatOutput(it codexapi.Item) (string, error) {
 	return r.String(), nil
 }
 
+func isPicture(c codexapi.ContentPart) bool { return c.Type == "input_image" }
+
+// chatParts is the content of message it, a user's with a picture in it,
+// part by part. A picture that is not in the message, one uploaded before
+// say, is refused: there is nothing to send.
+func chatParts(it codexapi.Item) ([]codexapi.ChatPart, error) {
+	var out []codexapi.ChatPart
+	for _, c := range it.Content {
+		switch {
+		case c.Type == "input_text":
+			out = append(out, codexapi.ChatPart{Type: "text", Text: c.Text})
+		case isPicture(c) && c.ImageURL != "":
+			out = append(out, codexapi.ChatPart{Type: "image_url", ImageURL: &codexapi.ChatImageURL{URL: c.ImageURL}})
+		default:
+			return nil, &Unsupported{fmt.Sprintf("a message part of type %q", c.Type)}
+		}
+	}
+	return out, nil
+}
+
 // plainText is the text of message it: its parts joined. A part that is
-// not text, an image say, is refused: kcodex sends none yet.
+// not text is refused.
 func plainText(it codexapi.Item) (string, error) {
 	var b strings.Builder
 	for _, c := range it.Content {

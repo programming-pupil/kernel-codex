@@ -173,7 +173,7 @@ func chatPrompt(req codexapi.ChatRequest) model.Prompt {
 		case "system":
 			p.Input = append(p.Input, codexapi.DeveloperMessage(m.Text()))
 		case "user":
-			p.Input = append(p.Input, codexapi.UserMessage(m.Text()))
+			p.Input = append(p.Input, chatUser(m))
 		case "tool":
 			p.Input = append(p.Input, codexapi.FunctionCallOutput(m.ToolCallID, m.Text()))
 		case "assistant":
@@ -194,6 +194,22 @@ func chatPrompt(req codexapi.ChatRequest) model.Prompt {
 		}
 	}
 	return p
+}
+
+// chatUser is the user's message m was made from (Lesson 60).
+func chatUser(m codexapi.ChatMessage) codexapi.Item {
+	if m.Parts == nil {
+		return codexapi.UserMessage(m.Text())
+	}
+	it := codexapi.Item{Type: "message", Role: "user"}
+	for _, c := range m.Parts {
+		if c.Type == "image_url" && c.ImageURL != nil {
+			it.Content = append(it.Content, codexapi.ImagePart(c.ImageURL.URL))
+		} else {
+			it.Content = append(it.Content, codexapi.TextPart(c.Text))
+		}
+	}
+	return it
 }
 
 // chatEncoder writes a script's events as Chat Completions chunks.

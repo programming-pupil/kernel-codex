@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -169,5 +170,48 @@ func TestChatResultParts(t *testing.T) {
 	b, _ := json.Marshal((*got)[0].body)
 	if !strings.Contains(string(b), `{"content":"a\nb","role":"tool","tool_call_id":"a"}`) {
 		t.Errorf("sent %s", b)
+	}
+}
+
+// TestChatUserPicture: a message of the user's with a picture in it goes
+// as parts, the picture as an image_url; the messages without one go as
+// they did, a string. The fake reads the same history back. Lesson 60.
+func TestChatUserPicture(t *testing.T) {
+	const url = "data:image/png;base64,AAAA"
+	in := []codexapi.Item{
+		codexapi.DeveloperMessage("回答简短。"),
+		{Type: "message", Role: "user", Content: []codexapi.ContentPart{
+			codexapi.TextPart("[Image #1]"), codexapi.ImagePart(url), codexapi.TextPart("红的是哪天？")}},
+		{Type: "message", Role: "assistant", Content: []codexapi.ContentPart{{Type: "output_text", Text: "星期三。"}}},
+		{Type: "message", Role: "user", Content: []codexapi.ContentPart{codexapi.ImagePart(url)}}, // after the reply, not before it
+		codexapi.UserMessage("只说星期几。"),
+	}
+	c, got := recorder(t)
+	_, _ = model.Chat{Client: c}.Stream(t.Context(), model.Prompt{Model: "m", Input: in})
+	if len(*got) != 1 {
+		t.Fatalf("%d requests went out", len(*got))
+	}
+	body, _ := json.Marshal((*got)[0].body["messages"])
+	want := `[{"content":"回答简短。","role":"system"},` +
+		`{"content":[{"text":"[Image #1]","type":"text"},{"image_url":{"url":"` + url + `"},"type":"image_url"},` +
+		`{"text":"红的是哪天？","type":"text"}],"role":"user"},` +
+		`{"content":"星期三。","role":"assistant"},` +
+		`{"content":[{"image_url":{"url":"` + url + `"},"type":"image_url"}],"role":"user"},` +
+		`{"content":"只说星期几。","role":"user"}]`
+	if string(body) != want {
+		t.Errorf("sent\n%s\nwant\n%s", body, want)
+	}
+
+	srv := apitest.New(t, modeltest.Answer("星期四。"))
+	srv.Chat()
+	s, err := model.Chat{Client: &codexapi.Client{BaseURL: srv.URL(), APIKey: "test"}}.Stream(t.Context(), model.Prompt{Model: "m", Input: in})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := model.Collect(s); err != nil {
+		t.Fatal(err)
+	}
+	if got := srv.Prompts()[0].Input; !reflect.DeepEqual(got, in) {
+		t.Errorf("the fake read\n%+v\nwant\n%+v", got, in)
 	}
 }

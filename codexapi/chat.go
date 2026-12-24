@@ -50,9 +50,14 @@ type ChatStreamOptions struct {
 // "user", "assistant" or "tool". Content is text; an assistant message
 // that only calls tools has none, and sends null. A "tool" message is the
 // result of the call ToolCallID.
+//
+// A user's message with a picture in it has Parts in place of Content
+// (Lesson 60). Both are "content" in the JSON: a string, or an array.
 type ChatMessage struct {
 	Role    string  `json:"role"`
 	Content *string `json:"content"`
+	// Parts, if not nil, is the content, and Content is not read.
+	Parts []ChatPart `json:"-"`
 	// ReasoningContent is the model's reasoning, as text, sent back with
 	// the assistant message it came with. Not OpenAI's field: OpenAI's
 	// Chat Completions returns no reasoning. DeepSeek returns it under
@@ -61,6 +66,53 @@ type ChatMessage struct {
 	ReasoningContent string         `json:"reasoning_content,omitempty"`
 	ToolCalls        []ChatToolCall `json:"tool_calls,omitempty"`
 	ToolCallID       string         `json:"tool_call_id,omitempty"`
+}
+
+// ChatPart is one part of a message's content: of Type "text", with Text,
+// or "image_url", with ImageURL. Only a "user" message may have an image
+// (OpenAI's reference: a "tool" message's parts are text alone).
+type ChatPart struct {
+	Type     string        `json:"type"`
+	Text     string        `json:"text,omitempty"`
+	ImageURL *ChatImageURL `json:"image_url,omitempty"`
+}
+
+// ChatImageURL is a picture, as a data URL. Where Responses has the URL
+// itself, Chat Completions has an object with it.
+type ChatImageURL struct {
+	URL string `json:"url"`
+}
+
+// MarshalJSON writes Parts, if there are any, as the content.
+func (m ChatMessage) MarshalJSON() ([]byte, error) {
+	type plain ChatMessage
+	if m.Parts == nil {
+		return json.Marshal(plain(m))
+	}
+	return json.Marshal(struct {
+		Role    string     `json:"role"`
+		Content []ChatPart `json:"content"`
+	}{m.Role, m.Parts})
+}
+
+// UnmarshalJSON reads content that is a string, null or an array.
+func (m *ChatMessage) UnmarshalJSON(b []byte) error {
+	type plain ChatMessage
+	var in struct {
+		plain
+		Content json.RawMessage `json:"content"`
+	}
+	if err := json.Unmarshal(b, &in); err != nil {
+		return err
+	}
+	*m = ChatMessage(in.plain)
+	if len(in.Content) == 0 {
+		return nil
+	}
+	if in.Content[0] == '[' {
+		return json.Unmarshal(in.Content, &m.Parts)
+	}
+	return json.Unmarshal(in.Content, &m.Content)
 }
 
 // Text is a message's content as a string: "" for null.
