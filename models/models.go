@@ -17,6 +17,7 @@ package models
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 )
 
 // Info is one model's entry in the catalog. The field names in JSON are
@@ -205,6 +206,9 @@ func (m *Info) UnmarshalJSON(b []byte) error {
 	*m = Info(p)
 	return nil
 }
+
+// TakesImages says whether the model reads pictures.
+func (m Info) TakesImages() bool { return slices.Contains(m.InputModalities, "image") }
 
 // ResolvedContextWindow is the model's window: ContextWindow, or else
 // MaxContextWindow. 0: not known.

@@ -26,27 +26,33 @@ import (
 // tool that asked it first, in its call's own goroutine, as view_image
 // does, has the turn wait for nothing.
 
+// noImages is why model m takes no pictures, as the model is told; "" if
+// it does. It does if its catalog entry says so; one without an entry is
+// taken to, as Codex takes one it does not know.
+func (c *Config) noImages(m models.Info) string {
+	if c.Lookup != nil && !m.TakesImages() {
+		return "you do not support image inputs"
+	}
+	return ""
+}
+
 // toolImages is how big the pictures in tools' results may be in a turn
 // of c on model m; or, with no Budget, why there may be none, as the
 // model is told.
-//
-// A model takes pictures if its catalog entry says so; one without an
-// entry is taken to, as Codex takes one it does not know. It takes them
-// big if the entry says that too; a model asked in Responses Lite's way
-// always does, for Lite has no detail to ask for less with (Codex's
-// unified_image_budget).
 func (c *Config) toolImages(m models.Info) (b images.Budget, refused string) {
-	switch caps := model.CapabilitiesOf(c.Engine.Model); {
-	case c.Lookup != nil && !slices.Contains(m.InputModalities, "image"):
-		return images.Budget{}, "you do not support image inputs"
-	case !caps.ToolImages:
+	if why := c.noImages(m); why != "" {
+		return images.Budget{}, why
+	}
+	if caps := model.CapabilitiesOf(c.Engine.Model); !caps.ToolImages {
 		return images.Budget{}, fmt.Sprintf("the %s API takes no images in the result of a tool", caps.API)
 	}
 	return c.pictureBudget(m), ""
 }
 
 // pictureBudget is how big a picture model m takes, wherever it comes
-// from.
+// from: big if its entry says so; a model asked in Responses Lite's way
+// always does, for Lite has no detail to ask for less with (Codex's
+// unified_image_budget).
 func (c *Config) pictureBudget(m models.Info) images.Budget {
 	if m.SupportsImageDetailOriginal || m.UseResponsesLite {
 		return images.Original
@@ -96,10 +102,11 @@ func hasImage(parts []codexapi.ContentPart) bool {
 	return codexapi.Result{Parts: parts}.HasImage()
 }
 
+// resizedFrom starts the line after a picture that was made smaller.
+const resizedFrom = "The image was resized from "
+
 func readyImage(url string, b images.Budget, refused string) []codexapi.ContentPart {
-	omitted := func(why string) []codexapi.ContentPart {
-		return []codexapi.ContentPart{codexapi.TextPart("image content omitted because " + why)}
-	}
+	omitted := func(why string) []codexapi.ContentPart { return []codexapi.ContentPart{omitted(why)} }
 	if refused != "" {
 		return omitted(refused)
 	}
@@ -116,7 +123,7 @@ func readyImage(url string, b images.Budget, refused string) []codexapi.ContentP
 	}
 	parts := []codexapi.ContentPart{codexapi.ImagePart(images.DataURL(p.MIME, p.Bytes))}
 	if p.Resized() {
-		parts = append(parts, codexapi.TextPart(fmt.Sprintf("The image was resized from %dx%d to %dx%d pixels.",
+		parts = append(parts, codexapi.TextPart(fmt.Sprintf(resizedFrom+"%dx%d to %dx%d pixels.",
 			p.SourceWidth, p.SourceHeight, p.Width, p.Height)))
 	}
 	return parts

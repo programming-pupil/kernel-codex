@@ -74,7 +74,9 @@ func (s *Session) prewarm(ctx context.Context) {
 	// A warmup asks for no access program, as Codex's: the turn that
 	// takes it over asks for its own (Lesson 37).
 	ecfg.AccessProgram = ""
-	var h engine.History = snapshot(s.history.ForPrompt()) // the loop's to read now: no turn runs
+	// The loop's to read now: no turn runs. As the turn after it will send
+	// it, pictures left out if the model takes none (Lesson 60).
+	h := cfg.pictures(snapshot(s.history.ForPrompt()), m)
 	if cfg.Lookup != nil {
 		if r := ecfg.Reasoning; r != nil {
 			r.Effort = s.pin.forWarmup(m, r.Effort) // forRequests made it: the warmup's own
