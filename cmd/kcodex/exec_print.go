@@ -188,14 +188,17 @@ func (p *execPrinter) print(ev engine.Event) {
 			p.started = map[string]time.Time{}
 		}
 		p.started[ev.Call.CallID] = time.Now()
-		switch ev.Call.QualifiedName() {
-		case updatePlan: // its list says it all: PlanUpdate
-		case requestUserInput, requestUserInputAsync: // the question does (exec_ask.go)
+		switch name := ev.Call.QualifiedName(); {
+		case name == updatePlan: // its list says it all: PlanUpdate
+		case name == requestUserInput, name == requestUserInputAsync: // the question does (exec_ask.go)
+		case ev.Parent != "": // Lesson 70
+			p.made(ev.Call)
 		default:
 			p.call(ev.Call)
 		}
 	case engine.ToolDone:
-		took := duration(time.Since(p.started[ev.Call.CallID]))
+		since := time.Since(p.started[ev.Call.CallID])
+		took := duration(since)
 		delete(p.started, ev.Call.CallID)
 		// Whether it failed, as the tool's runner said (Lesson 49): the
 		// output may start with "error:" and be a file read out. Only a
@@ -208,10 +211,19 @@ func (p *execPrinter) print(ev engine.Event) {
 		if name := ev.Call.QualifiedName(); (name == updatePlan || name == requestUserInput || name == requestUserInputAsync) && !failed && !ev.Aborted {
 			return // "Plan updated": the list is above (Lesson 58); so are the question and its answer (Lessons 61, 62)
 		}
+		if ev.Parent != "" { // Lesson 70
+			p.madeDone(ev, failed, since)
+			return
+		}
 		// Calls that run side by side end in any order: say which one
 		// this is, unless its name is just above.
+		_, script := scriptOf(ev.Call)
 		if p.shown != ev.Call.CallID {
-			p.call(ev.Call)
+			if script { // Lesson 70: the script itself is further up
+				fmt.Fprintln(p.w, p.style(tools.CodeModeName, bold))
+			} else {
+				p.call(ev.Call)
+			}
 		}
 		p.shown = ""
 		if ev.Aborted { // the turn was stopped while it ran: no result to show
@@ -224,6 +236,10 @@ func (p *execPrinter) print(ev engine.Event) {
 				fmt.Fprintln(p.w, p.style(harmless(ev.Output), red))
 				return
 			}
+			if script {
+				p.lines(harmless(showed(readable(ev))), shownLines, red)
+				return
+			}
 			p.lines(readable(ev), 3, red)
 			return
 		}
@@ -231,6 +247,10 @@ func (p *execPrinter) print(ev engine.Event) {
 		if d, ok := p.drawn[ev.Call.CallID]; ok { // Lesson 69: whole, for a path cut short is none
 			delete(p.drawn, ev.Call.CallID)
 			fmt.Fprintln(p.w, d)
+			return
+		}
+		if script {
+			p.lines(harmless(showed(readable(ev))), shownLines, dim)
 			return
 		}
 		p.lines(readable(ev), 3, dim)
@@ -317,6 +337,10 @@ func (p *execPrinter) call(c codexapi.Item) {
 	if what, ok := drawingCall(c); ok { // Lesson 69
 		fmt.Fprintln(p.w, p.style("drawing, which takes a minute or two:", bold), what)
 		p.shown = c.CallID
+		return
+	}
+	if source, ok := scriptOf(c); ok { // Lesson 70
+		p.script(c, source)
 		return
 	}
 	if d := asleep(c); d > 0 { // Lesson 68

@@ -19,6 +19,10 @@
           "description": "Pick each turn's access program from the saved Daybreak choice and the model's catalog entry. Stable; on by default.",
           "type": "boolean"
         },
+        "code_mode": {
+          "description": "Let the model write scripts that call its tools. Under development; off by default.",
+          "type": "boolean"
+        },
         "current_time_reminder": {
           "description": "Tell the model the time, once a minute at most. Under development; off by default.",
           "type": "boolean"

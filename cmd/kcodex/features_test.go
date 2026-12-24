@@ -19,6 +19,7 @@ func TestFeaturesList(t *testing.T) {
 	}{
 		{"defaults", "", "", nil, `api_key_cyber_access_programs   stable             true
 cli_daybreak                    stable             true
+code_mode                       under development  false
 current_time_reminder           under development  false
 image_generation                stable             false
 instant_interrupt               under development  true
@@ -32,6 +33,7 @@ view_image                      stable             true
 		{"files", "[features]\nunbounded_connection_retries = false\n", "features.instant_interrupt = false\n",
 			[]string{"-p", "deep"}, `api_key_cyber_access_programs   stable             true
 cli_daybreak                    stable             true
+code_mode                       under development  false
 current_time_reminder           under development  false
 image_generation                stable             false
 instant_interrupt               under development  false
@@ -46,6 +48,7 @@ view_image                      stable             true
 			[]string{"-enable", "instant_interrupt", "-c", "features.unbounded_connection_retries=false"},
 			`api_key_cyber_access_programs   stable             true
 cli_daybreak                    stable             true
+code_mode                       under development  false
 current_time_reminder           under development  false
 image_generation                stable             false
 instant_interrupt               under development  true
@@ -58,6 +61,7 @@ view_image                      stable             true
 `},
 		{"last wins", "", "", []string{"-disable", "instant_interrupt", "-enable", "instant_interrupt"}, `api_key_cyber_access_programs   stable             true
 cli_daybreak                    stable             true
+code_mode                       under development  false
 current_time_reminder           under development  false
 image_generation                stable             false
 instant_interrupt               under development  true

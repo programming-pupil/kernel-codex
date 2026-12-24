@@ -115,6 +115,12 @@ const (
 	// where it uses up the plan. Here each picture is paid with the API
 	// key: off, until the user says so.
 	ImageGeneration = "image_generation"
+	// CodeMode: kcodex exec gives the model exec, which runs scripts that
+	// call its other tools (Lesson 70). Off by default, as in Codex. There
+	// the catalog turns it on all the same, for the models trained on it,
+	// which then get exec alone; here it comes beside the other tools, and
+	// costs its description in every request.
+	CodeMode = "code_mode"
 )
 
 // All is kcodex's features. Their stages and defaults are Codex's, but
@@ -164,6 +170,10 @@ var All = Registry{
 	{
 		Key: ImageGeneration, Stage: Stable, Default: false,
 		Doc: "let the model have pictures made, each of them paid with the provider's key",
+	},
+	{
+		Key: CodeMode, Stage: UnderDevelopment, Default: false,
+		Doc: "let the model write scripts that call its tools",
 	},
 }
 

@@ -283,6 +283,16 @@ a directory for each session, and stay there when the session is deleted.
 Not every provider makes pictures: OpenAI does, at its own address, and one
 of yours that says supports_image_generation = true.
 
+With the feature code_mode on (-enable code_mode), the model may write a
+script for a job of many calls: it has exec, which runs JavaScript, and in
+it the model's other tools are functions. It goes through a list, filters,
+adds up, and only what the script shows goes into the session. A script can
+do what the model's tools can, and nothing else: it has no files, no network
+and no environment of its own. Each call it makes is printed below it. One
+that computes for more than 5 seconds, without the time its calls take, is
+stopped, and so is one that asks for more than 500 calls, or takes 256 MB,
+more or less: it runs in kcodex itself, where memory has no strict bound.
+
 A project's files are used only if you trust it: -trust adds it to your
 config.toml as trusted, for this run and the next ones. Even then, a
 project cannot set where requests go (openai_base_url, model_provider,
@@ -581,6 +591,7 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	if no := giveImageGen(&ac, cfg, providerID, prov, root, *shell); no != "" { // Lesson 69
 		fmt.Fprintln(stderr, "kcodex: warning:", no)
 	}
+	giveCodeMode(&ac, cfg) // Lesson 70
 	if ac.Drawer != nil {
 		// Also of an ephemeral session: the pictures are paid for.
 		home, err := config.Home(os.Getenv("KCODEX_HOME"))

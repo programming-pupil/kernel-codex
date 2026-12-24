@@ -107,6 +107,7 @@ func toolsFor(c configFlags, name string, shell bool, stderr io.Writer) (string,
 	if no := giveImageGen(&ac, cfg, id, prov, nil, shell); no != "" { // Lesson 69
 		fmt.Fprintln(stderr, "kcodex: warning:", no)
 	}
+	giveCodeMode(&ac, cfg)                // Lesson 70
 	if canAsk(cfg.Tools, shell, stderr) { // as exec would, run here (Lesson 61)
 		ac.Ask, ac.AskAsync = (&execAsker{}).ask, true // which of the two, the model decides (Lesson 62)
 	}
