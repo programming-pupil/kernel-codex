@@ -86,7 +86,8 @@
 | 64 | `course/64-search-client` | 独立的联网搜索：自己发搜索请求，结果进历史 |
 | 65 | `course/65-tool-search` | tool_search：工具太多时按需加载，又不打断缓存 |
 | 66 | `course/66-dynamic-tools` | 动态工具：给模型的工具，由宿主程序来跑 |
-| 67 | 写作中 | 中途换工具：整份工具表换掉，正在跑的调用、历史里的旧工具怎么办 |
+| 67 | `course/67-replace-tools` | 中途换工具：整份工具表换掉，正在跑的调用、历史里的旧工具怎么办 |
+| 68 | 写作中 | 时钟、等待与上下文余量：模型怎么知道几点、怎么等一会儿、还剩多少地方 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -115,41 +116,40 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 66 课 动态工具
+## 本分支：第 67 课 中途换工具
 
 | | |
 |---|---|
-| 上一课 | `course/65-tool-search` |
-| 下一课 | 第 67 课 中途换工具（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/65-tool-search..course/66-dynamic-tools` |
+| 上一课 | `course/66-dynamic-tools` |
+| 下一课 | 第 68 课 时钟、等待与上下文余量（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/66-dynamic-tools..course/67-replace-tools` |
 
-工具不一定在 kcodex 这个程序里：可能是编辑器插件的，可能是另一个进程的，用什么语言写的都有。这一课，嵌入 kcodex 的程序（宿主）开会话时只交一份说明书，模型调用时 kcodex 把调用交出去，等宿主把结果交回来。
+宿主的工具会变：店长登录了，多一个退款；额度用完了，退款要收回。这一课，宿主在会话跑着的时候把自己的工具整份换掉，正在跑的一轮从下一次请求起就用新的。
 
 ```go
-agent, err := kcodex.New(kcodex.Config{APIKey: key, ModelName: "gpt-6-luna", RunDynamicTool: run})
-s, err := agent.StartWith(ctx, kcodex.StartOptions{DynamicTools: toolsTheTillSaysItHas})
+err := s.ReplaceDynamicTools(ctx, toolsTheTillHasNow) // 整份：要留的也写上，nil 是全撤
 ```
 
-- 说明书是数据：名字、说明、参数的 schema，可以按命名空间分组，可以标「晚点给」。JSON 写法和 Codex 的一样。只给这一个会话，排在 Agent 的工具后面。
-- 开会话时一次查完：名字不合规矩、保留的名字、重名、和已有的工具撞名、schema 不能当参数用。有错就不开会话，每个工具一行，全列出来。
-- 调用带着会话、那一轮、调用的 id 交给 `Config.RunDynamicTool`；一条回信里的几个调用同时给，谁和谁不能一起跑由宿主定。
-- 结果晚到的、交了两次的、id 不对的：`session.RespondDynamicTool` 当场返回 `ErrNotWaiting`。第一次交的算数。
-- 用户叫停时不等宿主。没送出去的调用，历史里写「什么都没做」；送出去了的，写「可能已经做了，先查清楚再调」。
-- `Config.DynamicToolTimeout` 可以给个期限，默认一直等。
-- 说明书存在会话文件的第一行，恢复、分叉、回滚都还有。恢复时有个别工具用不了，只去掉那几个，说一声。
-- 没有人跑这些工具时（比如用 `kcodex exec resume` 接着聊）：不给模型看，说一声，会话照常。
-- 宿主的工具以宿主的权限跑，kcodex 管不到它们做什么。
+- 说明书和跑调用的函数一起换，换在两次请求之间。引擎每次请求前问一遍（`engine.Config.Retool`），模型和思考档位照旧到这一轮结束才变。
+- 先写会话文件，再换。写失败就不换，返回错误；文件恢复以后，最后一行说的也还是正在用的那份。
+- 已经交给宿主的调用照样等结果。还没交出去的，工具没了或者说明书变了就不交，模型读到「没有运行」。
+- 恢复、分叉、回滚，用的都是宿主最后给的那份：有哪些工具是宿主的事，不跟着对话往回退。
+- 撤下的工具，历史里还看得到，模型可能再调：回答「不再是你的工具，没有运行，用现在有的」，和从来没有过的 `unknown tool` 分开。用 tool_search 搜出来过的，请求里换成现在的说明书，没了的拿掉。
+- 预热好的连接按旧工具做的，作废重来。
+- 换的和现在一样，什么都不做：宿主每次连上都报一遍也不要紧。
+- 代价：工具表排在请求最前面，一换，后面的缓存这一次全用不上（实测命中从 2984 掉到 0）。让模型自己搜的工具不在最前面，一个换一个，开头不变。
 
-- `dynamic/`（说明书、调用、结果）、`tools/dynamic.go`（检查，变成工具）、`session/dynamic.go`（事件、待答表、回答）、`kcodex/dynamic.go`（给嵌入的程序用的接口）。
-- `examples/till`：网店的收银台是另一个进程，一行一个 JSON。`-till 'python3 examples/till/till.py'` 换成 Python 写的收银台；`-slow 5s` 加 Ctrl+C，看叫停以后钱退没退。
-- 和 Codex 不同：Codex 一次只报说明书的第一处错，和内置工具撞名的默认不报错，只在日志里写一行；没送出去和没等到结果，模型读到的是同一句话；晚到的、交了两次的，只在日志里写一行，宿主不知道；没有期限；恢复时没有人跑也照样给模型看。
-- 旧测试一行没改。
+- `engine/toolset.go`（一份工具是哪几样）、`session/hosttools.go`（换、拦、历史里的旧工具）、`rollout/tools.go`（文件里那一行）、`kcodex/dynamic.go`（给嵌入的程序用的接口）。
+- `examples/till -limit 50`：收银台自己退够 50 元，就撤下 `refund`，换成 `request_refund`，交给店长批。
+- 和 Codex 不同：Codex 不检查新说明书，会话要存盘时默认不许换；旧说明书下的调用照样交给宿主；出错重发时还用旧工具表；分叉和回滚回到切点那时候的工具；撤下的工具只回 `unsupported call`。
+- 单独一个提交修了第 32 课的 WebSocket：请求刚写完就被叫停，正在关的连接不再留给下一个请求。
+- 旧测试只有 `examples/till` 跟着新参数改了调用，别的一行没改。
 
 ```bash
 make test
-go test -race -run 'Dynamic|StartWith' -v ./dynamic ./tools ./session ./kcodex ./cmd/kcodex
+go test -race -run 'Replace|Retool|Toolset|Gone|AsNow|Tools' -v ./rollout ./threadstore ./engine ./session ./kcodex
 go test -race -v ./examples/till
-go run ./examples/till -slow 5s '订单 O-88213 碎了一只杯子，退 35 元' '刚才手滑点了停止，你接着办'
+go run ./examples/till -limit 30 '订单 O-88213 两只杯子都有问题：先退 35 元，办好了再退 20 元'
 ```
 
 ## 环境
