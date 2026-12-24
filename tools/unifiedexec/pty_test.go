@@ -29,8 +29,10 @@ func onTerminal(t *testing.T, cmd *exec.Cmd) *os.File {
 	_, kill := groupSignals(cmd.Process)
 	t.Cleanup(func() {
 		_ = kill()
-		_ = cmd.Wait()
+		// Closed before the wait: on macOS a command does not exit for
+		// good while the terminal holds output that nobody has read.
 		_ = master.Close()
+		_ = cmd.Wait()
 	})
 	return master
 }
