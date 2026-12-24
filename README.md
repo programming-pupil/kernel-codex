@@ -91,6 +91,7 @@
 | 69 | `course/69-image-gen` | 图片生成：工具自己再调一次 API，图存哪、要改的是哪一张 |
 | 70 | `course/70-code-mode` | code mode（一）：模型写一段 JS 把一串工具调用一次做完，只把总结交回模型 |
 | 71 | `course/71-code-mode-tools` | code mode（二）：脚本怎么知道有哪些工具，模型只剩一个 exec 时怎么办 |
+| 72 | `course/72-code-mode-wait` | code mode（三）：一段脚本没跑完怎么办，让出、接着看、插话、叫停 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -119,42 +120,40 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 71 课 code mode（二）
+## 本分支：第 72 课 code mode（三）
 
 | | |
 |---|---|
-| 上一课 | `course/70-code-mode` |
-| 下一课 | 第 72 课 code mode（三）（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/70-code-mode..course/71-code-mode-tools` |
+| 上一课 | `course/71-code-mode-tools` |
+| 下一课 | 第 73 课 code mode（四）（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/71-code-mode-tools..course/72-code-mode-wait` |
 
-Codex 的 14 个型号，13 个只拿到一个 `exec`，别的工具都收在脚本里。这一课让 kcodex 也能这样给：工具有哪些、参数怎么写，全靠 `exec` 的说明和脚本自己查。
+一段脚本要跑半分钟，模型和你都不用干等：`exec` 到时间先把已经有的交回来，脚本接着跑，多一个工具 `wait` 回头再看，或者叫停。
 
-- 工具在说明里是一行注释加一行 TypeScript 声明：`tools.get_order(args: { id: string }): { total: number }`。说明是别人写的，里面的换行、`*/`、假的声明，都跑不出注释。
-- 声明从完整的 schema 写，写不下再从里往外省：先截长注释，再去注释，最后把里层写成 `{ … }`。省过的，说明里会说，全文在 `ALL_TOOLS` 里。
-- 工具太多不全写：脚本里 `tools.tool_search({query})` 按词找，`ALL_TOOLS` 是全部，自己过滤。叫错了名字，告诉它像的有哪几个。
-- 提问、`clock.sleep`、服务器自己的联网搜索、标了 `DirectOnly` 的工具，脚本调不了，照样单独给模型。
-- 用哪种给法：程序说了算；没说就照型号的目录；目录也没写，`exec` 放在工具旁边。换型号跟着换，历史不改。
+- 10 秒没跑完就先交回（再宽限 1 秒）：`Script running with cell ID 1`，已经印出来的，调了哪些工具，还有几个没回。`wait` 只给上次以后新的。
+- 你插一句话，等着脚本的那次调用马上返回，脚本不停。你叫停，所有脚本都停，前几轮留下的也停，历史里记一句停了哪几段。
+- 一轮完了，脚本还在：已经开始的调用跑完，新的调用等下一轮。清后台、关会话时收掉；恢复、分叉以后没有了，`wait` 旧编号会说清。
+- 脚本让出以后，它的调用和模型自己的调用还是一道闸门：两边不会同时改文件，模型的先走。
+- 脚本里能等一会儿：`setTimeout`、`clearTimeout`；`yield_control()` 是「先看这些」。
+- 没人看的时候，印出来的留开头和结尾，中间省掉多少写明。最多 8 段一起跑。
 
 ```go
-kc.Config{
-	Tools:    append(append(tools, kc.DirectOnly(pay)...), kc.CodeMode()),
-	ToolMode: kc.ToolModeCodeModeOnly, // 不写就照型号的目录
-}
+kc.Config{Tools: append(tools, kc.CodeMode(), kc.CodeModeWait())} // 不放 CodeModeWait，exec 就等到底
 ```
 
-- `codemode/types.go`（schema 写成类型，太长怎么省）、`tools/code_mode_docs.go`（一个工具写成几行、脚本里的搜索、叫错名字）、`tools/code_mode_only.go`（只剩 `exec` 时，请求里有什么）、`session/params.go`（用哪种给法）。
-- `kcodex exec -enable code_mode` 照目录来；`code_mode_only` 设成 true 是只剩 `exec`，设成 false 是放在旁边。`kcodex debug tools -enable code_mode 型号` 看模型读到的原文。
-- `examples/shop -scripts`：120 个工具，模型只有 `exec`；加 `-print` 不问模型，只打印说明。
-- 省不省要看怎么比。120 个工具放在工具表里是 4,364 token，写成声明放进 `exec` 是 5,172 token：工具表里的 JSON，服务器自己会换个写法给模型。只剩 `exec` 省的是来回，不是说明。
-- 和 Codex 不同：Codex 先把 schema 裁到 5,000 字节再写成类型，裁掉的注释就没了；`$ref` 每处都展开；两个工具变成同一个名字，后一个悄悄不给；脚本里的搜索默认不开，只能过滤 `ALL_TOOLS`；目录压过配置。
-- 旧测试改了 8 行：`allOf` 现在写得出来了（1 行）；测「放在旁边」的两个测试写明是哪种给法（2 行，单独一个提交）；开关表多一行（5 行）。
+- `codemode/cell.go`（脚本拆成「起」和「等」）、`codemode/timer.go`、`codemode/shown.go`（留开头和结尾）、`engine/floor.go`（全会话一道闸门）、`tools/cells.go`（有哪几段在跑）、`tools/code_mode_wait.go`（`wait`，先交回什么）、`session/scripts.go`（叫停、收掉）、`kcodex/dynamic.go`（宿主跑的工具，一轮完了还收得到答案）。
+- `kcodex exec -enable code_mode` 自带 `wait`。答完了还有脚本在跑，会警告一句再停掉。
+- `examples/stocktake`：盘 40 个货架。`-say '6s 冷柜那排呢？'` 中途插一句，`-nowait` 不给 `wait`，看差多久。
+- 和 Codex 不同：Codex 的脚本让出以后，它的调用和模型自己的互不排队；清后台不停脚本；`// @exec:` 那行从脚本里去掉；整个脚本进程最多 2,048 段。`store`、`load`、`notify` 下一课做。
+- 几件要知道的事：上一轮的脚本改了文件，记在上一轮的改动里；没人等的死循环计时器会一直转，直到叫停或关会话；停不住的内置函数占着 8 段里的一个，进程分开以后（第 74 课）才杀得掉。
+- 旧测试改了 4 处：脚本里有哪些全局名字，多了 3 个；印得太多时，从只留开头改成留开头和结尾；引擎的配置多一项；只剩 `exec` 时工具表里多一个 `wait`。每处都在改行为的那个提交里。
 
 ```bash
 make test
-go test -race -v ./codemode ./examples/shop
-go test -race -run 'AllTools|Searches|NoSuchTool|OnlyScripts|ToolMode|CodeModeOnly' -v ./tools ./models ./kcodex ./cmd/kcodex
-go run ./examples/shop -scripts -print          # 不发请求
-go run ./examples/shop -scripts '订单 O-88213 到货时有一件碎了，退 35 元给客户，理由写「到货破损」。'
+go test -race -v ./codemode ./examples/stocktake
+go test -race -run 'Floor|Outlive|Nested|Wait|Cell|Yield|Script' -v ./engine ./tools ./kcodex ./cmd/kcodex
+go run ./examples/stocktake -shelf 6s
+go run ./examples/stocktake -shelf 6s -say '15s 不用盘了，停下吧。已经盘了几个？'
 ```
 
 ## 环境
