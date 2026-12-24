@@ -58,6 +58,10 @@ type Turn struct {
 	// and waits for the answers; the error says why none came. nil: there
 	// is nobody to ask. Lesson 61.
 	Ask func(ctx context.Context, callID string, qs []ask.Question) (ask.Answers, error)
+	// Post shows questions of the call callID to the user, and does not
+	// wait: the answer is a message of theirs. nil: nobody would see them.
+	// Lesson 62.
+	Post func(callID string, qs []ask.Posted)
 	// Images is how big a picture the turn's model takes from a tool. The
 	// zero Budget: it takes none, and NoImages is why, in words that end a
 	// sentence begun with "because". Lesson 59.
