@@ -136,6 +136,7 @@ func TestPrewarmWaitLimit(t *testing.T) {
 		if waited := sentAt.Sub(start); waited != DefaultPrewarmWait {
 			t.Errorf("the request went %v after the warmup started, want %v", waited, DefaultPrewarmWait)
 		}
+		synctest.Wait() // the turn does not wait for the warmup to see that it is stopped
 		if !m.stopped.Load() {
 			t.Error("the warmup was not stopped")
 		}
