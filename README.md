@@ -70,7 +70,8 @@
 | 48 | `course/48-ext-schema` | 外部工具的 schema：别人写的 schema 怎么规整、删掉用不到的定义、太大时一级级压缩 |
 | 49 | `course/49-tool-errors` | 工具出错怎么告诉模型；tool_choice 与并行调用开关：什么时候强制调、禁止调、能不能一次调多个 |
 | 50 | `course/50-exec-command` | exec_command（上）：命令会话，长命令不卡住一整轮 |
-| 51 | 写作中 | exec_command（下）：伪终端，交互式命令 |
+| 51 | `course/51-pty` | exec_command（下）：伪终端，交互式命令 |
+| 52 | 写作中 | 用户 shell 命令与 shell 快照：用户自己跑的命令怎么让模型看到 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -99,38 +100,37 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 50 课 exec_command：命令会话
+## 本分支：第 51 课 exec_command：伪终端，交互式命令
 
 | | |
 |---|---|
-| 上一课 | `course/49-tool-errors` |
-| 下一课 | 第 51 课 exec_command（下）：伪终端，交互式命令（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/49-tool-errors..course/50-exec-command` |
+| 上一课 | `course/50-exec-command` |
+| 下一课 | 第 52 课 用户 shell 命令与 shell 快照（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/50-exec-command..course/51-pty` |
 
-模型要跑命令：`exec_command` 和 `write_stdin` 两个工具，同 Codex 的 unified exec。一条命令跑不完，不必等到底，也不杀掉：等够 `yield_time_ms`（默认 10 秒）就先把已有的输出交回去，命令留在一个会话里接着跑，回答里写「Process running with session ID N」。模型以后用 `write_stdin` 带这个会话号来轮询（`chars` 为空），拿到后面的输出和退出码。
+有的命令要问一句才往下走，有的看见输出不是终端就换一种样子。`exec_command` 多了参数 `tty`：给命令一个伪终端，命令当自己是在人的终端里跑，模型用 `write_stdin` 往里打字，同 Codex。不写 `tty` 时照旧用管道。
 
-- 等待：到点才回，来了输出不提前回，免得一条话多的命令要调几十次；命令退出后输出还没关（后台子进程攥着管道），最多再等 50ms。等待时间 exec 限在 250ms–30s，空轮询 5s–5min，写字符 250ms–30s。
-- 输出：留头尾各 512KiB，中间丢掉的写明字节数；交给模型前再按 token（4 字节一个）截到 `max_output_tokens` 和模型目录的截断策略里小的那个，留头尾，开头写原来有多少 token。
-- 会话表 `tools/unifiedexec.Manager`：会话号从 1000 往上，不重用；最多 64 个，满了停一个：最近用过的 8 个不动，先停最久没用、已经退出的，再停最久没用的，有调用在等的不停。命令在自己的进程组里跑，停就停整组；没开 tty 时 stdin 是关着的，`write_stdin` 只认 Ctrl-C（`\u0003`，发 SIGINT）。环境变量加上 `NO_COLOR`、`TERM=dumb`、`PAGER=cat` 这些，同 Codex，`CODEX_CI` 改叫 `KCODEX_CI`。
-- 命令是会话的，不是一轮的：一轮被停，命令接着跑，回答写「aborted by user」加会话号，下一轮的中断标记多一句「可能还有命令在后台跑」；`CleanBackgroundTerminals` 和关会话才停它们。
-- 模型目录写 `shell_type = "disabled"` 的模型，这一轮不给这两个工具。
+- 开终端：24 行 80 列，只用标准库 `syscall`，macOS 和 Linux 各一份，没加第三方依赖；其他系统编得过，`tty=true` 时报不支持。命令领一个新会话，从端是它的控制终端。
+- 打字：字节原样写进主端。Ctrl-C（`\u0003`）由终端变成 SIGINT 发给前台那一组，Ctrl-D（`\u0004`）是输入到头。命令不读输入，终端只收得下一点：回答里写收了多少字节；Codex 不说。这时 Ctrl-C 也写不进去，100ms 后 kcodex 直接给前台组发 SIGINT。
+- 停命令：先挂断（关主端），最多等 200ms，再杀整组。交互的 shell 里用 `&` 起的后台任务各在自己的进程组，只杀 shell 那一组停不掉，挂断时 shell 会通知它们；Codex 直接杀，它们会留下。
+- 不带终端的命令也领新会话（上一课只开了新进程组）：命令写 `/dev/tty`，不会再印到用户的屏幕上。
+- kcodex 自己忽略着 SIGINT、SIGHUP（脚本用 `&` 起它，或者 `nohup`），命令不跟着忽略，Ctrl-C 照样停得下来。
+- 开关 `unified_exec_tty`（稳定，默认开）：关了，发给模型的工具说明里没有 `tty`，模型照样传就回一句不能用。
+- 没做的：改终端尺寸；一行超过终端的上限（macOS 1024 字节）会被终端丢掉；往提过权限的终端打字要重新审批（还没有审批）。
 
-- `tools/unifiedexec`：`Manager`（`Exec`、`Write`、`List`、`TerminateAll`、`Close`），`Output`（`Text` 写成给模型的回答）。
-- `tools`：`ExecCommand`、`WriteStdin`、`IsShell`；`Call.Turn`、`WithTurn`、`TurnOf`：调用知道自己在哪一轮（目录、会话表、截断策略）。
-- `session`：每个会话一张命令表；`CleanBackgroundTerminals`、`BackgroundTerminals`。
-- `kcodex` 库：`ExecCommand`、`WriteStdin`、`BackgroundTerminal`；`Session.BackgroundTerminals`、`Session.CleanBackgroundTerminals`。
-- `cmd/kcodex`：`exec` 带 `-dangerously-bypass-approvals-and-sandbox`（别名 `-yolo`）才给这两个工具：还没有审批和沙箱，命令直接在本机跑。
-- 旧测试一个没改，没加新的第三方依赖。
+- `tools/unifiedexec`：`Manager.ExecTTY`、`InputNotTakenError`；`openPTY`、`attach`、`startCommand`。
+- `tools`：`exec_command` 的 `tty` 参数、`WithoutTTY`、`Turn.NoTTY`。`session`：`Config.NoTTY`。`features`：`UnifiedExecTTY`。
+- 旧测试改了 3 处期望：`write_stdin` 报错的后半句补全（第 6 步）；`features list` 的整张表多一行，两个文件（第 7 步）。
+- CI 多一个 macOS 任务：伪终端两个系统开法不同。
 
 ```bash
 make test
-go test -run 'HeadTail|Truncate|Render|OutputBudget|OutputText|LineCount' -v ./tools/unifiedexec
-go test -run '^Test(Exec|Yield|Exited|Stopped|Write|SessionIDs|FullTable|Evict|TerminateAll)' -v ./tools/unifiedexec
-go test -run '^TestReal' -v ./tools/unifiedexec
-go test -run 'ExecCommand|WriteStdin|ExecTools' -v ./tools
-go test -run 'InterruptLeavesTheCommandRunning|ShutdownStopsTheCommands|NextTurnPollsTheCommand|ShellDisabledModelGetsNoShell' -v ./session
-go test -run 'AgentBackgroundTerminals' -v ./kcodex
-go test -run 'ExecShellOnlyWithTheFlag' -v ./cmd/kcodex
+go test -run 'PTY|Foreground|OwnSession|OurTerminal|IgnoresNoSignal' -v ./tools/unifiedexec
+go test -run 'WriteTypes|WriteSays|WriteAt|HangsUp' -v ./tools/unifiedexec
+go test -run '^TestRealTTY' -v ./tools/unifiedexec
+go test -run 'TTY|WriteStdin' -v ./tools
+go test -run 'NoTTY' -v ./session
+go test -run 'UnifiedExecTTY' -v ./kcodex
 ```
 
 ## 环境
