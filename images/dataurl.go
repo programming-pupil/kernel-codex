@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"image"
+	"net/http"
 	"strings"
 )
 
@@ -15,6 +16,10 @@ import (
 func DataURL(mime string, b []byte) string {
 	return "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(b)
 }
+
+// FileURL is DataURL for a file of which only the bytes are known: they
+// tell its kind.
+func FileURL(b []byte) string { return DataURL(http.DetectContentType(b), b) }
 
 // cut takes a data URL apart, its bytes still in base64.
 func cut(url string) (mime, encoded string, ok bool) {

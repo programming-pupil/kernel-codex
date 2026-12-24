@@ -8,6 +8,7 @@ import (
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/engine"
+	"github.com/programming-pupil/kernel-codex/images"
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/plan"
 	"github.com/programming-pupil/kernel-codex/rollout"
@@ -31,6 +32,10 @@ type (
 	Tool = tools.Tool
 	// ToolSpec is what the model sees of a tool (codexapi.Tool).
 	ToolSpec = codexapi.Tool
+	// ToolResult is what a tool gives the model: Text, or Parts
+	// (codexapi.Result), each a ContentPart. Lesson 59.
+	ToolResult  = codexapi.Result
+	ContentPart = codexapi.ContentPart
 	// Item is one item of the conversation: a message, a call, its output
 	// (codexapi.Item).
 	Item = codexapi.Item
@@ -126,6 +131,22 @@ func FunctionTool(name, description string, parameters json.RawMessage) ToolSpec
 	return codexapi.FunctionTool(name, description, parameters)
 }
 
+// NewPartsTool is NewTool for a tool whose results are not text alone
+// (tools.NewParts): run returns a Result, with pictures in its Parts. They
+// are made ready to be sent as they go into the conversation: big ones
+// are made smaller, and one that cannot be sent becomes a line that says
+// why. Lesson 59.
+func NewPartsTool[A any](spec ToolSpec, run func(ctx context.Context, args A) (ToolResult, error)) Tool {
+	return tools.NewParts(spec, run)
+}
+
+// TextPart is a piece of text in a ToolResult.
+func TextPart(text string) ContentPart { return codexapi.TextPart(text) }
+
+// ImagePart is a picture in a ToolResult: the bytes of a PNG, JPEG or GIF
+// file.
+func ImagePart(file []byte) ContentPart { return codexapi.ImagePart(images.FileURL(file)) }
+
 // NewFreeform makes a Tool of a custom tool's description (CustomTool) and
 // a function that gets the text the model wrote, as it wrote it
 // (tools.Freeform). Lesson 56.
@@ -201,3 +222,8 @@ func UpdatePlan() Tool { return tools.UpdatePlan() }
 // BackgroundTerminal is a command the model started that the session
 // keeps (unifiedexec.Info). Lesson 50.
 type BackgroundTerminal = unifiedexec.Info
+
+// ViewImage is the view_image tool (tools.ViewImage): it shows the model a
+// PNG, JPEG or GIF file. Below root, as ReadFile; with nil, any file the
+// program may read, for a model that has ExecCommand. Lesson 59.
+func ViewImage(root *os.Root) Tool { return tools.ViewImage(root) }
