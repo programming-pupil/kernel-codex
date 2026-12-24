@@ -102,6 +102,13 @@ const (
 	// whether the model takes pictures: one that does not is told so when
 	// it calls, as in Codex.
 	ViewImage = "view_image"
+	// SleepTool: kcodex exec gives a model with a shell clock.sleep, which
+	// waits without a process, until something comes in (Lesson 68).
+	SleepTool = "sleep_tool"
+	// CurrentTimeReminder: kcodex exec tells the model the time by itself,
+	// once a minute at most (Lesson 68). Off by default, as in Codex: a
+	// message each time, most of them for nothing.
+	CurrentTimeReminder = "current_time_reminder"
 )
 
 // All is kcodex's features. Their stages and defaults are Codex's: its
@@ -138,6 +145,14 @@ var All = Registry{
 	{
 		Key: ViewImage, Stage: Stable, Default: true,
 		Doc: "let the model look at an image file",
+	},
+	{
+		Key: SleepTool, Stage: Stable, Default: true,
+		Doc: "let the model wait without holding a process, until something comes in",
+	},
+	{
+		Key: CurrentTimeReminder, Stage: UnderDevelopment, Default: false,
+		Doc: "tell the model the time, once a minute at most",
 	},
 }
 

@@ -292,8 +292,26 @@ func (p *execPrinter) call(c codexapi.Item) {
 		p.shown = c.CallID
 		return
 	}
+	if d := asleep(c); d > 0 { // Lesson 68
+		fmt.Fprintln(p.w, p.style("sleeping:", bold), "up to", d)
+		p.shown = c.CallID
+		return
+	}
 	fmt.Fprintf(p.w, "%s\n%s\n", p.style("tool", italic, magenta), p.style(c.QualifiedName()+" "+arguments(c), bold))
 	p.shown = c.CallID
+}
+
+// asleep is how long c, a call of clock.sleep, sleeps at most: 5m0s says
+// more to a person than 300000. 0: it is no such call, or one that says
+// nothing sensible. Lesson 68.
+func asleep(c codexapi.Item) time.Duration {
+	var args struct {
+		Duration int64 `json:"duration_ms"`
+	}
+	if c.QualifiedName() != "clock.sleep" || json.Unmarshal([]byte(c.Arguments), &args) != nil {
+		return 0
+	}
+	return time.Duration(args.Duration) * time.Millisecond
 }
 
 // updatePlan is the tool whose calls are shown as a list, not as calls.

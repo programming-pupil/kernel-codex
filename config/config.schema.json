@@ -19,6 +19,10 @@
           "description": "Pick each turn's access program from the saved Daybreak choice and the model's catalog entry. Stable; on by default.",
           "type": "boolean"
         },
+        "current_time_reminder": {
+          "description": "Tell the model the time, once a minute at most. Under development; off by default.",
+          "type": "boolean"
+        },
         "instant_interrupt": {
           "description": "Input steered into a turn stops the reply on its way. Under development; on by default.",
           "type": "boolean"
@@ -29,6 +33,10 @@
         },
         "shell_snapshot": {
           "description": "Run the shell's startup files once per session, for all its commands. Stable; on by default.",
+          "type": "boolean"
+        },
+        "sleep_tool": {
+          "description": "Let the model wait without holding a process, until something comes in. Stable; on by default.",
           "type": "boolean"
         },
         "unbounded_connection_retries": {

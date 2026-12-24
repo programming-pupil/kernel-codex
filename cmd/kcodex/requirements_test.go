@@ -88,9 +88,11 @@ func TestFeaturesListPinned(t *testing.T) {
 	}
 	want := "api_key_cyber_access_programs   stable             true\n" +
 		"cli_daybreak                    stable             true\n" +
+		"current_time_reminder           under development  false\n" +
 		"instant_interrupt               under development  false  pinned by requirements, system " + req + "\n" +
 		"local_thread_store_compression  under development  false\n" +
 		"shell_snapshot                  stable             true\n" +
+		"sleep_tool                      stable             true\n" +
 		"unbounded_connection_retries    stable             true\n" +
 		"unified_exec_tty                stable             true\n" +
 		"view_image                      stable             true\n"

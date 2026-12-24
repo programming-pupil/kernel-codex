@@ -50,10 +50,20 @@ func execToolList(root *os.Root, shell bool, cfg config.ToolsConfig) []tools.Too
 
 // execTools is execToolList and what the features give besides: view_image
 // (Lesson 59), below root as read_file is; with shell, anywhere, as the
-// commands are. on is the config's features.
-func execTools(root *os.Root, shell bool, cfg config.ToolsConfig, on map[string]bool) []tools.Tool {
-	ts := execToolList(root, shell, cfg)
-	if !features.All.Resolve(knownFeatures(on)).Enabled(features.ViewImage) {
+// commands are. table is the config's features.
+//
+// And the tools of time (Lesson 68), for a model whose catalog entry lists
+// them. curr_time always: without a shell there is no date to run. sleep
+// only with one: a model that can but read files here has nothing to wait
+// for. Codex gives it both, shell or not. The two cost gpt-6-luna 91 tokens
+// in every request.
+func execTools(root *os.Root, shell bool, cfg config.ToolsConfig, table map[string]bool) []tools.Tool {
+	ts := append(execToolList(root, shell, cfg), tools.CurrTime())
+	on := features.All.Resolve(knownFeatures(table))
+	if shell && on.Enabled(features.SleepTool) {
+		ts = append(ts, tools.Sleep())
+	}
+	if !on.Enabled(features.ViewImage) {
 		return ts
 	}
 	if shell {

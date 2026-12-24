@@ -19,9 +19,11 @@ func TestFeaturesList(t *testing.T) {
 	}{
 		{"defaults", "", "", nil, `api_key_cyber_access_programs   stable             true
 cli_daybreak                    stable             true
+current_time_reminder           under development  false
 instant_interrupt               under development  true
 local_thread_store_compression  under development  false
 shell_snapshot                  stable             true
+sleep_tool                      stable             true
 unbounded_connection_retries    stable             true
 unified_exec_tty                stable             true
 view_image                      stable             true
@@ -29,9 +31,11 @@ view_image                      stable             true
 		{"files", "[features]\nunbounded_connection_retries = false\n", "features.instant_interrupt = false\n",
 			[]string{"-p", "deep"}, `api_key_cyber_access_programs   stable             true
 cli_daybreak                    stable             true
+current_time_reminder           under development  false
 instant_interrupt               under development  false
 local_thread_store_compression  under development  false
 shell_snapshot                  stable             true
+sleep_tool                      stable             true
 unbounded_connection_retries    stable             false
 unified_exec_tty                stable             true
 view_image                      stable             true
@@ -40,18 +44,22 @@ view_image                      stable             true
 			[]string{"-enable", "instant_interrupt", "-c", "features.unbounded_connection_retries=false"},
 			`api_key_cyber_access_programs   stable             true
 cli_daybreak                    stable             true
+current_time_reminder           under development  false
 instant_interrupt               under development  true
 local_thread_store_compression  under development  false
 shell_snapshot                  stable             true
+sleep_tool                      stable             true
 unbounded_connection_retries    stable             false
 unified_exec_tty                stable             true
 view_image                      stable             true
 `},
 		{"last wins", "", "", []string{"-disable", "instant_interrupt", "-enable", "instant_interrupt"}, `api_key_cyber_access_programs   stable             true
 cli_daybreak                    stable             true
+current_time_reminder           under development  false
 instant_interrupt               under development  true
 local_thread_store_compression  under development  false
 shell_snapshot                  stable             true
+sleep_tool                      stable             true
 unbounded_connection_retries    stable             true
 unified_exec_tty                stable             true
 view_image                      stable             true

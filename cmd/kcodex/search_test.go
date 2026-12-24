@@ -73,7 +73,7 @@ func TestDebugToolsWebRun(t *testing.T) {
 	configHome(t, "web_search = \"cached\"\n", "")
 	workDir(t)
 	out, _ := execOut(t, "debug", "tools", "gpt-6-luna")
-	for _, want := range []string{"gpt-6-luna gets 4 tools", "\nweb (namespace, ", "\nweb.run (function)\n  Tool for accessing the internet.", "\n  - search_query array: "} {
+	for _, want := range []string{"gpt-6-luna gets 5 tools", "\nweb (namespace, ", "\nweb.run (function)\n  Tool for accessing the internet.", "\n  - search_query array: "} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q:\n%.600s", want, out)
 		}

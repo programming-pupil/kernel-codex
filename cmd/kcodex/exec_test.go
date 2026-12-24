@@ -139,9 +139,9 @@ func TestExecShellOnlyWithTheFlag(t *testing.T) {
 		if code := run(args, &stdout, &stderr); code != 0 {
 			t.Fatalf("%q: exit code = %d, stderr: %s", flag, code, stderr.String())
 		}
-		tools, out := "tools: read_file, list_dir, view_image\n", "error: unknown tool exec_command"
+		tools, out := "tools: read_file, list_dir, clock.curr_time, view_image\n", "error: unknown tool exec_command"
 		if flag != "" {
-			tools, out = "tools: read_file, list_dir, exec_command, write_stdin, apply_patch, view_image\n", "Process exited with code 4\nOriginal token count: 1\nOutput:\nhi\n"
+			tools, out = "tools: read_file, list_dir, exec_command, write_stdin, apply_patch, clock.curr_time, clock.sleep, view_image\n", "Process exited with code 4\nOriginal token count: 1\nOutput:\nhi\n"
 		}
 		if !strings.Contains(stderr.String(), tools) {
 			t.Errorf("%q: stderr is missing %q:\n%s", flag, tools, stderr.String())

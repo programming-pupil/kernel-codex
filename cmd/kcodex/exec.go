@@ -137,6 +137,13 @@ any you may read, not only those below the working directory. A picture
 takes 1.2 tokens for every 32 by 32 pixels, in this request and in each
 one after it. [features] view_image = false takes the tool away.
 
+gpt-6 and later can ask what time it is (clock.curr_time, in UTC). With a
+shell they can wait too, for up to 12 hours (clock.sleep), for a CI run,
+say: no process is held, and your answer to a question ends the wait, as
+does Ctrl+C. [features] sleep_tool = false takes that away. With
+current_time_reminder = true the model is told the time by itself, once a
+minute at most: some 30 tokens each time, which stay in the session.
+
 When the turn ends, kcodex says what it changed: the files, and
 the diff, if it is short. It is what the turn did, not what git diff
 says: your own changes from before the turn are not in it, new files are,
@@ -583,6 +590,9 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "kcodex: warning:", less)
 	}
 	ac.Searcher = searcher(m, prov) // Lesson 64
+	if features.All.Resolve(knownFeatures(cfg.Features)).Enabled(features.CurrentTimeReminder) {
+		ac.TimeReminder = kc.DefaultTimeReminder // Lesson 68
+	}
 
 	if *shell { // the model runs commands: run the startup files once (Lesson 54)
 		home, err := config.Home(os.Getenv("KCODEX_HOME"))

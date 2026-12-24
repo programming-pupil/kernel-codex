@@ -74,7 +74,7 @@ func TestDebugTools(t *testing.T) {
 	if code := run([]string{"debug", "tools", "-c", catalogWith(t, map[string]string{"list_dir": strings.Repeat("x", 255)}), "gpt-6-luna"}, &stdout, &stderr); code != 0 {
 		t.Fatalf("exit code = %d, stderr: %s", code, stderr.String())
 	}
-	want := `gpt-6-luna gets 3 tools, 1,036 bytes in every request
+	want := `gpt-6-luna gets 4 tools, 1,314 bytes in every request
 
 read_file (function, 309 bytes)
   读取工作目录里的一个文本文件，返回全文。
@@ -83,6 +83,12 @@ read_file (function, 309 bytes)
 list_dir (function, 356 bytes)
   列出工作目录里一个目录下的文件和子目录，一行一个，子目录后面带 /。
   - path* string: 相对工作目录的路径，工作目录本身写 .
+
+clock (namespace, 278 bytes)
+  Tools for reading and waiting on time.
+
+clock.curr_time (function)
+  Return the current time in UTC.
 
 view_image (function, 371 bytes)
   View a local image file from the filesystem when visual inspection is needed. Use this for images already available on disk.
