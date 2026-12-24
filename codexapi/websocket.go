@@ -356,7 +356,12 @@ func (s *Socket) Stream(ctx context.Context, req ResponsesRequest) (*EventStream
 	// is cut off by closing the connection.
 	stop := context.AfterFunc(ctx, s.drop)
 	err = s.conn.WriteText(body)
-	stop()
+	if !stop() && err == nil {
+		// It went through, and the connection is being closed all the same,
+		// now or in a moment: nothing that comes over it is of use, and
+		// least of all is it one to keep. Lesson 67.
+		err = ctx.Err()
+	}
 	if err != nil {
 		cerr := ctx.Err()
 		es.Close()

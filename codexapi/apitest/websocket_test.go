@@ -12,6 +12,7 @@ import (
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/codexapi/apitest"
+	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
 )
 
@@ -282,5 +283,28 @@ func TestWebsocketOutlivesConnectContext(t *testing.T) {
 	defer sock.Close()
 	if _, err := ask(t, sock, codexapi.ResponsesRequest{Model: "m", Input: []codexapi.Item{codexapi.UserMessage("hi")}}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestStopAsItIsSent: the request is stopped before it is sent, or while it
+// is: closing the connection is on its way then, though the write may still
+// go through. Stream says that it was stopped, each time: with a reply
+// instead, one read whole before the connection is closed, it would be kept
+// for the next request, and that would fail for no fault of its own. Lesson
+// 67 found it.
+func TestStopAsItIsSent(t *testing.T) {
+	srv := apitest.NewFunc(t, func(int, model.Prompt) modeltest.Reply { return modeltest.Answer("hi") })
+	for range 20 {
+		sock := connect(t, wsClient(srv))
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		s, err := sock.Stream(ctx, codexapi.ResponsesRequest{Model: "m", Input: []codexapi.Item{codexapi.UserMessage("hello")}})
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("Stream: %v; want context.Canceled", err)
+			_ = s.Close()
+		}
+		if sock.Usable() {
+			t.Error("the connection is kept")
+		}
 	}
 }
