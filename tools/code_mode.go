@@ -86,7 +86,10 @@ func ForScripts(ts, later []codexapi.Tool) []codexapi.Tool {
 		return slices.Delete(ts, i, i+1)
 	}
 	var b strings.Builder
-	for _, f := range fns[:len(scriptable(ts, nil))] {
+	for _, f := range fns {
+		if f.later || f.fn.Type == codexapi.ToolSearchTool {
+			continue
+		}
 		in, out := "args", "string"
 		if f.fn.Type == "custom" {
 			in = "string"
@@ -108,36 +111,45 @@ type scriptFn struct {
 	name      string // tools.name
 	namespace string
 	fn        codexapi.Tool
+	later     bool // the model was not given it
 }
 
 // scriptable are the tools of ts and later that a script may call, with
 // their names there. Not among them:
 //
 //   - exec: a script in a script;
-//   - what the server runs, and tool_search: a script cannot make those
-//     calls, or do anything with the answer;
+//   - what the server runs: a script cannot make those calls;
 //   - questions to the user and clock.sleep: a turn that waits for someone,
 //     or for time to pass, should be seen to. Codex keeps them to the model
 //     as well (ToolExposure::DirectModelOnly).
+//
+// tool_search is, since lesson 71, if there is anything to find: last, so
+// that a tool of the same name keeps it. What it gives a script is its own
+// (searched).
 func scriptable(ts, later []codexapi.Tool) []scriptFn {
-	var fns []scriptFn
-	add := func(namespace string, t codexapi.Tool) {
+	var fns, search []scriptFn
+	add := func(namespace string, t codexapi.Tool, later bool) {
 		switch {
-		case isCodeMode(t), t.Hosted(), t.Type == codexapi.ToolSearchTool:
+		case t.Type == codexapi.ToolSearchTool:
+			search = []scriptFn{{fn: t}}
+		case isCodeMode(t), t.Hosted():
 		case namespace == "" && (t.Name == requestUserInputSpec.Name || t.Name == ask.AsyncTool):
 		case namespace == clockNamespace && t.Name == sleepSpec.Name:
 		default:
-			fns = append(fns, scriptFn{namespace: namespace, fn: t})
+			fns = append(fns, scriptFn{namespace: namespace, fn: t, later: later})
 		}
 	}
-	for _, t := range slices.Concat(ts, later) {
+	for i, t := range slices.Concat(ts, later) {
 		if t.Type != "namespace" {
-			add("", t)
+			add("", t, i >= len(ts))
 			continue
 		}
 		for _, fn := range t.Tools {
-			add(t.Name, fn)
+			add(t.Name, fn, i >= len(ts))
 		}
+	}
+	if len(later) > 0 {
+		fns = append(fns, search...)
 	}
 	names := make([]string, len(fns))
 	for i, f := range fns {
@@ -167,24 +179,31 @@ func (codeMode) HandleParts(ctx context.Context, call Call) (codexapi.Result, er
 		return codexapi.Result{}, errors.New("a script cannot call tools here: the turn is not a session's")
 	}
 	s := codemode.Script{Source: source}
-	for _, f := range scriptable(call.Turn.Scriptable, call.Turn.Deferred) {
+	fns := scriptable(call.Turn.Scriptable, call.Turn.Deferred)
+	for _, f := range fns {
 		s.Tools = append(s.Tools, codemode.Tool{Name: f.name, Text: f.fn.Type == "custom",
-			Call: func(ctx context.Context, input string) func() codemode.Reply { return f.call(ctx, call.Turn, input) }})
+			Call: func(ctx context.Context, input string) func() codemode.Reply {
+				return f.call(ctx, call.Turn, input, fns)
+			},
+			Doc: func() string { return f.doc(maxDoc) }})
 	}
 	start := time.Now()
 	out := codemode.Run(ctx, s)
-	r := told(out, time.Since(start), call.Turn.Truncation)
+	r := told(out, time.Since(start), call.Turn.Truncation, missing(source, fns))
 	if out.Err != nil {
 		return codexapi.Result{}, &Failure{r}
 	}
 	return r, nil
 }
 
-// call makes a call for a script.
-func (f scriptFn) call(ctx context.Context, turn Turn, input string) func() codemode.Reply {
+// call makes a call for a script, which has the tools fns.
+func (f scriptFn) call(ctx context.Context, turn Turn, input string, fns []scriptFn) func() codemode.Reply {
 	it := codexapi.Item{Type: "function_call", Namespace: f.namespace, Name: f.fn.Name, Arguments: input}
-	if f.fn.Type == "custom" {
+	switch f.fn.Type {
+	case "custom":
 		it.Type, it.Arguments, it.Input = "custom_tool_call", "", input
+	case codexapi.ToolSearchTool:
+		it.Type, it.Name, it.Execution = "tool_search_call", "", "client"
 	}
 	wait, err := turn.Nested(ctx, it)
 	if err != nil {
@@ -192,6 +211,9 @@ func (f scriptFn) call(ctx context.Context, turn Turn, input string) func() code
 	}
 	return func() codemode.Reply {
 		r, ok := wait()
+		if ok && it.Type == "tool_search_call" {
+			r.Data = found(r, fns)
+		}
 		return f.reply(r, ok)
 	}
 }
@@ -263,7 +285,9 @@ func (f *Failure) Error() string { return f.Result.String() }
 // and what it cannot know from that: calls that failed, calls the script did
 // not wait for, errors it did not look at. The first three lines are Codex's
 // (core/src/tools/code_mode/output.rs).
-func told(out codemode.Outcome, took time.Duration, policy models.TruncationPolicy) codexapi.Result {
+//
+// noSuch says which tools the script called that there are none of.
+func told(out codemode.Outcome, took time.Duration, policy models.TruncationPolicy, noSuch string) codexapi.Result {
 	stopped := errors.Is(out.Err, context.Canceled) || errors.Is(out.Err, context.DeadlineExceeded)
 	status := "Script completed"
 	switch {
@@ -296,6 +320,7 @@ func told(out codemode.Outcome, took time.Duration, policy models.TruncationPoli
 	if out.Err != nil && !stopped {
 		say("Script error:\n" + clip(out.Err.Error(), 4000))
 	}
+	say(noSuch)
 	if made := calls(out.Calls); out.Err != nil && made != "" {
 		say("Calls it had made, which are not undone: " + made)
 	}

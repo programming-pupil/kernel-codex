@@ -247,3 +247,27 @@ func TestShownLimit(t *testing.T) {
 		t.Errorf("showed %q, omitted %d, %v", got, out.Omitted, out.Err)
 	}
 }
+
+// TestAllTools: ALL_TOOLS is there if the tools have something to read, and
+// made once, if the script says so. Lesson 71.
+func TestAllTools(t *testing.T) {
+	asked := 0
+	ts := []codemode.Tool{{Name: "a", Doc: func() string { asked++; return "// The\u2028first.\ntools.a(): \"x\"" }}, {Name: "b"},
+		{Name: "c", Doc: func() string { return "tools.c()" }}}
+	for _, tc := range []struct {
+		src, want string
+		asked     int
+	}{
+		{"text(1)", "1", 0},
+		{"text(typeof ALL_TOOLS); text(ALL_TOOLS); ALL_TOOLS.length = 1; text(ALL_TOOLS.length)",
+			"object\n" + `[{"name":"a","description":"// The\u2028first.\ntools.a(): \"x\""},{"name":"c","description":"tools.c()"}]` + "\n1", 1},
+		{"try { ALL_TOOLS = 1 } catch (e) { text(e.name) }; const ALL = ALL_TOOLS; text(ALL.map(t => t.name))", "TypeError\n" + `["a","c"]`, 1},
+		{"const ALL_TOOLS = 7; text(ALL_TOOLS)", "7", 0},
+	} {
+		asked = 0
+		out := codemode.Run(t.Context(), codemode.Script{Source: tc.src, Tools: ts})
+		if got := strings.ReplaceAll(shown(out), "\u2028", "\\u2028"); got != tc.want || out.Err != nil || asked != tc.asked {
+			t.Errorf("%s\nshowed %s, %v, asked %d times; want %s, %d", tc.src, got, out.Err, asked, tc.want, tc.asked)
+		}
+	}
+}

@@ -21,6 +21,9 @@ type Tool struct {
 	// script made them; it goes on while they run, side by side as far as
 	// Call allows. Once ctx ends, wait must return soon.
 	Call func(ctx context.Context, input string) (wait func() Reply)
+	// Doc is what there is to read of the tool, for a script that looks
+	// through ALL_TOOLS. It is asked when one does. Lesson 71.
+	Doc func() string
 }
 
 // Reply is what came of a call.

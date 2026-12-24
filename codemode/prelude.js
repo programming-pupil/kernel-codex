@@ -1,7 +1,7 @@
 // What a script finds besides the language, and what it finds gone. It runs
 // before the script, in the same engine; what it keeps in its own variables
 // (stringify, the functions of Go), a script cannot change.
-(function (tools, call, show, picture, exit, maxString, maxArray) {
+(function (tools, call, show, picture, exit, maxString, maxArray, docs) {
 	"use strict";
 	const { parse, stringify } = JSON;
 	const E = Error;
@@ -80,6 +80,17 @@
 		},
 		exit() { exit(); },
 	});
+	// ALL_TOOLS: [{name, description}], made when it is first looked at.
+	if (docs) {
+		defineProperty(globalThis, "ALL_TOOLS", {
+			configurable: true,
+			get() {
+				const value = parse(docs());
+				defineProperty(globalThis, "ALL_TOOLS", { value });
+				return value;
+			},
+		});
+	}
 	return {
 		string, parse,
 		stack: (v) => v instanceof E ? String(v.stack) : "",

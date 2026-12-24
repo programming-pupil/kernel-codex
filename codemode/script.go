@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	_ "embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"regexp"
@@ -309,7 +310,11 @@ func (r *run) prepare() error {
 		return r.vm.ToValue(func(c goja.FunctionCall) goja.Value { f(c.Arguments); return goja.Undefined() })
 	}
 	tools := make([]any, len(r.tools))
+	docs := goja.Undefined()
 	for i, t := range r.tools {
+		if t.Doc != nil {
+			docs = r.vm.ToValue(r.docs)
+		}
 		o := r.vm.NewObject()
 		if err := errors.Join(o.Set("name", t.Name), o.Set("text", t.Text)); err != nil {
 			return err
@@ -321,7 +326,7 @@ func (r *run) prepare() error {
 		fn(func(a []goja.Value) { r.show(a[0].String()) }),
 		fn(func(a []goja.Value) { r.picture(a[0].String()) }),
 		fn(func([]goja.Value) { r.vm.Interrupt(exited{}) }),
-		r.vm.ToValue(maxString), r.vm.ToValue(maxArray))
+		r.vm.ToValue(maxString), r.vm.ToValue(maxArray), docs)
 	if err != nil {
 		return fmt.Errorf("codemode: prelude: %w", err)
 	}
@@ -331,6 +336,23 @@ func (r *run) prepare() error {
 	r.parse, _ = goja.AssertFunction(fns.Get("parse"))
 	r.failure, _ = goja.AssertFunction(fns.Get("failure"))
 	return nil
+}
+
+// docs is what ALL_TOOLS is, as JSON: the prelude asks once, the first time
+// the script says ALL_TOOLS. Most never do, and need not wait for it.
+func (r *run) docs() string {
+	type doc struct {
+		Name        string `json:"name"`
+		Description string `json:"description"`
+	}
+	docs := []doc{}
+	for _, t := range r.tools {
+		if t.Doc != nil {
+			docs = append(docs, doc{t.Name, t.Doc()})
+		}
+	}
+	b, _ := json.Marshal(docs) // two strings each
+	return string(b)
 }
 
 // A script is run as an async function, called at once: the engine knows
