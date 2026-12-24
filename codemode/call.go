@@ -44,6 +44,9 @@ type Called struct {
 	// Late says the script was over before the call was: it never got
 	// what the tool said.
 	Late bool
+	// Running says there is no reply yet: the script is not over either.
+	// Lesson 72.
+	Running bool
 	// Text is what the tool said, of a call that failed or was late.
 	Text string
 }
@@ -53,13 +56,15 @@ type call struct {
 	tool   *Tool
 	reply  Reply
 	failed bool
+	done   bool // there is a reply
 	seen   bool // the script has the reply, and here it is dropped
 	at     string
 	settle func(value any, failed bool) error // the script's goroutine only
 }
 
-func (c *call) called() Called {
-	return Called{Name: c.tool.Name, Failed: c.failed, Late: !c.seen, Text: c.reply.Text}
+// called is c now; over says that the script is.
+func (c *call) called(over bool) Called {
+	return Called{Name: c.tool.Name, Failed: c.failed, Late: over && !c.seen, Running: !c.done, Text: c.reply.Text}
 }
 
 // call is what tools.name(input) comes to, i being the tool: it starts the
@@ -94,7 +99,7 @@ func (r *run) call(fc goja.FunctionCall) goja.Value {
 		defer r.running.Done()
 		reply := wait()
 		r.mu.Lock()
-		c.reply, c.failed = reply, reply.Failed
+		c.reply, c.failed, c.done = reply, reply.Failed, true
 		r.replies = append(r.replies, c)
 		r.waiting--
 		r.mu.Unlock()
@@ -111,7 +116,7 @@ func (r *run) call(fc goja.FunctionCall) goja.Value {
 func (r *run) add(c *call) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.over || len(r.calls) >= r.limits.Calls {
+	if r.closed || len(r.calls) >= r.limits.Calls {
 		return false
 	}
 	r.calls = append(r.calls, c)
@@ -125,15 +130,15 @@ func (r *run) add(c *call) bool {
 func (r *run) next() error {
 	for {
 		r.mu.Lock()
-		if r.over { // Run is gone, and the replies are its to tell
+		if r.closed { // left behind: the replies are not for it any more
 			r.mu.Unlock()
 			return context.Canceled
 		}
 		// A call that ctx stopped has failed, but the script is not to
 		// hear of it: it would catch the error, and go on.
-		if err := r.ctx.Err(); err != nil {
+		if r.ctx.Err() != nil {
 			r.mu.Unlock()
-			return err
+			return context.Cause(r.ctx)
 		}
 		if len(r.replies) > 0 {
 			c := r.replies[0]
@@ -153,7 +158,7 @@ func (r *run) next() error {
 		select {
 		case <-r.arrived:
 		case <-r.ctx.Done():
-			return r.ctx.Err()
+			return context.Cause(r.ctx)
 		}
 	}
 }
@@ -205,7 +210,7 @@ func (r *run) track(p *goja.Promise, op goja.PromiseRejectionOperation) {
 }
 
 // lookBack puts into the outcome what the script did not look at. main is
-// its own promise, which Run looks at.
+// its own promise, which settled looks at.
 func (r *run) lookBack(main *goja.Promise) {
 	var said []string
 	for _, p := range r.unseen {
@@ -215,7 +220,7 @@ func (r *run) lookBack(main *goja.Promise) {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if !r.over {
+	if !r.closed {
 		r.out.Unseen = said
 	}
 }

@@ -75,32 +75,10 @@ func (e *ScriptError) Error() string {
 // language's, say a regular expression that tries every way there is, and
 // goes on by itself until that returns. What it does then goes nowhere.
 func Run(ctx context.Context, s Script) Outcome {
-	r := &run{ctx: ctx, vm: goja.New(), last: lastLine(s.Source), tools: s.Tools, limits: s.Limits.orDefault(),
-		arrived: make(chan struct{}, 1), stuck: make(chan struct{})}
-	r.watch = &watch{limits: r.limits, stop: r.stop}
-	done := make(chan error, 1)
-	go func() {
-		defer func() {
-			if v := recover(); v != nil { // the engine's own fault, not the end of kcodex
-				done <- fmt.Errorf("the script engine panicked: %v", v)
-			}
-		}()
-		done <- r.script(s.Source)
-	}()
-	var err error
-	select {
-	case err = <-done:
-	case <-ctx.Done():
-		select {
-		case err = <-done: // it was over, just then
-		default:
-			err = ctx.Err()
-			r.vm.Interrupt(err)
-		}
-	case <-r.stuck:
-		err = r.why
-	}
-	return r.end(err)
+	c := Start(ctx, s)
+	<-c.over
+	out, _ := c.Take()
+	return out
 }
 
 func (l Limits) orDefault() Limits {
@@ -130,12 +108,13 @@ type run struct {
 	arrived chan struct{}  // has something in it when replies has
 	running sync.WaitGroup // the calls that have no reply yet
 
-	mu      sync.Mutex // guards what is below: Run may go on without the script
-	out     Outcome
+	mu      sync.Mutex // guards what is below: others may look, and go on without the script
+	out     Outcome    // Shown and Omitted: since they were last taken
 	calls   []*call
 	replies []*call // those with a reply the script has not got, as they came
 	waiting int     // how many have none
-	over    bool    // Run is about to return: no more calls, nothing more shown
+	closed  bool    // the script is over, or left behind: no more calls, nothing more shown
+	final   bool    // so are its calls: out is what came of it
 }
 
 // exited is what exit() stops the engine with: no catch sees it, and no
@@ -151,15 +130,14 @@ func (r *run) stop(reason error) {
 
 // end closes the outcome: what the script still does is not in it. It
 // waits for the calls.
-func (r *run) end(err error) Outcome {
+func (r *run) end(err error) {
 	r.mu.Lock()
-	r.over, r.out.Err = true, err
+	r.closed, r.out.Err = true, err
 	r.mu.Unlock()
-	r.running.Wait() // none is added once over is set
-	for _, c := range r.calls {
-		r.out.Calls = append(r.out.Calls, c.called())
-	}
-	return r.out
+	r.running.Wait() // none is added once closed is set
+	r.mu.Lock()
+	r.final = true
+	r.mu.Unlock()
 }
 
 // script runs src to its end.
@@ -262,7 +240,7 @@ func (r *run) thrown(v goja.Value) error {
 func (r *run) show(text string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.over {
+	if r.closed {
 		return
 	}
 	room := r.limits.Shown
@@ -286,7 +264,7 @@ func (r *run) show(text string) {
 func (r *run) picture(dataURL string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if !r.over {
+	if !r.closed {
 		r.out.Shown = append(r.out.Shown, codexapi.ImagePart(dataURL))
 	}
 }
