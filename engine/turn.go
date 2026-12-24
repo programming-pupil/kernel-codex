@@ -51,6 +51,10 @@ type Config struct {
 	// output. Codex keeps it the same way, beside the output it sends
 	// (FunctionCallOutputPayload's success). Lesson 49.
 	RunCall func(ctx context.Context, call codexapi.Item) (output string, success bool)
+	// RunOutput, if set, runs the calls instead of either, as RunCall
+	// says; its result need not be text alone: it may have pictures in
+	// it (codexapi.Result). The engine hands it on as it is. Lesson 59.
+	RunOutput func(ctx context.Context, call codexapi.Item) (out codexapi.Result, success bool)
 	// ToolChoice, if not nil, says which of Tools the model may call
 	// (codexapi.ToolChoice): sent with each request of the turn until a
 	// reply has calls in it. Then one that makes the model call (Forces)
@@ -252,8 +256,11 @@ type ToolStarted struct {
 // turn was stopped while it ran: Output says after how long, and the tool
 // may still be running.
 type ToolDone struct {
-	Call    codexapi.Item
-	Output  string
+	Call   codexapi.Item
+	Output string // text only: "[image]" where a picture is (Result.String)
+	// Parts is the whole result when it is not text alone, as the tool
+	// gave it; nil when Output is all of it. Lesson 59.
+	Parts   []codexapi.ContentPart
 	Aborted bool
 	// Success says whether the call succeeded, as Config.RunCall said;
 	// nil if nobody said: the call ran through Config.RunTool, or was
@@ -582,12 +589,12 @@ type call struct {
 	parallel bool
 	started  time.Time // zero until it starts
 	done     bool
-	output   string
+	output   codexapi.Result // Lesson 59: a string up to then
 }
 
 type finished struct {
 	c       *call
-	output  string
+	output  codexapi.Result
 	success *bool // nil: RunTool, which does not say (Lesson 49)
 }
 
@@ -698,12 +705,15 @@ func (r *round) run(c *call) {
 	f := finished{c: c}
 	if c.item.Status == "incomplete" { // Lesson 56
 		no := false
-		f.output, f.success = cutOff, &no
+		f.output.Text, f.success = cutOff, &no
+	} else if r.cfg.RunOutput != nil { // Lesson 59
+		out, ok := r.cfg.RunOutput(r.ctx, c.item)
+		f.output, f.success = out, &ok
 	} else if r.cfg.RunCall != nil { // Lesson 49
 		out, ok := r.cfg.RunCall(r.ctx, c.item)
-		f.output, f.success = out, &ok
+		f.output.Text, f.success = out, &ok
 	} else {
-		f.output = r.cfg.RunTool(r.ctx, c.item)
+		f.output.Text = r.cfg.RunTool(r.ctx, c.item)
 	}
 	select {
 	case r.finished <- f:
@@ -732,7 +742,7 @@ func (r *round) finish(f finished) {
 		r.alone = false
 	}
 	r.flush()
-	r.cfg.notify(ToolDone{Call: c.item, Output: c.output, Success: f.success})
+	r.cfg.notify(ToolDone{Call: c.item, Output: c.output.String(), Parts: c.output.Parts, Success: f.success})
 	r.admit()
 }
 
@@ -746,7 +756,7 @@ func (r *round) flush() {
 	}
 	for r.recorded < len(r.calls) && r.calls[r.recorded].done {
 		c := r.calls[r.recorded]
-		r.h.Record(codexapi.ToolOutput(c.item, c.output))
+		r.h.Record(codexapi.ToolResult(c.item, c.output))
 		r.recorded++
 	}
 }
@@ -770,12 +780,12 @@ func (r *round) abort() {
 		switch {
 		case c.done:
 		case !c.started.IsZero():
-			out = fmt.Sprintf("aborted by user after %.1fs", max(time.Since(c.started).Seconds(), 0.1))
-			r.cfg.notify(ToolDone{Call: c.item, Output: out, Aborted: true})
+			out.Text = fmt.Sprintf("aborted by user after %.1fs", max(time.Since(c.started).Seconds(), 0.1))
+			r.cfg.notify(ToolDone{Call: c.item, Output: out.Text, Aborted: true})
 		default:
-			out = abortedBeforeDispatch
+			out.Text = abortedBeforeDispatch
 		}
-		r.h.Record(codexapi.ToolOutput(c.item, out))
+		r.h.Record(codexapi.ToolResult(c.item, out))
 	}
 	r.recorded = len(r.calls)
 }
@@ -804,7 +814,7 @@ func (r *round) awaitFinishers() {
 		}
 		delete(waiting, f.c)
 		f.c.done, f.c.output = true, f.output
-		r.cfg.notify(ToolDone{Call: f.c.item, Output: f.output, Success: f.success})
+		r.cfg.notify(ToolDone{Call: f.c.item, Output: f.output.String(), Parts: f.output.Parts, Success: f.success})
 	}
 }
 

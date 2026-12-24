@@ -494,7 +494,8 @@ func New(cfg Config) (*Agent, error) {
 				ServiceTier: cfg.ServiceTier,
 				Tools:       reg.Specs(),
 				RunTool:     reg.Run,
-				RunCall:     reg.RunCall, // Lesson 49: runs the calls, and says whether each succeeded
+				RunCall:     reg.RunCall,   // Lesson 49: and says whether each succeeded
+				RunOutput:   reg.RunOutput, // Lesson 59: runs the calls, whatever is in their results
 				Process:     process,
 				Parallel:    reg.Parallel,
 				Watch:       reg.Watch, // Lesson 56: what a call is about, while the model writes it

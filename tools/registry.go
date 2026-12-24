@@ -267,16 +267,29 @@ func (r *Registry) Run(ctx context.Context, call codexapi.Item) string {
 // (FunctionCallOutputPayload's success, protocol/src/models.rs), and
 // writes only the text into the request.
 func (r *Registry) RunCall(ctx context.Context, call codexapi.Item) (out string, success bool) {
+	res, success := r.RunOutput(ctx, call)
+	return res.String(), success
+}
+
+// RunOutput is RunCall for a program that takes pictures: it gives back
+// the whole result of a tool whose results may hold them (PartsTool),
+// where RunCall and Run give the text and "[image]". All that is said
+// there of failures is so here: they are text. It fits engine.Config's
+// RunOutput. Lesson 59.
+func (r *Registry) RunOutput(ctx context.Context, call codexapi.Item) (out codexapi.Result, success bool) {
+	fail := func(format string, args ...any) (codexapi.Result, bool) {
+		return codexapi.Result{Text: "error: " + fmt.Sprintf(format, args...)}, false
+	}
 	e, ok := r.tools[keyOf(call.Namespace, call.Name)]
 	if !ok {
-		return "error: unknown tool " + call.QualifiedName(), false
+		return fail("unknown tool %s", call.QualifiedName())
 	}
 	freeform := call.Type == "custom_tool_call" // Lesson 56
 	switch {
 	case freeform && e.fn.Type != "custom" && e.fn.Freeform == nil:
-		return "error: " + call.QualifiedName() + " takes JSON arguments, not text: call it as a function", false
+		return fail("%s takes JSON arguments, not text: call it as a function", call.QualifiedName())
 	case !freeform && e.fn.Type == "custom":
-		return "error: " + call.QualifiedName() + " takes text, not JSON arguments: call it as a custom tool", false
+		return fail("%s takes text, not JSON arguments: call it as a custom tool", call.QualifiedName())
 	}
 	schema := e.fn.Parameters
 	if len(e.fn.FullParameters) > 0 {
@@ -284,21 +297,27 @@ func (r *Registry) RunCall(ctx context.Context, call codexapi.Item) (out string,
 	}
 	if len(schema) > 0 && json.Valid([]byte(call.Arguments)) {
 		if err := jsonschema.Validate(schema, json.RawMessage(call.Arguments)); err != nil {
-			return "error: the arguments do not fit the schema of " + call.QualifiedName() + ":\n" + err.Error(), false
+			return fail("the arguments do not fit the schema of %s:\n%v", call.QualifiedName(), err)
 		}
 	}
 	defer func() {
 		if v := recover(); v != nil {
-			out, success = fmt.Sprintf("error: %s panicked: %v", call.QualifiedName(), v), false
+			out, success = fail("%s panicked: %v", call.QualifiedName(), v)
 		}
 	}()
-	res, err := e.tool.Handle(ctx, Call{ID: call.CallID, Namespace: call.Namespace, Name: call.Name, Arguments: call.Arguments,
+	c := Call{ID: call.CallID, Namespace: call.Namespace, Name: call.Name, Arguments: call.Arguments,
 		Turn:     TurnOf(ctx), // Lesson 50: what the session put in the turn's context
-		Freeform: freeform, Input: call.Input})
-	if err != nil {
-		return "error: " + err.Error(), false
+		Freeform: freeform, Input: call.Input}
+	var err error
+	if p, ok := as[PartsTool](e.tool); ok { // Lesson 59
+		out, err = p.HandleParts(ctx, c)
+	} else {
+		out.Text, err = e.tool.Handle(ctx, c)
 	}
-	return res, true
+	if err != nil {
+		return fail("%v", err)
+	}
+	return out, true
 }
 
 // Parallel says whether calls to the tool named may run alongside other

@@ -111,6 +111,14 @@ func withoutShell(cfg *engine.Config) {
 	shell := func(namespace, name string) bool { return namespace == "" && tools.IsShell(name) }
 	cfg.Tools = slices.DeleteFunc(slices.Clone(cfg.Tools), func(t codexapi.Tool) bool { return t.Type == "function" && shell("", t.Name) })
 	refuse := func(call codexapi.Item) string { return "error: unknown tool " + call.QualifiedName() }
+	if run := cfg.RunOutput; run != nil { // Lesson 59: a way to run calls that is left out here gives the shell back
+		cfg.RunOutput = func(ctx context.Context, call codexapi.Item) (codexapi.Result, bool) {
+			if shell(call.Namespace, call.Name) {
+				return codexapi.Result{Text: refuse(call)}, false
+			}
+			return run(ctx, call)
+		}
+	}
 	if run := cfg.RunCall; run != nil {
 		cfg.RunCall = func(ctx context.Context, call codexapi.Item) (string, bool) {
 			if shell(call.Namespace, call.Name) {

@@ -200,3 +200,42 @@ func finishesOnCancel(t Tool) bool {
 	f, ok := as[Finisher](t)
 	return ok && f.FinishesOnCancel()
 }
+
+// Lesson 59: a tool whose results are not text alone.
+
+// PartsTool is a Tool whose results may hold pictures. A Registry asks
+// for them with HandleParts, and never calls Handle; Handle is what is
+// left for whoever takes text only. What HandleParts returns is made to
+// fit before the model gets it (images.Prepare): a tool hands over the
+// picture as it has it. Codex: every tool returns a ToolOutput, which
+// knows how to write itself into an item (to_response_item,
+// tools/src/tool_output.rs).
+type PartsTool interface {
+	Tool
+	HandleParts(ctx context.Context, call Call) (codexapi.Result, error)
+}
+
+// NewParts is New for a PartsTool.
+func NewParts[A any](spec codexapi.Tool, run func(ctx context.Context, args A) (codexapi.Result, error)) Tool {
+	return &partsTool[A]{spec: spec, run: run}
+}
+
+type partsTool[A any] struct {
+	spec codexapi.Tool
+	run  func(ctx context.Context, args A) (codexapi.Result, error)
+}
+
+func (t *partsTool[A]) Spec() codexapi.Tool { return t.spec }
+
+func (t *partsTool[A]) HandleParts(ctx context.Context, call Call) (codexapi.Result, error) {
+	var args A
+	if err := decodeArguments(call.Arguments, &args); err != nil {
+		return codexapi.Result{}, err
+	}
+	return t.run(ctx, args)
+}
+
+func (t *partsTool[A]) Handle(ctx context.Context, call Call) (string, error) {
+	r, err := t.HandleParts(ctx, call)
+	return r.String(), err
+}
