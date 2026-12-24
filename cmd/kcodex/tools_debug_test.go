@@ -1,0 +1,132 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"strings"
+	"testing"
+
+	"github.com/programming-pupil/kernel-codex/config"
+	"github.com/programming-pupil/kernel-codex/model/modeltest"
+	"github.com/programming-pupil/kernel-codex/models"
+)
+
+// catalogWith writes the built-in catalog, with prefixes for the tools'
+// descriptions in gpt-6-luna's entry, and returns the -c that names it.
+func catalogWith(t *testing.T, prefixes map[string]string) string {
+	t.Helper()
+	c := models.BundledCatalog()
+	for i := range c.Models {
+		if c.Models[i].Slug == "gpt-6-luna" {
+			c.Models[i].ModelMessages.Tools.Prefixes = prefixes
+		}
+	}
+	b, err := json.Marshal(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := t.TempDir() + "/catalog.json"
+	if err := os.WriteFile(path, b, 0o666); err != nil {
+		t.Fatal(err)
+	}
+	return "model_catalog_json=" + path
+}
+
+// TestDebugToolsAreExecs: what debug tools prints is what exec sends, for
+// each kind of model: one with prefixes and patches as text, one that gets
+// no such thing. Lesson 58.
+func TestDebugToolsAreExecs(t *testing.T) {
+	workDir(t)
+	catalog := catalogWith(t, map[string]string{"apply_patch": "Make every change to a file with this tool."})
+	for _, name := range []string{"gpt-6-luna", "gpt-5.5", "someone-elses"} {
+		args := []string{"-yolo", "-c", "tools.update_plan.enabled=true", "-c", catalog}
+		m := modeltest.New(t, modeltest.Answer("好。"))
+		useModel(t, m)
+		var stdout, stderr bytes.Buffer
+		if code := run(append(append([]string{"exec"}, args...), "-m", name, "你好"), &stdout, &stderr); code != 0 {
+			t.Fatalf("%s: exec: exit code = %d, stderr: %s", name, code, stderr.String())
+		}
+		stdout.Reset()
+		if code := run(append(append([]string{"debug", "tools", "-json"}, args...), name), &stdout, &stderr); code != 0 {
+			t.Fatalf("%s: debug tools: exit code = %d, stderr: %s", name, code, stderr.String())
+		}
+		sent, err := json.MarshalIndent(m.Prompts()[0].Tools, "", "  ")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.TrimSpace(stdout.String()); got != string(sent) {
+			t.Errorf("%s: debug tools prints\n%s\nexec sends\n%s", name, got, sent)
+		}
+		if has := strings.Contains(string(sent), "Make every change"); has != (name == "gpt-6-luna") {
+			t.Errorf("%s: the prefix is there: %t", name, has)
+		}
+	}
+}
+
+// TestDebugTools: for a person: a tool's size, its description, its
+// parameters, the ones a call must have marked. No key is needed; prefixes
+// too long are left out, with a warning, as in a turn.
+func TestDebugTools(t *testing.T) {
+	workDir(t)
+	t.Setenv("OPENAI_API_KEY", "")
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"debug", "tools", "-c", catalogWith(t, map[string]string{"list_dir": strings.Repeat("x", 255)}), "gpt-6-luna"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("exit code = %d, stderr: %s", code, stderr.String())
+	}
+	want := `gpt-6-luna gets 2 tools, 665 bytes in every request
+
+read_file (function, 309 bytes)
+  读取工作目录里的一个文本文件，返回全文。
+  - path* string: 相对工作目录的路径，比如 go.mod
+
+list_dir (function, 356 bytes)
+  列出工作目录里一个目录下的文件和子目录，一行一个，子目录后面带 /。
+  - path* string: 相对工作目录的路径，工作目录本身写 .
+`
+	if got := stdout.String(); got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+	if want := "kcodex: warning: the prefixes for the tools' descriptions take 257 bytes, more than 256\n"; stderr.String() != want {
+		t.Errorf("stderr %q, want %q", stderr.String(), want)
+	}
+}
+
+// TestParametersOf: in the schema's order, * for the required ones, the
+// values an enum takes in place of its type; one with no description says
+// so.
+func TestParametersOf(t *testing.T) {
+	got := parametersOf(json.RawMessage(`{"type":"object","properties":{
+		"title":{"type":"string","description":"One line."},
+		"priority":{"type":"string","enum":["P0","P1"]},
+		"due":{"type":["string","null"],"description":"A date."},
+		"any":{}},"required":["priority","title"]}`))
+	want := []string{
+		`title* string: One line.`,
+		`priority* ["P0" "P1"]: (says nothing of itself)`,
+		`due [string null]: A date.`,
+		`any: (says nothing of itself)`,
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Errorf("got:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+// TestToolsSayWhatTheyAre: each tool kcodex gives a model says what it
+// does, and each parameter what it is. All the model knows is what is
+// written there.
+func TestToolsSayWhatTheyAre(t *testing.T) {
+	var cfg config.ToolsConfig
+	cfg.UpdatePlan.Enabled = true
+	for _, tool := range execToolList(nil, true, cfg) {
+		spec := tool.Spec()
+		if strings.TrimSpace(spec.Description) == "" {
+			t.Errorf("%s has no description", spec.Name)
+		}
+		for _, p := range parametersOf(spec.Parameters) {
+			if strings.HasSuffix(p, "(says nothing of itself)") {
+				t.Errorf("%s: %s", spec.Name, p)
+			}
+		}
+	}
+}

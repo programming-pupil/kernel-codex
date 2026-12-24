@@ -573,10 +573,19 @@ func (a *Agent) Model() models.Info {
 	return a.model
 }
 
-// ToolSpecs are the descriptions of the tools, as the model sees them, in
-// the order of Config.Tools.
+// ToolSpecs are the descriptions of the tools, as each tool gives its own,
+// in the order of Config.Tools. What a model is sent is ToolsFor.
 func (a *Agent) ToolSpecs() []ToolSpec {
 	return append([]ToolSpec(nil), a.specs...)
+}
+
+// ToolsFor are the tools as the requests of a turn with the named model
+// describe them: those it gets, in the form it takes, with what its
+// catalog entry adds to their descriptions. An error says that the entry
+// asks for more than may be added: nothing is, then, and the tools are
+// good. Lesson 58.
+func (a *Agent) ToolsFor(name string) ([]ToolSpec, error) {
+	return a.cfg.ToolsFor(a.cfg.Lookup(name))
 }
 
 // Session is one conversation: its own history, its own queues, its own

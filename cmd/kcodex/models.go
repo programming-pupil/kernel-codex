@@ -14,6 +14,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/config"
 	"github.com/programming-pupil/kernel-codex/httpclient"
+	kc "github.com/programming-pupil/kernel-codex/kcodex"
 	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/provider"
 )
@@ -151,6 +152,27 @@ func catalogManager(p provider.Info, env provider.LookupEnv) (*models.Manager, e
 		Only:     true,
 	}
 	return models.NewManager(src, &models.FileCache{Path: filepath.Join(home, models.CacheFile)}), nil
+}
+
+// setCatalog says in ac where the models are looked up: the catalog
+// model_catalog_json names, or the provider's own, if it has one; else
+// neither, and the built-in one it is.
+func setCatalog(ctx context.Context, ac *kc.Config, cfg config.Values, prov provider.Info, stderr io.Writer) error {
+	var err error
+	if ac.Catalog, err = modelCatalog(cfg); err != nil || ac.Catalog != nil {
+		return err
+	}
+	// The provider's own catalog: from the cache while it is fresh, else
+	// from its server, which has models.FetchTimeout to answer. One it
+	// does not send leaves no models to look up; the turn goes on, on the
+	// fallback entry, as in Codex (Lesson 34).
+	if ac.Models, err = catalogManager(prov, os.LookupEnv); err != nil || ac.Models == nil {
+		return err
+	}
+	if err := ac.Models.Refresh(ctx, models.OnlineIfUncached); err != nil {
+		fmt.Fprintln(stderr, "kcodex: warning: model catalog:", err)
+	}
+	return nil
 }
 
 // describeStatus says where a Manager's catalog came from, and when.

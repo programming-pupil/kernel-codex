@@ -479,24 +479,9 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "kcodex:", err)
 		return 1
 	}
-	if ac.Catalog, err = modelCatalog(cfg); err != nil {
+	if err := setCatalog(ctx, &ac, cfg, prov, stderr); err != nil {
 		fmt.Fprintln(stderr, "kcodex:", err)
 		return 1
-	}
-	if ac.Catalog == nil {
-		// The provider's own catalog, if it has one: from the cache while
-		// it is fresh, else from its server, which has models.FetchTimeout
-		// to answer. One it does not send leaves no models to look up; the
-		// turn goes on, on the fallback entry, as in Codex (Lesson 34).
-		if ac.Models, err = catalogManager(prov, os.LookupEnv); err != nil {
-			fmt.Fprintln(stderr, "kcodex:", err)
-			return 1
-		}
-		if ac.Models != nil {
-			if err := ac.Models.Refresh(ctx, models.OnlineIfUncached); err != nil {
-				fmt.Fprintln(stderr, "kcodex: warning: model catalog:", err)
-			}
-		}
 	}
 	ac.Model, ac.Instructions, ac.Tools = m, execInstructions, execToolList(root, *shell, cfg.Tools)
 	ac.AllowedModels = rules.AllowedModels // what a change of settings may pick (Lesson 23)

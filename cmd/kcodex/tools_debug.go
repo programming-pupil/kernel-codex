@@ -1,0 +1,184 @@
+package main
+
+import (
+	"bytes"
+	"cmp"
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"slices"
+	"strings"
+
+	"github.com/programming-pupil/kernel-codex/codexapi"
+	kc "github.com/programming-pupil/kernel-codex/kcodex"
+	"github.com/programming-pupil/kernel-codex/models"
+)
+
+// Lesson 58: the tools as the model has them. All it knows of a tool is
+// here: what is not written, it guesses.
+
+const debugToolsUsage = `Usage: kcodex debug tools [-json] [-dangerously-bypass-approvals-and-sandbox] [-p profile] [-c key=value]... [MODEL]
+
+The tools kcodex exec gives MODEL (else the config's model), as its
+requests describe them: each one's description, with the prefix the model
+catalog has for it, if any; its parameters, * for those a call must have;
+and how many bytes of JSON it takes in every request. A parameter that says
+nothing of itself is marked. The model is asked nothing, so no key is
+needed, but for a provider whose catalog is at its server.
+-json prints the tools as the requests have them.
+-dangerously-bypass-approvals-and-sandbox, or -yolo, as exec's: with the
+tools that run commands and change files.
+`
+
+func runDebugTools(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("debug tools", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	fs.Usage = func() { fmt.Fprint(stderr, debugToolsUsage) }
+	asJSON := fs.Bool("json", false, "print the tools as JSON")
+	shell := fs.Bool("dangerously-bypass-approvals-and-sandbox", false, "with the tools that run commands and change files")
+	fs.BoolVar(shell, "yolo", false, "the same as -dangerously-bypass-approvals-and-sandbox")
+	var c configFlags
+	c.add(fs)
+	if err := fs.Parse(args); err != nil || fs.NArg() > 1 {
+		if err == nil {
+			fs.Usage()
+		}
+		return 2
+	}
+	model, ts, err := toolsFor(c, fs.Arg(0), *shell, stderr)
+	if err != nil {
+		fmt.Fprintln(stderr, "kcodex:", err)
+		return 1
+	}
+	if *asJSON {
+		b, err := json.MarshalIndent(ts, "", "  ")
+		if err != nil {
+			fmt.Fprintln(stderr, "kcodex:", err)
+			return 1
+		}
+		fmt.Fprintf(stdout, "%s\n", b)
+		return 0
+	}
+	printTools(stdout, model, ts)
+	return 0
+}
+
+// toolsFor makes the Agent exec would, and asks it what it gives name.
+func toolsFor(c configFlags, name string, shell bool, stderr io.Writer) (string, []codexapi.Tool, error) {
+	_, cfg, err := loadConfig(c, stderr)
+	if err != nil {
+		return "", nil, err
+	}
+	cfg.Model = cmp.Or(name, cfg.Model)
+	_, prov, err := selectProvider(cfg, false, io.Discard)
+	if err != nil {
+		return "", nil, err
+	}
+	ac := agentConfig(cfg)
+	// The API decides too: one with no custom tools has apply_patch as a
+	// function. No request goes to it, so it needs no key.
+	if ac.Model, err = dial(prov, func(name string) (string, bool) {
+		if name == prov.KeySource() {
+			return "none", true
+		}
+		return os.LookupEnv(name)
+	}); err != nil {
+		return "", nil, err
+	}
+	if c, ok := ac.Model.(io.Closer); ok {
+		defer c.Close()
+	}
+	if err := setCatalog(context.Background(), &ac, cfg, prov, stderr); err != nil {
+		return "", nil, err
+	}
+	ac.Tools = execToolList(nil, shell, cfg.Tools) // described, not run: no directory
+	agent, err := kc.New(ac)
+	if err != nil {
+		return "", nil, err
+	}
+	if agent.Model().Origin == models.Synthetic {
+		fmt.Fprintln(stderr, "kcodex: warning:", models.FallbackWarning(cfg.Model))
+	}
+	ts, err := agent.ToolsFor(cfg.Model)
+	if err != nil { // the turn goes on without the prefixes, and so does this
+		fmt.Fprintln(stderr, "kcodex: warning:", err)
+	}
+	return cfg.Model, ts, nil
+}
+
+// printTools lists the tools for a person.
+func printTools(w io.Writer, model string, ts []codexapi.Tool) {
+	all := 0
+	for _, t := range ts {
+		all += toolSize(t)
+	}
+	fmt.Fprintf(w, "%s gets %s, %s bytes in every request\n", model, plural(len(ts), "tool"), thousands(all))
+	for _, t := range ts {
+		fmt.Fprintf(w, "\n%s (%s, %s bytes)\n", t.Name, t.Type, thousands(toolSize(t)))
+		for _, line := range strings.Split(strings.TrimSpace(cmp.Or(t.Description, "(no description)")), "\n") {
+			fmt.Fprintln(w, strings.TrimRight("  "+line, " "))
+		}
+		if f := t.Format; f != nil {
+			fmt.Fprintf(w, "  input: text, by a %s %s of %s bytes\n", f.Syntax, f.Type, thousands(len(f.Definition)))
+		}
+		for _, p := range parametersOf(t.Parameters) {
+			fmt.Fprintln(w, "  -", p)
+		}
+	}
+}
+
+// toolSize is how many bytes of JSON t is in a request.
+func toolSize(t codexapi.Tool) int {
+	b, err := json.Marshal(t)
+	if err != nil {
+		return 0
+	}
+	return len(b)
+}
+
+// parametersOf says each parameter of a tool in a line: its name, * if a
+// call must have it, its type or the values it takes, what it says of
+// itself. In the schema's own order, the one the model reads them in.
+func parametersOf(schema json.RawMessage) []string {
+	var s struct {
+		Properties json.RawMessage `json:"properties"`
+		Required   []string        `json:"required"`
+	}
+	if json.Unmarshal(schema, &s) != nil || len(s.Properties) == 0 {
+		return nil
+	}
+	var out []string
+	dec := json.NewDecoder(bytes.NewReader(s.Properties))
+	if _, err := dec.Token(); err != nil { // {
+		return nil
+	}
+	for dec.More() {
+		name, err := dec.Token()
+		if err != nil {
+			break
+		}
+		var p struct {
+			Type        any    `json:"type"` // a name, or a list of them
+			Enum        []any  `json:"enum"`
+			Description string `json:"description"`
+		}
+		if dec.Decode(&p) != nil {
+			break
+		}
+		line := fmt.Sprint(name)
+		if slices.Contains(s.Required, line) {
+			line += "*"
+		}
+		switch {
+		case len(p.Enum) > 0:
+			line += fmt.Sprintf(" %q", p.Enum)
+		case p.Type != nil:
+			line += fmt.Sprintf(" %v", p.Type)
+		}
+		out = append(out, line+": "+cmp.Or(p.Description, "(says nothing of itself)"))
+	}
+	return out
+}

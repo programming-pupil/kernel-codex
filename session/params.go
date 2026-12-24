@@ -30,6 +30,14 @@ func (c *Config) forRequests(m models.Info) engine.Config {
 	return cfg
 }
 
+// ToolsFor is the tools as the requests of a turn with the model m
+// describe them; with an error, m's entry asks for prefixes that cannot
+// be, and the tools are without. Lesson 58.
+func (c *Config) ToolsFor(m models.Info) ([]codexapi.Tool, error) {
+	cfg, err := c.requests(m)
+	return cfg.Tools, err
+}
+
 // requests is c.Engine as a turn's requests send it: with Lookup, the
 // effort, the summary, the verbosity and the tier worked out from the
 // entry of the model, m, and Responses Lite if the entry says so (Lesson
