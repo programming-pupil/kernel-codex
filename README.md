@@ -87,7 +87,7 @@
 | 65 | `course/65-tool-search` | tool_search：工具太多时按需加载，又不打断缓存 |
 | 66 | `course/66-dynamic-tools` | 动态工具：给模型的工具，由宿主程序来跑 |
 | 67 | `course/67-replace-tools` | 中途换工具：整份工具表换掉，正在跑的调用、历史里的旧工具怎么办 |
-| 68 | 写作中 | 时钟、等待与上下文余量：模型怎么知道几点、怎么等一会儿、还剩多少地方 |
+| 68 | `course/68-clock-sleep` | 时钟与等待：模型怎么知道几点、怎么等一会儿、怎么被一句话叫醒 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -116,40 +116,44 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 67 课 中途换工具
+## 本分支：第 68 课 时钟与等待
 
 | | |
 |---|---|
-| 上一课 | `course/66-dynamic-tools` |
-| 下一课 | 第 68 课 时钟、等待与上下文余量（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/66-dynamic-tools..course/67-replace-tools` |
+| 上一课 | `course/67-replace-tools` |
+| 下一课 | 第 69 课 图片生成（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/67-replace-tools..course/68-clock-sleep` |
 
-宿主的工具会变：店长登录了，多一个退款；额度用完了，退款要收回。这一课，宿主在会话跑着的时候把自己的工具整份换掉，正在跑的一轮从下一次请求起就用新的。
+模型不知道几点，也不会自己等。这一课给它一口钟：`clock.curr_time` 问几点，`clock.sleep` 睡一会儿，还可以每隔一阵主动告诉它几点。
+
+- 时间从一个接口来（`clock.Clock`：几点了，睡到什么时候）。不给就用系统的钟；测试和模拟给自己的，睡六小时可以不花时间。
+- `clock.sleep` 不占进程。用户插一句话、回答了提问、自己跑的 `!cmd` 完了，都马上醒；Ctrl+C 也叫得停。模型自己放在后台的命令跑完，不会叫醒它。
+- 睡前就到的话也算：先看有没有东西等着，再睡，中间没有漏掉的一刻。
+- 到点和来话撞在一起，看睡够了没有，不看哪个信号先到。
+- 十秒看一次表。电脑合上盖子的那几个小时也算睡过了，打开以后最多再等十秒。
+- 提醒追加在历史最后，不改开头，前面的缓存都还在。上次什么时候说的，从历史里找，不另外记：恢复、分叉以后也对。
+- 钟读不出来，就跟模型说读不出来，这一轮照样往下走。
+- 目录里没列 `clock` 的模型（gpt-5 各款）不给这两个工具。
 
 ```go
-err := s.ReplaceDynamicTools(ctx, toolsTheTillHasNow) // 整份：要留的也写上，nil 是全撤
+kc.Config{
+	Tools:        []kc.Tool{kc.CurrTime(), kc.Sleep()},
+	TimeReminder: kc.DefaultTimeReminder, // 最多一分钟说一次；0 是不说
+	Clock:        myClock,                // 不写就是系统的钟
+}
 ```
 
-- 说明书和跑调用的函数一起换，换在两次请求之间。引擎每次请求前问一遍（`engine.Config.Retool`），模型和思考档位照旧到这一轮结束才变。
-- 先写会话文件，再换。写失败就不换，返回错误；文件恢复以后，最后一行说的也还是正在用的那份。
-- 已经交给宿主的调用照样等结果。还没交出去的，工具没了或者说明书变了就不交，模型读到「没有运行」。
-- 恢复、分叉、回滚，用的都是宿主最后给的那份：有哪些工具是宿主的事，不跟着对话往回退。
-- 撤下的工具，历史里还看得到，模型可能再调：回答「不再是你的工具，没有运行，用现在有的」，和从来没有过的 `unknown tool` 分开。用 tool_search 搜出来过的，请求里换成现在的说明书，没了的拿掉。
-- 预热好的连接按旧工具做的，作废重来。
-- 换的和现在一样，什么都不做：宿主每次连上都报一遍也不要紧。
-- 代价：工具表排在请求最前面，一换，后面的缓存这一次全用不上（实测命中从 2984 掉到 0）。让模型自己搜的工具不在最前面，一个换一个，开头不变。
-
-- `engine/toolset.go`（一份工具是哪几样）、`session/hosttools.go`（换、拦、历史里的旧工具）、`rollout/tools.go`（文件里那一行）、`kcodex/dynamic.go`（给嵌入的程序用的接口）。
-- `examples/till -limit 50`：收银台自己退够 50 元，就撤下 `refund`，换成 `request_refund`，交给店长批。
-- 和 Codex 不同：Codex 不检查新说明书，会话要存盘时默认不许换；旧说明书下的调用照样交给宿主；出错重发时还用旧工具表；分叉和回滚回到切点那时候的工具；撤下的工具只回 `unsupported call`。
-- 单独一个提交修了第 32 课的 WebSocket：请求刚写完就被叫停，正在关的连接不再留给下一个请求。
-- 旧测试只有 `examples/till` 跟着新参数改了调用，别的一行没改。
+- `clock/clock.go`（钟）、`tools/clock.go`（两个工具）、`session/steer.go`（`came`：有话进来没有）、`session/clock.go`（提醒）。
+- `kcodex exec`：`clock.curr_time` 总是给，`clock.sleep` 开了 shell 才给。`[features] sleep_tool = false` 关掉睡觉，`current_time_reminder = true` 打开提醒。
+- `examples/night`：模型盯一夜的部署，在一口不花时间的钟上，一分钟看完。
+- 和 Codex 不同：Codex 的提醒默认隔 1 秒就说，上次说的时间记在内存里；钟读不出来，默认这一轮就失败；睡了多久另用一口单调的钟量；没有 shell 也给 `clock.sleep`。
+- 旧测试改了 5 个文件里写死的表：多两个工具、两个开关。
 
 ```bash
 make test
-go test -race -run 'Replace|Retool|Toolset|Gone|AsNow|Tools' -v ./rollout ./threadstore ./engine ./session ./kcodex
-go test -race -v ./examples/till
-go run ./examples/till -limit 30 '订单 O-88213 两只杯子都有问题：先退 35 元，办好了再退 20 元'
+go test -race -run 'Clock|CurrTime|Sleep|Came|Reminder|Wakes|WordAsTheTime|WhileAsleep|Between' -v ./clock ./tools ./session ./kcodex ./cmd/kcodex
+go run ./examples/night
+go run ./cmd/kcodex exec -yolo '后台起一个 sleep 20; echo 好了，等它跑完告诉我结果'
 ```
 
 ## 环境
