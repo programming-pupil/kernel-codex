@@ -68,7 +68,8 @@
 | 46 | `course/46-rollback` | 回滚对话：撤回最近几轮，切在哪、怎么回放 |
 | 47 | `course/47-tool-schema` | 工具定义：JSON Schema 怎么写才严格、工具名的命名空间、输出 schema |
 | 48 | `course/48-ext-schema` | 外部工具的 schema：别人写的 schema 怎么规整、删掉用不到的定义、太大时一级级压缩 |
-| 49 | 写作中 | 工具出错怎么告诉模型；tool_choice 与并行调用开关：什么时候强制调、禁止调、能不能一次调多个 |
+| 49 | `course/49-tool-errors` | 工具出错怎么告诉模型；tool_choice 与并行调用开关：什么时候强制调、禁止调、能不能一次调多个 |
+| 50 | 写作中 | exec_command（上）：命令会话，长命令不卡住一整轮 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -97,38 +98,39 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 48 课 外部工具的 schema
+## 本分支：第 49 课 工具出错与调用开关
 
 | | |
 |---|---|
-| 上一课 | `course/47-tool-schema` |
-| 下一课 | 第 49 课 工具出错与调用开关（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/47-tool-schema..course/48-ext-schema` |
+| 上一课 | `course/48-ext-schema` |
+| 下一课 | 第 50 课 exec_command（上）：命令会话，长命令不卡住一整轮（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/48-ext-schema..course/49-tool-errors` |
 
-上一课的工具是自己写的 schema。这一课收别人写的：库的用户包一个现成服务，以后还有宿主程序交来的动态工具、MCP 服务器的工具。这些 schema 什么写法都有，有的大到一万多字节，每个请求都要带上。这一课照 Codex 的 `parse_tool_input_schema` 写三步：规整、删掉没人引用的定义、太大时一级级压缩。
+工具出错时，回给模型的只有一段文字。这一课讲这段文字以外的三件事：程序自己怎么知道一次调用成没成，被停的时候工具自己说做到了哪一步，还有请求里管调用的两个开关 `tool_choice` 和 `parallel_tool_calls`。
 
-规整：把 schema 写成一个小子集，键按固定顺序写出。没写 type 的按关键字补（有 properties 的是 object，有 items 的是 array，有 format 的是 string），`const` 换成只有一个值的 `enum`，object 补 `properties`，认不出的写成 `{}`，子集以外的键（`title`、`format`、`minimum` 这些）去掉；根总是 object，单个 null 类型不收。Codex 有三处会把 schema 收紧：布尔 schema 换成 string、数组补 string 的 items、不全是字符串的 enum 也猜成 string。kcodex 在调用前按 schema 查参数，收紧了会把本来合法的参数挡回去，所以这三处改成只放宽：布尔 schema 换成 `{}`，补的 items 是 `{}`，这样的 enum 不补 type。
+成败另记：Responses API 的 `function_call_output` 只有输出，没有成败字段，带上 `success` 回 400。Codex 把成败记在 `FunctionCallOutputPayload.success`，只在内存里，发请求、写会话文件都不写。kcodex 一样：`Registry.RunCall` 返回输出和成败，引擎在 `ToolDone.Success` 交给程序，`kcodex exec` 不再按输出是不是以 `error:` 开头去猜。模型看的还是输出本身，所以错误要写在文字里，还要写明怎么改：实测同一个错只写 `not found`，模型三次都告诉用户工单不存在；写明「编号只要数字，比如 42」，三次都自己改了再调。
 
-删定义：从根出发顺着 `$ref` 找，到不了的 `$defs`、`definitions` 删掉。`$ref` 认全本 schema 里的 JSON Pointer，带百分号编码的先解码。
+被停时自己收尾：一轮被停，还在跑的调用一律记「aborted by user after N.Ns」。`tools.FinishOnCancel` 包住的工具不一样：引擎先等它交结果，记它自己的话（比如「还没发出去」）。同 Codex 的 `finishes_on_cancellation`。
 
-压缩：规整后超过 5000 字节（Codex 的 `DEFAULT_COMPACT_TOOL_SCHEMA_BYTES`），按顺序一级级压，每级之前先量，够了就停：去掉说明 → 去掉定义、指向定义的 `$ref` 换成 `{}` → 第 3 层以下还有 schema 的换成 `{}` → 带 anyOf、oneOf、allOf 的换成 `{}`。字节按规整后的写法算，和 Codex 一字不差。四级都压完还超，也照样发。Codex 测试里的 Notion 建页 schema：原样 14018 字节，规整后 9365，去说明后 6845，去定义后 343。
+`tool_choice`：`codexapi.ToolChoice`，可以是 `auto`、`none`、`required`，可以点名一个函数，也可以用 `allowed_tools` 只许调其中几个，工具列表不动。发之前先查，服务器会拒的直接拒，见过的两种用服务器的原话。逼模型调用的那几种（`required`、点名函数、`allowed_tools` 加 `required`），回复里有了调用就丢掉：一直带着，模型只能接着调，答不了话（实测同一句答话重复了 49 次）。`none` 不用拿掉工具，请求开头不变，缓存照样命中。Codex 只发 `auto`。
 
-发出去的是压缩版，查参数用压缩前的完整版：模型没看到的那部分填错了，错在哪照样回给它，它照着改。外部工具一律不严格地发。
+`parallel_tool_calls`：设成 false，一次回复最多一个调用。它和 `Parallel`（这些调用能不能同时跑）是两回事。它会改请求开头，换了值缓存就不命中，所以 kcodex 库里整个 Agent 一个值。
 
-- `tools/jsonschema`：`Normalize`（返回规整后的 schema 和每一处改动 `Change`）、`Size`；`Compact`（返回每一级 `Pass` 的前后大小和去掉的东西）、`DefaultBudget`；`Validate` 的 `$ref` 跟着本 schema 里任何 JSON Pointer 走。Codex 测试里 6 份连接器的 schema 原样搬进 `testdata/json_schema_policy`，规整、压缩的结果和 Codex 的测试一致。
-- `tools`：`PrepareSchema` 交出 `ExternalSchema`（`Full` 查参数，`Sent` 发出去，`Changes`、`Passes`），`ExternalSchema.Spec` 做成不严格的工具；`Registry.Run` 有完整版时按完整版查参数。
-- `codexapi`：`Tool.FullParameters`（不发）。
-- `kcodex` 库：`ExternalSchema`、`PrepareSchema`。
-- `cmd/kcodex`：`kcodex debug schema [-budget n] [-v] FILE`，一份 schema 或 MCP `tools/list` 那样的工具列表，每一步多少字节、改了什么、最后发出去的 schema。
-- 旧测试一个没改，没加新的第三方依赖。
+- `tools`：`Registry.RunCall`；`Finisher`、`FinishOnCancel`、`Registry.FinishesOnCancel`，几个包装都能 `Unwrap`。
+- `engine`：`Config.RunCall`、`ToolDone.Success`；`Config.FinishesOnCancel`；`Config.ToolChoice`、`RequestSent.ToolChoice`；`Config.ParallelToolCalls`。
+- `codexapi`：`ToolChoice`（`Forces`、`Check`，JSON 两个方向都能转），`ResponsesRequest.ToolChoice`；`apitest` 用服务器的原话拒绝那两种 `tool_choice`。
+- `model`：`Prompt.ToolChoice`、`Prompt.ParallelToolCalls`；Responses Lite 照旧发 `parallel_tool_calls: false`；`Chat` 两个都拒。
+- `kcodex` 库：`Config.ToolChoice`、`Config.NoParallelToolCalls`、`ToolChoice`、`FinishOnCancel`。
+- `cmd/kcodex`：exec 按 `ToolDone.Success` 打印 succeeded、failed。
+- 旧测试一个没改，没加新的第三方依赖。另有一个提交给从 Codex 原样拷来的测试数据注明出处和许可。
 
 ```bash
 make test
-go test -v ./tools/jsonschema
-go test -run 'PrepareSchema|FullParameters|WholeSchema' -v ./tools
-go test -run 'ExternalTool' -v ./kcodex
-go test -run 'DebugSchema' -v ./cmd/kcodex
-go run ./cmd/kcodex debug schema tools/jsonschema/testdata/json_schema_policy/oversized_notion_create_page_input_schema.json
+go test -run 'RunCallSays|FinishesOnCancel' -v ./tools
+go test -run 'ToolDoneSuccess|AbortWaitsForFinishers|ToolChoice|ParallelToolCalls' -v ./engine
+go test -run 'ToolChoice' -v ./codexapi ./codexapi/apitest
+go test -run 'ToolChoice|ParallelToolCalls' -v ./model ./kcodex
+go test -run 'ExecFailedAsTheRunnerSays' -v ./cmd/kcodex
 ```
 
 ## 环境
