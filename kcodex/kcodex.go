@@ -680,7 +680,7 @@ func New(cfg Config) (*Agent, error) {
 		runDynamic:       cfg.RunDynamicTool,
 		sessions:         make(map[string]*entry),
 	}
-	useTools(&a.cfg.Engine, reg)
+	a.cfg.Engine.SetToolset(toolset(reg))
 	if cfg.NoParallelToolCalls { // Lesson 49
 		no := false
 		a.cfg.Engine.ParallelToolCalls = &no
@@ -703,16 +703,18 @@ func registry(ts []Tool) (*tools.Registry, error) {
 	return reg, err
 }
 
-// useTools gives c the tools of reg, and has it run them.
-func useTools(c *engine.Config, reg *tools.Registry) {
-	c.Tools = reg.Specs()
-	c.RunTool = reg.Run
-	c.RunCall = reg.RunCall     // Lesson 49: and says whether each succeeded
-	c.RunOutput = reg.RunOutput // Lesson 59: runs the calls, whatever is in their results
-	c.Parallel = reg.Parallel
-	c.Watch = reg.Watch // Lesson 56: what a call is about, while the model writes it
-	// Lesson 49: a tool that finishes its calls itself when the turn is stopped
-	c.FinishesOnCancel = reg.FinishesOnCancel
+// toolset is the tools of reg, and reg to run them.
+func toolset(reg *tools.Registry) engine.Toolset {
+	return engine.Toolset{
+		Tools:     reg.Specs(),
+		RunTool:   reg.Run,
+		RunCall:   reg.RunCall,   // Lesson 49: and says whether each succeeded
+		RunOutput: reg.RunOutput, // Lesson 59: runs the calls, whatever is in their results
+		Parallel:  reg.Parallel,
+		Watch:     reg.Watch, // Lesson 56: what a call is about, while the model writes it
+		// Lesson 49: a tool that finishes its calls itself when the turn is stopped
+		FinishesOnCancel: reg.FinishesOnCancel,
+	}
 }
 
 // admit waits for room for a turn, among the turns of all the sessions of
@@ -782,8 +784,6 @@ type Session struct {
 	// rec writes the session down, if the Agent has a store (Lessons 38,
 	// 43).
 	rec threadstore.Thread
-	// dynamic are the tools its host gave it as it started (Lesson 66).
-	dynamic []DynamicTool
 
 	// reader holds a token while a Run reads the session's events: one
 	// reader at a time, or two would take each other's events.

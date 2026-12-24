@@ -97,8 +97,10 @@ var parameters = json.RawMessage(fmt.Sprintf(`{"type":"object","properties":{`+
 // history, <tools>, and the description never changes: an MCP server that
 // comes or goes while the session runs then adds a line at the end, and
 // leaves the head, and the cache, alone (deferred_tool_world_state,
-// core/src/context/world_state/tools.rs). The tools of a kcodex session
-// are fixed when it starts.
+// core/src/context/world_state/tools.rs). In kcodex the
+// host alone may change the tools of a session as it runs (Lesson 67): if
+// that changes the sources, or how many tools there are, the head changes,
+// and the next request is read anew.
 func Tool(later []codexapi.Tool) codexapi.Tool {
 	n := New(later).Len()
 	more := fmt.Sprintf("There are %d more tools", n)

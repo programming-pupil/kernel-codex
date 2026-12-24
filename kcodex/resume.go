@@ -22,9 +22,9 @@ import (
 // session last ran (Saved.Cwd), on the model of this run's config; the
 // first turn on another model than the last one written starts with a
 // warning. Codex's thread/resume. Lesson 39. The tools the session's host
-// gave it are the file's: the session has them again (Session.DynamicTools),
-// and Config.RunDynamicTool runs them; without one, it has not, and its
-// first turn says so. Lesson 66.
+// gave it last are the file's: the session has them again
+// (Session.DynamicTools), and Config.RunDynamicTool runs them; without
+// one, it has not, and its first turn says so. Lessons 66 and 67.
 //
 // The Agent keeps track of the session, as of one Start opened (Session).
 // If it has the session open already, Resume returns it, and lets go of

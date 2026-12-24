@@ -43,7 +43,7 @@ type ForkParams struct {
 // requests pinned (Lesson 24): its requests start as the other's do, and
 // the server's cache of them serves both. Codex keeps the pin so only for
 // its experimental prediction forks; an ordinary one pins afresh. Its
-// DynamicTools are session id's (Lesson 66).
+// DynamicTools are those session id has as it is forked (Lessons 66, 67).
 //
 // The Agent keeps track of the new session, as of one Start opened. With
 // no session id in the store, Fork returns ErrNoSession; without a store,

@@ -24,6 +24,7 @@ type StartOptions struct {
 	// besides Config.Tools: plain data, which may come from anywhere. They
 	// come after Config.Tools in the requests, so that sessions with
 	// different ones still share the start of the server's cache.
+	// Session.ReplaceDynamicTools puts others in their place, later.
 	DynamicTools []DynamicTool
 }
 
@@ -44,22 +45,72 @@ type DynamicToolCall struct {
 // would only find a tool missing, or not even that. Lesson 66.
 func (a *Agent) StartWith(ctx context.Context, o StartOptions) (*Session, error) {
 	cfg := a.cfg
-	ts := dynamic.Clone(o.DynamicTools)
-	if len(ts) > 0 {
-		if a.runDynamic == nil {
-			return nil, errors.New("kcodex: StartWith: DynamicTools, and no Config.RunDynamicTool to run them")
-		}
-		reg, err := a.with(ts)
-		if err != nil {
-			return nil, fmt.Errorf("kcodex: StartWith:\n%w", err)
-		}
-		useTools(&cfg.Engine, reg)
+	ts, err := a.hostTools(o.DynamicTools)
+	if err != nil {
+		return nil, fmt.Errorf("kcodex: StartWith:%w", err)
 	}
-	cfg.Rollout = a.thread(&cfg, ts)
+	cfg.HostTools = ts.Host
+	cfg.Engine.SetToolset(ts.All)
+	cfg.Rollout = a.thread(&cfg, ts.Host)
 	s := a.start(ctx, cfg)
-	s.dynamic = ts
 	a.add(s)
 	return s, nil
+}
+
+// ReplaceDynamicTools gives the session ts in place of its DynamicTools,
+// all of them: a tool that is to stay is in ts as well, and no ts at all
+// takes them all away. Config.Tools stay. Anything wrong with ts is an
+// error, as it is for StartWith, and so is a session file that cannot be
+// written: then nothing has changed.
+//
+// It is done when it returns. The next request has them, which is the
+// turn's running, if there is one: neither is a turn started, nor stopped.
+// A call the model makes to a tool it saw, and which ts takes away or
+// describes otherwise, does not get to the program: the model reads that
+// it was not run. But a call that is with the program by now, or on its
+// way to it, is the program's to finish: Config.RunDynamicTool may still be
+// called for one, just after. So it is fine to call this from
+// RunDynamicTool, and the result then goes to the model as ever.
+//
+// The session keeps them: resumed or forked, and rolled back, it has what
+// it was given last. It says nothing to the model: a program that wants it
+// to know tells it, with the user's next message, or Steer.
+//
+// It costs: the tools are at the head of every request, and nothing after
+// them comes from the server's cache the first time. Tools left for the
+// model to look for (Config.ToolSearchFrom) are not at the head: one that
+// takes the place of another costs nothing, if the sources stay as they
+// are, and the number of tools; or, if the model had found the old one,
+// what comes after that.
+//
+// Codex has CodexThread::replace_dynamic_tools, which does not check them,
+// and refuses for a thread that is written to a file, unless
+// allow_persistent_dynamic_tool_updates is on: a Codex older than the line
+// it writes would resume the thread with the tools it started with. So
+// does a kcodex older than this one. Lesson 67.
+func (s *Session) ReplaceDynamicTools(ctx context.Context, ts []DynamicTool) error {
+	now, err := s.a.hostTools(ts)
+	if err != nil {
+		return fmt.Errorf("kcodex: ReplaceDynamicTools:%w", err)
+	}
+	if err := s.s.ReplaceHostTools(ctx, now); err != nil {
+		return fmt.Errorf("kcodex: ReplaceDynamicTools: %w", err)
+	}
+	return nil
+}
+
+// hostTools is ts, copied, and the Agent's tools with them; or what is
+// wrong with ts, a line each.
+func (a *Agent) hostTools(ts []DynamicTool) (session.HostTools, error) {
+	ts = dynamic.Clone(ts)
+	if len(ts) > 0 && a.runDynamic == nil {
+		return session.HostTools{}, errors.New(" DynamicTools, and no Config.RunDynamicTool to run them")
+	}
+	reg, err := a.with(ts)
+	if err != nil {
+		return session.HostTools{}, fmt.Errorf("\n%w", err)
+	}
+	return session.HostTools{Host: ts, All: toolset(reg)}, nil
 }
 
 // with is the registry of the Agent's tools and ts, and what is wrong with
@@ -87,6 +138,7 @@ func (a *Agent) with(ts []DynamicTool) (*tools.Registry, error) {
 func (a *Agent) goOn(ctx context.Context, cfg session.Config, saved *rollout.Saved, r *session.Restored, t threadstore.Thread) *Session {
 	cfg.Restored, cfg.Rollout = r, t
 	ts := saved.HostTools()
+	cfg.HostTools = ts // those too that are not used here: they are the session's
 	switch {
 	case len(ts) == 0:
 	case a.runDynamic == nil:
@@ -96,11 +148,9 @@ func (a *Agent) goOn(ctx context.Context, cfg session.Config, saved *rollout.Sav
 		if err != nil {
 			cfg.Warnings = []string{fmt.Sprintf("Tools this session was started with cannot be used here, and are left out:\n%v", err)}
 		}
-		useTools(&cfg.Engine, reg)
+		cfg.Engine.SetToolset(toolset(reg))
 	}
-	s := a.start(ctx, cfg)
-	s.dynamic = ts
-	return s
+	return a.start(ctx, cfg)
 }
 
 // nobodyRuns is the warning of a session whose host is gone.
@@ -117,11 +167,12 @@ func names(ts []DynamicTool) string {
 	return strings.Join(all, ", ")
 }
 
-// DynamicTools are the tools the session was started with
-// (StartOptions.DynamicTools), this time or, if it was resumed, the first:
-// a host that resumes one learns here what it is to run. A fork's are
-// those of the session forked.
-func (s *Session) DynamicTools() []DynamicTool { return dynamic.Clone(s.dynamic) }
+// DynamicTools are the tools the session has of its host: those it was
+// started with (StartOptions.DynamicTools), or was given last
+// (ReplaceDynamicTools, Lesson 67), this time or before it was resumed: a
+// host that resumes one learns here what it is to run. A fork's are, to
+// begin with, those of the session forked.
+func (s *Session) DynamicTools() []DynamicTool { return dynamic.Clone(s.s.Config().HostTools) }
 
 // hosting has Config.RunDynamicTool run the calls of the turn a Run is
 // reading, each in a goroutine of its own.
