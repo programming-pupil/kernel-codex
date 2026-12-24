@@ -19,18 +19,25 @@ import (
 // ways a patch comes in, the tool and the apply_patch command, are this
 // call.
 func Run(ctx context.Context, dir, text string) (string, error) {
+	out, _, err := RunChanges(ctx, dir, text)
+	return out, err
+}
+
+// RunChanges is Run, telling too what it changed on disk: with an error,
+// what was changed before it. Lesson 57.
+func RunChanges(ctx context.Context, dir, text string) (string, []Change, error) {
 	p, err := Parse(text)
 	var pl *Plan
 	if err == nil {
 		pl, err = p.Plan(dir)
 	}
 	if err != nil {
-		return "", fmt.Errorf("apply_patch verification failed: %w\nNo files were changed", err)
+		return "", nil, fmt.Errorf("apply_patch verification failed: %w\nNo files were changed", err)
 	}
 	if err := pl.Apply(ctx); err != nil {
-		return "", err
+		return "", pl.Changed(), err
 	}
-	return pl.Summary(), nil
+	return pl.Summary(), pl.Changed(), nil
 }
 
 // Partial is the error of a plan that was stopped by a failure half way:
@@ -78,7 +85,9 @@ func (pl *Plan) Apply(ctx context.Context) error {
 		return fmt.Errorf("%w\nNo files were changed", err)
 	}
 	for i, c := range pl.changes {
-		if err := c.commit(st.new[i]); err != nil {
+		err := c.commit(st.new[i])
+		pl.changed = append(pl.changed, c.changed(err == nil)...) // Lesson 57
+		if err != nil {
 			err = c.failed(err)
 			if i == 0 {
 				return err

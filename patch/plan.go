@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/programming-pupil/kernel-codex/diff"
 )
 
 // Plan is a patch worked out against the files as they are: what every
@@ -20,6 +22,7 @@ import (
 type Plan struct {
 	changes []change
 	notes   []string
+	changed []Change // what Apply did (Lesson 57)
 }
 
 // change is what happens to one file.
@@ -30,6 +33,10 @@ type change struct {
 	like   fs.FileInfo // the file it gets its permissions from; nil: none
 	remove *target     // what goes: a Delete's file, a move's old one
 	rename *target     // the new spelling of write's own name (README for readme)
+
+	// Lesson 57: what was there before, for the diff.
+	was  *diff.Version // the file the change is about
+	over *diff.Version // the file a move replaces, if there is one
 }
 
 // target is a file a patch writes or removes, as it was when planned.
@@ -76,6 +83,7 @@ func planFile(dir string, f File) (change, []string, error) {
 		if err != nil {
 			return fail("Failed to delete file", f.Path, err)
 		}
+		c.was = version(c.remove)
 		return c, nil, nil
 
 	case Add:
@@ -87,6 +95,7 @@ func planFile(dir string, f File) (change, []string, error) {
 		}
 		c.text = f.Content
 		if c.like = c.write.info; c.like != nil {
+			c.was = version(c.write)
 			return c, []string{f.Path + " was there before; its old contents are gone."}, nil
 		}
 		return c, nil, nil
@@ -106,7 +115,7 @@ func planFile(dir string, f File) (change, []string, error) {
 	if err != nil {
 		return fail("Failed to read file to update", f.Path, err)
 	}
-	c.like = c.write.info
+	c.like, c.was = c.write.info, diff.TextOf(string(before), c.write.info.Mode())
 	after, notes, err := edit(f.Path, string(before), f.Chunks)
 	if err != nil {
 		return c, nil, err
@@ -154,6 +163,7 @@ func (c *change) moveTo(dir string, f File, notes *[]string) error {
 			return err
 		}
 		*notes = append(*notes, f.MoveTo+" was there before; its old contents are gone.")
+		c.over = version(to)
 	}
 	c.write, c.remove = to, from
 	return nil
