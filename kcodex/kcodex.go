@@ -160,6 +160,27 @@ type Config struct {
 	// alone holds within one request only (Lesson 13). A tool that keeps
 	// state must guard it.
 	Tools []Tool
+	// Ask, if set, puts a question of the model's to the user, and returns
+	// what they said: the model then gets the tool request_user_input,
+	// and the turn waits, where it is, while Ask runs. nil: the model
+	// cannot ask, and is not told of a tool that would fail; a question
+	// it has goes into its answer, and ends the turn. Lesson 61.
+	//
+	// Ask runs in a goroutine of its own; with several sessions, several
+	// may run at once. It must return once ctx ends: the question is
+	// closed then, by AskTimeout, by the turn being stopped, or by Steer,
+	// for what the user says instead closes it; what Ask returns after
+	// that goes nowhere. Answers may leave questions out, or be nil: the
+	// user would not say, and the model is told so. An error, or an
+	// answer to a question that was not asked, is taken for that too, and
+	// is a Warning event.
+	//
+	// A turn that waits for the user holds its room (MaxTurns).
+	Ask func(ctx context.Context, r AskRequest) (Answers, error)
+	// AskTimeout is how long a question waits; past it the turn goes on,
+	// and the model is told that nobody answered. ctx has the deadline. 0:
+	// as long as it takes. Set it where the user may be away. Lesson 61.
+	AskTimeout time.Duration
 	// ToolChoice, if not nil, says which of Tools the model may call:
 	// each turn sends it until a reply has calls in it, then drops one
 	// that makes the model call (engine.Config.ToolChoice). nil: the
@@ -329,6 +350,8 @@ type Agent struct {
 	store threadstore.Store
 	// snapshotDir is Config's: setFeatures reads it (Lesson 54).
 	snapshotDir string
+	// ask is Config.Ask: a Run calls it (Lesson 61).
+	ask func(context.Context, AskRequest) (Answers, error)
 
 	// mu guards sessions, the Agent's table: each session open on it,
 	// under its id (Lesson 41).
@@ -380,6 +403,9 @@ func (a *Agent) setFeatures(c *session.Config, on features.Set) {
 func New(cfg Config) (*Agent, error) {
 	if cfg.ModelName == "" {
 		return nil, errors.New("kcodex: Config.ModelName is empty")
+	}
+	if cfg.AskTimeout < 0 {
+		return nil, fmt.Errorf("kcodex: Config.AskTimeout is %s", cfg.AskTimeout)
 	}
 	if cfg.MaxTurns < 0 {
 		return nil, fmt.Errorf("kcodex: Config.MaxTurns is %d", cfg.MaxTurns)
@@ -459,6 +485,9 @@ func New(cfg Config) (*Agent, error) {
 	// entry says the model does not take it (Lesson 31).
 	look := lookup(find, cfg.ModelOverrides, model.CapabilitiesOf(m))
 	info := look(cfg.ModelName)
+	if cfg.Ask != nil { // Lesson 61
+		cfg.Tools = append(slices.Clip(cfg.Tools), tools.RequestUserInput())
+	}
 	reg, err := tools.NewRegistry(cfg.Tools...)
 	if err != nil {
 		return nil, fmt.Errorf("kcodex: %w", err)
@@ -515,6 +544,7 @@ func New(cfg Config) (*Agent, error) {
 			InstallationID: cfg.InstallationID,
 			Metadata:       maps.Clone(cfg.Metadata),
 			PrewarmWait:    cfg.PrewarmWait,
+			AskTimeout:     cfg.AskTimeout, // Lesson 61
 			Models:         cfg.Models,
 			Access: session.AccessPrograms{Program: cfg.AccessProgram, Daybreak: cfg.Daybreak,
 				Required: slices.Clone(cfg.RequiredAccessPrograms)},
@@ -531,6 +561,7 @@ func New(cfg Config) (*Agent, error) {
 		index:            cfg.Index,
 		store:            store,
 		snapshotDir:      cfg.SnapshotDir,
+		ask:              cfg.Ask,
 		sessions:         make(map[string]*entry),
 	}
 	if cfg.NoParallelToolCalls { // Lesson 49
@@ -575,7 +606,8 @@ func (a *Agent) Model() models.Info {
 }
 
 // ToolSpecs are the descriptions of the tools, as each tool gives its own,
-// in the order of Config.Tools. What a model is sent is ToolsFor.
+// in the order of Config.Tools, and request_user_input last if there is a
+// Config.Ask. What a model is sent is ToolsFor.
 func (a *Agent) ToolSpecs() []ToolSpec {
 	return append([]ToolSpec(nil), a.specs...)
 }
