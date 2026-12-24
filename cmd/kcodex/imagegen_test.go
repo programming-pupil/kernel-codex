@@ -28,6 +28,12 @@ func drawingHome(t *testing.T, s *apitest.Server, extra string) string {
 	home := configHome(t, "model = \"gpt-6-luna\"\nmodel_provider = \"gw\"\n[features]\nimage_generation = true\n[tools.image_gen]\nquality = \"low\"\nsize = \"1024x640\"\n"+
 		"[model_providers.gw]\nname = \"Gateway\"\nbase_url = \""+s.URL()+"\"\nenv_key = \"GW_KEY\"\n"+extra, "")
 	t.Setenv("GW_KEY", "test-key")
+	// The paths kcodex tells are whole, links followed; on macOS the
+	// directory for temporary files is behind one (/var).
+	home, err := filepath.EvalSymlinks(home)
+	if err != nil {
+		t.Fatal(err)
+	}
 	return home
 }
 
