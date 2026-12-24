@@ -133,7 +133,7 @@ func (regularTask) run(ctx context.Context, tc *turnContext, _ string) (engine.R
 			return engine.Result{}, err
 		}
 	}
-	cfg, later, err := tc.cfg.requests(m) // the turn's model decides (Lesson 24)
+	cfg, b, err := tc.cfg.requests(m) // the turn's model decides (Lesson 24)
 	var said string
 	warn := func(err error) {
 		// Its catalog entry asks for what cannot be. Codex fails the turn;
@@ -164,7 +164,7 @@ func (regularTask) run(ctx context.Context, tc *turnContext, _ string) (engine.R
 		}
 		h = updatesView{History: h, reads: m.SupportsReasoningEffortUpdates}
 	}
-	req := &requestTools{now: cfg.Tools, later: later}
+	req := &requestTools{now: cfg.Tools, later: b.later}
 	h = forTools{History: h, req: req} // Lessons 63 and 65
 	cfg.Retool = tc.retool(req, warn)  // Lesson 67
 	cfg.Meta = tc.metadata()
@@ -211,8 +211,8 @@ func (regularTask) run(ctx context.Context, tc *turnContext, _ string) (engine.R
 	turn := tools.Turn{Cwd: tc.cfg.Cwd, Terminals: tc.terminals, Truncation: m.TruncationPolicy,
 		NoTTY: tc.cfg.NoTTY, Env: tc.cfg.CommandEnv, ThreadID: tc.sessionID, Shell: tc.shell, Diff: tc.diff,
 		Plan:   func(u plan.Update) { tc.emit(TurnEvent{engine.PlanUpdate{Update: u}}) },
-		Images: tc.images, NoImages: tc.noImages, Ask: tc.ask, Deferred: later, Dynamic: tc.callHost, Gone: tc.gone,
-		Scriptable: cfg.Tools, Nested: engine.Nested,
+		Images: tc.images, NoImages: tc.noImages, Ask: tc.ask, Deferred: b.later, Dynamic: tc.callHost, Gone: tc.gone,
+		Scriptable: b.scripts, Nested: engine.Nested,
 		Clock: tc.cfg.Clock, Came: tc.pending.came,
 		Post: func(callID string, qs []ask.Posted) {
 			tc.emit(TurnEvent{engine.QuestionsPosted{CallID: callID, Questions: qs}})

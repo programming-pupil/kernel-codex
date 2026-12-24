@@ -310,6 +310,13 @@ type Config struct {
 	// Model whose API has no such thing, Chat Completions, gets them all in
 	// any case. Lesson 65.
 	ToolSearchFrom int
+	// ToolMode is how the model gets its tools, if CodeMode is among Tools:
+	// ToolModeCodeMode, exec beside the others, which "" is too;
+	// ToolModeCodeModeOnly, exec alone, whose description tells of the
+	// others, and beside it only what no script can call (DirectOnly);
+	// ToolModeDirect, without exec. The first two without CodeMode are an
+	// error. Lesson 71.
+	ToolMode string
 	// MaxRetries is how many times a request that failed for a reason that
 	// may pass goes out again (Lesson 15). 0: DefaultMaxRetries. Negative:
 	// never; then a server that cannot be reached ends the turn too.
@@ -651,6 +658,15 @@ func New(cfg Config) (*Agent, error) {
 	if cfg.Drawer == nil && reg.Has(tools.ImageGenNamespace, tools.ImageGenName) {
 		return nil, errors.New("kcodex: Config.Tools has ImageGen, and there is no Config.Drawer to make the pictures")
 	}
+	switch cfg.ToolMode { // Lesson 71
+	case "", ToolModeDirect:
+	case ToolModeCodeMode, ToolModeCodeModeOnly:
+		if !tools.WritesScripts(reg.Specs()) {
+			return nil, fmt.Errorf("kcodex: Config.ToolMode is %q, and Config.Tools has no CodeMode", cfg.ToolMode)
+		}
+	default:
+		return nil, fmt.Errorf("kcodex: Config.ToolMode is %q: want %s, %s or %s", cfg.ToolMode, ToolModeDirect, ToolModeCodeMode, ToolModeCodeModeOnly)
+	}
 	if err := cfg.ToolChoice.Check(reg.Specs()); err != nil { // Lesson 49
 		return nil, fmt.Errorf("kcodex: Config.ToolChoice: %w", err)
 	}
@@ -704,6 +720,7 @@ func New(cfg Config) (*Agent, error) {
 			ImageGen:       cfg.ImageGen, // Lesson 69
 			Drawer:         cfg.Drawer,
 			ToolSearchFrom: cfg.ToolSearchFrom, // Lesson 65
+			ToolMode:       cfg.ToolMode,       // Lesson 71
 
 			DynamicToolTimeout: cfg.DynamicToolTimeout, // Lesson 66
 			Clock:              cfg.Clock,              // Lesson 68

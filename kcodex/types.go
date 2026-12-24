@@ -15,6 +15,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/imagegen"
 	"github.com/programming-pupil/kernel-codex/images"
 	"github.com/programming-pupil/kernel-codex/model"
+	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/plan"
 	"github.com/programming-pupil/kernel-codex/rollout"
 	"github.com/programming-pupil/kernel-codex/session"
@@ -246,6 +247,19 @@ func Namespaced(namespace, description string, ts ...Tool) []Tool {
 // sees them (tools.Deferred, Config.ToolSearchFrom): for tools that come in
 // numbers, most of which most sessions do not need. Lesson 65.
 func Deferred(ts ...Tool) []Tool { return tools.Deferred(ts...) }
+
+// DirectOnly says of ts that the model calls them itself, and no script
+// does (tools.DirectOnly): for tools that wait for a person, and those that
+// do what someone should look at one by one. Lesson 71.
+func DirectOnly(ts ...Tool) []Tool { return tools.DirectOnly(ts...) }
+
+// How a model gets its tools (Config.ToolMode), if CodeMode is among them.
+// Lesson 71.
+const (
+	ToolModeDirect       = models.ToolModeDirect       // each by itself, and no scripts
+	ToolModeCodeMode     = models.ToolModeCodeMode     // each by itself, and exec, which runs scripts, beside them
+	ToolModeCodeModeOnly = models.ToolModeCodeModeOnly // exec, and the others in it
+)
 
 // DynamicFunction describes a tool of the program's own for one session
 // (dynamic.Function); schema is the JSON Schema of its arguments, made

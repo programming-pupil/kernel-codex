@@ -45,23 +45,30 @@ const DefaultToolSearchFrom = 10_000
 //
 //   - none of ts says it may wait (tools.Deferred), or nothing here could
 //     find it (tools.ToolSearch is not among ts);
-//   - the model does not know tool_search, or its API does not carry it;
+//   - the model does not know tool_search, or its API does not carry it,
+//     unless its scripts are to look for them (only, Lesson 71): that is a
+//     call like any other of a script's;
 //   - they are too few: Config.ToolSearchFrom.
 //
-// A tool that tool_choice names is always there: the server looks for the
-// name among the request's tools, and refuses the request without.
+// A tool that tool_choice names is always there (chosen), and, for a model
+// that has nothing but scripts to look with, one that no script can call
+// (tools.DirectOnly).
 //
 // It goes by the tools there are and the model: no search and no turn moves
 // a tool from one side to the other. The host may, with other tools
 // (ReplaceHostTools, Lesson 67).
-func (c *Config) withToolSearch(ts []codexapi.Tool, m models.Info) (now, later []codexapi.Tool) {
+func (c *Config) withToolSearch(ts []codexapi.Tool, m models.Info, only bool) (now, later []codexapi.Tool) {
 	is := func(t codexapi.Tool) bool { return t.Type == codexapi.ToolSearchTool }
 	finds := slices.ContainsFunc(ts, is)
 	ts = slices.DeleteFunc(ts, is)
-	if tc := c.Engine.ToolChoice; tc != nil {
-		for i, t := range ts {
-			if t.Name == tc.Function || slices.Contains(tc.Allowed, t.Name) {
-				ts[i].DeferLoading = false
+	for i, t := range ts {
+		if c.chosen(t.Name) || only && t.DirectOnly {
+			ts[i].DeferLoading = false
+		}
+		if only && t.Type == "namespace" {
+			ts[i].Tools = slices.Clone(t.Tools)
+			for j, fn := range t.Tools {
+				ts[i].Tools[j].DeferLoading = fn.DeferLoading && !fn.DirectOnly
 			}
 		}
 	}
@@ -70,7 +77,7 @@ func (c *Config) withToolSearch(ts []codexapi.Tool, m models.Info) (now, later [
 		from = DefaultToolSearchFrom
 	}
 	now, later = toolsearch.Split(ts)
-	if !finds || !m.SupportsSearchTool || len(later) == 0 || from < 0 || toolsearch.Size(later) < from {
+	if !finds || !m.SupportsSearchTool && !only || len(later) == 0 || from < 0 || toolsearch.Size(later) < from {
 		return toolsearch.All(ts), nil
 	}
 	return append(now, toolsearch.Tool(later)), later

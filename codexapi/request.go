@@ -458,8 +458,12 @@ type Tool struct {
 	// lists (tools.Deferred, Registry.Specs) it says the function may be
 	// left out of the requests until then; whether it is, the session
 	// decides. Never on a namespace: each function in it says. Lesson 65.
-	DeferLoading bool            `json:"defer_loading,omitempty"`
-	Parameters   json.RawMessage `json:"parameters"`
+	DeferLoading bool `json:"defer_loading,omitempty"`
+	// DirectOnly says the function is one the model calls itself, and no
+	// script calls for it (tools.DirectOnly). It is not sent. Never on a
+	// namespace: each function in it says. Lesson 71.
+	DirectOnly bool            `json:"-"`
+	Parameters json.RawMessage `json:"parameters"`
 	// FullParameters is the whole schema of the arguments, when
 	// Parameters is a copy of it cut down to fit (Lesson 48): a call's
 	// arguments are checked against it. It is not sent.

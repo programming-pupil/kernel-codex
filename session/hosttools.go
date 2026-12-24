@@ -253,11 +253,11 @@ func (tc *turnContext) retool(req *requestTools, warn func(error)) func() *engin
 		seen = now.toolsets
 		c := tc.cfg
 		c.Engine.SetToolset(now.Engine.Toolset())
-		cfg, later, err := c.requests(c.model())
+		cfg, b, err := c.requests(c.model())
 		warn(err)
-		req.now, req.later = cfg.Tools, later
+		req.now, req.later = cfg.Tools, b.later
 		tc.given = c.Engine.Tools
-		ts := knowing(cfg.Toolset(), later)
+		ts := knowing(cfg.Toolset(), b)
 		return &ts
 	}
 }
@@ -267,13 +267,13 @@ func (tc *turnContext) gone(namespace, name string) bool {
 	return tc.host.gone(namespace, name, tc.inForce)
 }
 
-// knowing is ts, whose calls know that the model was not given the tools
-// later (tools.Turn.Deferred), and was given these (Scriptable): the turn's
-// context says how that was as the turn started.
-func knowing(ts engine.Toolset, later []codexapi.Tool) engine.Toolset {
+// knowing is ts, whose calls know of the tools b, those the model was not
+// given (tools.Turn.Deferred), and those its scripts have (Scriptable): the
+// turn's context says how that was as the turn started.
+func knowing(ts engine.Toolset, b besides) engine.Toolset {
 	in := func(ctx context.Context) context.Context {
 		t := tools.TurnOf(ctx)
-		t.Scriptable, t.Deferred = ts.Tools, later
+		t.Scriptable, t.Deferred = b.scripts, b.later
 		return tools.WithTurn(ctx, t)
 	}
 	if run := ts.RunTool; run != nil {

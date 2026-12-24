@@ -190,6 +190,11 @@ type Config struct {
 	// having them in every request. 0: DefaultToolSearchFrom. Below 0: it
 	// never has to. Lesson 65.
 	ToolSearchFrom int
+	// ToolMode is how the model gets its tools, if tools.CodeMode is among
+	// Engine's: models.ToolModeDirect, without it; ToolModeCodeMode, with
+	// it beside them; ToolModeCodeModeOnly, in it. "": beside them.
+	// Lesson 71.
+	ToolMode string
 	// Rollout, if set, is where the session writes itself down: the items
 	// of its history and a few of its events, each before anyone hears of
 	// it. The file is made as the first turn starts; the session closes

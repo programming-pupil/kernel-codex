@@ -41,15 +41,18 @@ type codeMode struct{}
 // The tools a script finds come after it (ForScripts).
 const codeModeDescription = `Runs a script you write, in JavaScript, which calls your other tools. Use it when a job takes many calls, or when you need only part of what they return: go through a list, filter, compare, add up, feed one result into the next call. The script does it all in one go, and you read only what it shows. For a single call, or when you must read one result to know what to do next, call the tool itself.
 
-The script is the body of an async function: write it as it is, no JSON or code fence around it.
+` + howScripts + `
+
+What it can call, and what each gives:
+`
+
+// howScripts is what there is to know to write one.
+const howScripts = `The script is the body of an async function: write it as it is, no JSON or code fence around it.
 - await tools.NAME(args) makes a call and gives its result. args is the object the tool itself takes. Several at once: await Promise.all(items.map(x => tools.NAME({...}))).
 - A call that fails throws an Error that says why; catch it to go on without it. A command that exits with a code other than 0 has not failed: look at its exit_code.
 - text(value) shows you a value: a string as it is, anything else as JSON. image(result) shows you a picture. What the script returns is shown too. You see nothing else, so show what you need: totals, the odd ones out, not every item.
 - exit() ends the script. Nothing is kept for the next one.
-- There is no import, require, console, fetch, file or timer: what a script needs, it gets from tools.
-
-What it can call, and what each gives:
-`
+- There is no import, require, console, fetch, file or timer: what a script needs, it gets from tools.`
 
 // As the function, the script is one string in the arguments' JSON: every
 // line end and quote in it escaped.
@@ -110,6 +113,7 @@ func ForScripts(ts, later []codexapi.Tool) []codexapi.Tool {
 type scriptFn struct {
 	name      string // tools.name
 	namespace string
+	about     string // what the namespace says of itself
 	fn        codexapi.Tool
 	later     bool // the model was not given it
 }
@@ -121,31 +125,26 @@ type scriptFn struct {
 //   - what the server runs: a script cannot make those calls;
 //   - questions to the user and clock.sleep: a turn that waits for someone,
 //     or for time to pass, should be seen to. Codex keeps them to the model
-//     as well (ToolExposure::DirectModelOnly).
+//     as well (ToolExposure::DirectModelOnly);
+//   - what says so of itself (DirectOnly, Lesson 71).
 //
 // tool_search is, since lesson 71, if there is anything to find: last, so
 // that a tool of the same name keeps it. What it gives a script is its own
 // (searched).
 func scriptable(ts, later []codexapi.Tool) []scriptFn {
 	var fns, search []scriptFn
-	add := func(namespace string, t codexapi.Tool, later bool) {
-		switch {
-		case t.Type == codexapi.ToolSearchTool:
-			search = []scriptFn{{fn: t}}
-		case isCodeMode(t), t.Hosted():
-		case namespace == "" && (t.Name == requestUserInputSpec.Name || t.Name == ask.AsyncTool):
-		case namespace == clockNamespace && t.Name == sleepSpec.Name:
-		default:
-			fns = append(fns, scriptFn{namespace: namespace, fn: t, later: later})
-		}
-	}
 	for i, t := range slices.Concat(ts, later) {
-		if t.Type != "namespace" {
-			add("", t, i >= len(ts))
-			continue
+		ns, in := codexapi.Tool{}, []codexapi.Tool{t}
+		if t.Type == "namespace" {
+			ns, in = t, t.Tools
 		}
-		for _, fn := range t.Tools {
-			add(t.Name, fn, i >= len(ts))
+		for _, fn := range in {
+			f := scriptFn{namespace: ns.Name, about: ns.Description, fn: fn, later: i >= len(ts)}
+			if fn.Type == codexapi.ToolSearchTool {
+				search = []scriptFn{f}
+			} else if forScripts(ns.Name, fn) {
+				fns = append(fns, f)
+			}
 		}
 	}
 	if len(later) > 0 {
@@ -159,6 +158,18 @@ func scriptable(ts, later []codexapi.Tool) []scriptFn {
 		fns[i].name = name
 	}
 	return fns
+}
+
+// forScripts says whether a script may call t, a tool in namespace, "" for
+// none (scriptable). tool_search is another matter.
+func forScripts(namespace string, t codexapi.Tool) bool {
+	switch {
+	case isCodeMode(t), t.Hosted(), t.DirectOnly:
+		return false
+	case namespace == "" && (t.Name == requestUserInputSpec.Name || t.Name == ask.AsyncTool):
+		return false
+	}
+	return namespace != clockNamespace || t.Name != sleepSpec.Name
 }
 
 func (t codeMode) Handle(ctx context.Context, call Call) (string, error) {

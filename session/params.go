@@ -1,6 +1,7 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -43,8 +44,21 @@ func (c *Config) ToolsFor(m models.Info) ([]codexapi.Tool, error) {
 // DeferredFor is the tools a turn with the model m does not describe, for
 // the model to look for: nil if ToolsFor has them all. Lesson 65.
 func (c *Config) DeferredFor(m models.Info) []codexapi.Tool {
-	_, later, _ := c.requests(m)
-	return later
+	_, b, _ := c.requests(m)
+	return b.later
+}
+
+// besides is what the calls of a turn find besides the tools of its
+// requests: later, those the model has to look for (Lesson 65), and
+// scripts, those its scripts may call, later's not among them (Lesson 70).
+// Up to lesson 71 those were the requests' own; now they are whatever the
+// model gets in exec, or beside it.
+type besides struct{ later, scripts []codexapi.Tool }
+
+// toolMode is how a model gets its tools, if it can write scripts at all
+// (tools.CodeMode is among them). Lesson 71.
+func (c *Config) toolMode() string {
+	return cmp.Or(c.ToolMode, models.ToolModeCodeMode)
 }
 
 // requests is c.Engine as a turn's requests send it: with Lookup, the
@@ -56,15 +70,33 @@ func (c *Config) DeferredFor(m models.Info) []codexapi.Tool {
 // the entry's words cannot be used, and are not. Without, it is c.Engine
 // as it is. exec_command has the parameters that go with NoTTY (Lesson
 // 51), Shell and NoLoginShell (Lesson 54), and one way to search the web
-// if WebSearch says so (withSearch), either way. later is the tools left
-// out, for the model to look for (withToolSearch, Lesson 65). exec, the
-// tool that runs scripts, tells of them all (Lesson 70). It changes
+// if WebSearch says so (withSearch), either way. Of the tools, some are
+// left out, for the model to look for (withToolSearch, Lesson 65). exec, the
+// tool that runs scripts, tells of them all (Lesson 70); it may be the only
+// one the model gets, or not be there (toolMode, Lesson 71). It changes
 // neither c nor what c points to: the Reasoning is a new one, Context kept.
-func (c *Config) requests(m models.Info) (cfg engine.Config, later []codexapi.Tool, err error) {
+func (c *Config) requests(m models.Info) (cfg engine.Config, b besides, err error) {
 	cfg, err = c.allRequests(m)
-	cfg.Tools, later = c.withToolSearch(cfg.Tools, m)
-	cfg.Tools = tools.ForScripts(cfg.Tools, later)
-	return cfg, later, err
+	mode := c.toolMode()
+	if mode == models.ToolModeDirect {
+		cfg.Tools = tools.WithoutScripts(cfg.Tools)
+	}
+	only := mode == models.ToolModeCodeModeOnly && tools.WritesScripts(cfg.Tools)
+	cfg.Tools, b.later = c.withToolSearch(cfg.Tools, m, only)
+	b.scripts = slices.Clone(cfg.Tools) // before exec tells of them: a script needs no description of itself
+	if only {
+		cfg.Tools = tools.OnlyScripts(cfg.Tools, b.later, c.chosen)
+	} else {
+		cfg.Tools = tools.ForScripts(cfg.Tools, b.later)
+	}
+	return cfg, b, err
+}
+
+// chosen says whether tool_choice names the tool name: the server looks for
+// it among the request's tools, and refuses the request without.
+func (c *Config) chosen(name string) bool {
+	tc := c.Engine.ToolChoice
+	return tc != nil && (name == tc.Function || slices.Contains(tc.Allowed, name))
 }
 
 // allRequests is requests with all the tools there are, those that may
