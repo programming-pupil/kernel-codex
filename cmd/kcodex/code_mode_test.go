@@ -28,7 +28,7 @@ for (const name of [...names, "gone.json"]) {
 text(names.length + " orders, " + sum);`
 	s := apitest.New(t, modeltest.Calls(modeltest.CustomCall("call_1", "exec", script)), modeltest.Answer("三单，60。"),
 		modeltest.Calls(modeltest.CustomCall("call_2", "exec", "text('a');\ntext(b);")), modeltest.Answer("写错了。"), modeltest.Answer("没有。"))
-	configHome(t, "model = \"gpt-6-luna\"\nopenai_base_url = \""+s.URL()+"\"\n", "")
+	configHome(t, "model = \"gpt-5.5\"\nopenai_base_url = \""+s.URL()+"\"\n", "")
 	t.Setenv("OPENAI_API_KEY", "test-key")
 	workDir(t)
 	for n := 1; n <= 3; n++ {

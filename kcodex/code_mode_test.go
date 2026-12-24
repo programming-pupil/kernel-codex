@@ -66,7 +66,7 @@ func TestCodeModeTurn(t *testing.T) {
 				s := &shop{}
 				dir := t.TempDir()
 				o := kcodextest.Options{Layer: l, Config: kcodex.Config{ModelName: tc.model, Tools: append(s.tools(), kcodex.CodeMode()),
-					ToolSearchFrom: 1, SessionsDir: dir}}
+					ToolSearchFrom: 1, ToolMode: kcodex.ToolModeCodeMode, SessionsDir: dir}}
 				h := kcodextest.NewWith(t, o, modeltest.Calls(tc.call), modeltest.Answer("查好了。"))
 				if _, err := h.Run("O-1 的发票和包裹"); err != nil {
 					t.Fatal(err)
