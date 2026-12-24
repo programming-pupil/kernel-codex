@@ -14,6 +14,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/patch"
+	"github.com/programming-pupil/kernel-codex/plan"
 	"github.com/programming-pupil/kernel-codex/shellenv"
 	"github.com/programming-pupil/kernel-codex/tools/unifiedexec"
 	"github.com/programming-pupil/kernel-codex/turndiff"
@@ -48,6 +49,9 @@ type Turn struct {
 	// Diff adds up what the turn's patches change; nil: nobody does.
 	// Lesson 57.
 	Diff *turndiff.Tracker
+	// Plan is told of each plan the model gives with update_plan; nil:
+	// nobody is. Lesson 58.
+	Plan func(plan.Update)
 }
 
 type turnKey struct{}

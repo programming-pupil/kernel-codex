@@ -374,6 +374,8 @@ func describe(ev kcodex.Event) string {
 		return fmt.Sprintf("tool %s %s (%s): %s", ev.Call.QualifiedName(), how, ev.Call.CallID, clip(ev.Output))
 	case kcodex.TurnDiff: // Lesson 57
 		return fmt.Sprintf("the turn changed %v", ev.Files)
+	case kcodex.PlanUpdate: // Lesson 58
+		return fmt.Sprintf("plan: %d of %d steps done", ev.Done(), len(ev.Steps))
 	case kcodex.Preempted:
 		return fmt.Sprintf("request %d preempted, %d items kept", ev.N, ev.Kept)
 	case kcodex.InputRecorded:

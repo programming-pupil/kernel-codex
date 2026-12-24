@@ -6,6 +6,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/model"
+	"github.com/programming-pupil/kernel-codex/plan"
 	"github.com/programming-pupil/kernel-codex/rollout"
 	"github.com/programming-pupil/kernel-codex/tools"
 	"github.com/programming-pupil/kernel-codex/tools/unifiedexec"
@@ -157,9 +158,11 @@ func (regularTask) run(ctx context.Context, tc *turnContext, input string) (engi
 	// What the turn's calls get to know of it: where it runs, the
 	// session's commands, how much of a tool's output its model keeps
 	// (Lesson 50), which environment its commands get (Lesson 53), in which
-	// shell (Lesson 54), and where it adds up its changes (Lesson 57).
+	// shell (Lesson 54), where it adds up its changes (Lesson 57), and who
+	// is told of its plan (Lesson 58).
 	ctx = tools.WithTurn(ctx, tools.Turn{Cwd: tc.cfg.Cwd, Terminals: tc.terminals, Truncation: m.TruncationPolicy,
-		NoTTY: tc.cfg.NoTTY, Env: tc.cfg.CommandEnv, ThreadID: tc.sessionID, Shell: tc.shell, Diff: tc.diff})
+		NoTTY: tc.cfg.NoTTY, Env: tc.cfg.CommandEnv, ThreadID: tc.sessionID, Shell: tc.shell, Diff: tc.diff,
+		Plan: func(u plan.Update) { tc.emit(TurnEvent{engine.PlanUpdate{Update: u}}) }})
 	return engine.RunTurn(ctx, cfg, h, input)
 }
 

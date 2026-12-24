@@ -638,6 +638,8 @@ func describeMsg(msg session.Msg) string {
 			return "Warning: " + ev.Message
 		case engine.TurnDiff: // Lesson 57
 			return fmt.Sprintf("TurnDiff: %v", ev.Files)
+		case engine.PlanUpdate: // Lesson 58
+			return fmt.Sprintf("PlanUpdate: %d of %s done", ev.Done(), plural(len(ev.Steps), "step"))
 		}
 	case session.TurnComplete:
 		if m.Err != nil {

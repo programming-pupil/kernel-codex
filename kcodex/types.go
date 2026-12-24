@@ -9,6 +9,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/model"
+	"github.com/programming-pupil/kernel-codex/plan"
 	"github.com/programming-pupil/kernel-codex/rollout"
 	"github.com/programming-pupil/kernel-codex/shellenv"
 	"github.com/programming-pupil/kernel-codex/tools"
@@ -58,6 +59,9 @@ type (
 	// TurnDiff: Lesson 57. ChangedFile is a file in it (turndiff.File).
 	TurnDiff    = engine.TurnDiff
 	ChangedFile = turndiff.File
+	// PlanUpdate: Lesson 58. PlanStep is a step of it (plan.Step).
+	PlanUpdate = engine.PlanUpdate
+	PlanStep   = plan.Step
 
 	// ExternalSchema is the schema of a tool someone else wrote, made
 	// ready to send (tools.ExternalSchema). Lesson 48.
@@ -188,6 +192,11 @@ func WriteStdin() Tool { return tools.WriteStdin() }
 // with a patch, relative paths taken from Config.Cwd. Like ExecCommand's
 // commands, it may change any file the program may. Lesson 55.
 func ApplyPatch() Tool { return tools.ApplyPatch() }
+
+// UpdatePlan is the update_plan tool (tools.UpdatePlan): the model says
+// which steps it takes and how far it is, and each time it does a
+// PlanUpdate event comes. It changes nothing. Lesson 58.
+func UpdatePlan() Tool { return tools.UpdatePlan() }
 
 // BackgroundTerminal is a command the model started that the session
 // keeps (unifiedexec.Info). Lesson 50.
