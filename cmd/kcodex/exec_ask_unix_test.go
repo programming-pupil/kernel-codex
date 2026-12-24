@@ -26,13 +26,19 @@ type typist struct {
 }
 
 // atRealTerminal runs a shell line on a terminal; $K in it is kcodex exec
-// with the flags every test gives it, talking to api.
+// with the flags every test gives it, talking to api. A line that starts
+// with $K is kcodex alone: it takes the shell's place, so that exit is its
+// own status. A shell that waited for it would get the Ctrl+C too, and
+// dash, the sh of Ubuntu, then exits with 130, whatever kcodex exits with.
 func atRealTerminal(t *testing.T, api *apitest.Server, line string) *typist {
 	t.Helper()
 	cmd := kcodex(t, &fakeAPI{URL: strings.TrimSuffix(api.URL(), "/v1")})
 	p := &typist{t: t, m: unifiedexec.NewManager()}
 	t.Cleanup(p.m.Close)
 	k := "'" + cmd.Path + "' exec -yolo -color never"
+	if strings.HasPrefix(line, "$K") {
+		line = "exec " + line
+	}
 	out, err := p.m.Run(t.Context(), unifiedexec.Command{Line: strings.ReplaceAll(line, "$K", k), Dir: cmd.Dir, TTY: true,
 		Env: shellenv.Env{Base: cmd.Env}}, time.Second)
 	if err != nil {
