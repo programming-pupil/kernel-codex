@@ -7,6 +7,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/config"
 	kc "github.com/programming-pupil/kernel-codex/kcodex"
+	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/provider"
 	"github.com/programming-pupil/kernel-codex/websearch"
 )
@@ -32,6 +33,22 @@ func webSearch(cfg config.Values, rules config.Rules, id string, prov provider.I
 		return s, fmt.Sprintf("web_search = %q: provider %s fetches no pages for it: using %q", was, id, s.Mode)
 	}
 	return s, fmt.Sprintf("web_search = %q is ignored: provider %s has no web search that may be used", was, id)
+}
+
+// searcher is who searches for web.run (Lesson 64): the client m sends its
+// requests with, if its provider has the service; its key, its headers,
+// its proxy are the same. nil: nobody, and web_search it is.
+func searcher(m model.Model, prov provider.Info) kc.Searcher {
+	if !prov.SupportsStandaloneWebSearch {
+		return nil
+	}
+	switch m := m.(type) {
+	case *model.WebSocket:
+		return m.Client
+	case model.Streaming:
+		return m.Client
+	}
+	return nil
 }
 
 // searchLine says for the header how the model may search: the user pays

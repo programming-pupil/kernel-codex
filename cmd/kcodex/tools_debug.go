@@ -99,6 +99,7 @@ func toolsFor(c configFlags, name string, shell bool, stderr io.Writer) (string,
 	if c, ok := ac.Model.(io.Closer); ok {
 		defer c.Close()
 	}
+	ac.Searcher = searcher(ac.Model, prov) // Lesson 64
 	if err := setCatalog(context.Background(), &ac, cfg, prov, stderr); err != nil {
 		return "", nil, err
 	}

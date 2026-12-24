@@ -207,26 +207,37 @@ type Config struct {
 	// requests, the server's cache of the conversation so far would not
 	// serve. Lesson 49.
 	NoParallelToolCalls bool
-	// WebSearch lets the model search the web with the tool the server
-	// runs, web_search: how far (Mode), on which sites, how much of what
-	// it finds the model reads. There is nothing to run here: the search
-	// and the answer come in one reply, and an ItemReceived event has what
-	// was looked for (websearch.Describe). The zero WebSearch: no search,
-	// where Codex's default is WebSearchCached. OpenAI takes money for
-	// each search, and the tool adds thousands of tokens to each request,
-	// used or not.
+	// WebSearch lets the model search the web: how far (Mode), on which
+	// sites, how much of what it finds the model reads. The zero
+	// WebSearch: no search, where Codex's default is WebSearchCached.
+	// OpenAI takes money for each search, and the tool adds thousands of
+	// tokens to each request, used or not.
+	//
+	// There are two ways, and the model decides (Agent.ToolsFor). One
+	// that is asked over Responses Lite, as most are, gets web.run, a tool
+	// kcodex runs: a request of its own to Searcher, its result in the
+	// history like any other (Lesson 64). The others get web_search, which
+	// the server runs: the search and the answer come in one reply, and an
+	// ItemReceived event has what was looked for (websearch.Describe).
 	//
 	// What a page says goes to the model, whoever wrote it. The model may
 	// do as it says, with any of Tools: give a session that searches the
 	// tools you would give a stranger's text.
 	//
-	// The tool is not to be had through Responses Lite: with it, each
-	// model is asked the plain way, whatever its catalog entry says
-	// (Model says so too). A Model whose API has no such tool, Chat
-	// Completions, does not get it. A program that knows its provider sets
-	// a Mode it can do: provider.Info.SearchModes and WebSearchMode.Within.
-	// Lesson 63.
+	// web_search is not to be had through Responses Lite: with no
+	// Searcher, each model is asked the plain way, whatever its catalog
+	// entry says (Model says so too). A Model whose API has no such tool,
+	// Chat Completions, does not search. A program that knows its provider
+	// sets a Mode it can do: provider.Info.SearchModes and
+	// WebSearchMode.Within. Lesson 63.
 	WebSearch WebSearch
+	// Searcher is who searches for web.run: the *codexapi.Client of a
+	// provider that has the service (provider.Info's
+	// SupportsStandaloneWebSearch). The searches go there with its key,
+	// and with them the user's last two messages and what the model said
+	// between. nil: OpenAI's own API if the Agent asks it (Model nil and
+	// BaseURL ""), else nobody. Lesson 64.
+	Searcher Searcher
 	// MaxRetries is how many times a request that failed for a reason that
 	// may pass goes out again (Lesson 15). 0: DefaultMaxRetries. Negative:
 	// never; then a server that cannot be reached ends the turn too.
@@ -511,6 +522,9 @@ func New(cfg Config) (*Agent, error) {
 			// provider, one per session, HTTP kept for when it fails
 			// (Lesson 32).
 			newModel = func() model.Model { return &model.WebSocket{Client: client, HTTP: m} }
+			if cfg.Searcher == nil {
+				cfg.Searcher = client // Lesson 64
+			}
 		}
 	}
 	// What the model's API cannot carry, the session never asks for: the
@@ -525,7 +539,9 @@ func New(cfg Config) (*Agent, error) {
 	case !caps.WebSearch:
 		search = WebSearch{}
 	case search.On():
-		look = withoutLite(look)
+		if cfg.Searcher == nil {
+			look = withoutLite(look)
+		}
 		search.AllowedDomains = slices.Clone(search.AllowedDomains)
 	}
 	info := look(cfg.ModelName)
@@ -534,6 +550,9 @@ func New(cfg Config) (*Agent, error) {
 	}
 	if cfg.AskAsync { // Lesson 62
 		cfg.Tools = append(slices.Clip(cfg.Tools), tools.RequestUserInputAsync())
+	}
+	if search.On() && cfg.Searcher != nil { // Lesson 64: last, as web_search is
+		cfg.Tools = append(slices.Clip(cfg.Tools), tools.WebRun())
 	}
 	reg, err := tools.NewRegistry(cfg.Tools...)
 	if err != nil {
@@ -595,7 +614,8 @@ func New(cfg Config) (*Agent, error) {
 			Models:         cfg.Models,
 			Access: session.AccessPrograms{Program: cfg.AccessProgram, Daybreak: cfg.Daybreak,
 				Required: slices.Clone(cfg.RequiredAccessPrograms)},
-			WebSearch: search, // Lesson 63
+			WebSearch: search,       // Lesson 63
+			Searcher:  cfg.Searcher, // Lesson 64
 		},
 		specs:            reg.Specs(),
 		maxRetries:       cfg.MaxRetries,

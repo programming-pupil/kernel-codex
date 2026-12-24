@@ -114,6 +114,13 @@ type Info struct {
 	// carries only what is new (Lesson 32). The built-in openai does, at
 	// OpenAI's own address. Not with wire_api = "chat".
 	SupportsWebsockets bool `toml:"supports_websockets"`
+	// SupportsStandaloneWebSearch says it has a service to search the web
+	// with a request of its own, POST /alpha/search next to /responses:
+	// what a model asked over Responses Lite searches with (web.run). The
+	// built-in openai has, at OpenAI's own address. Without it such a
+	// model is asked the plain way when it may search, for the server's
+	// own web_search. Not with wire_api = "chat". Lesson 64.
+	SupportsStandaloneWebSearch bool `toml:"supports_standalone_web_search"`
 	// WebsocketConnectTimeoutMS is how long a WebSocket's handshake may
 	// take, in milliseconds. nil: DefaultConnectTimeout.
 	WebsocketConnectTimeoutMS *int64 `toml:"websocket_connect_timeout_ms"`
@@ -198,7 +205,8 @@ func (i Info) SearchModes(allowed []websearch.Mode) []websearch.Mode {
 // Codex's does at any openai_base_url; but there is often a gateway
 // there, or a relay, that has none, and a session would find out at its
 // first request. A provider of the config says it with
-// supports_websockets.
+// supports_websockets. The same goes for the standalone web search
+// (Lesson 64), and supports_standalone_web_search.
 func BuiltIn(openaiBaseURL string) map[string]Info {
 	no := false
 	local := Capabilities{WebSearch: &no}
@@ -208,6 +216,8 @@ func BuiltIn(openaiBaseURL string) map[string]Info {
 			BaseURL:            openaiBaseURL,
 			RequiresOpenAIAuth: true,
 			SupportsWebsockets: openaiBaseURL == "",
+
+			SupportsStandaloneWebSearch: openaiBaseURL == "",
 			EnvHTTPHeaders: map[string]string{
 				"OpenAI-Organization": "OPENAI_ORGANIZATION",
 				"OpenAI-Project":      "OPENAI_PROJECT",
@@ -276,6 +286,8 @@ func (p Info) Check() error {
 	case p.Chat() && p.SupportsWebsockets:
 		// Chat Completions has no WebSocket: the setting would do nothing.
 		return errors.New(`wire_api = "chat" cannot be combined with supports_websockets`)
+	case p.Chat() && p.SupportsStandaloneWebSearch:
+		return errors.New(`wire_api = "chat" cannot be combined with supports_standalone_web_search`)
 	case p.ModelCatalogURL != "" && !absolute(p.ModelCatalogURL):
 		// Codex finds out when it fetches, in the same words
 		// (catalog_request_url); kcodex when it reads the config.

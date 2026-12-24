@@ -13,6 +13,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/plan"
 	"github.com/programming-pupil/kernel-codex/rollout"
+	"github.com/programming-pupil/kernel-codex/session"
 	"github.com/programming-pupil/kernel-codex/shellenv"
 	"github.com/programming-pupil/kernel-codex/tools"
 	"github.com/programming-pupil/kernel-codex/tools/unifiedexec"
@@ -81,6 +82,9 @@ type (
 	WebSearch         = websearch.Config
 	WebSearchMode     = websearch.Mode
 	WebSearchLocation = websearch.Location
+	// Searcher searches for the tool web.run (session.Searcher): a
+	// *codexapi.Client. Lesson 64.
+	Searcher = session.Searcher
 
 	// ExternalSchema is the schema of a tool someone else wrote, made
 	// ready to send (tools.ExternalSchema). Lesson 48.

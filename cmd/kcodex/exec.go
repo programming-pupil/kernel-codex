@@ -578,6 +578,8 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	if ac.WebSearch, less = webSearch(cfg, rules, providerID, prov); less != "" {
 		fmt.Fprintln(stderr, "kcodex: warning:", less)
 	}
+	ac.Searcher = searcher(m, prov) // Lesson 64
+
 	if *shell { // the model runs commands: run the startup files once (Lesson 54)
 		home, err := config.Home(os.Getenv("KCODEX_HOME"))
 		if err != nil {

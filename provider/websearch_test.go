@@ -37,3 +37,25 @@ func TestSearchModes(t *testing.T) {
 		}
 	}
 }
+
+// TestStandaloneWebSearch: only OpenAI's own address is known to have the
+// service that web.run asks; another says it in the config, and one that
+// speaks Chat Completions cannot. Lesson 64.
+func TestStandaloneWebSearch(t *testing.T) {
+	for id, p := range provider.BuiltIn("") {
+		if p.SupportsStandaloneWebSearch != (id == provider.OpenAI) {
+			t.Errorf("%s: %v", id, p.SupportsStandaloneWebSearch)
+		}
+	}
+	if provider.BuiltIn("https://gw.test/v1")[provider.OpenAI].SupportsStandaloneWebSearch {
+		t.Error("openai at another address says it has the service")
+	}
+	p := provider.Info{Name: "Gateway", SupportsStandaloneWebSearch: true}
+	if err := p.Check(); err != nil {
+		t.Error(err)
+	}
+	p.WireAPI = "chat"
+	if err := p.Check(); err == nil || err.Error() != `wire_api = "chat" cannot be combined with supports_standalone_web_search` {
+		t.Errorf("over Chat Completions: %v", err)
+	}
+}
