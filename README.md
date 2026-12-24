@@ -73,7 +73,8 @@
 | 51 | `course/51-pty` | exec_command（下）：伪终端，交互式命令 |
 | 52 | `course/52-user-shell` | 用户 shell 命令：用户自己跑的命令怎么让模型看到 |
 | 53 | `course/53-env-policy` | 命令的环境变量：shell_environment_policy 怎么造命令看到的环境 |
-| 54 | 写作中 | 登录 shell 与 shell 快照：rc 里配的 PATH、别名、函数怎么带进每条命令，又不用每次都等登录 |
+| 54 | `course/54-shell-snapshot` | 登录 shell 与 shell 快照：rc 里配的 PATH、别名、函数怎么带进每条命令，又不用每次都等登录 |
+| 55 | 写作中 | apply_patch：模型怎么可靠地改文件，补丁对不上原文时怎么一级级放宽去找 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -102,47 +103,41 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 53 课 命令的环境变量
+## 本分支：第 54 课 登录 shell 与 shell 快照
 
 | | |
 |---|---|
-| 上一课 | `course/52-user-shell` |
-| 下一课 | 第 54 课 登录 shell 与 shell 快照（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/52-user-shell..course/53-env-policy` |
+| 上一课 | `course/53-env-policy` |
+| 下一课 | 第 55 课 apply_patch（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/53-env-policy..course/54-shell-snapshot` |
 
-子进程默认拿到父进程的全部环境变量，kcodex 自己的 `OPENAI_API_KEY` 也在里面。命令一句 `env`，钥匙就进了历史、会话文件和下一个请求。这一课让用户说了算：`config.toml` 里的 `[shell_environment_policy]`，键和次序同 Codex。
+你在 `~/.zshrc` 里配的 PATH、别名、函数，`sh -c` 一样都不认识：终端里好好的 `node`，模型一跑就是 command not found。每条命令都把启动文件读一遍又慢。这一课改用用户自己的 shell，启动文件每个会话只在后台读一次，读出来的记成一份脚本，命令先 source 它再跑。
 
 ```toml
-[shell_environment_policy]
-inherit = "all"                  # all（默认）、core（11 个必需的）、none
-ignore_default_excludes = false  # 去掉名字里带 KEY、SECRET、TOKEN 的；默认 true，不去
-set = { PAGER = "less" }         # 另外设的，盖过继承来的
+allow_login_shell = true     # 默认；false：模型的命令不登录、不用快照，管理员也能在 requirements 里定
 
-[shell_environment_policy.filters]   # 或者写成两个数组：exclude、include_only
-"AWS_*" = "exclude"
-"DATABASE_URL" = "exclude"
+[features]
+shell_snapshot = true        # 默认；false：不做快照，每条命令起一个登录 shell
 ```
 
-- 次序：`inherit` → 默认排除 → `exclude` → `set` → `include`。`set` 在排除后面，所以能换上一把权限小的钥匙；`include` 在最后，`set` 设的也要在名单上。
-- 模式配整个名字，不分大小写，`*` 是任意一串，`?` 是一个字符；不是正则。只看名字，不看值：默认排除会漏掉 `DATABASE_URL`，也会误伤 `TOKENIZERS_PARALLELISM`。
-- 数组整个换掉下面那层的，`filters` 一条一条合并。一层里两种写法混用会报错；上一层换了写法，下面各层的过滤全部作废。
-- 模型的命令另外有 `KCODEX_THREAD_ID`、`KCODEX_TOOL_CALL_ID` 和 kcodex 的十个默认（`TERM=dumb`、`PAGER=cat`……）；用户敲的 `!` 命令只多一个 `KCODEX_THREAD_ID`。
-- 这不是安全边界：命令和 kcodex 是同一个用户，`ps eww` 就能看到 kcodex 自己的环境。要拦住它，靠沙箱。
+- 用户的 shell 看 `$SHELL`；认得 sh、bash、zsh，别的（fish）用系统里找得到的 zsh 或 bash。`exec_command` 多两个参数：`shell` 只按名字认类型，`login` 不写就登录。
+- 快照：起一个登录又交互的 shell，读完启动文件以后交出选项、函数、别名、导出的变量；按 `shell_environment_policy` 筛，只写启动文件改过的；先写临时文件，另起一个 shell 试读，通过才改名。最多等 10 秒。sh 不做，它没有列出函数的办法。
+- 命令不等快照：没做好、没做成，就用登录 shell。登录 shell 不读 `~/.zshrc`，所以做不成时有一条警告。
+- 只有在会话目录里跑的命令用快照：有的工具按目录换环境。
+- 文件在 `~/.kcodex/shell_snapshots/`，权限 0600，关会话就删。函数、别名里写着的钥匙会原样进文件，策略只认变量名。
+- `alias rm='rm -i'`、`setopt noclobber` 这类给人用的设置也会带进来。不想要，就关掉 `shell_snapshot`。
 
-- `shellenv`：`Policy`、`Env`、`Match`。`Explain` 说得出每个变量从哪来、为什么没给；`Build` 只留给了的。
-- `config`：`shell_environment.go`。
-- `tools/unifiedexec`：`Manager.Run` 收一条 `Command`，`Exec`、`ExecTTY` 是它的简写。
-- `kcodex`：`Config.CommandEnv`，服务端程序可以自己给命令一份环境。
-- `cmd/kcodex`：`debug env` 列出命令看得到、看不到哪些变量和原因，只印名字。
-- 和 Codex 不同：`set` 盖得过 kcodex 自己的默认，Codex 的盖不过；`experimental_use_profile` 不收，Codex 读进来也没有地方用。
-- 旧测试没改。
+- `usershell`：`User`、`Commands`、`Snapshots`。`usershell/shelltest` 给测试一个自己的家目录，不是就停下。
+- `tools/unifiedexec`：`Command` 多 `Shell`、`Login`、`Snapshot`。
+- `kcodex`：`Config.Shell`、`NoLoginShell`、`SnapshotDir`。都不写就和以前一样，`/bin/sh -c`：服务端程序不该读部署账号的启动文件。
+- 和 Codex 不同：在同一个 shell 里 source 完接着跑，别名、函数都在，Codex 会再 exec 一个，只剩变量；抓取时 shell 是交互的，`~/.bashrc` 开头写着「不是交互就返回」也读得全；`TERM=dumb` 那十个变量 source 之后再写一遍；做不成有警告。
+- 旧测试改了三个文件：`features_test.go`、`requirements_test.go` 的 features list 表多一行；`tty_test.go` 里的交互 bash 不再往 `~/.bash_history` 写。
 
 ```bash
 make test
-go test -v ./shellenv
-go test -run 'ShellEnvironment' -v ./config
-go test -run 'Env' -v ./tools/... ./session ./kcodex ./cmd/kcodex
-env -i PATH="$PATH" HOME="$HOME" DEMO_API_KEY=made-up go run ./cmd/kcodex debug env -c shell_environment_policy.ignore_default_excludes=false
+go test -v ./usershell
+go test -run 'Shell|Snapshot' -v ./tools/... ./session ./kcodex ./cmd/kcodex
+go run ./cmd/kcodex features list | grep shell_snapshot
 ```
 
 ## 环境
