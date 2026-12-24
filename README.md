@@ -79,7 +79,8 @@
 | 57 | `course/57-turn-diff` | 本轮 diff：这一轮到底改了什么 |
 | 58 | `course/58-tool-descriptions` | 工具说明怎么写：从 update_plan 看说明、参数和代码各管什么 |
 | 59 | `course/59-view-image` | view_image：让模型看一张本机图片 |
-| 60 | 写作中 | 附件与图片输入：用户发来的文件和图片怎么进请求 |
+| 60 | `course/60-user-images` | 附件与图片输入：用户发来的文件和图片怎么进请求 |
+| 61 | 写作中 | 向用户提问：模型拿不准时中途停下来问人 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -108,42 +109,42 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 59 课 view_image
+## 本分支：第 60 课 附件与图片输入
 
 | | |
 |---|---|
-| 上一课 | `course/58-tool-descriptions` |
-| 下一课 | 第 60 课 附件与图片输入（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/58-tool-descriptions..course/59-view-image` |
+| 上一课 | `course/59-view-image` |
+| 下一课 | 第 61 课 向用户提问（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/59-view-image..course/60-user-images` |
 
-前面各课的工具交回来的都是一段文字。图片塞不进文字：一张 6 KB 的 PNG 用 base64 写成字，要五千多个 token，模型还看不出画的是什么；当图片交回去，73 个 token，看得懂。这一课让工具的结果可以带图，再加一个 `view_image`。
+上一课的图是模型自己去看的：先要一次工具，下一个请求才看得到。这一课让用户直接把图附在话里，第一个请求就带着。
 
 ```
-$ kcodex exec "chart.png 里红的那根是星期几？"
-tool
-view_image {"path":"chart.png"}
- succeeded in 0ms:
-[image: PNG, 320x192, 6.0 KB]
+$ kcodex exec -i chart.png "哪天的柱子是红的？"
+user
+[image: chart.png: PNG, 320x192, 6.0 KB]
+哪天的柱子是红的？
 ```
 
-- 工具的结果是一段文字，或者几段文字和图片（`codexapi.Result`），写成 JSON 都叫 `output`。从注册表、引擎、历史、会话文件到请求都认；旧会话文件里的字符串照样读得出来。
-- 发出去之前看内容不看扩展名，先读文件头里的宽高再解码：一个 75 字节的 PNG 可以自称 60000x60000。读不了的说清楚是什么。
-- 太大的缩小：最长边、32x32 的小块数各有上限，按模型分两档。缩过的后面跟一句从多大缩到多大。
-- 这些在写进历史的那一刻做，只做一次。历史每次请求都要重发，一张服务器读不了的图，会让后面每一个请求都失败。
-- 模型不收图、走 Chat Completions，模型读到的是为什么没有图。
+- 用户的一句话可以是几段：文字、图片文件、内存里的图片（`userinput.Input`）。开新轮、插队、挂起再恢复都带着图。
+- 提交的那一刻就把文件读进来、查一遍，之后文件改了、删了都不影响。读不了就报错给用户，什么都不发。
+- 每张图前后加一对标签，写上编号和路径：接口不告诉模型文件叫什么，不写它就说不出是哪一张。标题和搜索不算这些标签。
+- 中途换到不收图的模型：图留在历史里，只在发出去的那一份里换成一句话。换回来，图还在。上一课工具交回的图也改成这样。
+- Chat Completions 也能附图，写成 `image_url`；工具结果里的图那边不收，换成一句话。
+- 走 WebSocket 续传时一张图只传一次；走 HTTP，每个请求都要重传。
 
-- `images`：查、缩、转正、算 token、缓存，只用标准库。能读 PNG、JPEG、GIF；WebP 读不了，如实报。
-- `tools.PartsTool`、`tools.NewParts`、`tools.ViewImage`；`Registry.RunOutput`；`engine.Config.RunOutput`、`ToolDone.Parts`；会话里的 `session/images.go`。
-- 自己写带图的工具：`kcodex.NewPartsTool`、`kcodex.ImagePart`。
-- 功能开关 `view_image`，默认开。没开 shell 时只能看工作目录里的图。
-- 和 Codex 不同：报错说清楚文件是什么，Codex 一律说 invalid or unsupported image data；缩过就说一句，Codex 这个开关默认关；带 EXIF 方向的照片先转正。没缩过的图原样发，里面的元数据也一起发出去，这一点和 Codex 默认时一样。
-- 旧测试里改了 4 个文件写死的表：多一个工具、多一个开关。
+- 新包 `userinput`；会话里的 `session/input.go`、`session/pictures.go`。
+- 自己的程序里附图：`Session.RunInput`、`Session.SteerInput`，配 `kcodex.InputText`、`InputFile`、`InputImage`。
+- `kcodex exec -i FILE`（或 `-image`），一个 `-i` 一个文件，可以写几次。模型不收图就直接拒绝。
+- PDF、文本文件不能用 `-i`：文本文件在话里写路径，或者用管道送进来；PDF 先转成文字或图片。
+- 和 Codex 不同：文件读不了时 Codex 照发，在消息里告诉模型读不了；Codex 只给本机文件加标签，路径原样写，不转义；Codex 的 `-i` 一次能跟几个文件，按逗号拆。
+- 旧测试改了一处：`session/images_test.go` 里两种「模型看不到图」的情况，恢复后的历史现在是带图的（第 5 步，理由写在提交里）。
 
 ```bash
 make test
-go test -v ./images
-go test -run 'Parts|RunOutput|ViewImage|Pictures?|ResultJSON|ItemReadBack' -v ./codexapi ./tools ./engine ./session ./kcodex ./cmd/kcodex
-kcodex features list
+go test -v ./userinput
+go test -run 'Pictures?|Input|Blind|LeftOut|Image|Title|Search|ChatUser' -v ./session ./state ./threadstore ./model ./kcodex ./cmd/kcodex
+kcodex exec -h
 ```
 
 ## 环境
