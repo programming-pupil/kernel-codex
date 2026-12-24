@@ -89,7 +89,6 @@ func (applyPatch) Watch() func(piece string) string {
 }
 
 func (applyPatch) Handle(ctx context.Context, call Call) (string, error) {
-	start := time.Now()
 	text := call.Input // Lesson 56: the patch as the model wrote it
 	if !call.Freeform {
 		var args struct {
@@ -100,8 +99,15 @@ func (applyPatch) Handle(ctx context.Context, call Call) (string, error) {
 		}
 		text = args.Input
 	}
-	out, err := call.Turn.Diff.Patch(ctx, call.Turn.Cwd, text) // Lesson 57: patch.Run, and what it changed
-	if ctx.Err() != nil && errors.Is(err, ctx.Err()) {         // stopped before any file was changed
+	return runPatch(ctx, call.Turn, call.Turn.Cwd, text)
+}
+
+// runPatch applies a patch for a call, exec_command's too, and adds what it
+// changed to the turn's diff (Lesson 57).
+func runPatch(ctx context.Context, turn Turn, dir, text string) (string, error) {
+	start := time.Now()
+	out, err := turn.Diff.Patch(ctx, dir, text)
+	if ctx.Err() != nil && errors.Is(err, ctx.Err()) { // stopped before any file was changed
 		return stopped(time.Since(start), 0) + "\nNo files were changed", nil
 	}
 	return out, err

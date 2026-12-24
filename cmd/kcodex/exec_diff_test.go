@@ -122,6 +122,22 @@ func TestDiffColors(t *testing.T) {
 	}
 }
 
+// A patch the model puts in a command is one of the turn's all the same.
+func TestExecShellPatch(t *testing.T) {
+	useModel(t, modeltest.New(t,
+		modeltest.Calls(modeltest.Call("c1", "exec_command",
+			fmt.Sprintf(`{"cmd":%q}`, "apply_patch <<'EOF'\n*** Begin Patch\n*** Add File: b.txt\n+new\n*** End Patch\nEOF\n"))),
+		modeltest.Answer("写好了。")))
+	workDir(t)
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"exec", "-yolo", "写"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("exit code = %d, stderr: %s", code, stderr.String())
+	}
+	if want := "changed\nA b.txt +1 -0\ndiff --git"; !strings.Contains(stderr.String(), want) {
+		t.Errorf("stderr is missing %q:\n%s", want, stderr.String())
+	}
+}
+
 // Nothing changed: nothing is said, and the file of the run before does
 // not stay.
 func TestExecNoDiff(t *testing.T) {

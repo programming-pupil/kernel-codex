@@ -2,15 +2,18 @@ package tools
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"time"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/models"
+	"github.com/programming-pupil/kernel-codex/patch"
 	"github.com/programming-pupil/kernel-codex/shellenv"
 	"github.com/programming-pupil/kernel-codex/tools/unifiedexec"
 	"github.com/programming-pupil/kernel-codex/turndiff"
@@ -199,13 +202,15 @@ func (execCommand) Handle(ctx context.Context, call Call) (string, error) {
 	}
 	// A relative workdir is the turn's cwd's; an absolute one replaces
 	// it. Codex: resolve_cwd (core/src/tools/handlers/unified_exec.rs).
-	dir := call.Turn.Cwd
-	if args.Workdir != "" {
-		if filepath.IsAbs(args.Workdir) {
-			dir = args.Workdir
-		} else {
-			dir = filepath.Join(dir, args.Workdir)
-		}
+	dir := within(call.Turn.Cwd, args.Workdir)
+	if patch.Bare(args.Cmd) {
+		return "", patch.ErrBare
+	}
+	// A command that only applies a patch needs no shell: done here, the
+	// turn's diff has it (Lesson 57). That there is no such directory is
+	// for the shell to say.
+	if text, cd, ok := patch.FromShell(args.Cmd); ok && isDir(within(dir, cd)) {
+		return runPatch(ctx, call.Turn, within(dir, cd), text)
 	}
 	c := unifiedexec.Command{Line: args.Cmd, Dir: dir, TTY: args.TTY,
 		Env: call.Turn.Env, ThreadID: call.Turn.ThreadID, CallID: call.ID, // Lesson 53
@@ -222,6 +227,23 @@ func (execCommand) Handle(ctx context.Context, call Call) (string, error) {
 		return "", fmt.Errorf("exec_command failed: %w", err)
 	}
 	return out.Text(maxTokensOf(args.MaxOutputTokens), call.Turn.Truncation), nil
+}
+
+// within is the directory name stands for, in dir; dir itself for "".
+func within(dir, name string) string {
+	switch {
+	case name == "":
+		return dir
+	case filepath.IsAbs(name):
+		return name
+	}
+	return filepath.Join(dir, name)
+}
+
+// isDir says whether dir is a directory: "" is the one the program is in.
+func isDir(dir string) bool {
+	info, err := os.Stat(cmp.Or(dir, "."))
+	return err == nil && info.IsDir()
 }
 
 // stopped is what a call answers when the turn is stopped while it waits.

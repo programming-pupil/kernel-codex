@@ -115,6 +115,8 @@ and no repository is needed. -diff FILE writes the whole of it to FILE,
 empty if nothing changed; in the root of the repository, git apply -R
 FILE takes the turn back and leaves your changes. Files that commands
 changed (sed, a formatter) are not in it, unless a patch changed them too.
+A command that does nothing but apply a patch (apply_patch <<'EOF', maybe
+after cd DIR &&) counts as a patch: kcodex applies it, not the shell.
 
 Commands run in your shell, $SHELL, with what its startup files (~/.zshrc,
 ~/.bashrc) set up: kcodex runs those once per session, in the background,
