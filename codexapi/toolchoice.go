@@ -27,7 +27,8 @@ const (
 //
 //   - Mode alone is sent as a string: "auto", "none" or "required".
 //   - Function names one function the model must call, and only it:
-//     {"type":"function","name":...}. Mode is then not used.
+//     {"type":"function","name":...}. Mode is then not used. It may name
+//     a custom tool: then the type is "custom" (Lesson 56, For).
 //   - Allowed names the only functions the model may call, with all the
 //     tools still sent: {"type":"allowed_tools","mode":...,"tools":[...]}.
 //     Mode is "auto" (may call one of them) or "required" (must).
@@ -38,6 +39,36 @@ type ToolChoice struct {
 	Mode     string
 	Function string
 	Allowed  []string
+
+	// custom are the names in Function and Allowed that are custom tools
+	// among the tools of the request (For). Lesson 56.
+	custom []string
+}
+
+// For is c as a request with tools sends it: a name is sent with the type
+// its tool has, "function" or "custom", and the same name may be the one
+// for one model and the other for the next (apply_patch, Lesson 56). c is
+// left as it was.
+func (c *ToolChoice) For(tools []Tool) *ToolChoice {
+	if c == nil {
+		return nil
+	}
+	d := *c
+	d.custom = nil
+	for _, t := range tools {
+		if t.Type == "custom" && (t.Name == c.Function || slices.Contains(c.Allowed, t.Name)) {
+			d.custom = append(d.custom, t.Name)
+		}
+	}
+	return &d
+}
+
+// TypeOf is the type c sends name with: "custom" or "function".
+func (c *ToolChoice) TypeOf(name string) string {
+	if slices.Contains(c.custom, name) {
+		return "custom"
+	}
+	return "function"
 }
 
 // MarshalJSON writes c the way the API takes it.
@@ -51,7 +82,7 @@ func (c ToolChoice) MarshalJSON() ([]byte, error) {
 		return json.Marshal(struct {
 			Type string `json:"type"`
 			Name string `json:"name"`
-		}{"function", c.Function})
+		}{c.TypeOf(c.Function), c.Function})
 	case c.Allowed != nil:
 		type ref struct {
 			Type string `json:"type"`
@@ -59,7 +90,7 @@ func (c ToolChoice) MarshalJSON() ([]byte, error) {
 		}
 		tools := make([]ref, len(c.Allowed))
 		for i, n := range c.Allowed {
-			tools[i] = ref{"function", n}
+			tools[i] = ref{c.TypeOf(n), n}
 		}
 		return json.Marshal(struct {
 			Type  string `json:"type"`
@@ -93,10 +124,16 @@ func (c *ToolChoice) UnmarshalJSON(b []byte) error {
 	switch v.Type {
 	case "function":
 		*c = ToolChoice{Function: v.Name}
+	case "custom": // Lesson 56
+		*c = ToolChoice{Function: v.Name, custom: []string{v.Name}}
 	case "allowed_tools":
 		*c = ToolChoice{Mode: v.Mode, Allowed: []string{}}
 		for _, t := range v.Tools {
-			if t.Type != "function" {
+			switch t.Type {
+			case "function":
+			case "custom": // Lesson 56
+				c.custom = append(c.custom, t.Name)
+			default:
 				return fmt.Errorf("tool_choice: allowed tool of type %q: kcodex names functions only", t.Type)
 			}
 			c.Allowed = append(c.Allowed, t.Name)
@@ -144,7 +181,7 @@ func (c *ToolChoice) Check(tools []Tool) error {
 	}
 	var names []string
 	for _, t := range tools {
-		if t.Type == "function" {
+		if t.Type == "function" || t.Type == "custom" {
 			names = append(names, t.Name)
 		}
 	}

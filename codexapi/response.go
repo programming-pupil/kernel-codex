@@ -120,6 +120,19 @@ func (it Item) text() string {
 	return b.String()
 }
 
+// ToolCalls returns the calls in Output, in order, of functions and of
+// custom tools: each needs its answer (ToolOutput) in the next request.
+// Lesson 56.
+func (r *Response) ToolCalls() []Item {
+	var calls []Item
+	for _, it := range r.Output {
+		if it.IsToolCall() {
+			calls = append(calls, it)
+		}
+	}
+	return calls
+}
+
 // FunctionCalls returns the function_call items in Output, in order. Each
 // one needs a function_call_output with the same CallID in the next request.
 func (r *Response) FunctionCalls() []Item {

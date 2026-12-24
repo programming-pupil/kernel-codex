@@ -59,6 +59,13 @@ type FunctionCallArgumentsDelta struct {
 	Delta  string
 }
 
+// CustomToolCallInputDelta is the next piece of the input of custom tool
+// call ItemID (the item's id, not its call_id). Lesson 56.
+type CustomToolCallInputDelta struct {
+	ItemID string
+	Delta  string
+}
+
 // Lesson 24: the reasoning, as it is written. A reasoning item's summary
 // comes in parts, each in pieces: ReasoningSummaryPartAdded opens part
 // SummaryIndex, the deltas fill it, ReasoningSummaryTextDone closes it
@@ -104,6 +111,7 @@ func (Completed) isEvent()                  {}
 func (OutputItemAdded) isEvent()            {}
 func (OutputTextDelta) isEvent()            {}
 func (FunctionCallArgumentsDelta) isEvent() {}
+func (CustomToolCallInputDelta) isEvent()   {}
 func (ReasoningSummaryPartAdded) isEvent()  {}
 func (ReasoningSummaryTextDelta) isEvent()  {}
 func (ReasoningSummaryTextDone) isEvent()   {}

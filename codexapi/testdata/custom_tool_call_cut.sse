@@ -1,0 +1,438 @@
+event: response.created
+data: {"type":"response.created","sequence_number":0,"response":{"input_transformations":[],"id":"resp_02adbfd264c45a50016b2ce534538087d087618bdf403e78a4","object":"response","created_at":1798104372,"completed_at":null,"status":"in_progress","background":false,"frequency_penalty":0.0,"presence_penalty":0.0,"moderation":null,"model":"gpt-6-luna","access_programs":null,"previous_response_id":null,"output":[],"error":null,"incomplete_details":null,"parallel_tool_calls":false,"prompt_cache_retention":"24h","text":{"format":{"type":"text"},"verbosity":"medium"},"top_p":0.98,"top_logprobs":0,"temperature":1.0,"reasoning":{"effort":"low","context":"all_turns","summary":null,"mode":"standard"},"usage":null,"tool_usage":{"image_gen":{"input_tokens":0,"output_tokens":0,"total_tokens":0,"input_tokens_details":{"text_tokens":0,"image_tokens":0},"output_tokens_details":{"image_tokens":0,"text_tokens":0}},"web_search":{"num_requests":0}},"store":false,"max_output_tokens":150,"max_tool_calls":null,"service_tier":"auto","truncation":"disabled","image":{"context_compression":"disabled"}}}
+
+event: response.in_progress
+data: {"type":"response.in_progress","sequence_number":1,"response":{"input_transformations":[],"id":"resp_02adbfd264c45a50016b2ce534538087d087618bdf403e78a4","object":"response","created_at":1798104372,"completed_at":null,"status":"in_progress","background":false,"frequency_penalty":0.0,"presence_penalty":0.0,"moderation":null,"model":"gpt-6-luna","access_programs":null,"previous_response_id":null,"output":[],"error":null,"incomplete_details":null,"parallel_tool_calls":false,"prompt_cache_retention":"24h","text":{"format":{"type":"text"},"verbosity":"medium"},"top_p":0.98,"top_logprobs":0,"temperature":1.0,"reasoning":{"effort":"low","context":"all_turns","summary":null,"mode":"standard"},"usage":null,"tool_usage":{"image_gen":{"input_tokens":0,"output_tokens":0,"total_tokens":0,"input_tokens_details":{"text_tokens":0,"image_tokens":0},"output_tokens_details":{"image_tokens":0,"text_tokens":0}},"web_search":{"num_requests":0}},"store":false,"max_output_tokens":150,"max_tool_calls":null,"service_tier":"auto","truncation":"disabled","image":{"context_compression":"disabled"}}}
+
+event: response.output_item.added
+data: {"type":"response.output_item.added","sequence_number":2,"output_index":0,"item":{"type":"custom_tool_call","id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","call_id":"call_b9e515744131494e8835b97578bba1de","name":"apply_patch","input":"","status":"in_progress"}}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":3,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"***"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":4,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":" Begin"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":5,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":" Patch"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":6,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"\n"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":7,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"***"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":8,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":" Update"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":9,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":" File"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":10,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":":"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":11,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":" log"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":12,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"line"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":13,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"/log"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":14,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"line"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":15,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":".go"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":16,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"\n"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":17,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"@@"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":18,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":" var"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":19,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":" (\n"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":20,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"-"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":21,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"\tline"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":22,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":" "}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":23,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":" ="}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":24,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":" regexp"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":25,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":".Must"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":26,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"Compile"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":27,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"(\""}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":28,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"^("}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":29,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"\\\\"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":30,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"d"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":31,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"+)"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":32,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":" ("}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":33,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":".*"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":34,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":")$"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":35,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"\")\n"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":36,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"+"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":37,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"\tline"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":38,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":" "}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":39,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":" ="}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":40,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":" regexp"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":41,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":".Must"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":42,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"Compile"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":43,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"(\"^"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":44,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"\\\\"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":45,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"[("}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":46,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"\\\\"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":47,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"d"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":48,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"+)"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":49,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"\\\\"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":50,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"]\\\\"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":51,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"s"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":52,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"+"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":53,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"\\\""}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":54,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"(["}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":55,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"^\\"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":56,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"\"]"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":57,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"*)"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":58,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"\\\""}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":59,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"\\\\"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":60,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"t"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":61,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"("}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":62,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":".*"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":63,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":")$"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":64,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"\")\n"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":65,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"+"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":66,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"\t"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":67,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"quote"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":68,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":" ="}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":69,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":" regexp"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":70,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":".Must"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":71,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"Compile"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":72,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"(\"\\\""}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":73,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"("}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":74,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"\\\\\\\\"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":75,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":".|"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":76,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"[^"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":77,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"\\\""}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":78,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"\\\\\\\\"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":79,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"])*"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":80,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"\\\""}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":81,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"\")\n"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":82,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":" )\n"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":83,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"@@"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":84,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":" func"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":85,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":" Split"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":86,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"(s"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":87,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":" string"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":88,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":")"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":89,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":" ("}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":90,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"id"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":91,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":","}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":92,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":" name"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":93,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":","}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":94,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":" rest"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":95,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":" string"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":96,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":")"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":97,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":" {\n"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":98,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":" "}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":99,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"\tm"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":100,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":" :="}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":101,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":" line"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":102,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":".Find"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":103,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"String"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":104,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"Sub"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":105,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"match"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":106,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"(s"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":107,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":")\n"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":108,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":" "}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":109,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"\tif"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":110,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":" m"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":111,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":" =="}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":112,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":" nil"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":113,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":" {\n"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":114,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"-"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":115,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"\t"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":116,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"\treturn"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":117,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":" \"\","}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":118,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":" \"\","}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":119,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":" s"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":120,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"\n"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":121,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"+"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":122,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"\t"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":123,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"\treturn"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":124,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":" \"\","}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":125,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":" \"\","}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":126,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":" \"\\"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":127,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"t"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":128,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"\""}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":129,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":" +"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":130,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":" s"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":131,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"\n"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":132,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":" "}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":133,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"\t"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":134,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"}\n"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":135,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"***"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":136,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":" Add"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":137,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":" File"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":138,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":":"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":139,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":" log"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":140,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"line"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":141,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"/log"}
+
+event: response.custom_tool_call_input.delta
+data: {"type":"response.custom_tool_call_input.delta","sequence_number":142,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"delta":"line"}
+
+event: response.custom_tool_call_input.done
+data: {"type":"response.custom_tool_call_input.done","sequence_number":143,"item_id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","output_index":0,"input":"*** Begin Patch\n*** Update File: logline/logline.go\n@@ var (\n-\tline  = regexp.MustCompile(\"^(\\\\d+) (.*)$\")\n+\tline  = regexp.MustCompile(\"^\\\\[(\\\\d+)\\\\]\\\\s+\\\"([^\\\"]*)\\\"\\\\t(.*)$\")\n+\tquote = regexp.MustCompile(\"\\\"(\\\\\\\\.|[^\\\"\\\\\\\\])*\\\"\")\n )\n@@ func Split(s string) (id, name, rest string) {\n \tm := line.FindStringSubmatch(s)\n \tif m == nil {\n-\t\treturn \"\", \"\", s\n+\t\treturn \"\", \"\", \"\\t\" + s\n \t}\n*** Add File: logline/logline"}
+
+event: response.output_item.done
+data: {"type":"response.output_item.done","sequence_number":144,"output_index":0,"item":{"type":"custom_tool_call","id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","call_id":"call_b9e515744131494e8835b97578bba1de","name":"apply_patch","input":"*** Begin Patch\n*** Update File: logline/logline.go\n@@ var (\n-\tline  = regexp.MustCompile(\"^(\\\\d+) (.*)$\")\n+\tline  = regexp.MustCompile(\"^\\\\[(\\\\d+)\\\\]\\\\s+\\\"([^\\\"]*)\\\"\\\\t(.*)$\")\n+\tquote = regexp.MustCompile(\"\\\"(\\\\\\\\.|[^\\\"\\\\\\\\])*\\\"\")\n )\n@@ func Split(s string) (id, name, rest string) {\n \tm := line.FindStringSubmatch(s)\n \tif m == nil {\n-\t\treturn \"\", \"\", s\n+\t\treturn \"\", \"\", \"\\t\" + s\n \t}\n*** Add File: logline/logline","status":"incomplete"}}
+
+event: response.incomplete
+data: {"type":"response.incomplete","sequence_number":145,"response":{"input_transformations":[],"id":"resp_02adbfd264c45a50016b2ce534538087d087618bdf403e78a4","object":"response","created_at":1798104372,"completed_at":null,"status":"incomplete","background":false,"frequency_penalty":0.0,"presence_penalty":0.0,"moderation":null,"model":"gpt-6-luna","access_programs":null,"previous_response_id":null,"output":[{"type":"custom_tool_call","id":"ctc_02adbfd264c45a50016b2ce5347ab887d0ae71cf6051995e46","call_id":"call_b9e515744131494e8835b97578bba1de","name":"apply_patch","input":"*** Begin Patch\n*** Update File: logline/logline.go\n@@ var (\n-\tline  = regexp.MustCompile(\"^(\\\\d+) (.*)$\")\n+\tline  = regexp.MustCompile(\"^\\\\[(\\\\d+)\\\\]\\\\s+\\\"([^\\\"]*)\\\"\\\\t(.*)$\")\n+\tquote = regexp.MustCompile(\"\\\"(\\\\\\\\.|[^\\\"\\\\\\\\])*\\\"\")\n )\n@@ func Split(s string) (id, name, rest string) {\n \tm := line.FindStringSubmatch(s)\n \tif m == nil {\n-\t\treturn \"\", \"\", s\n+\t\treturn \"\", \"\", \"\\t\" + s\n \t}\n*** Add File: logline/logline","status":"incomplete"}],"error":null,"incomplete_details":{"reason":"max_output_tokens"},"parallel_tool_calls":false,"prompt_cache_retention":"24h","text":{"format":{"type":"text"},"verbosity":"medium"},"top_p":0.98,"top_logprobs":0,"temperature":1.0,"reasoning":{"effort":"low","context":"all_turns","summary":null,"mode":"standard"},"usage":{"input_tokens":733,"input_tokens_details":{"cached_tokens":0,"cache_write_tokens":0,"cache_write_tokens_details":{"ttl_30m_tokens":0,"ttl_12h_tokens":0}},"output_tokens":150,"output_tokens_details":{"reasoning_tokens":0},"total_tokens":883},"tool_usage":{"image_gen":{"input_tokens":0,"output_tokens":0,"total_tokens":0,"input_tokens_details":{"text_tokens":0,"image_tokens":0},"output_tokens_details":{"image_tokens":0,"text_tokens":0}},"web_search":{"num_requests":0}},"store":false,"max_output_tokens":150,"max_tool_calls":null,"service_tier":"default","truncation":"disabled","image":{"context_compression":"disabled"}}}
+

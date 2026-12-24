@@ -129,6 +129,8 @@ func (e *streamEvent) event() (Event, error) {
 		return OutputTextDelta{ItemID: e.ItemID, Delta: e.Delta}, nil
 	case "response.function_call_arguments.delta":
 		return FunctionCallArgumentsDelta{ItemID: e.ItemID, Delta: e.Delta}, nil
+	case "response.custom_tool_call_input.delta": // Lesson 56
+		return CustomToolCallInputDelta{ItemID: e.ItemID, Delta: e.Delta}, nil
 	case "response.reasoning_summary_part.added":
 		return ReasoningSummaryPartAdded{ItemID: e.ItemID, SummaryIndex: e.SummaryIndex}, nil
 	case "response.reasoning_summary_text.delta":

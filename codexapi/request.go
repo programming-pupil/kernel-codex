@@ -37,7 +37,8 @@ type ResponsesRequest struct {
 	// Input is the whole conversation, oldest first: a list of items.
 	Input []Item `json:"input"`
 	// Tools tells the model which functions the program can run for it.
-	// The model never runs them: it asks with a "function_call" item.
+	// The model never runs them: it asks with a "function_call" item, or
+	// a "custom_tool_call" (Lesson 56).
 	Tools []Tool `json:"tools,omitempty"`
 	// ToolChoice says which tools the model may call in this reply. Nil
 	// leaves it out, and the server takes "auto". Codex always sends
@@ -135,6 +136,9 @@ type TextControls struct {
 //   - "function_call": the model asks the program to run tool Name with
 //     Arguments, and labels the request CallID;
 //   - "function_call_output": the program's result, Output, for CallID;
+//   - "custom_tool_call": the model asks the program to run the custom tool
+//     Name with Input, any text, labelled CallID (Lesson 56);
+//   - "custom_tool_call_output": the program's result for it, as above;
 //   - "configuration_update": a change of Reasoning effort from here on,
 //     that leaves the request's own reasoning field, and the prefix, as
 //     they were (Lesson 24);
@@ -165,7 +169,8 @@ type Item struct {
 	Summary          []ContentPart `json:"summary,omitempty"`
 	EncryptedContent string        `json:"encrypted_content,omitempty"`
 
-	// CallID pairs a "function_call" with its "function_call_output".
+	// CallID pairs a "function_call" with its "function_call_output", and
+	// a "custom_tool_call" with its "custom_tool_call_output".
 	CallID string `json:"call_id,omitempty"`
 	// Name and Arguments belong to "function_call". Arguments is a string
 	// that holds JSON, not a JSON object: the program parses it.
@@ -178,7 +183,12 @@ type Item struct {
 	// Lesson 47.
 	Namespace string `json:"namespace,omitempty"`
 	Arguments string `json:"arguments,omitempty"`
-	// Output belongs to "function_call_output": the tool's result as text.
+	// Input belongs to "custom_tool_call": what the model wrote for the
+	// tool, as it wrote it. It is not JSON in a string, as Arguments is:
+	// a newline in it is a newline. Lesson 56.
+	Input string `json:"input,omitempty"`
+	// Output belongs to "function_call_output" and
+	// "custom_tool_call_output": the tool's result as text.
 	Output string `json:"output,omitempty"`
 	// Reasoning belongs to "configuration_update": the effort the model
 	// is to use from this item on. A value, not a pointer, so that an
@@ -221,7 +231,12 @@ func (it Item) MarshalJSON() ([]byte, error) {
 			plain
 			Arguments string `json:"arguments"` // required, may be ""
 		}{plain(it), it.Arguments})
-	case "function_call_output":
+	case "custom_tool_call": // Lesson 56
+		return json.Marshal(struct {
+			plain
+			Input string `json:"input"` // required, may be ""
+		}{plain(it), it.Input})
+	case "function_call_output", "custom_tool_call_output":
 		return json.Marshal(struct {
 			plain
 			Output string `json:"output"` // required, may be ""
@@ -287,16 +302,55 @@ func FunctionCallOutput(callID, output string) Item {
 	return Item{Type: "function_call_output", CallID: callID, Output: output}
 }
 
+// Lesson 56: a call may be of a function, its arguments JSON, or of a
+// custom tool, its input any text. Only what makes a call, reads its
+// input or answers it needs to know which; whatever pairs calls with
+// their results asks IsToolCall and IsToolOutput.
+
+// IsToolCall says whether it is a call the program must answer: a
+// function_call or a custom_tool_call.
+func (it Item) IsToolCall() bool {
+	return it.Type == "function_call" || it.Type == "custom_tool_call"
+}
+
+// IsToolOutput says whether it answers a call.
+func (it Item) IsToolOutput() bool {
+	return it.Type == "function_call_output" || it.Type == "custom_tool_call_output"
+}
+
+// CallInput is what the call was made with, as the model wrote it: a
+// function's Arguments, a custom tool's Input.
+func (it Item) CallInput() string {
+	if it.Type == "custom_tool_call" {
+		return it.Input
+	}
+	return it.Arguments
+}
+
+// ToolOutput is the program's answer to call, of the call's own kind.
+// Codex keeps the kinds apart too: its history pairs a custom_tool_call
+// with a custom_tool_call_output only (core/src/context_manager/
+// normalize.rs), though the API was seen to take a function_call_output
+// for one.
+func ToolOutput(call Item, output string) Item {
+	if call.Type == "custom_tool_call" {
+		return Item{Type: "custom_tool_call_output", CallID: call.CallID, Output: output}
+	}
+	return FunctionCallOutput(call.CallID, output)
+}
+
 // Tool describes one function the model may call: its name, what it does,
 // and the JSON Schema of its arguments. Codex's version is ResponsesApiTool
 // (tools/src/responses_api.rs); the fields are in the same order.
 //
 // Since lesson 47 a Tool may also be a namespace: Type "namespace", a
 // Name and Description of its own, and the functions in it in Tools
-// (NamespaceTool). Codex's ToolSpec has both kinds, and more to come
-// (custom, web_search, tool_search: later lessons).
+// (NamespaceTool). Since lesson 56 it may be a custom tool: Type
+// "custom", with a Format in place of Parameters (CustomTool). Codex's
+// ToolSpec has these kinds, and more to come (web_search, tool_search:
+// later lessons).
 type Tool struct {
-	Type        string `json:"type"` // "function" or "namespace"
+	Type        string `json:"type"` // "function", "namespace" or "custom"
 	Name        string `json:"name"`
 	Description string `json:"description"`
 	// Strict makes the model's arguments follow Parameters exactly. It
@@ -317,12 +371,34 @@ type Tool struct {
 	// request too, and its code mode writes the return types of the tools
 	// from it. Lesson 47.
 	OutputSchema json.RawMessage `json:"-"`
+	// Format says what text a custom tool takes; nil: any. Lesson 56.
+	Format *ToolFormat `json:"format,omitempty"`
+}
+
+// ToolFormat is the "format" of a custom tool: a grammar its input keeps
+// to. The server holds the model to it as it writes, one token at a time,
+// so an input that does not fit is never written; what the grammar cannot
+// say, whether a patch fits the file say, it cannot hold it to. Codex's
+// FreeformToolFormat (tools/src/responses_api.rs). Lesson 56.
+type ToolFormat struct {
+	Type       string `json:"type"`       // "grammar"
+	Syntax     string `json:"syntax"`     // "lark" or "regex"
+	Definition string `json:"definition"` // the grammar
 }
 
 // MarshalJSON writes a function as it always was, and a namespace with
 // only the fields a namespace has: type, name, description (even "", as
-// Codex sends it) and tools.
+// Codex sends it) and tools; a custom tool with type, name, description
+// and format.
 func (t Tool) MarshalJSON() ([]byte, error) {
+	if t.Type == "custom" {
+		return json.Marshal(struct {
+			Type        string      `json:"type"`
+			Name        string      `json:"name"`
+			Description string      `json:"description"`
+			Format      *ToolFormat `json:"format,omitempty"`
+		}{t.Type, t.Name, t.Description, t.Format})
+	}
 	if t.Type == "namespace" {
 		return json.Marshal(struct {
 			Type        string `json:"type"`
@@ -340,6 +416,14 @@ func (t Tool) MarshalJSON() ([]byte, error) {
 // FunctionTool returns a strict function tool.
 func FunctionTool(name, description string, parameters json.RawMessage) Tool {
 	return Tool{Type: "function", Name: name, Description: description, Strict: true, Parameters: parameters}
+}
+
+// CustomTool returns a custom tool, which Codex calls freeform: the model
+// writes it any text, not JSON, that keeps to format, if there is one.
+// Good for what is text already and would need escaping in a JSON string:
+// a patch, a program. Not every server and model knows them. Lesson 56.
+func CustomTool(name, description string, format *ToolFormat) Tool {
+	return Tool{Type: "custom", Name: name, Description: description, Format: format}
 }
 
 // NamespaceTool returns a namespace named name holding fns: tools of one
