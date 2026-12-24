@@ -73,9 +73,10 @@ type UnknownSessionError struct{ ID int }
 
 func (e UnknownSessionError) Error() string { return fmt.Sprintf("Unknown process id %d", e.ID) }
 
-// interrupt is the one thing that can be written to a session: Ctrl-C,
-// which sends SIGINT to the command and all it started, as a terminal
-// would. Codex: INTERRUPT.
+// interrupt is Ctrl-C, the one thing that can be written to a session
+// without a terminal: it sends SIGINT to the command and all it started.
+// On a terminal it is a byte like any other, and the terminal sends the
+// signal. Codex: INTERRUPT.
 const interrupt = "\u0003"
 
 // Manager runs the commands of one kcodex session, each in a session of
@@ -90,7 +91,8 @@ type Manager struct {
 	next     int // the next session's ID
 	closed   bool
 
-	start func(line, dir string) (*command, error) // start; tests swap it
+	start    func(line, dir string) (*command, error) // start; tests swap it
+	startTTY func(line, dir string) (*command, error) // startTTY; so too
 }
 
 // session is one command the Manager keeps, and can be polled.
@@ -107,7 +109,7 @@ type session struct {
 
 // NewManager returns a Manager with no sessions.
 func NewManager() *Manager {
-	return &Manager{sessions: map[int]*session{}, next: firstSessionID, start: start}
+	return &Manager{sessions: map[int]*session{}, next: firstSessionID, start: start, startTTY: startTTY}
 }
 
 // Exec runs line, a shell command line, in dir. It waits up to yield for
@@ -124,6 +126,19 @@ func NewManager() *Manager {
 // it waited and, if the command still runs, its ID. The command goes on:
 // what it wrote stays for the next poll.
 func (m *Manager) Exec(ctx context.Context, line, dir string, yield time.Duration) (Output, error) {
+	return m.exec(ctx, m.start, line, dir, yield)
+}
+
+// ExecTTY runs line as Exec does, on a terminal of its own, 24 rows by 80
+// columns: programs that behave otherwise without one, or do not start,
+// behave as for a person, and Write types at them. The end of the lines
+// it writes is "\r\n", as a terminal has it. Codex's exec_command with
+// tty=true. Lesson 51.
+func (m *Manager) ExecTTY(ctx context.Context, line, dir string, yield time.Duration) (Output, error) {
+	return m.exec(ctx, m.startTTY, line, dir, yield)
+}
+
+func (m *Manager) exec(ctx context.Context, start func(line, dir string) (*command, error), line, dir string, yield time.Duration) (Output, error) {
 	yield = min(max(yield, minYield), maxYield)
 	m.mu.Lock()
 	closed := m.closed
@@ -131,7 +146,7 @@ func (m *Manager) Exec(ctx context.Context, line, dir string, yield time.Duratio
 	if closed {
 		return Output{}, errClosed
 	}
-	c, err := m.start(line, dir)
+	c, err := start(line, dir)
 	if err != nil {
 		return Output{}, err
 	}
@@ -158,10 +173,18 @@ func (m *Manager) Exec(ctx context.Context, line, dir string, yield time.Duratio
 }
 
 // Write writes chars to session id, waits for it, and returns what it
-// wrote meanwhile, as Exec does. chars may be "", which only polls, or
-// "\u0003", which interrupts the command; anything else gets
-// ErrStdinClosed. A poll waits yield clamped to 5 s–5 min; an interrupt
-// waits it clamped to 250 ms–30 s.
+// wrote meanwhile, as Exec does. chars "" only polls. On a terminal
+// (ExecTTY), the rest is typed at it, byte for byte: "y\n", an arrow
+// key's "\u001b[A", a Ctrl-C, "\u0003". A command without one has its
+// stdin closed: "\u0003" interrupts it, anything else gets
+// ErrStdinClosed. A poll waits yield clamped to 5 s–5 min; a write waits
+// it clamped to 250 ms–30 s.
+//
+// The first thing to come after a write is, on a terminal, the echo of
+// what was typed: one more reason not to answer as soon as something
+// comes in. Codex waits 100 ms after it wrote, and then as long as yield
+// says ("so that we are more likely to capture its output in the poll
+// below"); 250 ms at least are enough for that here.
 func (m *Manager) Write(ctx context.Context, id int, chars string, yield time.Duration) (Output, error) {
 	s := m.lookup(id)
 	if s == nil {
@@ -177,15 +200,6 @@ func (m *Manager) Write(ctx context.Context, id int, chars string, yield time.Du
 		return Output{}, UnknownSessionError{id}
 	}
 	c := s.cmd
-	switch chars {
-	case "":
-	case interrupt:
-		if err := c.interrupt(); err != nil {
-			return Output{}, err
-		}
-	default:
-		return Output{}, ErrStdinClosed
-	}
 	yield = max(yield, minYield)
 	if chars == "" {
 		yield = min(max(yield, minEmptyYield), maxEmptyYield)
@@ -193,8 +207,26 @@ func (m *Manager) Write(ctx context.Context, id int, chars string, yield time.Du
 		yield = min(yield, maxYield)
 	}
 	begin := time.Now()
-	err := wait(ctx, c, begin.Add(yield))
+	deadline := begin.Add(yield)
+	var typed error
+	switch {
+	case chars == "":
+	case c.typeIn != nil:
+		typed = c.typeIn(ctx, chars, deadline)
+	case chars == interrupt:
+		if err := c.interrupt(); err != nil {
+			return Output{}, err
+		}
+	default:
+		return Output{}, ErrStdinClosed
+	}
+	err := wait(ctx, c, deadline)
 	out := Output{Wall: time.Since(begin)}
+	// Typing at a command that just exited fails: then its last output is
+	// the answer, not that. Codex does the same.
+	if typed != nil && !c.hasExited() {
+		return out, typed
+	}
 	if err != nil {
 		if !c.hasExited() {
 			out.SessionID = id

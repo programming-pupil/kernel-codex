@@ -62,3 +62,5 @@ func TestRealPipeCommandCannotReachOurTerminal(t *testing.T) {
 		t.Errorf("the model reads %q, want an error about /dev/tty", answer)
 	}
 }
+
+func killGroup(pgid int) error { return syscall.Kill(-pgid, syscall.SIGKILL) }

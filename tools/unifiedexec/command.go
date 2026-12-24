@@ -1,6 +1,7 @@
 package unifiedexec
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"strings"
@@ -22,6 +23,10 @@ type command struct {
 
 	interrupt func() error // sends SIGINT to it and to what it started
 	kill      func() error // SIGKILL, the same way
+	// typeIn types s at the command's terminal, by deadline; hangUp closes
+	// the terminal. nil for a command without one. Lesson 51.
+	typeIn func(ctx context.Context, s string, deadline time.Time) error
+	hangUp func()
 	// stopReading gives up reading its output, which something it started
 	// may hold open long after it exited. May be nil.
 	stopReading func()
@@ -80,20 +85,36 @@ func (c *command) exitCode() int {
 // takes longer.
 const killWait = 2 * time.Second
 
-// stop kills the command and all it started, and gives up its output. If
+// hangUpWait is how long stop gives a command whose terminal it closed to
+// clean up and exit, before it kills it.
+const hangUpWait = 200 * time.Millisecond
+
+// stop stops the command and all it started, and gives up its output. If
 // wait, it returns once the command exited, killWait at most; if not, it
 // returns at once. Codex kills the whole group too, when it terminates a
 // process, and when it drops one (UnifiedExecProcess's Drop).
+//
+// A command on a terminal is hung up on first, as when a person closes
+// the window: the kernel sends it SIGHUP. An interactive shell keeps each
+// of its background jobs in a group of its own, which killing the shell's
+// group does not reach; on SIGHUP the shell passes it on to them. Then it
+// is killed, hung up or not. Codex kills right away, and the jobs of a
+// shell run on. Lesson 51.
 func (c *command) stop(wait bool) {
 	c.stopOnce.Do(func() {
-		_ = c.kill() // fails only if they are all gone already
+		if c.hangUp != nil {
+			c.hangUp()
+		}
+		grace := c.hangUp != nil && !c.hasExited()
+		if !grace {
+			_ = c.kill() // fails only if they are all gone already
+		}
 		finish := func() {
-			t := time.NewTimer(killWait)
-			defer t.Stop()
-			select {
-			case <-c.exited:
-			case <-t.C:
+			if grace {
+				c.exitsWithin(hangUpWait)
+				_ = c.kill()
 			}
+			c.exitsWithin(killWait)
 			if c.stopReading != nil {
 				c.stopReading()
 			}
@@ -104,6 +125,16 @@ func (c *command) stop(wait bool) {
 			go finish()
 		}
 	})
+}
+
+// exitsWithin waits for the command to exit, d at most.
+func (c *command) exitsWithin(d time.Duration) {
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-c.exited:
+	case <-t.C:
+	}
 }
 
 // shell is the shell a command line runs in. Codex runs it in the user's
@@ -123,12 +154,7 @@ func start(line, dir string) (*command, error) {
 	if err != nil {
 		return nil, err
 	}
-	cmd := exec.Command(shell, "-c", line)
-	cmd.Dir = dir
-	// What exec gives a command when told nothing, the program's own
-	// environment, as the commands the user types get it (Lesson 10),
-	// with execEnv set over it. kcodex reads none of it itself.
-	cmd.Env = commandEnv(cmd.Environ())
+	cmd := shellCommand(line, dir)
 	cmd.Stdout, cmd.Stderr = w, w // Stdin nil: /dev/null
 	ownSession(cmd)
 	err = cmd.Start()
@@ -137,17 +163,61 @@ func start(line, dir string) (*command, error) {
 		_ = r.Close()
 		return nil, err
 	}
+	c := follow(cmd, r)
+	c.stopReading = func() { _ = r.Close() } // a Read waiting on r returns
+	return c, nil
+}
+
+// startTTY runs line as start does, but on a terminal of its own: a
+// person at a keyboard, as far as the command can tell. What it writes,
+// stdout and stderr alike, is what a screen would show, the echo of what
+// is typed included. Lesson 51.
+func startTTY(line, dir string) (*command, error) {
+	master, slave, err := openPTY()
+	if err != nil {
+		return nil, err
+	}
+	cmd := shellCommand(line, dir)
+	attach(cmd, slave)
+	err = cmd.Start()
+	_ = slave.Close() // the command has its own; ours would keep the terminal in use
+	if err != nil {
+		_ = master.Close()
+		return nil, err
+	}
+	c := follow(cmd, master)
+	c.typeIn = func(ctx context.Context, s string, deadline time.Time) error {
+		return typeIn(ctx, master, s, deadline)
+	}
+	c.hangUp = func() { _ = master.Close() } // a Read waiting on master returns too
+	return c, nil
+}
+
+// shellCommand is line, to run with shell -c, in dir.
+func shellCommand(line, dir string) *exec.Cmd {
+	cmd := exec.Command(shell, "-c", line)
+	cmd.Dir = dir
+	// What exec gives a command when told nothing, the program's own
+	// environment, as the commands the user types get it (Lesson 10),
+	// with execEnv set over it. kcodex reads none of it itself.
+	cmd.Env = commandEnv(cmd.Environ())
+	return cmd
+}
+
+// follow makes a command of cmd, started, which writes to what out reads.
+func follow(cmd *exec.Cmd, out *os.File) *command {
 	c := newCommand()
 	c.interrupt, c.kill = groupSignals(cmd.Process)
-	c.stopReading = func() { _ = r.Close() } // a Read waiting on r returns
 	go func() {
 		buf := make([]byte, 32<<10)
 		for {
-			n, err := r.Read(buf)
+			n, err := out.Read(buf)
 			if n > 0 {
 				c.write(buf[:n])
 			}
-			if err != nil { // the end: all that held the pipe closed it, or stopReading
+			// The end: all that held the pipe, or the terminal, closed it
+			// (a terminal then says EIO on Linux); or we closed out.
+			if err != nil {
 				break
 			}
 		}
@@ -157,14 +227,16 @@ func start(line, dir string) (*command, error) {
 		_ = cmd.Wait() // not an error to us: how it exited is in ProcessState
 		c.exit(exitCode(cmd.ProcessState))
 	}()
-	return c, nil
+	return c
 }
 
-// execEnv is set for every command, over what kcodex itself got: no
-// colors and no pager, since the model reads the output as text and
-// nobody presses q; UTF-8 text. Codex's UNIFIED_EXEC_ENV
-// (core/src/unified_exec/process_manager.rs), but CODEX_CI, which kcodex
-// calls KCODEX_CI, as it calls CODEX_HOME KCODEX_HOME.
+// execEnv is set for every command, on a terminal or not, over what
+// kcodex itself got: no colors and no pager, since the model reads the
+// output as text and nobody presses q; UTF-8 text. On a terminal they
+// matter most: with a pipe most programs do without both anyway. Codex's
+// UNIFIED_EXEC_ENV (core/src/unified_exec/process_manager.rs), but
+// CODEX_CI, which kcodex calls KCODEX_CI, as it calls CODEX_HOME
+// KCODEX_HOME.
 var execEnv = [][2]string{
 	{"NO_COLOR", "1"},
 	{"TERM", "dumb"},

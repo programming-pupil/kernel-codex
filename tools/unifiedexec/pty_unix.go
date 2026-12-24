@@ -3,6 +3,7 @@
 package unifiedexec
 
 import (
+	"errors"
 	"os"
 	"os/exec"
 	"syscall"
@@ -87,6 +88,21 @@ func foreground(master *os.File) (pgid int, err error) {
 		return 0, e
 	}
 	return int(g), err
+}
+
+// interruptForeground sends that group SIGINT, as Ctrl-C does. With no
+// group in the foreground, all of them gone, there is none to send it to;
+// Linux then says 0, and kill takes -0 for the group kcodex is in, -1 for
+// every process of the user.
+func interruptForeground(master *os.File) error {
+	pgid, err := foreground(master)
+	if err != nil || pgid <= 1 {
+		return err
+	}
+	if err := syscall.Kill(-pgid, syscall.SIGINT); !errors.Is(err, syscall.ESRCH) {
+		return err
+	}
+	return nil
 }
 
 // attach has cmd start on slave: its stdin, stdout and stderr, and the

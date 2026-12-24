@@ -11,8 +11,8 @@ import (
 	"time"
 )
 
-// onTerminal starts line with /bin/sh on a new terminal, and returns the
-// master. The command is killed at the end of the test.
+// onTerminal starts cmd on a new terminal, and returns the master. The
+// command is killed at the end of the test.
 func onTerminal(t *testing.T, cmd *exec.Cmd) *os.File {
 	t.Helper()
 	master, slave, err := openPTY()

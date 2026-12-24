@@ -15,6 +15,6 @@ var errNoPTY = errors.New("a terminal (tty=true) is not supported on this system
 
 func openPTY() (master, slave *os.File, err error) { return nil, nil, errNoPTY }
 
-func foreground(*os.File) (pgid int, err error) { return 0, errNoPTY }
+func interruptForeground(*os.File) error { return errNoPTY }
 
 func attach(*exec.Cmd, *os.File) {}
