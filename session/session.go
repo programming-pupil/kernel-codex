@@ -141,11 +141,15 @@ type Config struct {
 	// out as the turn starts, from the model it asks (AccessPrograms.For).
 	// The zero AccessPrograms asks for none. Lesson 37.
 	Access AccessPrograms
-	// WebSearch is how the model may search the web, with the tool the
-	// server runs. The zero Config: it may not. It is not for a model
-	// asked through Responses Lite: the caller's Lookup says there is no
-	// Lite. Lesson 63.
+	// WebSearch is how the model may search the web. The zero Config: it
+	// may not. With the tool the server runs (Lesson 63); or, for a model
+	// asked through Responses Lite, which has none of those, with web.run
+	// (tools.WebRun, among Engine's tools), if there is a Searcher. Without
+	// one the caller's Lookup says there is no Lite.
 	WebSearch websearch.Config
+	// Searcher is who searches for web.run: a server with that service.
+	// nil: the session has no web.run. Lesson 64.
+	Searcher Searcher
 	// Rollout, if set, is where the session writes itself down: the items
 	// of its history and a few of its events, each before anyone hears of
 	// it. The file is made as the first turn starts; the session closes

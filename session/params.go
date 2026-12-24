@@ -48,8 +48,8 @@ func (c *Config) ToolsFor(m models.Info) ([]codexapi.Tool, error) {
 // prefixes on the tools' descriptions (Lesson 58); the error says which of
 // the entry's words cannot be used, and are not. Without, it is c.Engine
 // as it is. exec_command has the parameters that go with NoTTY (Lesson
-// 51), Shell and NoLoginShell (Lesson 54), and web_search comes last if
-// WebSearch says so (Lesson 63), either way. It changes neither c
+// 51), Shell and NoLoginShell (Lesson 54), and one way to search the web
+// if WebSearch says so (withSearch), either way. It changes neither c
 // nor what c points to: the Reasoning is a new one, Context kept.
 func (c *Config) requests(m models.Info) (engine.Config, error) {
 	cfg := c.Engine
@@ -58,7 +58,7 @@ func (c *Config) requests(m models.Info) (engine.Config, error) {
 		cfg.Tools[i] = tools.Offer(t, c.NoTTY, c.commands(nil))
 	}
 	if c.Lookup == nil {
-		cfg.Tools = c.withSearch(cfg.Tools)
+		cfg.Tools = c.withSearch(cfg.Tools, cfg.ResponsesLite)
 		return cfg, nil
 	}
 	p := m.Params(c.requested())
@@ -86,7 +86,9 @@ func (c *Config) requests(m models.Info) (engine.Config, error) {
 	cfg.Tools, badMessage = oneQuestionTool(cfg.Tools, m) // Lesson 62
 	// last: the prefixes are for the tools as the model gets them
 	cfg.Tools, badPrefixes = tools.WithPrefixes(cfg.Tools, m.ModelMessages.Tools.Prefixes)
-	cfg.Tools = c.withSearch(cfg.Tools) // the server's own: it has no description to add to
+	// Lessons 63 and 64: the server's own has no description to add to,
+	// and web.run's is Codex's, in a namespace, where no prefix goes.
+	cfg.Tools = c.withSearch(cfg.Tools, cfg.ResponsesLite)
 	return cfg, errors.Join(badMessage, badPrefixes)
 }
 

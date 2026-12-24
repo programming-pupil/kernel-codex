@@ -157,9 +157,17 @@ func (regularTask) run(ctx context.Context, tc *turnContext, _ string) (engine.R
 	// The model this turn asks, and the usage of its replies: what the
 	// next turn checks the history against (Lesson 35).
 	tc.last.asked(cfg.ModelName)
+	search := tc.newSearch(m, cfg.Meta) // Lesson 64
 	cfg.Notify = func(ev engine.Event) {
-		if r, ok := ev.(engine.ReplyReceived); ok && r.Reply.Usage != nil {
-			tc.last.replied(int64(r.Reply.Usage.TotalTokens))
+		switch ev := ev.(type) {
+		case engine.RequestSent:
+			if search != nil {
+				search.asked(ev.Input)
+			}
+		case engine.ReplyReceived:
+			if ev.Reply.Usage != nil {
+				tc.last.replied(int64(ev.Reply.Usage.TotalTokens))
+			}
 		}
 		tc.emit(TurnEvent{ev})
 	}
@@ -175,14 +183,19 @@ func (regularTask) run(ctx context.Context, tc *turnContext, _ string) (engine.R
 	// (Lesson 50), which environment its commands get (Lesson 53), in which
 	// shell (Lesson 54), where it adds up its changes (Lesson 57), who is
 	// told of its plan (Lesson 58), what pictures its model takes (Lesson
-	// 59), and how to ask the user (Lessons 61 and 62).
-	ctx = tools.WithTurn(ctx, tools.Turn{Cwd: tc.cfg.Cwd, Terminals: tc.terminals, Truncation: m.TruncationPolicy,
+	// 59), how to ask the user (Lessons 61 and 62), and how to search the
+	// web (Lesson 64).
+	turn := tools.Turn{Cwd: tc.cfg.Cwd, Terminals: tc.terminals, Truncation: m.TruncationPolicy,
 		NoTTY: tc.cfg.NoTTY, Env: tc.cfg.CommandEnv, ThreadID: tc.sessionID, Shell: tc.shell, Diff: tc.diff,
 		Plan:   func(u plan.Update) { tc.emit(TurnEvent{engine.PlanUpdate{Update: u}}) },
 		Images: tc.images, NoImages: tc.noImages, Ask: tc.ask,
 		Post: func(callID string, qs []ask.Posted) {
 			tc.emit(TurnEvent{engine.QuestionsPosted{CallID: callID, Questions: qs}})
-		}})
+		}}
+	if search != nil {
+		turn.Search = search.search
+	}
+	ctx = tools.WithTurn(ctx, turn)
 	return engine.RunTurn(ctx, cfg, h, "") // the message is recorded: it may be more than a string
 }
 

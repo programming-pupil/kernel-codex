@@ -173,6 +173,14 @@ func truncate(s string, b budget) string {
 	return s[:prefixEnd] + fmt.Sprintf("…%d chars truncated…", removed) + s[suffixStart:]
 }
 
+// Truncate is s cut to policy's limit, if it is longer: its start and its
+// end, and in the middle how much is gone. It is what a command's output
+// is cut with, for a text of another kind. Codex's truncate_text
+// (utils/output-truncation/src/lib.rs). Lesson 64.
+func Truncate(s string, policy models.TruncationPolicy) string {
+	return truncate(s, budget{tokens: policy.Mode == models.Tokens, limit: int(policy.Limit)})
+}
+
 // floorRune is the start of the rune at byte i of s, i itself if a rune
 // starts there.
 func floorRune(s string, i int) int {
