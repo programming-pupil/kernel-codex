@@ -56,8 +56,7 @@ func recordItems(h *history.History, rec threadstore.Thread, items ...codexapi.I
 // (submitInput), and images.Prepare has its answer still. Lesson 60.
 func (s *Session) record(items ...codexapi.Item) {
 	c := s.cfg.Load()
-	_, refused := c.toolImages(c.model())
-	recordItems(&s.history, s.rec, readyImages(items, c.pictureBudget(c.model()), refused)...)
+	recordItems(&s.history, s.rec, readyImages(items, c.pictureBudget(c.model()))...)
 }
 
 // deliver puts ev on the event queue, written to the file first if it is

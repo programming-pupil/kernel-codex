@@ -221,3 +221,15 @@ func TestEstimateCountsTheUsersPictures(t *testing.T) {
 		t.Errorf("%d tokens for a picture of 1229 and few words", n)
 	}
 }
+
+// TestReadyImagesCopies: the items it is given are the caller's still.
+func TestReadyImagesCopies(t *testing.T) {
+	url := images.FileURL(flat(t, 7000, 64))
+	in := []codexapi.Item{{Type: "message", Role: "user", Content: []codexapi.ContentPart{codexapi.ImagePart(url)}}}
+	if out := readyImages(in, images.High); len(out[0].Content) != 2 {
+		t.Errorf("not made smaller: %d parts", len(out[0].Content))
+	}
+	if len(in[0].Content) != 1 || in[0].Content[0].ImageURL != url {
+		t.Error("the caller's item was changed")
+	}
+}

@@ -139,7 +139,7 @@ func TestPictureForABlindModel(t *testing.T) {
 func TestLeftOutWithItsSize(t *testing.T) {
 	text := codexapi.TextPart
 	said := text("The image was resized from what I sent?")
-	in := readyParts([]codexapi.ContentPart{codexapi.ImagePart(images.FileURL(flat(t, 7000, 64))), text("看看"), said}, images.High, "")
+	in := readyParts([]codexapi.ContentPart{codexapi.ImagePart(images.FileURL(flat(t, 7000, 64))), text("看看"), said}, images.High)
 	if len(in) != 4 || !strings.HasPrefix(in[1].Text, "The image was resized from 7000x64") {
 		t.Fatalf("made ready: %.300v", in)
 	}

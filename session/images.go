@@ -70,20 +70,22 @@ func (c *Config) pictureBudget(m models.Info) images.Budget {
 // be sent becomes a line that says why. items stay as they are: the tool's
 // caller has them too.
 //
-// refused is for the results of tools. A picture of the user's is kept
-// whatever model comes next: b is how big it may be.
-func readyImages(items []codexapi.Item, b images.Budget, refused string) []codexapi.Item {
+// Whether the turn's model takes pictures at all makes no difference here:
+// the next one may. The history keeps what there is, and what is sent goes
+// by the model (picturesView, Lesson 60). Till then a picture in a tool's
+// result was dropped here for a model that takes none.
+func readyImages(items []codexapi.Item, b images.Budget) []codexapi.Item {
 	items = slices.Clone(items)
 	for i := range items {
 		it := &items[i]
-		it.Content = readyParts(it.Content, b, "")
-		it.OutputParts = readyParts(it.OutputParts, b, refused)
+		it.Content = readyParts(it.Content, b)
+		it.OutputParts = readyParts(it.OutputParts, b)
 	}
 	return items
 }
 
 // readyParts is readyImages for the parts of one item.
-func readyParts(in []codexapi.ContentPart, b images.Budget, refused string) []codexapi.ContentPart {
+func readyParts(in []codexapi.ContentPart, b images.Budget) []codexapi.ContentPart {
 	if !hasImage(in) {
 		return in
 	}
@@ -93,7 +95,7 @@ func readyParts(in []codexapi.ContentPart, b images.Budget, refused string) []co
 			out = append(out, p)
 			continue
 		}
-		out = append(out, readyImage(p.ImageURL, b, refused)...)
+		out = append(out, readyImage(p.ImageURL, b)...)
 	}
 	return out
 }
@@ -105,11 +107,8 @@ func hasImage(parts []codexapi.ContentPart) bool {
 // resizedFrom starts the line after a picture that was made smaller.
 const resizedFrom = "The image was resized from "
 
-func readyImage(url string, b images.Budget, refused string) []codexapi.ContentPart {
+func readyImage(url string, b images.Budget) []codexapi.ContentPart {
 	omitted := func(why string) []codexapi.ContentPart { return []codexapi.ContentPart{omitted(why)} }
-	if refused != "" {
-		return omitted(refused)
-	}
 	if !strings.HasPrefix(url, "data:") {
 		return omitted("remote image URLs are not supported")
 	}

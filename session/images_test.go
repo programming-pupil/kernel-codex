@@ -52,7 +52,10 @@ var lookCall = modeltest.Call("call_1", "lookup", `{}`)
 // TestPicturesMadeReady: what a tool shows goes into the history as it
 // can be sent: the next request has it so, and the session's file, and
 // the request of a session that goes on from the file. The tool's own
-// result, which ToolDone reports, stays as it was. Lesson 59.
+// result, which ToolDone reports, stays as it was. Lesson 59. A picture
+// left out only because the model, or its API, takes none is in the file
+// all the same: the session that goes on from it, on a model that takes
+// pictures, sends it. Lesson 60.
 func TestPicturesMadeReady(t *testing.T) {
 	small, big, wide := flat(t, 640, 480), flat(t, 2560, 64), flat(t, 7000, 64)
 	var jpg bytes.Buffer
@@ -156,7 +159,14 @@ func TestPicturesMadeReady(t *testing.T) {
 			m2 := modeltest.New(t, modeltest.Answer("还是那张。"))
 			s2, _ := resume(t, cfg.Rollout.Path(), config(m2))
 			runTurn(t, s2, "再看看")
-			if got := m2.Prompts()[0].Input[len(in)-1]; !reflect.DeepEqual(got, out) {
+			got := m2.Prompts()[0].Input[len(in)-1]
+			if strings.Contains(tt.note, "you do not support") || tt.chat {
+				if p := got.OutputParts; len(p) != 3 || p[1].ImageURL != url(small) {
+					t.Errorf("after a resume the picture is gone: %.300v", got)
+				}
+				return
+			}
+			if !reflect.DeepEqual(got, out) {
 				t.Errorf("after a resume it is sent\n%.300v\nwant\n%.300v", got, out)
 			}
 		})

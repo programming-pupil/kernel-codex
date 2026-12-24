@@ -51,18 +51,16 @@ type turnHistory struct {
 	h   *history.History
 	p   *permit
 	rec threadstore.Thread // the session's, if any: every item goes to its file too (Lesson 38)
-	// images is how big the pictures recorded may be (pictureBudget);
-	// noImages, if not "", why the results of tools may have none
-	// (toolImages). Lesson 59.
-	images   images.Budget
-	noImages string
+	// images is how big the pictures recorded may be (pictureBudget).
+	// Lesson 59.
+	images images.Budget
 }
 
 // Record records items, unless the permit is revoked: the pictures in
 // them as they can be sent (readyImages). That is done before the permit
 // is asked for: whoever takes it back must not wait for it.
 func (t turnHistory) Record(items ...codexapi.Item) {
-	items = readyImages(items, t.images, t.noImages)
+	items = readyImages(items, t.images)
 	t.p.do(func() {
 		recordItems(t.h, t.rec, items...)
 		t.p.wrote = true
