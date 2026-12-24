@@ -26,6 +26,8 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"github.com/programming-pupil/kernel-codex/dynamic"
 )
 
 // The kinds of line: the "type" of each. Codex's RolloutItem has these
@@ -80,6 +82,11 @@ type SessionMeta struct {
 	// beginning of another session's file, up to there, comes before its
 	// own lines (Lesson 45). Codex's history_base.
 	HistoryBase *HistoryPosition `json:"history_base,omitempty"`
+	// DynamicTools are the tools the session's host gave it as it started
+	// (Lesson 66): the session resumed, or forked, has them again, though
+	// the host is not there yet to say so. nil: none. A pointer, so that
+	// two SessionMetas can be compared with ==. Codex's dynamic_tools.
+	DynamicTools *[]dynamic.Tool `json:"dynamic_tools,omitempty"`
 }
 
 // Item is a line to write: its kind, and what it says, which Append

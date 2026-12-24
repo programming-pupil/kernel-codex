@@ -85,8 +85,7 @@ func (a *Agent) Rollback(ctx context.Context, id string, p RollbackParams) (*Ses
 		if err != nil {
 			return nil, errors.Join(refused, err)
 		}
-		cfg.Restored, cfg.Rollout = session.Restore(saved), t
-		return a.start(ctx, cfg), nil
+		return a.goOn(ctx, cfg, saved, session.Restore(saved), t), nil
 	})
 	switch {
 	case err != nil:

@@ -42,7 +42,8 @@ type ForkParams struct {
 // runs with the settings it has now, and goes on with the effort its
 // requests pinned (Lesson 24): its requests start as the other's do, and
 // the server's cache of them serves both. Codex keeps the pin so only for
-// its experimental prediction forks; an ordinary one pins afresh.
+// its experimental prediction forks; an ordinary one pins afresh. Its
+// DynamicTools are session id's (Lesson 66).
 //
 // The Agent keeps track of the new session, as of one Start opened. With
 // no session id in the store, Fork returns ErrNoSession; without a store,
@@ -74,8 +75,7 @@ func (a *Agent) Fork(ctx context.Context, id string, p ForkParams) (*Session, er
 			return nil, err
 		}
 	}
-	cfg.Restored, cfg.Rollout = r, t
-	s := a.start(ctx, cfg)
+	s := a.goOn(ctx, cfg, saved, r, t)
 	a.add(s)
 	return s, nil
 }

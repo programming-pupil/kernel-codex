@@ -26,7 +26,8 @@ type ForkParams struct {
 	// ID is the session forked from.
 	ID string
 	// Meta is the new session's first line: its id first. Fork sets
-	// ForkedFromID, and HistoryBase if it points.
+	// ForkedFromID, HistoryBase if it points, and DynamicTools, the other
+	// session's: the history has calls to them (Lesson 66).
 	Meta rollout.SessionMeta
 	// Through takes the session up to the end of turn Through, the line
 	// that ended it; Before, up to the start of turn Before, its
@@ -147,7 +148,7 @@ func (l *Local) Fork(p ForkParams) (*rollout.Saved, Thread, error) {
 	}
 	taken := src.Lines[:n]
 	meta := p.Meta
-	meta.ForkedFromID, meta.HistoryBase = p.ID, nil
+	meta.ForkedFromID, meta.HistoryBase, meta.DynamicTools = p.ID, nil, src.Meta.DynamicTools
 	if !p.Copy && n > 0 {
 		base := rollout.After(taken[n-1])
 		meta.HistoryBase = &base
@@ -223,7 +224,7 @@ func (m *Memory) Fork(p ForkParams) (*rollout.Saved, Thread, error) {
 		return nil, nil, err
 	}
 	meta := p.Meta
-	meta.ForkedFromID, meta.HistoryBase = p.ID, nil
+	meta.ForkedFromID, meta.HistoryBase, meta.DynamicTools = p.ID, nil, src.Meta.DynamicTools
 	th, err := m.Create(meta)
 	if err != nil {
 		return nil, nil, err

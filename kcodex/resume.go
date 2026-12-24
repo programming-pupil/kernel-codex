@@ -21,7 +21,10 @@ import (
 // working directory (Config.Cwd). kcodex exec resume runs where the
 // session last ran (Saved.Cwd), on the model of this run's config; the
 // first turn on another model than the last one written starts with a
-// warning. Codex's thread/resume. Lesson 39.
+// warning. Codex's thread/resume. Lesson 39. The tools the session's host
+// gave it are the file's: the session has them again (Session.DynamicTools),
+// and Config.RunDynamicTool runs them; without one, it has not, and its
+// first turn says so. Lesson 66.
 //
 // The Agent keeps track of the session, as of one Start opened (Session).
 // If it has the session open already, Resume returns it, and lets go of
@@ -48,9 +51,7 @@ func (a *Agent) resume(ctx context.Context, saved *rollout.Saved) (*Session, err
 	if err != nil {
 		return nil, err
 	}
-	cfg := a.cfg
-	cfg.Restored, cfg.Rollout = session.Restore(saved), rec
-	return a.start(ctx, cfg), nil
+	return a.goOn(ctx, a.cfg, saved, session.Restore(saved), rec), nil
 }
 
 // SavedSettings are the settings saved's file last wrote

@@ -4,10 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/dynamic"
+	"github.com/programming-pupil/kernel-codex/rollout"
 	"github.com/programming-pupil/kernel-codex/session"
+	"github.com/programming-pupil/kernel-codex/threadstore"
 	"github.com/programming-pupil/kernel-codex/tools"
 )
 
@@ -52,7 +55,7 @@ func (a *Agent) StartWith(ctx context.Context, o StartOptions) (*Session, error)
 		}
 		useTools(&cfg.Engine, reg)
 	}
-	cfg.Rollout = a.thread(&cfg)
+	cfg.Rollout = a.thread(&cfg, ts)
 	s := a.start(ctx, cfg)
 	s.dynamic = ts
 	a.add(s)
@@ -72,8 +75,55 @@ func (a *Agent) with(ts []DynamicTool) (*tools.Registry, error) {
 	return reg, wrong
 }
 
+// goOn starts the session that goes on from r, saved's history, and is
+// written by t: Resume's, Fork's or Rollback's. It has the tools it was
+// started with, which its file's first line keeps; what its host has now,
+// the host may say later, or never.
+//
+// Of these, one that cannot be used here is left out, with a Warning event
+// as the first turn starts, where StartWith refuses to start: a session's
+// history is worth having without one of its tools. The file keeps them
+// all, for the next time.
+func (a *Agent) goOn(ctx context.Context, cfg session.Config, saved *rollout.Saved, r *session.Restored, t threadstore.Thread) *Session {
+	cfg.Restored, cfg.Rollout = r, t
+	var ts []DynamicTool
+	if kept := saved.Meta.DynamicTools; kept != nil {
+		ts = *kept
+	}
+	switch {
+	case len(ts) == 0:
+	case a.runDynamic == nil:
+		cfg.Warnings = []string{fmt.Sprintf(nobodyRuns, names(ts))}
+	default:
+		reg, err := a.with(ts)
+		if err != nil {
+			cfg.Warnings = []string{fmt.Sprintf("Tools this session was started with cannot be used here, and are left out:\n%v", err)}
+		}
+		useTools(&cfg.Engine, reg)
+	}
+	s := a.start(ctx, cfg)
+	s.dynamic = ts
+	return s
+}
+
+// nobodyRuns is the warning of a session whose host is gone.
+const nobodyRuns = "This session was started by a program with tools of its own, which nobody runs here. The model does not have them: %s."
+
+// names are the names of the tools in ts, the first few.
+func names(ts []DynamicTool) string {
+	const most = 8
+	var all []string
+	dynamic.Each(ts, func(ns, fn DynamicTool) { all = append(all, codexapi.QualifiedName(ns.Name, fn.Name)) })
+	if n := len(all) - most; n > 0 {
+		return fmt.Sprintf("%s and %d more", strings.Join(all[:most], ", "), n)
+	}
+	return strings.Join(all, ", ")
+}
+
 // DynamicTools are the tools the session was started with
-// (StartOptions.DynamicTools).
+// (StartOptions.DynamicTools), this time or, if it was resumed, the first:
+// a host that resumes one learns here what it is to run. A fork's are
+// those of the session forked.
 func (s *Session) DynamicTools() []DynamicTool { return dynamic.Clone(s.dynamic) }
 
 // hosting has Config.RunDynamicTool run the calls of the turn a Run is

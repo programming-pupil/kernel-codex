@@ -782,7 +782,7 @@ type Session struct {
 	// rec writes the session down, if the Agent has a store (Lessons 38,
 	// 43).
 	rec threadstore.Thread
-	// dynamic are the tools it was started with (Lesson 66).
+	// dynamic are the tools its host gave it as it started (Lesson 66).
 	dynamic []DynamicTool
 
 	// reader holds a token while a Run reads the session's events: one
@@ -813,7 +813,7 @@ type Session struct {
 // it, under its id, while it lasts (Session). Lesson 41.
 func (a *Agent) Start(ctx context.Context) *Session {
 	cfg := a.cfg
-	cfg.Rollout = a.thread(&cfg)
+	cfg.Rollout = a.thread(&cfg, nil)
 	s := a.start(ctx, cfg)
 	a.add(s)
 	return s
@@ -836,13 +836,17 @@ func (a *Agent) start(ctx context.Context, cfg session.Config) *Session {
 }
 
 // thread is the writer of a session about to start with cfg, which gets
-// its id here: nil without a store. Lesson 38; the store's since Lesson
+// its id here, and with ts, its DynamicTools: nil without a store. Lesson 38; the store's since Lesson
 // 43, which Create asks for it.
-func (a *Agent) thread(cfg *session.Config) threadstore.Thread {
+func (a *Agent) thread(cfg *session.Config, ts []DynamicTool) threadstore.Thread {
 	if a.store == nil {
 		return nil
 	}
-	t, err := a.store.Create(a.newMeta(cfg))
+	meta := a.newMeta(cfg)
+	if len(ts) > 0 { // Lesson 66
+		meta.DynamicTools = &ts
+	}
+	t, err := a.store.Create(meta)
 	if err != nil {
 		// Local fails without a folder or an id, and has both; another
 		// store may fail for its own reasons: the session runs, and
@@ -857,7 +861,7 @@ func (a *Agent) thread(cfg *session.Config) threadstore.Thread {
 func (a *Agent) newMeta(cfg *session.Config) SessionMeta {
 	cfg.ID = ids.NewV7()
 	meta := a.meta
-	meta.ID, meta.SessionID, meta.Timestamp = cfg.ID, "", ""
+	meta.ID, meta.SessionID, meta.Timestamp, meta.DynamicTools = cfg.ID, "", "", nil
 	meta.Cwd = cfg.Cwd
 	if meta.Cwd == "" {
 		meta.Cwd, _ = os.Getwd() // where the session's commands run

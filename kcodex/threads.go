@@ -167,9 +167,7 @@ func (a *Agent) ResumeID(ctx context.Context, id string) (*Session, error) {
 		if err != nil {
 			return nil, err
 		}
-		cfg := a.cfg
-		cfg.Restored, cfg.Rollout = session.Restore(saved), t
-		return a.start(ctx, cfg), nil
+		return a.goOn(ctx, a.cfg, saved, session.Restore(saved), t), nil
 	})
 }
 

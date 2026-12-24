@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/programming-pupil/kernel-codex/dynamic"
+	"github.com/programming-pupil/kernel-codex/engine"
 )
 
 // Lesson 66: a tool of the host's is called, and the turn waits for what
@@ -110,4 +111,12 @@ func (s *Session) waiting(id string) (*waits, error) {
 	default:
 		return a.waits, nil
 	}
+}
+
+// startWarnings hands on Config.Warnings, once, as turn id starts.
+func (s *Session) startWarnings(id string) {
+	for _, w := range s.warnings {
+		s.deliver(Event{ID: id, Msg: TurnEvent{engine.Warning{Message: w}}})
+	}
+	s.warnings = nil
 }

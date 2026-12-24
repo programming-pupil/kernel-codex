@@ -88,6 +88,11 @@ type Config struct {
 	// as long as it takes, as Codex does, where a turn whose host lost the
 	// call hangs until it is stopped (its issue 68444). Lesson 66.
 	DynamicToolTimeout time.Duration
+	// Warnings are what whoever started the session has to say of it, a
+	// tool it had that it does not have any more, say. Its first regular
+	// turn starts with them, a Warning event each: that is where a client
+	// reads. Lesson 66.
+	Warnings []string
 
 	// Approval and Cwd are the approval policy and the working directory
 	// the session starts with; with Engine.ModelName and the effort of
@@ -240,6 +245,9 @@ type Session struct {
 	// first regular turn after the resume starts: if it asks another, it
 	// warns. Only the loop touches it. Lesson 39.
 	resumed string
+	// warnings is Config.Warnings, until a regular turn starts (Lesson
+	// 66).
+	warnings []string
 	// open is the turn the file of a resumed session left open, until a
 	// turn starts: RecoverTurn goes on with it, and with no other. Only
 	// the loop touches it. Lesson 40.
@@ -439,6 +447,7 @@ func Start(ctx context.Context, cfg Config) *Session {
 		catalog:  make(chan struct{}, 1),
 		id:       cfg.ID,
 		rec:      cfg.Rollout,
+		warnings: cfg.Warnings,
 
 		terminals: unifiedexec.NewManager(), // Lesson 50
 
@@ -820,6 +829,7 @@ func (s *Session) startTaskWith(ctx context.Context, id string, t task, input co
 	s.deliver(Event{ID: id, Msg: TurnStarted{}})
 	if t.kind() == kindRegular {
 		s.resumeWarning(id) // Lesson 39
+		s.startWarnings(id) // Lesson 66
 	}
 	tc := s.turnContext(id, p)
 	tc.said, tc.pending = input, pending
