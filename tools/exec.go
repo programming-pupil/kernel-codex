@@ -60,25 +60,27 @@ func TurnOf(ctx context.Context) Turn {
 func ExecCommand() Tool { return FinishOnCancel(Parallel(execCommand{})) }
 
 // WriteStdin is write_stdin: it polls a session ExecCommand started, and
-// returns what the command wrote since. It writes nothing else than an
-// interrupt, "\u0003": the command's stdin is closed (writing comes in
-// the next lesson). Stopped with the turn, a call gets the engine's
-// "aborted by user", as in Codex; the session goes on.
+// returns what the command wrote since; or types at it, if it runs on a
+// terminal (tty, Lesson 51). At one without, it writes nothing else than
+// an interrupt, "\u0003": the command's stdin is closed. Stopped with the
+// turn, a call gets the engine's "aborted by user", as in Codex; the
+// session goes on.
 func WriteStdin() Tool { return Parallel(writeStdin{}) }
 
 // The descriptions are Codex's (core/src/tools/handlers/shell_spec.rs),
-// but for "in a PTY": kcodex runs a command with pipes until the next
-// lesson. The parameters are the ones Codex keeps with no PTY, no choice
-// of shell, no sandbox and one environment: cmd, workdir, yield_time_ms
-// and max_output_tokens. strict is false, as in Codex: the optional
-// parameters may be left out.
+// word for word: exec_command's says "in a PTY" though a command gets one
+// only with tty, as the parameter's own description says. The parameters
+// are the ones Codex keeps with no choice of shell, no sandbox and one
+// environment: cmd, workdir, tty, yield_time_ms and max_output_tokens.
+// strict is false, as in Codex: the optional parameters may be left out.
 var (
 	execCommandSpec = codexapi.Tool{
 		Type: "function", Name: "exec_command", Strict: false,
-		Description: "Runs a command, returning output or a session ID for ongoing interaction.",
+		Description: "Runs a command in a PTY, returning output or a session ID for ongoing interaction.",
 		Parameters: json.RawMessage(`{"type":"object","properties":{` +
 			`"cmd":{"type":"string","description":"Shell command to execute."},` +
 			`"workdir":{"type":"string","description":"Working directory for the command. Defaults to the turn cwd."},` +
+			`"tty":{"type":"boolean","description":"True allocates a PTY for the command; false or omitted uses plain pipes."},` +
 			`"yield_time_ms":{"type":"number","description":"Wait before yielding output. Defaults to 10000 ms; effective range is 250-30000 ms."},` +
 			`"max_output_tokens":{"type":"number","description":"Output token budget. Defaults to 10000 tokens; larger requests may be capped by policy."}` +
 			`},"required":["cmd"],"additionalProperties":false}`),
@@ -113,6 +115,7 @@ func (execCommand) Handle(ctx context.Context, call Call) (string, error) {
 	var args struct {
 		Cmd             string  `json:"cmd"`
 		Workdir         string  `json:"workdir"`
+		TTY             bool    `json:"tty"`
 		YieldTimeMS     *uint64 `json:"yield_time_ms"`
 		MaxOutputTokens *uint   `json:"max_output_tokens"`
 	}
@@ -122,6 +125,10 @@ func (execCommand) Handle(ctx context.Context, call Call) (string, error) {
 	m := call.Turn.Terminals
 	if m == nil {
 		return "", errNoTerminals
+	}
+	run := m.Exec
+	if args.TTY {
+		run = m.ExecTTY
 	}
 	// A relative workdir is the turn's cwd's; an absolute one replaces
 	// it. Codex: resolve_cwd (core/src/tools/handlers/unified_exec.rs).
@@ -133,7 +140,7 @@ func (execCommand) Handle(ctx context.Context, call Call) (string, error) {
 			dir = filepath.Join(dir, args.Workdir)
 		}
 	}
-	out, err := m.Exec(ctx, args.Cmd, dir, yieldOf(args.YieldTimeMS, unifiedexec.DefaultExecYield))
+	out, err := run(ctx, args.Cmd, dir, yieldOf(args.YieldTimeMS, unifiedexec.DefaultExecYield))
 	if ctx.Err() != nil {
 		return stopped(time.Since(start), out.SessionID), nil
 	}

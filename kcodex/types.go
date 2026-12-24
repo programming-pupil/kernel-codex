@@ -137,11 +137,13 @@ func ListDir(root *os.Root) Tool { return tools.ListDir(root) }
 // commands, in Config.Cwd, with the program's own rights: kcodex has no
 // sandbox and asks for no approval yet. Give it to a model only where
 // that is what you want. A command still running when its call is done
-// runs on, in the session (Session.BackgroundTerminals). Lesson 50.
+// runs on, in the session (Session.BackgroundTerminals). Lesson 50. With
+// tty, the command gets a terminal, on macOS and Linux. Lesson 51.
 func ExecCommand() Tool { return tools.ExecCommand() }
 
 // WriteStdin is the write_stdin tool, which polls the commands
-// ExecCommand left running (tools.WriteStdin). Lesson 50.
+// ExecCommand left running, and types at the ones on a terminal
+// (tools.WriteStdin). Lessons 50 and 51.
 func WriteStdin() Tool { return tools.WriteStdin() }
 
 // BackgroundTerminal is a command the model started that the session
