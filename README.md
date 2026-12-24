@@ -74,7 +74,8 @@
 | 52 | `course/52-user-shell` | 用户 shell 命令：用户自己跑的命令怎么让模型看到 |
 | 53 | `course/53-env-policy` | 命令的环境变量：shell_environment_policy 怎么造命令看到的环境 |
 | 54 | `course/54-shell-snapshot` | 登录 shell 与 shell 快照：rc 里配的 PATH、别名、函数怎么带进每条命令，又不用每次都等登录 |
-| 55 | 写作中 | apply_patch：模型怎么可靠地改文件，补丁对不上原文时怎么一级级放宽去找 |
+| 55 | `course/55-apply-patch` | apply_patch：模型怎么可靠地改文件，补丁对不上原文时怎么一级级放宽去找 |
+| 56 | 写作中 | apply_patch 改成 freeform 工具：补丁不再塞进 JSON 字符串 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -103,41 +104,45 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 54 课 登录 shell 与 shell 快照
+## 本分支：第 55 课 apply_patch
 
 | | |
 |---|---|
-| 上一课 | `course/53-env-policy` |
-| 下一课 | 第 55 课 apply_patch（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/53-env-policy..course/54-shell-snapshot` |
+| 上一课 | `course/54-shell-snapshot` |
+| 下一课 | 第 56 课 apply_patch 改成 freeform 工具（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/54-shell-snapshot..course/55-apply-patch` |
 
-你在 `~/.zshrc` 里配的 PATH、别名、函数，`sh -c` 一样都不认识：终端里好好的 `node`，模型一跑就是 command not found。每条命令都把启动文件读一遍又慢。这一课改用用户自己的 shell，启动文件每个会话只在后台读一次，读出来的记成一份脚本，命令先 source 它再跑。
+模型要改文件。整份重写太贵，按行号改会数错行。这一课给它 `apply_patch`：补丁里不写行号，写要改的那几行和它们上下的原文，kcodex 拿原文去文件里找位置。
 
-```toml
-allow_login_shell = true     # 默认；false：模型的命令不登录、不用快照，管理员也能在 requirements 里定
-
-[features]
-shell_snapshot = true        # 默认；false：不做快照，每条命令起一个登录 shell
+```
+*** Begin Patch
+*** Update File: src/app.py
+@@ def greet():
+-    print("Hi")
++    print("Hello, world!")
+*** Add File: hello.txt
++Hello world
+*** Delete File: obsolete.txt
+*** End Patch
 ```
 
-- 用户的 shell 看 `$SHELL`；认得 sh、bash、zsh，别的（fish）用系统里找得到的 zsh 或 bash。`exec_command` 多两个参数：`shell` 只按名字认类型，`login` 不写就登录。
-- 快照：起一个登录又交互的 shell，读完启动文件以后交出选项、函数、别名、导出的变量；按 `shell_environment_policy` 筛，只写启动文件改过的；先写临时文件，另起一个 shell 试读，通过才改名。最多等 10 秒。sh 不做，它没有列出函数的办法。
-- 命令不等快照：没做好、没做成，就用登录 shell。登录 shell 不读 `~/.zshrc`，所以做不成时有一条警告。
-- 只有在会话目录里跑的命令用快照：有的工具按目录换环境。
-- 文件在 `~/.kcodex/shell_snapshots/`，权限 0600，关会话就删。函数、别名里写着的钥匙会原样进文件，策略只认变量名。
-- `alias rm='rm -i'`、`setopt noclobber` 这类给人用的设置也会带进来。不想要，就关掉 `shell_snapshot`。
+- 找位置分四级：一字不差、不看行尾空白、不看缩进、弯引号和长破折号当普通字符。前一级在整个文件里都找不到，才放宽到下一级。上下文行留文件里原来的样子。
+- 有几处都对得上：一字不差的改第一处，告诉模型别处在哪一行；放宽才对上的不猜，报错列出行号。找不到时说最接近的地方差在哪一行。
+- 先把补丁里每个文件的新内容都算出来，有一处不行就一个文件也不动。写的时候先整份写到旁边的临时文件，再改名顶上去：磁盘满、断电，文件要么是旧的要么是新的。
+- 权限位、行尾（CRLF 混着也行）、符号链接、硬链接都照原样；只读文件不动；算好以后被别人改过的不写。换了新文件，macOS 的扩展属性（访达标签这类）和 ACL 带不过去。
+- 相对路径按这一轮的工作目录算，绝对路径和 `..` 也收：和 `exec_command` 一样，这个用户改得了的它都改得了。所以只有 `-yolo` 时给模型。
+- 命令行里也有 `apply_patch`：`~/.kcodex/tmp/arg0/` 下有个链接指回 kcodex，这个目录加在命令的 PATH 前面。kcodex 发现自己叫这个名字，就只打补丁。
 
-- `usershell`：`User`、`Commands`、`Snapshots`。`usershell/shelltest` 给测试一个自己的家目录，不是就停下。
-- `tools/unifiedexec`：`Command` 多 `Shell`、`Login`、`Snapshot`。
-- `kcodex`：`Config.Shell`、`NoLoginShell`、`SnapshotDir`。都不写就和以前一样，`/bin/sh -c`：服务端程序不该读部署账号的启动文件。
-- 和 Codex 不同：在同一个 shell 里 source 完接着跑，别名、函数都在，Codex 会再 exec 一个，只剩变量；抓取时 shell 是交互的，`~/.bashrc` 开头写着「不是交互就返回」也读得全；`TERM=dumb` 那十个变量 source 之后再写一遍；做不成有警告。
-- 旧测试改了三个文件：`features_test.go`、`requirements_test.go` 的 features list 表多一行；`tty_test.go` 里的交互 bash 不再往 `~/.bash_history` 写。
+- `patch`：`Parse` 只看补丁，`Plan` 只读文件，`Apply` 才写；`Plan.Paths` 说清真正会写到哪。`patch/testdata/scenarios` 是 Codex 的 25 个用例，出处和许可见旁边的 README。
+- `tools.ApplyPatch`、门面的 `kcodex.ApplyPatch`；`shellenv.Env` 多 `PathFirst`。
+- 和 Codex 不同：`@@` 那行自己就是要改的行时改的是它；只有加号行的块插在 `@@` 下面，不是文件末尾；缩进整体差一截时把加进来的行补齐；几个 `@@` 可以叠着写，只改名不改内容也收；改名改到自己（macOS 上 `readme.md` 改成 `README.md`）文件不会丢；命令行版也先查后写，所以用例 015 有意不一样。
+- 旧测试改了一行：`exec_test.go` 写死了 `-yolo` 时的工具名单。
 
 ```bash
 make test
-go test -v ./usershell
-go test -run 'Shell|Snapshot' -v ./tools/... ./session ./kcodex ./cmd/kcodex
-go run ./cmd/kcodex features list | grep shell_snapshot
+go test -v ./patch
+go test -run 'ApplyPatch|LinkCommands' -v ./tools ./kcodex ./cmd/kcodex
+cd "$(mktemp -d)" && printf 'one\n' > a.txt && kcodex exec -yolo "把 a.txt 里的 one 改成 two"
 ```
 
 ## 环境
