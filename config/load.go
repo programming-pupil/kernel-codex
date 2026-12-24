@@ -378,6 +378,11 @@ type Values struct {
 	// commands the user types run in one either way. Lesson 54.
 	AllowLoginShell *bool `toml:"allow_login_shell"`
 
+	// WebSearch is how far the model may search the web, with the tool the
+	// server runs (package websearch): "disabled", "cached", "indexed" or
+	// "live". Not set: disabled, where Codex's is cached. Lesson 63.
+	WebSearch string `toml:"web_search" enum:"disabled,cached,indexed,live"`
+
 	// Tools says which tools the model gets that it does not get anyway,
 	// and which it does not get after all. Lessons 58 and 61.
 	Tools ToolsConfig `toml:"tools"`
@@ -393,6 +398,8 @@ type ToolsConfig struct {
 	RequestUserInput struct {
 		Enabled *bool `toml:"enabled"`
 	} `toml:"experimental_request_user_input"`
+	// WebSearch is how to search; whether to is web_search. Lesson 63.
+	WebSearch WebSearchConfig `toml:"web_search"`
 }
 
 // AskUser says whether the model may ask the user: not set, it may.
@@ -442,6 +449,9 @@ func (s *Stack) Values() (Values, error) {
 		return v, err
 	}
 	if err := s.checkMetadata(v.ResponsesAPIMetadata); err != nil {
+		return v, err
+	}
+	if err := s.checkWebSearch(v); err != nil {
 		return v, err
 	}
 	return v, s.resolveAuthDirs(v.ModelProviders)

@@ -33,6 +33,7 @@ import (
 	"github.com/pelletier/go-toml/v2"
 
 	"github.com/programming-pupil/kernel-codex/provider"
+	"github.com/programming-pupil/kernel-codex/websearch"
 )
 
 // RequirementsName is the name of the requirements file, next to the
@@ -73,6 +74,10 @@ type Rules struct {
 	// AllowLoginShell, if set, says whether the model's commands may run
 	// in login shells, whatever the layers say. Lesson 54.
 	AllowLoginShell *bool `toml:"allow_login_shell"`
+	// AllowedWebSearchModes, if not nil, are the values web_search may
+	// have; "disabled" may always be had, so an empty list allows nothing
+	// else. Lesson 63.
+	AllowedWebSearchModes []websearch.Mode `toml:"allowed_web_search_modes"`
 	// ConfigServer is where the rest of the admin's config comes from
 	// (cloud.go).
 	ConfigServer ConfigServer `toml:"config_server"`
@@ -101,6 +106,12 @@ func (r *Requirements) Rules() (Rules, error) {
 	}
 	if v, ok := eff["allowed_models"]; ok && len(rules.AllowedModels) == 0 {
 		return rules, fmt.Errorf("requirements: allowed_models = %s%s: it must name a model at least", Format(v), s.from("allowed_models"))
+	}
+	for _, m := range rules.AllowedWebSearchModes {
+		if !slices.Contains(websearch.Modes, m) {
+			return rules, fmt.Errorf("requirements: allowed_web_search_modes = %s%s: there is no mode %q",
+				Format(eff["allowed_web_search_modes"]), s.from("allowed_web_search_modes"), m)
+		}
 	}
 	// An admin's auth command runs from the requirements' folder (Lesson 27).
 	return rules, s.resolveAuthDirs(rules.ModelProviders)
@@ -210,6 +221,15 @@ func (s *Stack) enforce() (Values, []string, map[string]any, error) {
 			replaced[key] = *want
 		}
 		v.AllowLoginShell = want
+	}
+	if modes := rules.AllowedWebSearchModes; modes != nil { // Lesson 63
+		const key = "web_search"
+		if was := websearch.Mode(v.WebSearch); was.Within(modes) != was {
+			v.WebSearch = string(was.Within(modes))
+			replaced[key] = v.WebSearch
+			warnings = append(warnings, fmt.Sprintf("%s = %s (%s) is not allowed by %s. Using %s.", key, Format(string(was)), set(key),
+				why("allowed_web_search_modes", s.Requirements.Effective()["allowed_web_search_modes"]), Format(v.WebSearch)))
+		}
 	}
 	for _, id := range sortedKeys(rules.ModelProviders) {
 		def := rules.ModelProviders[id]
