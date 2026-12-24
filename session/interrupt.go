@@ -31,7 +31,9 @@ const interruptGrace = 100 * time.Millisecond
 func (s *Session) abortTurn(reason AbortReason) {
 	a := s.active
 	a.cancel()
-	s.waitTurn(a.id, interruptGrace)
+	if !a.reported {
+		s.waitTurn(a.id, interruptGrace)
+	}
 	a.permit.revoke() // stopped or left behind, it is done with the history and the queue
 	// From here on the loop is the only one that writes the history: the
 	// one time it does, while it empties the slot.

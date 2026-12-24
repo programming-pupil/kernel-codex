@@ -405,6 +405,9 @@ type activeTurn struct {
 	shell usershell.Commands
 	// waits are what the turn waits for the client to answer (Lesson 61).
 	waits *waits
+	// reported is true once the loop has the turn's report: abortTurn has
+	// nothing more to wait for.
+	reported bool
 }
 
 type turnResult struct {
@@ -676,9 +679,19 @@ func (s *Session) loop(ctx context.Context) {
 		case r := <-s.turnDone:
 			// A turn left behind by abortTurn may report long after; its
 			// books are closed, and the slot may hold another turn by now.
-			if s.active != nil && r.id == s.active.id {
-				s.finishTurn(r)
+			if s.active == nil || r.id != s.active.id {
+				continue
 			}
+			if r.err != nil && ctx.Err() != nil {
+				// The session's context ended and stopped the turn, whose
+				// report was taken before ctx.Done(): the turn is stopped,
+				// not complete. Codex's task does not say it is finished
+				// if it was cancelled either (core/src/tasks/mod.rs).
+				s.active.reported = true
+				s.shutdown("")
+				return
+			}
+			s.finishTurn(r)
 		case r := <-s.besideDone: // Lesson 52
 			s.besideOver(r)
 		case err := <-s.noSnapshot: // Lesson 54

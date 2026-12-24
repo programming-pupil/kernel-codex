@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
@@ -227,6 +228,40 @@ func TestSessionContextEnds(t *testing.T) {
 	}
 	if _, err := s.StartTurn(t.Context(), "还在吗？"); !errors.Is(err, ErrClosed) {
 		t.Errorf("StartTurn after the end = %v, want ErrClosed", err)
+	}
+}
+
+// TestSessionContextEndsReportFirst: the session's context ends, and the
+// turn it stopped has reported by the time the loop looks: both are there
+// to take, and either may be taken first. The turn was stopped all the
+// same: TurnAborted, and the marker is in the history.
+func TestSessionContextEndsReportFirst(t *testing.T) {
+	for range 20 { // select picks one of the two at random
+		synctest.Test(t, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			g := gate(modeltest.New(t)) // the gate never opens
+			s := Start(ctx, config(g))
+			start, err := s.StartTurn(ctx, "想想")
+			if err != nil {
+				t.Fatal(err)
+			}
+			<-g.arrived
+			busy := make(chan settingsAnswer) // no room: the loop waits on it
+			s.sq <- submission{id: "busy", settings: &settingsChange{reply: busy}}
+			synctest.Wait()
+			cancel()
+			synctest.Wait() // the turn has reported
+			<-busy
+			if r := aborted(t, s, start.TurnID).Reason; r != Interrupted {
+				t.Errorf("TurnAborted.Reason = %q, want %q", r, Interrupted)
+			}
+			<-s.done
+			items := s.history.ForPrompt()
+			if last := items[len(items)-1]; len(last.Content) != 1 || last.Content[0].Text != turnAbortedMarker {
+				t.Errorf("the history ends with %+v, want the marker", last)
+			}
+		})
 	}
 }
 
