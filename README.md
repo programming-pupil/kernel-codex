@@ -80,7 +80,8 @@
 | 58 | `course/58-tool-descriptions` | 工具说明怎么写：从 update_plan 看说明、参数和代码各管什么 |
 | 59 | `course/59-view-image` | view_image：让模型看一张本机图片 |
 | 60 | `course/60-user-images` | 附件与图片输入：用户发来的文件和图片怎么进请求 |
-| 61 | 写作中 | 向用户提问：模型拿不准时中途停下来问人 |
+| 61 | `course/61-ask-user` | 向用户提问：模型拿不准时中途停下来问人 |
+| 62 | 写作中 | 不等回答的提问：问完接着干，答案当新消息回来 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -109,41 +110,45 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 60 课 附件与图片输入
+## 本分支：第 61 课 向用户提问
 
 | | |
 |---|---|
-| 上一课 | `course/59-view-image` |
-| 下一课 | 第 61 课 向用户提问（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/59-view-image..course/60-user-images` |
+| 上一课 | `course/60-user-images` |
+| 下一课 | 第 62 课 不等回答的提问（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/60-user-images..course/61-ask-user` |
 
-上一课的图是模型自己去看的：先要一次工具，下一个请求才看得到。这一课让用户直接把图附在话里，第一个请求就带着。
+前面的工具都是 kcodex 自己执行的。这一课的工具要等人：模型调用 `request_user_input`，这一轮停在半路，用户答了再接着跑。
 
 ```
-$ kcodex exec -i chart.png "哪天的柱子是红的？"
-user
-[image: chart.png: PNG, 320x192, 6.0 KB]
-哪天的柱子是红的？
+$ kcodex exec -yolo "把过期的笔记删掉"
+question
+要删哪几条？
+  1. 1 和 3（推荐）  都过了日子
+  2. 只删 1  季度总结还留着
+a number, or an answer of your own; Enter alone skips it (2m0s left)
+> 2
+→ 只删 1
 ```
 
-- 用户的一句话可以是几段：文字、图片文件、内存里的图片（`userinput.Input`）。开新轮、插队、挂起再恢复都带着图。
-- 提交的那一刻就把文件读进来、查一遍，之后文件改了、删了都不影响。读不了就报错给用户，什么都不发。
-- 每张图前后加一对标签，写上编号和路径：接口不告诉模型文件叫什么，不写它就说不出是哪一张。标题和搜索不算这些标签。
-- 中途换到不收图的模型：图留在历史里，只在发出去的那一份里换成一句话。换回来，图还在。上一课工具交回的图也改成这样。
-- Chat Completions 也能附图，写成 `image_url`；工具结果里的图那边不收，换成一句话。
-- 走 WebSocket 续传时一张图只传一次；走 HTTP，每个请求都要重传。
+- 问题是一个带 id 的事件（`UserInputRequested`），回答是一个带同样 id 的操作（`UserInputAnswer`）。会话的循环照样转，等的只是这一轮。
+- 待答表 `waitlist`：先登记，再发问题；回答按 id 认领，只认一次；这一轮停了，表里的问题全部作废。它不管问的是什么，后面的审批、动态工具也用它。
+- 回答对不上（答过了、作废了、id 不对）就报错给客户端；还开着的问题接着等。
+- 没等到回答有几种收法，给模型的话各不相同：用户跳过、超时、用户发来新的话、这一轮停了。只有「这里没人可问」算工具失败。
+- 工具说明里写清了什么时候该问：删除、覆盖这类收不回来的事，用户又没说清范围。
+- 提问的工具单独跑，不和别的调用并行：同一封回信里排在它后面的命令，等答完才开始。
 
-- 新包 `userinput`；会话里的 `session/input.go`、`session/pictures.go`。
-- 自己的程序里附图：`Session.RunInput`、`Session.SteerInput`，配 `kcodex.InputText`、`InputFile`、`InputImage`。
-- `kcodex exec -i FILE`（或 `-image`），一个 `-i` 一个文件，可以写几次。模型不收图就直接拒绝。
-- PDF、文本文件不能用 `-i`：文本文件在话里写路径，或者用管道送进来；PDF 先转成文字或图片。
-- 和 Codex 不同：文件读不了时 Codex 照发，在消息里告诉模型读不了；Codex 只给本机文件加标签，路径原样写，不转义；Codex 的 `-i` 一次能跟几个文件，按逗号拆。
-- 旧测试改了一处：`session/images_test.go` 里两种「模型看不到图」的情况，恢复后的历史现在是带图的（第 5 步，理由写在提交里）。
+- 新包 `ask`（问题和回答）；`session/waitlist.go`（待答表）、`session/ask.go`；工具在 `tools/request_user_input.go`；`internal/tty` 是读终端要的两个系统调用。
+- 自己的程序里提问：设 `kcodex.Config.Ask`，它收到问题，返回回答；没设，模型就没有这个工具。`Config.AskTimeout` 限时间。
+- `kcodex exec`：stdin 和 stderr 都是终端、又给了 shell 时才能问。`-ask-wait` 默认 2 分钟。`config.toml` 里 `[tools.experimental_request_user_input]` 的 `enabled = false` 关掉它。
+- 和 Codex 不同：Codex 一直列着这个工具，默认只有 Plan 模式调得动，它的 `exec` 一律拒绝提问；用户插话时，Codex 的问题照样开着，kcodex 当成用户不答了。
+- 没堵的地方：用户答「不」以后，同一封回信里排在后面的命令照样会跑。这要靠后面的审批。
+- 旧测试一行没改。
 
 ```bash
 make test
-go test -v ./userinput
-go test -run 'Pictures?|Input|Blind|LeftOut|Image|Title|Search|ChatUser' -v ./session ./state ./threadstore ./model ./kcodex ./cmd/kcodex
+go test -v ./ask
+go test -race -run 'Waitlist|Ask' -v ./session ./tools ./kcodex ./cmd/kcodex
 kcodex exec -h
 ```
 
