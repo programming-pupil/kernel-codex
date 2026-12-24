@@ -72,7 +72,8 @@
 | 50 | `course/50-exec-command` | exec_command（上）：命令会话，长命令不卡住一整轮 |
 | 51 | `course/51-pty` | exec_command（下）：伪终端，交互式命令 |
 | 52 | `course/52-user-shell` | 用户 shell 命令：用户自己跑的命令怎么让模型看到 |
-| 53 | 写作中 | 命令的环境变量：shell_environment_policy 怎么造命令看到的环境 |
+| 53 | `course/53-env-policy` | 命令的环境变量：shell_environment_policy 怎么造命令看到的环境 |
+| 54 | 写作中 | 登录 shell 与 shell 快照：rc 里配的 PATH、别名、函数怎么带进每条命令，又不用每次都等登录 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -101,34 +102,47 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 52 课 用户 shell 命令
+## 本分支：第 53 课 命令的环境变量
 
 | | |
 |---|---|
-| 上一课 | `course/51-pty` |
-| 下一课 | 第 53 课 命令的环境变量（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/51-pty..course/52-user-shell` |
+| 上一课 | `course/52-user-shell` |
+| 下一课 | 第 54 课 登录 shell 与 shell 快照（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/52-user-shell..course/53-env-policy` |
 
-用户在输入框里敲 `!ls`，命令不经过模型，直接跑；跑了什么、退出码、输出，记进历史，模型下一次请求就看得到。第 10 课做了空闲时的那一半：命令自己占一轮。这一课补上轮次在跑的时候，和命令本身的几处毛病，同 Codex 的 `Op::RunUserShellCommand`。
+子进程默认拿到父进程的全部环境变量，kcodex 自己的 `OPENAI_API_KEY` 也在里面。命令一句 `env`，钥匙就进了历史、会话文件和下一个请求。这一课让用户说了算：`config.toml` 里的 `[shell_environment_policy]`，键和次序同 Codex。
 
-- 轮次在跑，命令马上在旁边跑，不开新轮次。跑完时有轮次在跑，记录就交给它，它多请求一次模型带上；没有，直接记进历史，等下一轮，不为它开新的一轮。
-- 中断轮次，它旁边的命令一起停，记「command aborted by user」，放在中断标记前面；轮次自己结束，命令接着跑。关会话全停。
-- 命令领一个新会话：写 `/dev/tty`（`ssh`、`sudo` 问密码）不会印到用户的屏幕上；kcodex 忽略着的 SIGINT、SIGHUP，命令不跟着忽略。
-- 超时默认一小时（`RunUserShellCommand.Timeout`），到点杀整组，退出码 124，输出前写明跑了多少毫秒。Codex 这时记的是一段 Rust 的 Debug 输出。
-- 输出最多留 1 MiB，头尾各一半（Codex 只留开头）；记进历史的那份按模型的 `truncation_policy` 截，没有目录时 10,000 token。客户端拿到的不按模型的上限截。
-- 没做的：用用户自己的登录 shell 跑（现在是 `/bin/sh -c`，不读 `.zshrc`），留给讲 shell 快照的那一课；边跑边把输出发给客户端；TUI 的 `!`。
+```toml
+[shell_environment_policy]
+inherit = "all"                  # all（默认）、core（11 个必需的）、none
+ignore_default_excludes = false  # 去掉名字里带 KEY、SECRET、TOKEN 的；默认 true，不去
+set = { PAGER = "less" }         # 另外设的，盖过继承来的
 
-- `session`：`runBeside`、`besideOver`、`stopBesides`；`ShellStarted`、`ShellDone` 多一个 `Submission`，说是哪次提交要的，事件的 id 是它所在的轮次。
-- `tools/unifiedexec`：`StartDetached`、`Capture`。
-- `cmd/kcodex`：`debug queue -x beside`。
-- 去掉了 `session.ErrNotIdle`：轮次在跑时命令也能跑，再没有地方返回它。
-- 旧测试改了 2 个（第 2 步）：`TestUserShellNotIdle` 测的是「轮次在跑时命令不跑」，改写成 `TestUserShellBeside`；`TestSlowAdmission` 换了探针，测的东西没变。
+[shell_environment_policy.filters]   # 或者写成两个数组：exclude、include_only
+"AWS_*" = "exclude"
+"DATABASE_URL" = "exclude"
+```
+
+- 次序：`inherit` → 默认排除 → `exclude` → `set` → `include`。`set` 在排除后面，所以能换上一把权限小的钥匙；`include` 在最后，`set` 设的也要在名单上。
+- 模式配整个名字，不分大小写，`*` 是任意一串，`?` 是一个字符；不是正则。只看名字，不看值：默认排除会漏掉 `DATABASE_URL`，也会误伤 `TOKENIZERS_PARALLELISM`。
+- 数组整个换掉下面那层的，`filters` 一条一条合并。一层里两种写法混用会报错；上一层换了写法，下面各层的过滤全部作废。
+- 模型的命令另外有 `KCODEX_THREAD_ID`、`KCODEX_TOOL_CALL_ID` 和 kcodex 的十个默认（`TERM=dumb`、`PAGER=cat`……）；用户敲的 `!` 命令只多一个 `KCODEX_THREAD_ID`。
+- 这不是安全边界：命令和 kcodex 是同一个用户，`ps eww` 就能看到 kcodex 自己的环境。要拦住它，靠沙箱。
+
+- `shellenv`：`Policy`、`Env`、`Match`。`Explain` 说得出每个变量从哪来、为什么没给；`Build` 只留给了的。
+- `config`：`shell_environment.go`。
+- `tools/unifiedexec`：`Manager.Run` 收一条 `Command`，`Exec`、`ExecTTY` 是它的简写。
+- `kcodex`：`Config.CommandEnv`，服务端程序可以自己给命令一份环境。
+- `cmd/kcodex`：`debug env` 列出命令看得到、看不到哪些变量和原因，只印名字。
+- 和 Codex 不同：`set` 盖得过 kcodex 自己的默认，Codex 的盖不过；`experimental_use_profile` 不收，Codex 读进来也没有地方用。
+- 旧测试没改。
 
 ```bash
 make test
-go test -run 'UserShell' -v ./session
-go test -run 'Capture' -v ./tools/unifiedexec
-go test -run 'DebugQueueBeside' -v ./cmd/kcodex
+go test -v ./shellenv
+go test -run 'ShellEnvironment' -v ./config
+go test -run 'Env' -v ./tools/... ./session ./kcodex ./cmd/kcodex
+env -i PATH="$PATH" HOME="$HOME" DEMO_API_KEY=made-up go run ./cmd/kcodex debug env -c shell_environment_policy.ignore_default_excludes=false
 ```
 
 ## 环境
