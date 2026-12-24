@@ -121,6 +121,9 @@ func runShell(ctx context.Context, dir string, t userShellTask, env shellenv.Env
 	if timeout <= 0 {
 		timeout = userShellTimeout
 	}
+	// The clock starts before the timeout does: a command that timed out
+	// took timeout at least, not a hair less.
+	start := time.Now()
 	ctx, cancel := context.WithTimeoutCause(ctx, timeout, errTimedOut)
 	defer cancel()
 	out := unifiedexec.NewCapture()
@@ -131,7 +134,6 @@ func runShell(ctx context.Context, dir string, t userShellTask, env shellenv.Env
 	cmd.WaitDelay = waitDelay
 	cmd.Stdout = out
 	cmd.Stderr = out // the same writer: one pipe
-	start := time.Now()
 	err := unifiedexec.StartDetached(cmd)
 	if err == nil {
 		err = cmd.Wait()
