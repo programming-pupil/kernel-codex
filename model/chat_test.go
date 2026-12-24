@@ -95,6 +95,9 @@ func TestChatRefuses(t *testing.T) {
 		{"encrypted reasoning", model.Prompt{Input: append(user, codexapi.Item{Type: "reasoning", EncryptedContent: "gAAA"})}, "encrypted_content"},
 		{"an image", model.Prompt{Input: []codexapi.Item{{Type: "message", Role: "user",
 			Content: []codexapi.ContentPart{{Type: "input_image"}}}}}, `"input_image"`},
+		{"an image in a result", model.Prompt{Input: append(user, modeltest.Call("a", "view_image", "{}"),
+			codexapi.ToolResult(codexapi.Item{CallID: "a"}, codexapi.Result{Parts: []codexapi.ContentPart{
+				codexapi.ImagePart("data:image/png;base64,AAAA")}}))}, "an image in a tool's result"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			c, got := recorder(t)
@@ -150,5 +153,21 @@ func TestChatLoop(t *testing.T) {
 	if len(second) != 3 || second[1].ReasoningContent != "要读 a" || second[1].ToolCalls[0].ID != "call_a" ||
 		second[2].Role != "tool" || second[2].ToolCallID != "call_a" {
 		t.Errorf("second request's messages: %+v", second)
+	}
+}
+
+// TestChatResultParts: a result of several pieces of text is a "tool"
+// message of their text. Lesson 59.
+func TestChatResultParts(t *testing.T) {
+	c, got := recorder(t)
+	r := codexapi.Result{Parts: []codexapi.ContentPart{codexapi.TextPart("a"), codexapi.TextPart("b")}}
+	_, _ = model.Chat{Client: c}.Stream(context.Background(), model.Prompt{Input: []codexapi.Item{
+		codexapi.UserMessage("hi"), modeltest.Call("a", "f", "{}"), codexapi.ToolResult(codexapi.Item{CallID: "a"}, r)}})
+	if len(*got) != 1 {
+		t.Fatalf("%d requests went out", len(*got))
+	}
+	b, _ := json.Marshal((*got)[0].body)
+	if !strings.Contains(string(b), `{"content":"a\nb","role":"tool","tool_call_id":"a"}`) {
+		t.Errorf("sent %s", b)
 	}
 }

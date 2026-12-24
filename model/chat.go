@@ -61,7 +61,8 @@ func (e *Unsupported) Error() string {
 //   - what the model wrote in one reply, its reasoning, its text, its
 //     calls, is one assistant message: the reasoning as text in
 //     reasoning_content, the calls in tool_calls;
-//   - a call's output is a "tool" message;
+//   - a call's output is a "tool" message, its text: a picture in it is
+//     refused (Lesson 59);
 //   - a call of a custom tool, which a session that comes from a
 //     Responses server has in its history (Lesson 56), is a call of a
 //     function whose one argument, input, is the text;
@@ -175,7 +176,10 @@ func messages(input []codexapi.Item) ([]codexapi.ChatMessage, error) {
 				Function: codexapi.ChatFunctionCall{Name: it.Name, Arguments: arguments}})
 		case it.IsToolOutput():
 			flush()
-			output := it.Output
+			output, err := chatOutput(it)
+			if err != nil {
+				return nil, err
+			}
 			out = append(out, codexapi.ChatMessage{Role: "tool", ToolCallID: it.CallID, Content: &output})
 		default:
 			// configuration_update, additional_tools (Lesson 25), and any
@@ -202,6 +206,20 @@ func chatArguments(it codexapi.Item) (string, error) {
 		Input string `json:"input"`
 	}{it.Input})
 	return strings.TrimSuffix(b.String(), "\n"), err
+}
+
+// chatOutput is the result of a call as a "tool" message holds it: text,
+// and OpenAI's Chat Completions takes nothing else there. An image is
+// refused: "[image]" in its place would have the model talk of a picture
+// it never saw. A session over Chat Completions never gets one
+// (Capabilities.ToolImages); one that began over the Responses API may
+// have one in its history. Lesson 59.
+func chatOutput(it codexapi.Item) (string, error) {
+	r := it.Result()
+	if r.HasImage() {
+		return "", &Unsupported{"an image in a tool's result"}
+	}
+	return r.String(), nil
 }
 
 // plainText is the text of message it: its parts joined. A part that is

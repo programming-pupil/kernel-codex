@@ -60,3 +60,14 @@ func TestSnapshotDiff(t *testing.T) {
 		t.Errorf("got:\n%s\nwant it to end:\n%s", f.errs[0], want)
 	}
 }
+
+// A picture in a result is one word in a snapshot, not its base64.
+// Lesson 59.
+func TestSnapshotImage(t *testing.T) {
+	out := codexapi.ToolResult(codexapi.Item{CallID: "a"}, codexapi.Result{Parts: []codexapi.ContentPart{
+		codexapi.ImagePart("data:image/png;base64,AAAA"), codexapi.TextPart("one pixel")}})
+	got := Snapshot([]model.Prompt{{Input: []codexapi.Item{user("look"), Call("a", "view_image", "{}"), out}}})
+	if want := "02 function_call_output <CALL 1>: [image]\n   | one pixel\n"; !strings.Contains(got, want) {
+		t.Errorf("got:\n%s\nwant in it:\n%s", got, want)
+	}
+}

@@ -62,3 +62,18 @@ func TestForPromptIsACopy(t *testing.T) {
 		t.Errorf("history changed\nbefore: %s\n after: %s", before, after)
 	}
 }
+
+// TestForPromptCopiesParts: as TestForPromptIsACopy, for a result made of
+// parts. Lesson 59.
+func TestForPromptCopiesParts(t *testing.T) {
+	var h History
+	out := codexapi.ToolResult(codexapi.Item{CallID: "a"},
+		codexapi.Result{Parts: []codexapi.ContentPart{codexapi.ImagePart("data:image/png;base64,AAAA")}})
+	h.Record(out)
+	before, _ := json.Marshal(h.ForPrompt())
+	out.OutputParts[0].ImageURL = "changed by the tool"
+	h.ForPrompt()[0].OutputParts[0].ImageURL = "changed by a reader"
+	if after, _ := json.Marshal(h.ForPrompt()); string(after) != string(before) {
+		t.Errorf("history changed\nbefore: %s\n after: %s", before, after)
+	}
+}

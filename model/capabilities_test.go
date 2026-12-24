@@ -57,3 +57,11 @@ func TestCapabilitiesWarnings(t *testing.T) {
 		t.Errorf("Responses: %q", got)
 	}
 }
+
+// TestCapabilitiesToolImages: only the Responses API takes a picture in a
+// tool's result. Lesson 59.
+func TestCapabilitiesToolImages(t *testing.T) {
+	if !model.CapabilitiesOf(model.Streaming{}).ToolImages || model.CapabilitiesOf(model.Chat{}).ToolImages {
+		t.Error("ToolImages: Responses has it, Chat Completions has not")
+	}
+}

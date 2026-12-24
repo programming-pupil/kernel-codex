@@ -76,6 +76,28 @@ func TestWebSocketCarriesOn(t *testing.T) {
 	}
 }
 
+// A picture in a result goes over the WebSocket once: the request after
+// it carries on, and the server still has it. Lesson 59.
+func TestWebSocketCarriesOnPastAnImage(t *testing.T) {
+	look := modeltest.Call("call_1", "view_image", `{"path":"a.png"}`)
+	s := apitest.New(t, modeltest.Calls(look), modeltest.Answer("a cat"), modeltest.Answer("bye"))
+	m := wsModel(t, s)
+	p := model.Prompt{Model: "m", Input: []codexapi.Item{codexapi.UserMessage("look")}}
+	out := send(t, m, p)
+	picture := codexapi.Result{Parts: []codexapi.ContentPart{codexapi.ImagePart("data:image/png;base64,AAAA")}}
+	p.Input = append(append(p.Input, out...), codexapi.ToolResult(look, picture))
+	out = send(t, m, p)
+	p.Input = append(append(p.Input, out...), codexapi.UserMessage("thanks"))
+	send(t, m, p)
+
+	if got, want := wire(s), []onWire{{1, false, 1}, {1, true, 1}, {1, true, 1}}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("over the wire %+v, want %+v", got, want)
+	}
+	if got := s.Prompts()[2].Input; !reflect.DeepEqual(got, p.Input) {
+		t.Fatalf("the server's whole input:\n%+v\nwant\n%+v", got, p.Input)
+	}
+}
+
 // What makes a request go whole on the same connection: another setting,
 // an input that does not start with the last one and its reply.
 func TestWebSocketWholeWhenNotCarryingOn(t *testing.T) {

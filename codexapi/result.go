@@ -1,0 +1,62 @@
+package codexapi
+
+import (
+	"slices"
+	"strings"
+)
+
+// Lesson 59: up to here a tool's result was a string, all the way from the
+// tool to the request. A picture is not one: put in it as base64, it is
+// thousands of tokens the model cannot see anything in. The API takes an
+// array there too, of pieces of text and of pictures.
+
+// Result is what a tool gives the model: Text, or, when text is not all of
+// it, Parts, in the order the model is to read them. One of the two, never
+// both. Codex's FunctionCallOutputBody (protocol/src/models.rs).
+type Result struct {
+	Text  string
+	Parts []ContentPart
+}
+
+// TextPart is a piece of text in a Result.
+func TextPart(text string) ContentPart { return ContentPart{Type: "input_text", Text: text} }
+
+// ImagePart is a picture in a Result, as a data URL (images.DataURL).
+func ImagePart(dataURL string) ContentPart {
+	return ContentPart{Type: "input_image", ImageURL: dataURL}
+}
+
+// HasImage says whether there is a picture in r.
+func (r Result) HasImage() bool {
+	return slices.ContainsFunc(r.Parts, func(p ContentPart) bool { return p.Type == "input_image" })
+}
+
+// String is r for whoever reads text only: a log, a person at a terminal.
+// A picture is "[image]" there, and its base64 nowhere. It is not for the
+// model: what it says of a picture is that there was one.
+func (r Result) String() string {
+	if r.Parts == nil {
+		return r.Text
+	}
+	lines := make([]string, len(r.Parts))
+	for i, p := range r.Parts {
+		lines[i] = p.Text
+		if p.Type == "input_image" {
+			lines[i] = "[image]"
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// ToolResult is the program's answer to call, of the call's own kind:
+// ToolOutput for a result that may be more than text.
+func ToolResult(call Item, r Result) Item {
+	kind := "function_call_output"
+	if call.Type == "custom_tool_call" {
+		kind = "custom_tool_call_output"
+	}
+	return Item{Type: kind, CallID: call.CallID, Output: r.Text, OutputParts: r.Parts}
+}
+
+// Result is the result it holds, if it answers a call.
+func (it Item) Result() Result { return Result{Text: it.Output, Parts: it.OutputParts} }

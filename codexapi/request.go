@@ -135,7 +135,8 @@ type TextControls struct {
 //   - "reasoning": the model's thinking, kept as EncryptedContent;
 //   - "function_call": the model asks the program to run tool Name with
 //     Arguments, and labels the request CallID;
-//   - "function_call_output": the program's result, Output, for CallID;
+//   - "function_call_output": the program's result, Output or
+//     OutputParts, for CallID;
 //   - "custom_tool_call": the model asks the program to run the custom tool
 //     Name with Input, any text, labelled CallID (Lesson 56);
 //   - "custom_tool_call_output": the program's result for it, as above;
@@ -190,6 +191,11 @@ type Item struct {
 	// Output belongs to "function_call_output" and
 	// "custom_tool_call_output": the tool's result as text.
 	Output string `json:"output,omitempty"`
+	// OutputParts is the result instead of Output, when text is not all
+	// of it: an image, say. They are one field in JSON, "output", a string
+	// or an array; never both here. Result is the one that is set.
+	// Lesson 59.
+	OutputParts []ContentPart `json:"-"`
 	// Reasoning belongs to "configuration_update": the effort the model
 	// is to use from this item on. A value, not a pointer, so that an
 	// item still prints with %q; omitzero leaves it out of other items.
@@ -237,12 +243,38 @@ func (it Item) MarshalJSON() ([]byte, error) {
 			Input string `json:"input"` // required, may be ""
 		}{plain(it), it.Input})
 	case "function_call_output", "custom_tool_call_output":
+		var output any = it.Output // required, may be ""
+		if it.OutputParts != nil { // Lesson 59
+			output = it.OutputParts
+		}
 		return json.Marshal(struct {
 			plain
-			Output string `json:"output"` // required, may be ""
-		}{plain(it), it.Output})
+			Output any `json:"output"`
+		}{plain(it), output})
 	}
 	return json.Marshal(plain(it))
+}
+
+// UnmarshalJSON reads an item back, from a session's file above all: its
+// output is a string, as every one was up to lesson 58, or an array.
+// Lesson 59.
+func (it *Item) UnmarshalJSON(b []byte) error {
+	type plain Item
+	v := struct {
+		*plain
+		Output json.RawMessage `json:"output"`
+	}{plain: (*plain)(it)}
+	it.Output, it.OutputParts = "", nil
+	if err := json.Unmarshal(b, &v); err != nil {
+		return err
+	}
+	switch {
+	case len(v.Output) == 0:
+		return nil
+	case v.Output[0] == '[':
+		return json.Unmarshal(v.Output, &it.OutputParts)
+	}
+	return json.Unmarshal(v.Output, &it.Output)
 }
 
 func orEmpty(parts []ContentPart) []ContentPart {
@@ -254,16 +286,36 @@ func orEmpty(parts []ContentPart) []ContentPart {
 
 // ContentPart is one piece of a message. Text written by the program or the
 // user is "input_text"; text written by the model is "output_text"; a
-// reasoning item's summary is made of "summary_text" parts.
+// reasoning item's summary is made of "summary_text" parts. A tool's result
+// may be made of parts too, "input_text" and "input_image" (Lesson 59).
 type ContentPart struct {
 	Type string `json:"type"`
 	Text string `json:"text"`
+	// ImageURL belongs to "input_image": the picture itself, as a data
+	// URL (images.DataURL). The API reads one from the network as well;
+	// kcodex sends none so. Its detail is left out, which stands for
+	// "auto": kcodex makes the picture the size the model takes before it
+	// sends it (images.Budget), and leaves the server nothing to choose.
+	ImageURL string `json:"image_url,omitempty"`
 	// Annotations and Logprobs come with the model's "output_text" parts,
 	// usually as []. Kept as raw JSON, empty arrays included, so the part
 	// goes back exactly as it came. Codex keeps them too (ContentItem in
 	// protocol/src/models.rs).
 	Annotations json.RawMessage `json:"annotations,omitempty"`
 	Logprobs    json.RawMessage `json:"logprobs,omitempty"`
+}
+
+// MarshalJSON writes a part as it always was, and an image without a
+// "text": it has none, not an empty one.
+func (p ContentPart) MarshalJSON() ([]byte, error) {
+	if p.Type == "input_image" {
+		return json.Marshal(struct {
+			Type     string `json:"type"`
+			ImageURL string `json:"image_url"`
+		}{p.Type, p.ImageURL})
+	}
+	type plain ContentPart
+	return json.Marshal(plain(p))
 }
 
 // DeveloperMessage is an instruction from the program: the rules the model
@@ -333,10 +385,7 @@ func (it Item) CallInput() string {
 // normalize.rs), though the API was seen to take a function_call_output
 // for one.
 func ToolOutput(call Item, output string) Item {
-	if call.Type == "custom_tool_call" {
-		return Item{Type: "custom_tool_call_output", CallID: call.CallID, Output: output}
-	}
-	return FunctionCallOutput(call.CallID, output)
+	return ToolResult(call, Result{Text: output})
 }
 
 // Tool describes one function the model may call: its name, what it does,

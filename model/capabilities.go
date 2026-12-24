@@ -31,11 +31,13 @@ type Capabilities struct {
 	EffortUpdates bool
 	// CustomTools: a tool may be a custom one, its input text. Lesson 56.
 	CustomTools bool
+	// ToolImages: a tool's result may hold images. Lesson 59.
+	ToolImages bool
 }
 
 // AllCapabilities are the Responses API's: all of them.
 var AllCapabilities = Capabilities{API: "Responses", ReasoningSummaries: true, ResponsesLite: true, EffortUpdates: true,
-	CustomTools: true}
+	CustomTools: true, ToolImages: true}
 
 // Capable is a Model that says what its API carries.
 type Capable interface {

@@ -50,6 +50,7 @@ func (h *History) Len() int { return len(h.items) }
 func clone(it codexapi.Item) codexapi.Item {
 	it.Content = cloneParts(it.Content)
 	it.Summary = cloneParts(it.Summary)
+	it.OutputParts = cloneParts(it.OutputParts) // Lesson 59
 	return it
 }
 

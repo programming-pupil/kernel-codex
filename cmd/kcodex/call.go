@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/images"
 	"github.com/programming-pupil/kernel-codex/model"
 )
 
@@ -204,13 +205,26 @@ func describe(it codexapi.Item) string {
 	case "function_call":
 		return fmt.Sprintf("%-21s %-9s %-34s %s", "function_call", it.Name, it.Arguments, shortID(it.CallID))
 	case "function_call_output":
-		return fmt.Sprintf("%-21s %-44s %s", "function_call_output", fmt.Sprintf("%d bytes", len(it.Output)), shortID(it.CallID))
+		return fmt.Sprintf("%-21s %-44s %s", "function_call_output", resultSize(it), shortID(it.CallID))
 	case "custom_tool_call": // Lesson 56
 		return fmt.Sprintf("%-21s %-9s %-34s %s", "custom_tool_call", it.Name, plural(len(it.Input), "byte"), shortID(it.CallID))
 	case "custom_tool_call_output":
-		return fmt.Sprintf("%-23s %-42s %s", "custom_tool_call_output", fmt.Sprintf("%d bytes", len(it.Output)), shortID(it.CallID))
+		return fmt.Sprintf("%-23s %-42s %s", "custom_tool_call_output", resultSize(it), shortID(it.CallID))
 	}
 	return it.Type
+}
+
+// resultSize says how big a call's result is, and what the pictures in it
+// are (Lesson 59).
+func resultSize(it codexapi.Item) string {
+	n, pictures := len(it.Output), ""
+	for _, p := range it.OutputParts {
+		n += len(p.Text)
+		if p.Type == "input_image" {
+			pictures += ", " + images.Describe(p.ImageURL)
+		}
+	}
+	return fmt.Sprintf("%d bytes%s", n, pictures)
 }
 
 // shortID keeps the start of a call_id: enough to see which call and which
