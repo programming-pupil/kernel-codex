@@ -4,6 +4,7 @@ import (
 	"context"
 	"sync"
 
+	"github.com/programming-pupil/kernel-codex/ask"
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/userinput"
 )
@@ -215,6 +216,12 @@ func (s *Session) steer(ctx context.Context, id string, in *turnInput, st *Setti
 		s.settle()
 		return s.steer(ctx, id, in, st)
 	}
+	// If the model waits for an answer of the user's, this is what they say
+	// instead: the turn goes on, and its next request carries it. It is in
+	// the buffer by now: the other way round, that request could go without
+	// it. In Codex the question stays open, and the message waits behind
+	// it. Lesson 61.
+	a.waits.questions.dismiss(ask.ErrNewInput)
 	if st != nil {
 		s.apply(id, *st)
 	}

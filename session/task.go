@@ -78,6 +78,9 @@ type turnContext struct {
 	// if it takes none, noImages is why. Lesson 59.
 	images   images.Budget
 	noImages string
+	// waits are what the turn waits for the client to answer; the loop has
+	// them in the slot. Lesson 61.
+	waits *waits
 }
 
 // regularTask answers user input: one turn of the engine, whose events go
@@ -169,12 +172,12 @@ func (regularTask) run(ctx context.Context, tc *turnContext, _ string) (engine.R
 	// session's commands, how much of a tool's output its model keeps
 	// (Lesson 50), which environment its commands get (Lesson 53), in which
 	// shell (Lesson 54), where it adds up its changes (Lesson 57), who is
-	// told of its plan (Lesson 58), and what pictures its model takes
-	// (Lesson 59).
+	// told of its plan (Lesson 58), what pictures its model takes (Lesson
+	// 59), and how to ask the user (Lesson 61).
 	ctx = tools.WithTurn(ctx, tools.Turn{Cwd: tc.cfg.Cwd, Terminals: tc.terminals, Truncation: m.TruncationPolicy,
 		NoTTY: tc.cfg.NoTTY, Env: tc.cfg.CommandEnv, ThreadID: tc.sessionID, Shell: tc.shell, Diff: tc.diff,
 		Plan:   func(u plan.Update) { tc.emit(TurnEvent{engine.PlanUpdate{Update: u}}) },
-		Images: tc.images, NoImages: tc.noImages})
+		Images: tc.images, NoImages: tc.noImages, Ask: tc.ask})
 	return engine.RunTurn(ctx, cfg, h, "") // the message is recorded: it may be more than a string
 }
 

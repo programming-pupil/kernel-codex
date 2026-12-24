@@ -74,6 +74,13 @@ type Config struct {
 	// instead of reading the files each time. Codex's shell_snapshot
 	// feature. Lesson 54.
 	SnapshotDir string
+	// AskTimeout is how long a question of the model's waits for the
+	// user's answer (UserInputRequested); past it the turn goes on, and
+	// the model reads that nobody answered. 0: as long as it takes, which
+	// is for a client whose user is there. Codex's core waits as long as
+	// it takes; its TUI counts down, two minutes in all, where a question
+	// does not block. Lesson 61.
+	AskTimeout time.Duration
 
 	// Approval and Cwd are the approval policy and the working directory
 	// the session starts with; with Engine.ModelName and the effort of
@@ -386,6 +393,8 @@ type activeTurn struct {
 	env    shellenv.Env
 	// shell is how that command starts (Lesson 54).
 	shell usershell.Commands
+	// waits are what the turn waits for the client to answer (Lesson 61).
+	waits *waits
 }
 
 type turnResult struct {
@@ -703,6 +712,10 @@ func (s *Session) handle(ctx context.Context, sub submission) (exit bool) {
 		}
 	case Prewarm:
 		s.prewarm(ctx) // Lesson 33
+	case UserInputAnswer: // Lesson 61
+		if err := s.takeAnswer(op); err != nil {
+			s.deliver(Event{ID: sub.id, Msg: Error{Err: err}})
+		}
 	case suspendOp:
 		out, exit, err := s.suspend(sub.id) // Lesson 40
 		op.reply <- suspendAnswer{out: out, err: err}
@@ -779,6 +792,7 @@ func (s *Session) startTaskWith(ctx context.Context, id string, t task, input co
 	s.active.cwd, s.active.policy, s.active.env = tc.cfg.Cwd, tc.cfg.model().TruncationPolicy, tc.cfg.CommandEnv
 	tc.shell = s.commands(&tc.cfg) // Lesson 54
 	s.active.shell = tc.shell
+	s.active.waits = tc.waits // Lesson 61
 	if t.kind() == kindRegular {
 		tc.warm, s.warm = s.warm, nil // the warmup is the turn's to wait for (Lesson 33)
 	}
@@ -860,6 +874,7 @@ func (s *Session) turnContext(id string, p *permit) *turnContext {
 		checks:    &s.checks,
 		last:      turnLast{l: &s.last, h: &s.history, p: p},
 		terminals: s.terminals,
+		waits:     &waits{},
 	}
 	tc.diff = turndiff.New(tc.cfg.Cwd, func(d turndiff.Diff) { tc.emit(TurnEvent{engine.TurnDiff{Diff: d}}) })
 	return tc
