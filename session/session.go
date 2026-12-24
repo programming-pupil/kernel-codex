@@ -846,11 +846,15 @@ func (s *Session) admitAndRun(ctx context.Context, tc *turnContext, t task, inpu
 // of the one in force: a Refresh while the turn runs is for the turns
 // after it (Lesson 21).
 func (s *Session) turnContext(id string, p *permit) *turnContext {
+	cfg := *s.cfg.Load()
+	budget, refused := cfg.toolImages(cfg.model()) // Lesson 59
 	tc := &turnContext{
 		id:        id,
 		sessionID: s.id,
-		cfg:       *s.cfg.Load(),
-		history:   turnHistory{h: &s.history, p: p, rec: s.rec},
+		cfg:       cfg,
+		history:   turnHistory{h: &s.history, p: p, rec: s.rec, images: budget, noImages: refused},
+		images:    budget,
+		noImages:  refused,
 		emit:      func(m Msg) { p.do(func() { s.deliver(Event{ID: id, Msg: m}) }) },
 		persist:   func(items ...rollout.Item) { p.do(func() { s.persist(items...) }) },
 		pin:       &s.pin,

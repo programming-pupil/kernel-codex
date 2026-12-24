@@ -1,7 +1,6 @@
 package session
 
 import (
-	"encoding/json"
 	"fmt"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
@@ -103,13 +102,13 @@ func (tc *turnContext) fits(m models.Info) error {
 
 // estimate is about how many tokens the items from the from-th on take,
 // the ones no reply has counted yet: a token for every 4 bytes of their
-// JSON. Codex guesses 4 bytes a token too, from the text the model sees
-// (estimate_item_token_count in core/src/context_manager/history.rs).
+// JSON, a picture by its size (itemTokens). Codex guesses 4 bytes a token
+// too, from the text the model sees (estimate_item_token_count in
+// core/src/context_manager/history.rs).
 func estimate(items []codexapi.Item, from int) int64 {
 	var n int64
 	for _, it := range items[min(from, len(items)):] {
-		b, _ := json.Marshal(it)
-		n += int64(len(b)+3) / 4
+		n += itemTokens(it)
 	}
 	return n
 }

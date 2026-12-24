@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/images"
 	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/patch"
 	"github.com/programming-pupil/kernel-codex/plan"
@@ -52,6 +53,11 @@ type Turn struct {
 	// Plan is told of each plan the model gives with update_plan; nil:
 	// nobody is. Lesson 58.
 	Plan func(plan.Update)
+	// Images is how big a picture the turn's model takes from a tool. The
+	// zero Budget: it takes none, and NoImages is why, in words that end a
+	// sentence begun with "because". Lesson 59.
+	Images   images.Budget
+	NoImages string
 }
 
 type turnKey struct{}

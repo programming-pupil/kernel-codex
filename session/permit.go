@@ -5,6 +5,7 @@ import (
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/history"
+	"github.com/programming-pupil/kernel-codex/images"
 	"github.com/programming-pupil/kernel-codex/threadstore"
 )
 
@@ -50,10 +51,17 @@ type turnHistory struct {
 	h   *history.History
 	p   *permit
 	rec threadstore.Thread // the session's, if any: every item goes to its file too (Lesson 38)
+	// images is how big the pictures recorded may be; or, if none may be,
+	// noImages is why (Config.toolImages). Lesson 59.
+	images   images.Budget
+	noImages string
 }
 
-// Record records items, unless the permit is revoked.
+// Record records items, unless the permit is revoked: the pictures in
+// them as they can be sent (readyImages). That is done before the permit
+// is asked for: whoever takes it back must not wait for it.
 func (t turnHistory) Record(items ...codexapi.Item) {
+	items = readyImages(items, t.images, t.noImages)
 	t.p.do(func() {
 		recordItems(t.h, t.rec, items...)
 		t.p.wrote = true

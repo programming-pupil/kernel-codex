@@ -84,6 +84,10 @@ type Info struct {
 	// InputModalities are what the model reads: "text", "image".
 	// Text and image unless said.
 	InputModalities []string `json:"input_modalities"`
+	// SupportsImageDetailOriginal reports whether the model takes a big
+	// picture as it is: up to images.Original, not images.High. False
+	// unless said. Lesson 59.
+	SupportsImageDetailOriginal bool `json:"supports_image_detail_original"`
 	// ShellType is how the model runs commands: ShellUnifiedExec, or
 	// ShellDisabled for no shell tool.
 	ShellType string `json:"shell_type"`
