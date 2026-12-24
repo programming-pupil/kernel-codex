@@ -77,7 +77,8 @@
 | 55 | `course/55-apply-patch` | apply_patch：模型怎么可靠地改文件，补丁对不上原文时怎么一级级放宽去找 |
 | 56 | `course/56-freeform` | apply_patch 改成 freeform 工具：补丁不再塞进 JSON 字符串 |
 | 57 | `course/57-turn-diff` | 本轮 diff：这一轮到底改了什么 |
-| 58 | 写作中 | 其他内置工具与工具说明怎么写：update_plan、view_image |
+| 58 | `course/58-tool-descriptions` | 工具说明怎么写：从 update_plan 看说明、参数和代码各管什么 |
+| 59 | 写作中 | view_image：让模型看一张本机图片 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -106,43 +107,40 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 57 课 本轮 diff
+## 本分支：第 58 课 工具说明怎么写
 
 | | |
 |---|---|
-| 上一课 | `course/56-freeform` |
-| 下一课 | 第 58 课 其他内置工具与工具说明怎么写（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/56-freeform..course/57-turn-diff` |
+| 上一课 | `course/57-turn-diff` |
+| 下一课 | 第 59 课 view_image（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/57-turn-diff..course/58-tool-descriptions` |
 
-一轮跑完，模型说「改好了」。改了哪些文件？拿 `git diff` 看，你自己没提交的改动混在里面，新建的文件不在里面，不是仓库就什么都看不到。这一课让 kcodex 自己记账：
+模型对一个工具知道多少，全看请求里那几行字：说明、参数、参数的说明。这一课加一个只有说明和参数、代码几乎什么都不做的工具 `update_plan`，拿它看清三样东西各管什么，再让说明能按模型加几句话。
 
 ```
-changed
-M calc.py +2 -2
-A notes.txt +1 -0
-note: 2 commands ran too. If they changed other files, the diff does not have them.
-diff --git a/calc.py b/calc.py
-…
+$ kcodex exec -c tools.update_plan.enabled=true "把 greet 改名成 hello"
+plan
+  ✓ 找到用法
+  → 改名
+  • 跑测试
 ```
 
-- 每个文件只记两份：这一轮第一次碰它之前是什么，现在是什么。改三次是一处改动，改回去就没有改动，改名带着来处走。
-- 补丁改了什么，由打补丁的代码自己交回来。写到一半失败，只算写成的那几个。
-- 模型在命令里写的 `apply_patch <<'EOF'` 也算补丁：`exec_command` 认出来，自己打，不交给 shell。拿不准的写法照旧交给 shell。
-- `sed`、脚本不会说自己改了什么，但命令行里多半写着文件名：跑之前、跑之后各看一眼，变了的算进来，并标明不是补丁改的。没点名的看不到，只告诉你跑过几条命令。
-- 轮次结束前再看一眼改过的文件，diff 按磁盘上的来。
-- `kcodex exec -diff FILE` 把整份 diff 写进文件，在仓库根目录 `git apply -R FILE`，只撤这一轮，你原来的改动留着；这一轮进行中你改了它也改过的文件，那几行会一起撤，note 里标着是哪些文件。
+- 说明管「什么时候用、怎么用」，参数的 schema 管「能写出什么」，代码管前两样拦不住的。`update_plan` 的三种状态写成 enum；「同一时间最多一步在做」schema 写不出来，由代码查，不合格退回给模型。
+- 工具不改任何东西，回答永远是 `Plan updated`。有用的是参数：每调一次发一个 `PlanUpdate` 事件，人看得到做到哪步，程序数得出几步做完了。
+- 默认不给模型，`[tools.update_plan] enabled = true` 打开：说明每个请求都要付 token，单独调一次还多一个来回。
+- 换个模型，可能要换一句说明。目录里一个模型的条目可以给工具说明加前缀（`model_messages.tools.functions_namespace_functions_description_prefixes`），合计不超过 256 字节，换了模型就跟着换。
+- `kcodex debug tools [模型]`：模型拿到的工具是什么样、每个占多少字节、哪个参数没写说明。不发请求。
 
-- `diff`：两份文本的行级 diff（Myers），写成 git 的格式，和 `git diff` 的输出一字不差地比过。没用第三方库。
-- `patch`：`RunChanges` 交回改动；`FromShell` 从命令里取补丁，`Bare` 认出整条命令就是补丁的。
-- `turndiff`：`Tracker` 一轮一个；`engine.TurnDiff` 事件带的是这一轮到现在为止的全部改动，不写进会话文件。
-- 和 Codex 不同：Codex 不看命令改了什么；Codex 只要有一次改动说不准（写文件时出错、文件是链接、删掉或盖掉的旧文件不是 UTF-8），整轮的 diff 都不给了，这里只影响那一个文件；Codex 不看别的东西改没改过，也不标；被中断的一轮，Codex 不发最后那次，这里发。
+- `plan`：计划的类型和检查；`tools.UpdatePlan`；`engine.PlanUpdate` 事件，不单独写进会话文件（调用本身在历史里）。
+- `tools.WithPrefixes`；`models.ModelMessages`；`kcodex.Agent.ToolsFor`：某个模型的一轮会带哪些工具。
+- 和 Codex 不同：两步同时在做，Codex 只在说明里写不许，不查；前缀超过 256 字节，Codex 让这一轮失败，这里不加前缀、给一条警告、照常跑。工具说明和参数的原文照抄 Codex。
 - 旧测试一行没改。
 
 ```bash
 make test
-go test -run 'Turn|Other|Command' -v ./turndiff
-go test -run 'FromShell' -v ./patch
-cd "$(mktemp -d)" && printf 'one\n' > a.txt && kcodex exec -yolo -diff turn.diff "把 a.txt 里的 one 改成 two，再加一个 b.txt"
+go test -run 'Plan' -v ./plan ./tools ./kcodex ./cmd/kcodex
+go test -run 'Prefix|ModelMessages|ToolsFor|DebugTools' -v ./models ./tools ./session ./kcodex ./cmd/kcodex
+kcodex debug tools -yolo -c tools.update_plan.enabled=true gpt-6-luna
 ```
 
 ## 环境
