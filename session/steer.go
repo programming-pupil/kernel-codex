@@ -5,6 +5,7 @@ import (
 	"sync"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/userinput"
 )
 
 // Lesson 12: input that comes while a turn runs goes into that turn. It
@@ -137,7 +138,7 @@ func (s *Session) StartOrSteer(ctx context.Context, text string) (TurnStart, err
 // on: the turn running keeps its settings, and the input reaches its
 // model. If the input goes into no turn, nothing changes. Lesson 23.
 func (s *Session) StartOrSteerWith(ctx context.Context, text string, u SettingsUpdate) (TurnStart, error) {
-	return s.submitInput(ctx, &turnInput{mode: orSteer, task: regularTask{}, text: text, settings: u})
+	return s.StartOrSteerInput(ctx, userinput.Words(text), u)
 }
 
 // Steer submits user input for turn turnID, the one the client saw
@@ -149,7 +150,7 @@ func (s *Session) StartOrSteerWith(ctx context.Context, text string, u SettingsU
 // instead. Codex's steer_turn takes the expected turn id the same way
 // (core/src/codex_thread.rs); app-server's turn/steer requires it.
 func (s *Session) Steer(ctx context.Context, text, turnID string) (TurnStart, error) {
-	return s.submitInput(ctx, &turnInput{mode: steerOnly, turnID: turnID, task: regularTask{}, text: text})
+	return s.SteerInput(ctx, userinput.Words(text), turnID)
 }
 
 // handleInput does what user input asks for: start a turn, or steer into
@@ -172,7 +173,7 @@ func (s *Session) handleInput(ctx context.Context, id string, in *turnInput) (Tu
 		st = &checked
 	}
 	if in.mode == ifIdle {
-		return s.startTask(ctx, id, in.task, in.text, st), nil
+		return s.startTask(ctx, id, in.task, in.said, st), nil
 	}
 	if in.mode == recovery {
 		return s.recoverTurn(ctx, in.turnID, st)
@@ -199,15 +200,15 @@ func (s *Session) steer(ctx context.Context, id string, in *turnInput, st *Setti
 		if in.mode == steerOnly {
 			return TurnStart{NotStarted: NoActiveTurn}
 		}
-		return s.startTask(ctx, id, in.task, in.text, st)
+		return s.startTask(ctx, id, in.task, in.said, st)
 	}
 	if in.mode == steerOnly && in.turnID != a.id {
 		return TurnStart{NotStarted: ExpectedTurnMismatch, Running: a.id}
 	}
-	if in.text == "" {
+	if len(in.said.Content) == 0 {
 		return TurnStart{NotStarted: EmptyInput, Running: a.id}
 	}
-	if !a.pending.put(codexapi.UserMessage(in.text)) {
+	if !a.pending.put(in.said) {
 		// The turn took its last look since settle did: it is over, but
 		// for its report. Wait for that, then this input comes to an idle
 		// session.

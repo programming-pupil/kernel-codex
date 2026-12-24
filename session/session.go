@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -18,6 +19,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/threadstore"
 	"github.com/programming-pupil/kernel-codex/tools/unifiedexec"
 	"github.com/programming-pupil/kernel-codex/turndiff"
+	"github.com/programming-pupil/kernel-codex/userinput"
 	"github.com/programming-pupil/kernel-codex/usershell"
 )
 
@@ -324,10 +326,12 @@ type submission struct {
 // on reply: Codex's SubmissionOp::TurnInput carries a reply channel the
 // same way.
 type turnInput struct {
-	mode     inputMode // start a turn, or steer the input into the running one
-	turnID   string    // with steerOnly: the turn to steer into
-	task     task      // what to run: user input is a regularTask
-	text     string
+	mode   inputMode // start a turn, or steer the input into the running one
+	turnID string    // with steerOnly: the turn to steer into
+	task   task      // what to run: user input is a regularTask
+	// said is the user's message, its files read, its pictures checked
+	// (Lesson 60); with no Content, the user said nothing.
+	said     codexapi.Item
 	settings SettingsUpdate   // made if the input is taken (Lesson 23)
 	reply    chan inputAnswer // room for the one answer: the loop never waits on it
 }
@@ -372,7 +376,7 @@ type activeTurn struct {
 	pending *pendingInput
 	// input is what the user said to start the turn, which its task
 	// records: Suspend records it if the task never did (Lesson 40).
-	input string
+	input codexapi.Item
 	// cwd is the turn's working directory, where a command the user types
 	// while it runs runs too, policy how much its model keeps of what that
 	// command writes (Lesson 52), and env where that command's environment
@@ -535,18 +539,13 @@ func (s *Session) StartTurn(ctx context.Context, text string) (TurnStart, error)
 // turn: the error says why (ErrSettings). Codex's turn/start takes
 // settings the same way (TurnInputRequest.thread_settings). Lesson 23.
 func (s *Session) StartTurnWith(ctx context.Context, text string, u SettingsUpdate) (TurnStart, error) {
-	return s.submitInput(ctx, &turnInput{mode: ifIdle, task: regularTask{}, text: text, settings: u})
+	return s.StartTurnInput(ctx, userinput.Words(text), u)
 }
 
 // start submits task t with its input, to run if no turn is running, and
 // waits for the loop's answer.
 func (s *Session) start(ctx context.Context, t task, text string) (TurnStart, error) {
-	return s.submitInput(ctx, &turnInput{mode: ifIdle, task: t, text: text})
-}
-
-// submitInput submits user input and waits for the loop's answer.
-func (s *Session) submitInput(ctx context.Context, in *turnInput) (TurnStart, error) {
-	return s.submitInputAs(ctx, s.nextID(), in)
+	return s.submitInput(ctx, userinput.Words(text), &turnInput{mode: ifIdle, task: t})
 }
 
 // submitInputAs is submitInput, the submission's id given: RecoverTurn
@@ -722,7 +721,7 @@ func (s *Session) handle(ctx context.Context, sub submission) (exit bool) {
 func (s *Session) runUserShellCommand(ctx context.Context, id string, t userShellTask) {
 	s.settle()
 	if s.active == nil {
-		s.startTask(ctx, id, t, "", nil)
+		s.startTask(ctx, id, t, codexapi.Item{}, nil)
 		return
 	}
 	s.runBeside(ctx, id, t)
@@ -740,7 +739,7 @@ func (s *Session) runUserShellCommand(ctx context.Context, id string, t userShel
 // do the turns after it. If the turn does not start, they are not put in
 // force. Codex's apply_started makes them the same way, before it builds
 // the turn's context (core/src/session/turn_input.rs).
-func (s *Session) startTask(ctx context.Context, id string, t task, input string, st *Settings) TurnStart {
+func (s *Session) startTask(ctx context.Context, id string, t task, input codexapi.Item, st *Settings) TurnStart {
 	return s.startTaskWith(ctx, id, t, input, st, startOptions{})
 }
 
@@ -755,7 +754,7 @@ type startOptions struct {
 }
 
 // startTaskWith is startTask, the turn started with o.
-func (s *Session) startTaskWith(ctx context.Context, id string, t task, input string, st *Settings, o startOptions) TurnStart {
+func (s *Session) startTaskWith(ctx context.Context, id string, t task, input codexapi.Item, st *Settings, o startOptions) TurnStart {
 	if s.active != nil {
 		return TurnStart{NotStarted: NotIdle, Running: s.active.id}
 	}
@@ -773,7 +772,7 @@ func (s *Session) startTaskWith(ctx context.Context, id string, t task, input st
 		s.resumeWarning(id) // Lesson 39
 	}
 	tc := s.turnContext(id, p)
-	tc.pending = pending
+	tc.said, tc.pending = input, pending
 	tc.program = o.program // Lesson 40
 	// A command the user types while the turn runs runs where it does, for
 	// the model it asks (Lesson 52).
@@ -783,7 +782,7 @@ func (s *Session) startTaskWith(ctx context.Context, id string, t task, input st
 	if t.kind() == kindRegular {
 		tc.warm, s.warm = s.warm, nil // the warmup is the turn's to wait for (Lesson 33)
 	}
-	go s.runTask(taskCtx, tc, t, input)
+	go s.runTask(taskCtx, tc, t)
 	return TurnStart{TurnID: id}
 }
 
@@ -792,8 +791,8 @@ func (s *Session) startTaskWith(ctx context.Context, id string, t task, input st
 // finishTurn, and the slot needs no lock, since only the loop touches it.
 // Codex closes them in each task's own future (on_task_finished), with a
 // lock on the slot.
-func (s *Session) runTask(ctx context.Context, tc *turnContext, t task, input string) {
-	res, err := s.admitAndRun(ctx, tc, t, input)
+func (s *Session) runTask(ctx context.Context, tc *turnContext, t task) {
+	res, err := s.admitAndRun(ctx, tc, t)
 	tc.diff.Finish() // Lesson 57: before the event that ends the turn; for a turn stopped, too
 	// A turn left behind may report after the loop has stopped: then
 	// nobody takes the report, and the goroutine must not wait for that.
@@ -816,13 +815,11 @@ func (s *Session) runTask(ctx context.Context, tc *turnContext, t task, input st
 // goroutine, holding its room, with no input of its own; if nothing does,
 // the buffer is closed, and the turn ends. Codex's task runs run_turns
 // again the same way (core/src/tasks/mod.rs).
-func (s *Session) admitAndRun(ctx context.Context, tc *turnContext, t task, input string) (engine.Result, error) {
+func (s *Session) admitAndRun(ctx context.Context, tc *turnContext, t task) (engine.Result, error) {
 	if admit := tc.cfg.Admit; admit != nil {
 		release, err := admit(ctx, tc.id)
 		if err != nil {
-			if input != "" { // a task that runs records its own input
-				tc.history.Record(codexapi.UserMessage(input))
-			}
+			tc.recordInput() // a task that runs records it itself
 			return engine.Result{}, err
 		}
 		if release != nil {
@@ -831,13 +828,14 @@ func (s *Session) admitAndRun(ctx context.Context, tc *turnContext, t task, inpu
 	}
 	var res engine.Result
 	for {
-		r, err := t.run(ctx, tc, input)
+		words, _ := userinput.Said(tc.said.Content)
+		r, err := t.run(ctx, tc, strings.Join(words, "\n"))
 		res.Requests += r.Requests
 		res.LastMessage = r.LastMessage
 		if err != nil || t.kind() != kindRegular || tc.pending.finish() {
 			return res, err
 		}
-		input = "" // something came in after the engine's last look: go on
+		tc.said = codexapi.Item{} // something came in after the engine's last look: go on
 	}
 }
 

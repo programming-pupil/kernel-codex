@@ -41,10 +41,17 @@ func (c *Config) toolImages(m models.Info) (b images.Budget, refused string) {
 		return images.Budget{}, "you do not support image inputs"
 	case !caps.ToolImages:
 		return images.Budget{}, fmt.Sprintf("the %s API takes no images in the result of a tool", caps.API)
-	case m.SupportsImageDetailOriginal, m.UseResponsesLite:
-		return images.Original, ""
 	}
-	return images.High, ""
+	return c.pictureBudget(m), ""
+}
+
+// pictureBudget is how big a picture model m takes, wherever it comes
+// from.
+func (c *Config) pictureBudget(m models.Info) images.Budget {
+	if m.SupportsImageDetailOriginal || m.UseResponsesLite {
+		return images.Original
+	}
+	return images.High
 }
 
 // readyImages returns items with the pictures in the results of tools

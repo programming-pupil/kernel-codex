@@ -31,6 +31,7 @@ type task interface {
 	// run does the work and says how it went. It must return soon once
 	// ctx ends: that is how the session stops it. It reports through
 	// tc.emit; TurnStarted and TurnComplete are the session's to send.
+	// input is the words of what the user said; tc.said is all of it.
 	run(ctx context.Context, tc *turnContext, input string) (engine.Result, error)
 }
 
@@ -44,7 +45,10 @@ const kindRegular taskKind = "regular"
 // config, the history, and a way to report. Codex's TurnContext carries
 // much more: the model, the sandbox, the working directory, ...
 type turnContext struct {
-	id        string // the turn's id: the submission that started it
+	id string // the turn's id: the submission that started it
+	// said is what the user said to start it, which its task records; with
+	// no Content, nothing: it goes on for input steered in, say (Lesson 60).
+	said      codexapi.Item
 	sessionID string // the session's (Lesson 30)
 	cfg       Config
 	history   engine.History // the session's, through the turn's permit
@@ -84,7 +88,7 @@ type regularTask struct{}
 
 func (regularTask) kind() taskKind { return kindRegular }
 
-func (regularTask) run(ctx context.Context, tc *turnContext, input string) (engine.Result, error) {
+func (regularTask) run(ctx context.Context, tc *turnContext, _ string) (engine.Result, error) {
 	// The access program of the turn's model, first: a turn that cannot
 	// ask as it should sends nothing, and keeps nothing of its input, so
 	// the next, with that put right, starts clean. Codex's exec works out
@@ -114,9 +118,7 @@ func (regularTask) run(ctx context.Context, tc *turnContext, input string) (engi
 		// the same, as Codex records it (Lesson 33).
 		tc.warm = nil
 		if err := w.wait(ctx, tc.cfg.prewarmWait()); err != nil {
-			if input != "" {
-				tc.history.Record(codexapi.UserMessage(input))
-			}
+			tc.recordInput()
 			return engine.Result{}, err
 		}
 	}
@@ -128,13 +130,10 @@ func (regularTask) run(ctx context.Context, tc *turnContext, input string) (engi
 	}
 	cfg.AccessProgram = program
 	h := tc.history
+	// The user's message starts what the turn records; a change of effort
+	// (configuration_update) goes after it.
+	tc.recordInput()
 	if tc.cfg.Lookup != nil {
-		// A change of effort goes after the user's input: record that
-		// first, then the configuration_update, if there is one.
-		if input != "" {
-			h.Record(codexapi.UserMessage(input))
-			input = ""
-		}
 		// On another model, the history must fit its window: if not, the
 		// turn sends nothing (Lesson 35).
 		if err := tc.fits(m); err != nil {
@@ -176,7 +175,14 @@ func (regularTask) run(ctx context.Context, tc *turnContext, input string) (engi
 		NoTTY: tc.cfg.NoTTY, Env: tc.cfg.CommandEnv, ThreadID: tc.sessionID, Shell: tc.shell, Diff: tc.diff,
 		Plan:   func(u plan.Update) { tc.emit(TurnEvent{engine.PlanUpdate{Update: u}}) },
 		Images: tc.images, NoImages: tc.noImages})
-	return engine.RunTurn(ctx, cfg, h, input)
+	return engine.RunTurn(ctx, cfg, h, "") // the message is recorded: it may be more than a string
+}
+
+// recordInput records what the user said to start the turn, if anything.
+func (tc *turnContext) recordInput() {
+	if len(tc.said.Content) > 0 {
+		tc.history.Record(tc.said)
+	}
 }
 
 // metadata is what each request of the turn says of who asks: this

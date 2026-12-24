@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-
-	"github.com/programming-pupil/kernel-codex/codexapi"
 )
 
 // Lesson 40: the process is about to exit, and a turn is running: the
@@ -133,8 +131,8 @@ func (s *Session) suspend(id string) (SuspendOutcome, bool, error) {
 		return SuspendOutcome{NotSuspended: NotActive}, false, nil
 	}
 	a.permit.revoke() // stopped or left behind, it writes nothing more
-	if a.input != "" && !a.permit.wrote {
-		s.record(codexapi.UserMessage(a.input))
+	if len(a.input.Content) > 0 && !a.permit.wrote {
+		s.record(a.input)
 	}
 	a.pending.take() // steered in, never sent: dropped
 	s.active = nil

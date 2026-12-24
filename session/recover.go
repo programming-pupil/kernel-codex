@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+
+	"github.com/programming-pupil/kernel-codex/codexapi"
 )
 
 // Lesson 40: a turn suspended (Suspend) goes on in a session resumed from
@@ -65,5 +67,5 @@ func (s *Session) recoverTurn(ctx context.Context, id string, st *Settings) (Tur
 		return TurnStart{}, fmt.Errorf("session: turn %s: %w", id, ErrNotRecoverable)
 	}
 	program := o.program
-	return s.startTaskWith(ctx, id, regularTask{}, "", st, startOptions{program: &program}), nil
+	return s.startTaskWith(ctx, id, regularTask{}, codexapi.Item{}, st, startOptions{program: &program}), nil
 }
