@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"sync/atomic"
 	"time"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
@@ -96,6 +97,16 @@ type Config struct {
 	// finishes_on_cancellation. Lesson 49.
 	FinishesOnCancel func(tool string) bool
 
+	// MakesCalls, if set, says of the tool named that what it does is to
+	// have other calls run, or to wait for some: it needs no place on the
+	// Floor. Its calls take theirs. Lesson 72.
+	MakesCalls func(tool string) bool
+
+	// Floor says which calls may run at the same time. nil: the turn has one
+	// of its own. A session whose scripts outlive a turn (Outlive) gives the
+	// same one to all its turns. Lesson 72.
+	Floor *Floor
+
 	// Watch, if set, follows the calls of custom tools while the model
 	// writes them: for a call to the tool named it returns a function
 	// that is given the input piece by piece, and returns what there is
@@ -115,8 +126,8 @@ type Config struct {
 	// it is a request like any other. Lesson 67.
 	Retool func() *Toolset
 
-	// Notify, if set, hears what the turn does as it does it. It must not
-	// change what it is given.
+	// Notify, if set, hears what the turn does as it does it, one thing at
+	// a time. It must not change what it is given.
 	Notify func(Event)
 
 	// ModelsETag, if set, is given the ETag of the model catalog in force
@@ -201,12 +212,6 @@ func (m ProcessMode) String() string {
 	return "after-complete"
 }
 
-func (cfg Config) notify(ev Event) {
-	if cfg.Notify != nil {
-		cfg.Notify(ev)
-	}
-}
-
 // Event is something a turn tells its caller while it runs. The engine
 // only reports; what to show, and how, is the caller's business. Codex's
 // engine reports the same way, with events (EventMsg) that the TUI, exec
@@ -280,7 +285,8 @@ type ToolStarted struct {
 //
 // A call made by another, Parent (ToolStarted), is not in the history, nor
 // is its result: this event is all that is ever heard of it. Its ToolDone
-// comes before its parent's.
+// comes before its parent's, but for one that outlives it (Outlive): that
+// may come after the turn is over. Lesson 72.
 type ToolDone struct {
 	Call   codexapi.Item
 	Parent string
@@ -409,6 +415,10 @@ func RunTurn(ctx context.Context, cfg Config, h History, userMessage string) (Re
 	}
 	cfg.turnState = &codexapi.TurnState{} // a turn of its own: no token yet (Lesson 30)
 	cfg.notes = &turnNotes{}              // and nothing told yet (Lesson 36)
+	if cfg.Floor == nil {
+		cfg.Floor = NewFloor()
+	}
+	defer cfg.Floor.turn()() // Lesson 72
 	if userMessage != "" {
 		h.Record(codexapi.UserMessage(userMessage)) // a user message starts a turn
 	}
@@ -540,11 +550,12 @@ func sample(ctx context.Context, cfg Config, h History, n int, input []codexapi.
 		return nil, false, err
 	}
 	r := &round{ctx: ctx, cfg: cfg, h: h, n: n, finished: make(chan finished), stop: make(chan struct{}),
-		asked: make(chan *call), nested: gate{most: NestedAtOnce}}
+		entered: make(chan *call), nestedDone: make(chan struct{}, 1)}
+	defer r.vacate()
 	defer close(r.stop)
 	events := model.Feed(s, r.stop)
 	var cut error // the error that cut the reply short, once the calls that came are done
-	for !r.whole || r.recorded < len(r.calls) || r.nested.running > 0 {
+	for !r.whole || r.recorded < len(r.calls) || r.left.Load() > 0 {
 		var next <-chan model.Received
 		var preempt <-chan struct{}
 		if !r.whole {
@@ -567,8 +578,9 @@ func sample(ctx context.Context, cfg Config, h History, n int, input []codexapi.
 			return nil, false, ctx.Err()
 		case <-preempt:
 			r.preempt(stopReading)
-		case c := <-r.asked: // Lesson 70
-			r.nest(c)
+		case c := <-r.entered: // Lesson 72
+			r.begin(c)
+		case <-r.nestedDone: // Lesson 70
 		case f := <-r.finished:
 			r.finish(f)
 		case got := <-next:
@@ -613,13 +625,17 @@ type round struct {
 	writing codexapi.Item             // the custom call the model is writing (Lesson 56)
 	watch   func(piece string) string // what follows it; nil: nothing does
 
-	gate          // the calls, in the order the model made them
-	recorded int  // calls[:recorded] have their results recorded
-	nested   gate // the calls those calls make (Lesson 70)
+	gate         // the calls, in the order the model made them
+	recorded int // calls[:recorded] have their results recorded
 
 	finished chan finished // a call's goroutine hands in its result here
-	asked    chan *call    // a call hands in a call it makes here
+	entered  chan *call    // a call that had to wait may start (Lesson 72)
 	stop     chan struct{} // closed when the round is over
+
+	// left is how many of the calls that calls made (Lesson 70) the turn
+	// waits for; nestedDone has something in it when one more is over.
+	left       atomic.Int32
+	nestedDone chan struct{}
 }
 
 type call struct {
@@ -628,12 +644,14 @@ type call struct {
 	started  time.Time // zero until it starts
 	done     bool
 	output   codexapi.Result // Lesson 59: a string up to then
+	place    *place          // on the floor; nil: it needs none (Lesson 72)
 	made     int             // how many calls it has made itself
 
 	// Of a call that another one made (Lesson 70).
-	parent  *call
-	ctx     context.Context
-	replied chan finished // its result, for parent
+	parent   *call
+	ctx      context.Context
+	outlives bool          // the turn does not wait for it (Lesson 72)
+	replied  chan finished // its result, for parent
 }
 
 type finished struct {
@@ -722,32 +740,11 @@ func (r *round) add(item codexapi.Item) {
 	r.calls = append(r.calls, &call{item: item, parallel: r.cfg.Parallel != nil && r.cfg.Parallel(item.QualifiedName())})
 }
 
-// start starts a call that may start now (gate). Codex keeps the same
-// order with a read-write lock that serves whoever came first (tokio's
-// RwLock); Go's sync.RWMutex makes no such promise, nor do goroutines reach
-// a lock in the order they were started, so here the turn's goroutine
-// decides.
-func (r *round) start(c *call) bool {
-	c.started = time.Now()
-	parent := ""
-	if c.parent != nil {
-		parent = c.parent.item.CallID
-	}
-	r.cfg.notify(ToolStarted{Call: c.item, Parent: parent})
-	go r.run(c)
-	return true
-}
-
 // run runs one call, in a goroutine of its own, and hands in its result.
 // If the round is over by then, nobody takes it: the goroutine gives up,
 // having touched neither the history nor the events.
 func (r *round) run(c *call) {
-	var f finished
-	if c.parent == nil {
-		f = r.result(context.WithValue(r.ctx, callerKey{}, &caller{r, c}), c)
-	} else {
-		f = r.untilStopped(context.WithValue(c.ctx, callerKey{}, &caller{r, c}), c) // Lesson 70
-	}
+	f := r.result(context.WithValue(r.ctx, callerKey{}, &caller{r, c}), c)
 	select {
 	case r.finished <- f:
 	case <-r.stop:
@@ -787,14 +784,13 @@ const cutOff = "error: the call was cut off before you had written all of it, an
 // and lets the next calls start.
 func (r *round) finish(f finished) {
 	c := f.c
-	if c.parent != nil {
-		r.finishNested(f)
-		return
-	}
 	c.done, c.output = true, f.output
 	r.leave(c)
 	r.flush()
 	r.cfg.notify(ToolDone{Call: c.item, Output: c.output.String(), Parts: c.output.Parts, Success: f.success})
+	if c.place != nil {
+		r.cfg.Floor.leave(c.place) // Lesson 72
+	}
 	r.admit(r.start)
 }
 
@@ -866,10 +862,11 @@ func (r *round) awaitFinishers() {
 			waiting[c] = true
 		}
 	}
-	for len(waiting) > 0 || r.nested.running > 0 {
-		f := <-r.finished
-		if f.c.parent != nil {
-			r.finishNested(f)
+	for len(waiting) > 0 || r.left.Load() > 0 {
+		var f finished
+		select {
+		case f = <-r.finished:
+		case <-r.nestedDone:
 			continue
 		}
 		if !waiting[f.c] {

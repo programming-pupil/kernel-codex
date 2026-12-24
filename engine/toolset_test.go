@@ -151,6 +151,7 @@ func TestToolsetWhole(t *testing.T) {
 		RunOutput:        func(context.Context, codexapi.Item) (codexapi.Result, bool) { return codexapi.Result{}, false },
 		Parallel:         func(string) bool { return false },
 		FinishesOnCancel: func(string) bool { return false },
+		MakesCalls:       func(string) bool { return false },
 		Watch:            func(string) func(string) string { return nil },
 	}
 	ts := some.Toolset()

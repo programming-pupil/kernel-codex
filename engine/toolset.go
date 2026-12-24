@@ -22,6 +22,7 @@ type Toolset struct {
 	RunOutput        func(ctx context.Context, call codexapi.Item) (out codexapi.Result, success bool)
 	Parallel         func(tool string) bool
 	FinishesOnCancel func(tool string) bool
+	MakesCalls       func(tool string) bool // Lesson 72
 	Watch            func(tool string) func(piece string) string
 }
 
@@ -34,6 +35,7 @@ func (cfg *Config) Toolset() Toolset {
 		RunOutput:        cfg.RunOutput,
 		Parallel:         cfg.Parallel,
 		FinishesOnCancel: cfg.FinishesOnCancel,
+		MakesCalls:       cfg.MakesCalls,
 		Watch:            cfg.Watch,
 	}
 }
@@ -46,6 +48,7 @@ func (cfg *Config) SetToolset(ts Toolset) {
 	cfg.RunOutput = ts.RunOutput
 	cfg.Parallel = ts.Parallel
 	cfg.FinishesOnCancel = ts.FinishesOnCancel
+	cfg.MakesCalls = ts.MakesCalls
 	cfg.Watch = ts.Watch
 }
 

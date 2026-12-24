@@ -29,47 +29,77 @@ const NestedAtOnce = 8
 var ErrNoNesting = errors.New("only a call of the model's may make calls")
 
 // Nested has the turn run item, for the call that ctx was given to; ctx, or
-// one made of it, ends the call. It returns once the turn has it, and wait
-// then waits for the result; success is what the tool's runner said. item's
-// CallID is the engine's to give: the caller's, and a number.
+// one made of it, ends the call. It returns once the call is in line, and
+// wait then waits for the result; success is what the tool's runner said.
+// item's CallID is the engine's to give: the caller's, and a number.
 //
-// The calls of one call are a queue of their own. They start in the order
-// asked; one whose tool runs alone (Config.Parallel) runs alone among them.
-// They do not wait for the call that makes them: it waits for them, and
-// both would wait for ever. So that nothing else runs meanwhile, the tool
-// that makes calls should be one that runs alone.
+// The calls wait for each other, and for the model's, on the session's
+// Floor. They do not wait for the call that makes them: it waits for them,
+// and both would wait for ever. So a call that makes calls has no place on
+// the floor: it never takes one if its tool says so (Config.MakesCalls),
+// and gives it up here if not. So that no other call of the same reply runs
+// meanwhile, the tool should be one that runs alone.
 //
-// Once ctx ends, wait returns soon, whatever the tool does. A tool that
-// makes calls waits for all of them before it returns.
+// Once ctx ends, wait returns soon, whatever the tool does. The turn waits
+// for the calls its calls have made, unless they were made under a ctx that
+// outlives them (Outlive).
 //
 // Codex runs them the same way: the calls of a cell go through a
-// ToolCallRuntime of their own, with a lock of its own
-// (core/src/tools/code_mode/delegate.rs).
+// ToolCallRuntime of their own (core/src/tools/code_mode/delegate.rs).
 func Nested(ctx context.Context, item codexapi.Item) (wait func() (out codexapi.Result, success bool), err error) {
 	from, _ := ctx.Value(callerKey{}).(*caller)
 	if from == nil || from.call.parent != nil {
 		return nil, ErrNoNesting
 	}
-	r := from.round
+	r, f := from.round, from.round.cfg.Floor
+	if p := from.call.place; p != nil {
+		f.leave(p)
+	}
 	c := &call{item: item, parent: from.call, ctx: ctx, replied: make(chan finished, 1),
 		parallel: r.cfg.Parallel != nil && r.cfg.Parallel(item.QualifiedName())}
-	never := func() (codexapi.Result, bool) { return codexapi.Result{Text: abortedBeforeDispatch}, false }
-	select {
-	case r.asked <- c:
-	case <-ctx.Done():
-		return never, nil
-	case <-r.stop:
-		return never, nil
+	if c.outlives, _ = ctx.Value(outlivesKey{}).(bool); !c.outlives {
+		r.left.Add(1)
 	}
-	return func() (codexapi.Result, bool) {
-		select {
-		case f := <-c.replied:
-			return f.output, f.ok()
-		case <-r.stop:
-			return never()
+	c.place = &place{nested: true, parallel: c.parallel, ctx: ctx, start: func() { r.beginNested(c) }, never: func() {
+		c.replied <- finished{c: c, output: codexapi.Result{Text: abortedBeforeDispatch}, aborted: true}
+		r.leftOne(c)
+	}}
+	f.mu.Lock()
+	c.parent.made++
+	c.item.CallID = fmt.Sprintf("%s-%d", c.parent.item.CallID, c.parent.made)
+	f.enter(c.place)
+	f.mu.Unlock()
+	// One that still waits when ctx ends hears of it at once, not when it is
+	// its turn: between turns that may be tomorrow.
+	forget := context.AfterFunc(ctx, func() {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if c.place.state == waiting {
+			f.leaves(c.place)
+			f.admit()
 		}
+	})
+	return func() (codexapi.Result, bool) {
+		defer forget()
+		d := <-c.replied
+		return d.output, d.ok()
 	}, nil
 }
+
+// Outlive is ctx, the context of a call, for calls that may go on when that
+// one is over, and its turn: the end of neither stops them, and the turn
+// does not wait for them. What they are told of the turn, and who hears of
+// them (Config.Notify), stays as it was: they are calls of the turn that
+// the script was started in, with its tools and its settings. Whoever makes
+// calls under it has to end them. Lesson 72.
+//
+// Codex does the same: yielded_code_mode_tool_callbacks_keep_their_
+// originating_step (core/tests/suite/code_mode.rs).
+func Outlive(ctx context.Context) context.Context {
+	return context.WithValue(context.WithoutCancel(ctx), outlivesKey{}, true)
+}
+
+type outlivesKey struct{}
 
 // caller is what the context of a call knows: which it is, of which round.
 type caller struct {
@@ -88,33 +118,47 @@ func (f finished) ok() bool {
 	return !f.aborted && !strings.HasPrefix(f.output.Text, "error:")
 }
 
-// nest takes a call in that another one makes.
-func (r *round) nest(c *call) {
-	c.parent.made++
-	c.item.CallID = fmt.Sprintf("%s-%d", c.parent.item.CallID, c.parent.made)
-	r.nested.calls = append(r.nested.calls, c)
-	r.nested.admit(r.startNested)
+// beginNested runs c. The floor's mu is held.
+func (r *round) beginNested(c *call) {
+	c.started = time.Now()
+	r.tell(ToolStarted{Call: c.item, Parent: c.parent.item.CallID})
+	go func() {
+		d := r.untilStopped(context.WithValue(c.ctx, callerKey{}, &caller{r, c}), c)
+		r.finishNested(d)
+	}()
 }
 
-// startNested starts c, if it is still wanted: the script may be over, and
-// the turn, by the time it is c's turn.
-func (r *round) startNested(c *call) bool {
-	if c.ctx.Err() != nil {
-		c.replied <- finished{c: c, output: codexapi.Result{Text: abortedBeforeDispatch}, aborted: true}
-		return false
+// finishNested gives c's result to the call that made it, and lets the next
+// ones start. The history does not get it.
+func (r *round) finishNested(d finished) {
+	c, f := d.c, r.cfg.Floor
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.leaves(c.place)
+	r.tell(ToolDone{Call: c.item, Parent: c.parent.item.CallID, Output: d.output.String(), Parts: d.output.Parts,
+		Aborted: d.aborted, Success: d.success})
+	c.replied <- d
+	r.leftOne(c)
+	f.admit()
+}
+
+// tell is notify, for whoever holds the floor's mu.
+func (r *round) tell(ev Event) {
+	if r.cfg.Notify != nil {
+		r.cfg.Notify(ev)
 	}
-	r.start(c)
-	return true
 }
 
-// finishNested gives c's result to the call that made it, and lets the
-// next ones start. The history does not get it.
-func (r *round) finishNested(f finished) {
-	r.nested.leave(f.c)
-	r.cfg.notify(ToolDone{Call: f.c.item, Parent: f.c.parent.item.CallID, Output: f.output.String(), Parts: f.output.Parts,
-		Aborted: f.aborted, Success: f.success})
-	f.c.replied <- f
-	r.nested.admit(r.startNested)
+// leftOne says that c, which the turn waits for, is over.
+func (r *round) leftOne(c *call) {
+	if c.outlives {
+		return
+	}
+	r.left.Add(-1)
+	select {
+	case r.nestedDone <- struct{}{}:
+	default: // it has been told, and will look
+	}
 }
 
 // untilStopped is a nested call's result, or that it was stopped as soon
@@ -148,7 +192,6 @@ type gate struct {
 	next    int     // calls[next] is the first that has not started
 	running int     // calls started, not finished
 	alone   bool    // a call that runs alone is running
-	most    int     // as many at once at most; 0: any number
 }
 
 // admit starts the calls that may start now. start returns false for one
@@ -156,7 +199,7 @@ type gate struct {
 func (g *gate) admit(start func(*call) bool) {
 	for g.next < len(g.calls) {
 		c := g.calls[g.next]
-		if g.alone || !c.parallel && g.running > 0 || g.most > 0 && g.running >= g.most {
+		if g.alone || !c.parallel && g.running > 0 {
 			return
 		}
 		g.next++
