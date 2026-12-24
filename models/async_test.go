@@ -52,3 +52,15 @@ func TestToolMessage(t *testing.T) {
 		t.Errorf("changing a copy changed the entry: %+v", m)
 	}
 }
+
+// TestTellsTime: gpt-6 and later have the tools of the clock, gpt-5 has
+// not. Lesson 68.
+func TestTellsTime(t *testing.T) {
+	for name, want := range map[string]bool{
+		"gpt-6.2-sol": true, "gpt-6-luna": true, "gpt-5.6-luna": false, "gpt-5.5": false, "no-such-model": false,
+	} {
+		if m := BundledCatalog().Lookup(name, Bundled); m.TellsTime() != want {
+			t.Errorf("%s: %v, want %v", name, !want, want)
+		}
+	}
+}

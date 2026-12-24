@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/programming-pupil/kernel-codex/clock"
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/dynamic"
 	"github.com/programming-pupil/kernel-codex/engine"
@@ -96,6 +97,9 @@ type Config struct {
 	// toolsets counts how often it did: a turn sees by it that the tools
 	// of its next request are others.
 	toolsets int
+	// Clock is what the model reads the time from, with clock.curr_time.
+	// nil: the system's. Lesson 68.
+	Clock clock.Clock
 	// Warnings are what whoever started the session has to say of it, a
 	// tool it had that it does not have any more, say. Its first regular
 	// turn starts with them, a Warning event each: that is where a client

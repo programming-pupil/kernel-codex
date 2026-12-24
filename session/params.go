@@ -99,6 +99,9 @@ func (c *Config) allRequests(m models.Info) (engine.Config, error) {
 	if m.ShellType == models.ShellDisabled {
 		withoutShell(&cfg)
 	}
+	if !m.TellsTime() { // Lesson 68
+		cfg.Tools = tools.WithoutClock(cfg.Tools)
+	}
 	var badMessage, badPrefixes error
 	cfg.Tools, badMessage = oneQuestionTool(cfg.Tools, m) // Lesson 62
 	// last: the prefixes are for the tools as the model gets them

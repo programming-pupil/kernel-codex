@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/programming-pupil/kernel-codex/ask"
+	"github.com/programming-pupil/kernel-codex/clock"
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/dynamic"
 	"github.com/programming-pupil/kernel-codex/images"
@@ -81,6 +82,9 @@ type Turn struct {
 	// Deferred are the tools the turn's model was not given, for
 	// tool_search to find. nil: it was given all there are. Lesson 65.
 	Deferred []codexapi.Tool
+	// Clock is what the turn's tools tell the time by. nil: the system's.
+	// Lesson 68.
+	Clock clock.Clock
 }
 
 type turnKey struct{}

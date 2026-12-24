@@ -7,6 +7,7 @@ import (
 	"slices"
 
 	"github.com/programming-pupil/kernel-codex/ask"
+	"github.com/programming-pupil/kernel-codex/clock"
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/dynamic"
 	"github.com/programming-pupil/kernel-codex/engine"
@@ -86,6 +87,9 @@ type (
 	// Searcher searches for the tool web.run (session.Searcher): a
 	// *codexapi.Client. Lesson 64.
 	Searcher = session.Searcher
+
+	// Clock is what time comes from (clock.Clock): Config.Clock. Lesson 68.
+	Clock = clock.Clock
 
 	// ExternalSchema is the schema of a tool someone else wrote, made
 	// ready to send (tools.ExternalSchema). Lesson 48.
@@ -293,3 +297,8 @@ type BackgroundTerminal = unifiedexec.Info
 // PNG, JPEG or GIF file. Below root, as ReadFile; with nil, any file the
 // program may read, for a model that has ExecCommand. Lesson 59.
 func ViewImage(root *os.Root) Tool { return tools.ViewImage(root) }
+
+// CurrTime is the tool clock.curr_time (tools.CurrTime): the time, in UTC,
+// by Config.Clock. A model whose catalog entry does not list clock is not
+// given it. Lesson 68.
+func CurrTime() Tool { return tools.CurrTime() }

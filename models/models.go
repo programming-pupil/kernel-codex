@@ -218,6 +218,11 @@ func (m *Info) UnmarshalJSON(b []byte) error {
 // TakesImages says whether the model reads pictures.
 func (m Info) TakesImages() bool { return slices.Contains(m.InputModalities, "image") }
 
+// TellsTime says whether the model has the tools clock.curr_time and
+// clock.sleep: the catalog lists clock for it, as it does for gpt-6 and
+// later. Lesson 68.
+func (m Info) TellsTime() bool { return slices.Contains(m.ExperimentalSupportedTools, "clock") }
+
 // AsksWithoutWaiting says whether the model may ask the user and go on
 // without the answer: the catalog lists request_user_input_async for it, or
 // send_user_message_async, the tool's name before September 2026, which
