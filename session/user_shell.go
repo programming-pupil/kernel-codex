@@ -24,7 +24,13 @@ const kindUserShell taskKind = "user_shell"
 // format. It runs with the user's own rights: no sandbox, no approval.
 // Codex's UserShellCommandTask is the same full-access escape hatch
 // (PermissionProfile::Disabled, SandboxType::None); its kind is Regular.
-type userShellTask struct{ command string }
+//
+// timeout is how long the command may run; 0 means userShellTimeout
+// (Lesson 52).
+type userShellTask struct {
+	command string
+	timeout time.Duration
+}
 
 func (userShellTask) kind() taskKind { return kindUserShell }
 
@@ -34,7 +40,7 @@ func (userShellTask) kind() taskKind { return kindUserShell }
 // records it: exit code -1, "command aborted by user".
 func (t userShellTask) run(ctx context.Context, tc *turnContext, _ string) (engine.Result, error) {
 	tc.emit(ShellStarted{Command: t.command, Submission: tc.id})
-	code, took, out := runShell(ctx, tc.cfg.Cwd, t.command)
+	code, took, out := runShell(ctx, tc.cfg.Cwd, t.command, t.timeout)
 	if ctx.Err() != nil {
 		code, took, out = -1, 0, "command aborted by user"
 	}
@@ -50,21 +56,47 @@ func (t userShellTask) run(ctx context.Context, tc *turnContext, _ string) (engi
 // keeps none of the output; kcodex keeps what it has read.
 const waitDelay = 2 * time.Second
 
+// userShellTimeout is how long a command the user types may run, unless
+// RunUserShellCommand says otherwise: an hour, as in Codex
+// (USER_SHELL_TIMEOUT_MS, core/src/tasks/user_shell.rs). Lesson 52.
+const userShellTimeout = time.Hour
+
+// timeoutExitCode is the exit code of a command killed for running out of
+// time, as timeout(1) says it: Codex's EXEC_TIMEOUT_EXIT_CODE (core/src/
+// exec.rs). Lesson 52.
+const timeoutExitCode = 124
+
+// errTimedOut is the cause of a command's context ending for its timeout.
+var errTimedOut = errors.New("user shell command timed out")
+
 // runShell runs command with /bin/sh -c, in dir, the working directory of
 // the process if "", and says how it exited: its exit code, or -1 if it
 // did not exit on its own or never started; how long it took; what it
 // wrote, stdout and stderr in one pipe, in the order written, or why it
-// never started. Codex runs a user shell command in the cwd of the turn
-// the same way (core/src/tasks/user_shell.rs), but reads stdout and
-// stderr apart, and puts all of stdout first (aggregate_output, core/src/
-// exec.rs).
+// never started.
+//
+// After timeout (userShellTimeout if 0), its whole group is killed, and
+// it exited with timeoutExitCode; its output starts with a line that says
+// so, Codex's words (build_content_with_timeout, core/src/tools/mod.rs).
+// Codex means a user shell command to say it the same way, but never
+// does: its timeout comes back as an error, and what the history gets is
+// that error, written out as Rust's Debug does, exit code -1. Lesson 52.
+//
+// Codex runs a user shell command in the cwd of the turn the same way
+// (core/src/tasks/user_shell.rs), but reads stdout and stderr apart, and
+// puts all of stdout first (aggregate_output, core/src/exec.rs).
 //
 // The command leads a session of its own, as the model's commands do
 // (Lesson 51): what it writes to /dev/tty, asking for a password, fails,
 // instead of landing on the user's screen, where neither the history nor
 // the model sees it; and it ignores no signal kcodex was started
 // ignoring. Lesson 52.
-func runShell(ctx context.Context, dir, command string) (exitCode int, took time.Duration, output string) {
+func runShell(ctx context.Context, dir, command string, timeout time.Duration) (exitCode int, took time.Duration, output string) {
+	if timeout <= 0 {
+		timeout = userShellTimeout
+	}
+	ctx, cancel := context.WithTimeoutCause(ctx, timeout, errTimedOut)
+	defer cancel()
 	cmd := exec.CommandContext(ctx, "/bin/sh", "-c", command)
 	cmd.Dir = dir
 	killGroup(cmd)
@@ -80,6 +112,8 @@ func runShell(ctx context.Context, dir, command string) (exitCode int, took time
 	took = time.Since(start)
 	var exit *exec.ExitError
 	switch {
+	case errors.Is(context.Cause(ctx), errTimedOut): // the turn's context, or the session's, did not end first
+		return timeoutExitCode, took, fmt.Sprintf("command timed out after %d milliseconds\n%s", took.Milliseconds(), out.String())
 	case err == nil, errors.Is(err, exec.ErrWaitDelay):
 		// ErrWaitDelay: the shell exited 0, but something it started
 		// still held the output when waitDelay was up.

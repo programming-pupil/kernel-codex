@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"fmt"
 	"regexp"
 	"strings"
 	"testing"
@@ -199,5 +200,35 @@ func TestUserShellBackground(t *testing.T) {
 			}
 			return
 		}
+	}
+}
+
+// TestUserShellTimeout: a command that runs past its timeout is killed,
+// whole group and all: the sleep it left in the background, holding the
+// output pipe, would keep it waitDelay longer. It exited 124, and its
+// output starts with Codex's words, how long it ran in them. Its turn is
+// over as usual: TurnComplete, no error. Lesson 52.
+func TestUserShellTimeout(t *testing.T) {
+	s := Start(t.Context(), config(modeltest.New(t)))
+	const timeout = 200 * time.Millisecond
+	id, err := s.Submit(t.Context(), RunUserShellCommand{Command: "sleep 30 & printf 'started\\n'; wait", Timeout: timeout})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var done ShellDone
+	for done.Command == "" {
+		if m, ok := next(t, s).Msg.(ShellDone); ok {
+			done = m
+		}
+	}
+	if res := complete(t, s, id); res.Err != nil {
+		t.Errorf("TurnComplete = %+v, want no error", res)
+	}
+	want := fmt.Sprintf("command timed out after %d milliseconds\nstarted\n", done.Duration.Milliseconds())
+	if done.ExitCode != 124 || done.Output != want || done.Duration < timeout || done.Duration > timeout+time.Second {
+		t.Errorf("ShellDone = %+v, want exit code 124, %q, after %v", done, want, timeout)
+	}
+	if got := lastRecord(s); !strings.Contains(got, "Exit code: 124\n") || !strings.Contains(got, "Output:\n"+want) {
+		t.Errorf("the history ends with %q", got)
 	}
 }

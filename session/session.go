@@ -240,6 +240,9 @@ func (Interrupt) isOp() {}
 // (UserShellCommandMode::ActiveTurnAuxiliary).
 type RunUserShellCommand struct {
 	Command string
+	// Timeout is how long the command may run before it is killed; 0
+	// means an hour. Codex's Op has timeout_ms. Lesson 52.
+	Timeout time.Duration
 }
 
 func (RunUserShellCommand) isOp() {}
@@ -658,7 +661,7 @@ func (s *Session) handle(ctx context.Context, sub submission) (exit bool) {
 			s.abortTurn(Interrupted)
 		}
 	case RunUserShellCommand:
-		s.runUserShellCommand(ctx, sub.id, op.Command)
+		s.runUserShellCommand(ctx, sub.id, userShellTask{command: op.Command, timeout: op.Timeout})
 	case CleanBackgroundTerminals:
 		s.terminals.TerminateAll() // Lesson 50
 		if op.done != nil {
@@ -681,13 +684,13 @@ func (s *Session) handle(ctx context.Context, sub submission) (exit bool) {
 // run_user_shell_command (core/src/session/handlers.rs) does the same,
 // but for the wait: a task still in the slot, if only to report, gets the
 // command beside it.
-func (s *Session) runUserShellCommand(ctx context.Context, id, command string) {
+func (s *Session) runUserShellCommand(ctx context.Context, id string, t userShellTask) {
 	s.settle()
 	if s.active == nil {
-		s.startTask(ctx, id, userShellTask{command: command}, "", nil)
+		s.startTask(ctx, id, t, "", nil)
 		return
 	}
-	s.runBeside(ctx, id, command)
+	s.runBeside(ctx, id, t)
 }
 
 // startTask starts task t as turn id, if no turn is running, and says

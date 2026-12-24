@@ -38,19 +38,19 @@ func (r besideResult) item() codexapi.Item {
 	return codexapi.UserMessage(userShellRecord(r.b.command, r.exitCode, r.took, r.output))
 }
 
-// runBeside runs command beside the turn running, in its working
+// runBeside runs t's command beside the turn running, in its working
 // directory: ShellStarted now, with the turn's id; the rest once the
 // command is over, in besideOver. Its context is the session's, not the
 // turn's: the turn's ends when the turn does, interrupted or not, and the
 // command is to outlive a turn that ends on its own. abortTurn stops it.
-func (s *Session) runBeside(ctx context.Context, id, command string) {
+func (s *Session) runBeside(ctx context.Context, id string, t userShellTask) {
 	a := s.active
 	ctx, cancel := context.WithCancel(ctx)
-	b := &beside{id: id, turn: a.id, command: command, cancel: cancel}
+	b := &beside{id: id, turn: a.id, command: t.command, cancel: cancel}
 	s.besides = append(s.besides, b)
-	s.deliver(Event{ID: b.turn, Msg: ShellStarted{Command: command, Submission: id}})
+	s.deliver(Event{ID: b.turn, Msg: ShellStarted{Command: t.command, Submission: id}})
 	go func(cwd string) {
-		code, took, out := runShell(ctx, cwd, command)
+		code, took, out := runShell(ctx, cwd, t.command, t.timeout)
 		if ctx.Err() != nil {
 			code, took, out = -1, 0, "command aborted by user"
 		}
