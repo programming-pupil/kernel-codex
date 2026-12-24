@@ -134,6 +134,13 @@ type Config struct {
 	// alone holds within one request only (Lesson 13). A tool that keeps
 	// state must guard it.
 	Tools []Tool
+	// ToolChoice, if not nil, says which of Tools the model may call:
+	// each turn sends it until a reply has calls in it, then drops one
+	// that makes the model call (engine.Config.ToolChoice). nil: the
+	// field is left out, and the server takes "auto", the only value
+	// Codex sends. New refuses one the server would refuse with these
+	// Tools. Lesson 49.
+	ToolChoice *ToolChoice
 	// MaxRetries is how many times a request that failed for a reason that
 	// may pass goes out again (Lesson 15). 0: DefaultMaxRetries. Negative:
 	// never; then a server that cannot be reached ends the turn too.
@@ -413,6 +420,9 @@ func New(cfg Config) (*Agent, error) {
 	if err != nil {
 		return nil, fmt.Errorf("kcodex: %w", err)
 	}
+	if err := cfg.ToolChoice.Check(reg.Specs()); err != nil { // Lesson 49
+		return nil, fmt.Errorf("kcodex: Config.ToolChoice: %w", err)
+	}
 	var reasoning *codexapi.Reasoning
 	if cfg.Effort != "" || cfg.Summary != "" {
 		reasoning = &codexapi.Reasoning{Effort: cfg.Effort, Summary: cfg.Summary}
@@ -443,6 +453,7 @@ func New(cfg Config) (*Agent, error) {
 				Parallel:    reg.Parallel,
 				// Lesson 49: a tool that finishes its calls itself when the turn is stopped
 				FinishesOnCancel: reg.FinishesOnCancel,
+				ToolChoice:       cloneChoice(cfg.ToolChoice), // Lesson 49
 			},
 			Instructions:   cfg.Instructions,
 			Approval:       approval,

@@ -39,6 +39,10 @@ type ResponsesRequest struct {
 	// Tools tells the model which functions the program can run for it.
 	// The model never runs them: it asks with a "function_call" item.
 	Tools []Tool `json:"tools,omitempty"`
+	// ToolChoice says which tools the model may call in this reply. Nil
+	// leaves it out, and the server takes "auto". Codex always sends
+	// "auto", right here, after tools (Lesson 49).
+	ToolChoice *ToolChoice `json:"tool_choice,omitempty"`
 	// ParallelToolCalls says whether one reply may hold several calls.
 	// Nil leaves it out, and the server takes true. Responses Lite needs
 	// false, sent (Lesson 25).

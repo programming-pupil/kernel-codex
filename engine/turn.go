@@ -51,6 +51,15 @@ type Config struct {
 	// output. Codex keeps it the same way, beside the output it sends
 	// (FunctionCallOutputPayload's success). Lesson 49.
 	RunCall func(ctx context.Context, call codexapi.Item) (output string, success bool)
+	// ToolChoice, if not nil, says which of Tools the model may call
+	// (codexapi.ToolChoice): sent with each request of the turn until a
+	// reply has calls in it. Then one that makes the model call (Forces)
+	// is dropped, and the requests after it leave the field out: kept, it
+	// would make the model call again, and never answer. "none", and
+	// allowed tools with mode auto, stay: they make no call. RunTurn
+	// checks it against Tools before it records anything, and returns
+	// what the server would refuse. Codex sends "auto" always. Lesson 49.
+	ToolChoice *codexapi.ToolChoice
 
 	// Process says when the turn takes up the items of a reply: once it
 	// is whole (AfterComplete, the zero value), or as each one comes in
@@ -169,7 +178,8 @@ type Event interface{ isEvent() }
 // and Effort are what it asks for, Effort "" for none: the settings of
 // the turn, the same for each of its requests (Lesson 23). Summary and
 // ServiceTier too, "" for none (Lesson 24), and AccessProgram (Lesson
-// 37).
+// 37). ToolChoice is the tool_choice it carries, nil for none: unlike the
+// rest, it may change within the turn (Lesson 49).
 type RequestSent struct {
 	N             int
 	Input         []codexapi.Item
@@ -178,6 +188,7 @@ type RequestSent struct {
 	Summary       string
 	ServiceTier   string
 	AccessProgram string
+	ToolChoice    *codexapi.ToolChoice
 }
 
 // ReplyReceived: request N came back whole and its items are recorded.
@@ -319,6 +330,10 @@ type Result struct {
 // the turn stops taking up that reply (Preempted), keeps what Process says,
 // and sends the next request at once, carrying the input (Lesson 14).
 //
+// With Config.ToolChoice, the requests carry it until a reply has calls in
+// it; one that makes the model call is then dropped for the rest of the
+// turn, and the next turn starts with it again (Lesson 49).
+//
 // Stopped through ctx, the turn waits for no tool. The calls running are
 // left behind, each with the result "aborted by user after N.Ns"; the calls
 // that never started get "aborted before dispatch". Every call still has
@@ -326,6 +341,10 @@ type Result struct {
 // requests. Codex records the same two results (core/src/tools/
 // parallel.rs).
 func RunTurn(ctx context.Context, cfg Config, h History, userMessage string) (Result, error) {
+	// Lesson 49: a tool_choice the server would refuse, before anything is recorded
+	if err := cfg.ToolChoice.Check(cfg.Tools); err != nil {
+		return Result{}, err
+	}
 	cfg.turnState = &codexapi.TurnState{} // a turn of its own: no token yet (Lesson 30)
 	cfg.notes = &turnNotes{}              // and nothing told yet (Lesson 36)
 	if userMessage != "" {
@@ -341,7 +360,7 @@ func RunTurn(ctx context.Context, cfg Config, h History, userMessage string) (Re
 		res.Requests++
 		input := h.ForPrompt()
 		sent := RequestSent{N: res.Requests, Input: input, Model: cfg.ModelName, ServiceTier: cfg.ServiceTier,
-			AccessProgram: cfg.AccessProgram}
+			AccessProgram: cfg.AccessProgram, ToolChoice: cfg.ToolChoice}
 		if cfg.Reasoning != nil {
 			sent.Effort, sent.Summary = cfg.Reasoning.Effort, cfg.Reasoning.Summary
 		}
@@ -379,6 +398,10 @@ func RunTurn(ctx context.Context, cfg Config, h History, userMessage string) (Re
 		if preempted {
 			continue // the input that came in goes into the next request
 		}
+		// Lesson 49: it has called; now it may answer
+		if cfg.ToolChoice.Forces() && len(reply.FunctionCalls()) > 0 {
+			cfg.ToolChoice = nil
+		}
 		if !needsFollowUp(reply) {
 			if recordPending(cfg, h) == 0 {
 				res.LastMessage = lastMessage(reply)
@@ -398,6 +421,7 @@ func (cfg Config) prompt(input []codexapi.Item) model.Prompt {
 		Model:         cfg.ModelName,
 		Input:         input,
 		Tools:         cfg.Tools,
+		ToolChoice:    cfg.ToolChoice,
 		Reasoning:     cfg.Reasoning,
 		ServiceTier:   cfg.ServiceTier,
 		Text:          cfg.Text,

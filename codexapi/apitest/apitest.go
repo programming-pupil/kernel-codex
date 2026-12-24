@@ -258,6 +258,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, ae)
 		return
 	}
+	if ae := toolChoiceError(req); ae != nil { // Lesson 49
+		writeError(w, ae)
+		return
+	}
 	if lite {
 		if ae := liteError(req); ae != nil {
 			writeError(w, ae)
@@ -318,7 +322,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // all_turns included. Lesson 25.
 func prompt(req codexapi.ResponsesRequest, lite bool) model.Prompt {
 	p := model.Prompt{Model: req.Model, Input: req.Input, Tools: req.Tools, Reasoning: req.Reasoning,
-		ServiceTier: req.ServiceTier, Text: req.Text, ResponsesLite: lite}
+		ServiceTier: req.ServiceTier, Text: req.Text, ResponsesLite: lite,
+		ToolChoice: req.ToolChoice} // Lesson 49
 	if a := req.AccessPrograms; a != nil { // Lesson 37
 		p.AccessProgram = a.Cyber
 	}
@@ -377,6 +382,31 @@ func accessProgramsError(body []byte) *codexapi.APIError {
 // Lite header that breaks Lite's terms, nil for one that keeps them. The
 // words are the API's, and so is the order: with both wrong, the error
 // is about reasoning.context.
+// toolChoiceError is the 400 the API answers a tool_choice with that the
+// request's tools cannot meet, in its words, as Lesson 49 saw them:
+// "required" with no tools, a function not among the tools. A function in
+// a namespace is not found by its name either.
+func toolChoiceError(req codexapi.ResponsesRequest) *codexapi.APIError {
+	c := req.ToolChoice
+	if c == nil {
+		return nil
+	}
+	var msg string
+	switch {
+	case c.Function != "":
+		if !slices.ContainsFunc(req.Tools, func(t codexapi.Tool) bool { return t.Type == "function" && t.Name == c.Function }) {
+			msg = fmt.Sprintf("Tool choice '%s' not found in 'tools' parameter.", c.Function)
+		}
+	case c.Mode == codexapi.ToolChoiceRequired && c.Allowed == nil && len(req.Tools) == 0:
+		msg = "Tool choice 'required' must be specified with 'tools' parameter."
+	}
+	if msg == "" {
+		return nil
+	}
+	return &codexapi.APIError{StatusCode: http.StatusBadRequest, Type: "invalid_request_error",
+		Code: "validation_error", Param: "tool_choice", Message: msg}
+}
+
 func liteError(req codexapi.ResponsesRequest) *codexapi.APIError {
 	refuse := func(param, want string) *codexapi.APIError {
 		return &codexapi.APIError{StatusCode: http.StatusBadRequest, Type: "invalid_request_error",

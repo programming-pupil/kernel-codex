@@ -12,6 +12,7 @@ func request(p Prompt) (codexapi.ResponsesRequest, error) {
 		ServiceTier: p.ServiceTier,
 		Input:       p.Input,
 		Tools:       p.Tools,
+		ToolChoice:  p.ToolChoice,
 		Reasoning:   p.Reasoning,
 		Text:        p.Text,
 	}
@@ -41,6 +42,10 @@ func request(p Prompt) (codexapi.ResponsesRequest, error) {
 //     request to the two above: either missing is a 400.
 //
 // The input is a new slice: the history the engine passed stays as it was.
+//
+// tool_choice goes as it is. Codex sends auto there, as everywhere; how the
+// server takes another one, with the tools in the input, was not tried
+// (Lesson 49).
 func lite(req codexapi.ResponsesRequest) (codexapi.ResponsesRequest, error) {
 	if len(req.Tools) > 0 {
 		head, err := codexapi.AdditionalTools(req.Tools)

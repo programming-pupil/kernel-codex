@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"slices"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/engine"
@@ -53,7 +54,28 @@ type (
 	// ExternalSchema is the schema of a tool someone else wrote, made
 	// ready to send (tools.ExternalSchema). Lesson 48.
 	ExternalSchema = tools.ExternalSchema
+
+	// ToolChoice says which tools the model may call
+	// (codexapi.ToolChoice): Config.ToolChoice. Lesson 49.
+	ToolChoice = codexapi.ToolChoice
 )
+
+// The modes of a ToolChoice (codexapi.ToolChoiceAuto and the rest).
+const (
+	ToolChoiceAuto     = codexapi.ToolChoiceAuto
+	ToolChoiceNone     = codexapi.ToolChoiceNone
+	ToolChoiceRequired = codexapi.ToolChoiceRequired
+)
+
+// cloneChoice is a copy of c that the caller's later changes do not reach.
+func cloneChoice(c *ToolChoice) *ToolChoice {
+	if c == nil {
+		return nil
+	}
+	cc := *c
+	cc.Allowed = slices.Clone(c.Allowed)
+	return &cc
+}
 
 // SessionMeta is what the first line of a session's file says of it
 // (rollout.SessionMeta): Config.SessionMeta. Lesson 38.

@@ -25,6 +25,10 @@ type Prompt struct {
 	Input     []codexapi.Item
 	Tools     []codexapi.Tool
 	Reasoning *codexapi.Reasoning
+	// ToolChoice, if not nil, says which of Tools the model may call in
+	// this reply (codexapi.ToolChoice); nil leaves it to the server:
+	// "auto". Lesson 49.
+	ToolChoice *codexapi.ToolChoice
 	// ServiceTier and Text are what the model's catalog entry lets
 	// through of the settings: the tier, the verbosity (Lesson 24).
 	ServiceTier string
