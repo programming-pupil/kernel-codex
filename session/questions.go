@@ -6,6 +6,7 @@ import (
 
 	"github.com/programming-pupil/kernel-codex/ask"
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/fragment"
 	"github.com/programming-pupil/kernel-codex/tools"
 	"github.com/programming-pupil/kernel-codex/userinput"
 )
@@ -57,6 +58,7 @@ func byKcodex(content []codexapi.ContentPart) bool {
 	if len(content) != 1 {
 		return false
 	}
-	text := content[0].Text
-	return strings.HasPrefix(text, "<turn_aborted>\n") || strings.HasPrefix(text, "<user_shell_command>\n")
+	return slices.ContainsFunc([]fragment.Kind{fragment.TurnAborted, fragment.UserShell}, func(k fragment.Kind) bool {
+		return strings.HasPrefix(content[0].Text, fragment.Of(k).Open+"\n")
+	})
 }

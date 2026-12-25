@@ -1,0 +1,117 @@
+// Package fragment is what kcodex says to the model on its own account, in
+// the conversation: each message there that the user did not type and the
+// model did not write. What it says, whose voice it says it in, and between
+// which marks, is all here, one Spec for each Kind. When it is said is not:
+// that is for the session and the engine, who know what happened.
+//
+// The Specs answer the question of Lesson 76: kcodex has something to tell
+// the model; where does it go? In the conversation there are two places.
+//
+//   - A developer message is a rule: from whoever made the program, or runs
+//     it. The model puts it above what the user says, so it holds when the
+//     user asks for something else.
+//   - A user message, between marks, is a fact about the user, or something
+//     that came from them, that they did not type to the model: they stopped
+//     the turn, they ran a command. It is worth what their own words are
+//     worth, no more. The marks tell the model that it is not one of their
+//     questions; they prove nothing, for a user can type them too.
+//
+// Codex has a trait for it, ContextualUserFragment (context-fragments/src/
+// fragment.rs): a role, two markers, a body.
+//
+// What is not here: the tools' descriptions, which say how each tool is used
+// (tools); what a tool returns, which has nobody's authority, a script's
+// notices with it (codexapi.ScriptNotice); and the labels around a picture,
+// or the <stdin> block, which are parts of the user's own message
+// (userinput, cmd/kcodex).
+package fragment
+
+import (
+	"slices"
+	"strings"
+
+	"github.com/programming-pupil/kernel-codex/codexapi"
+)
+
+// Kind names one sort of thing kcodex says.
+type Kind string
+
+// The kinds there are. The lessons that say more add theirs.
+const (
+	Instructions    Kind = "instructions"                     // Lesson 1
+	TurnAborted     Kind = "turn_aborted"                     // Lesson 11
+	ContentFilter   Kind = "content_filter_guidance"          // Lesson 36
+	UserShell       Kind = "user_shell_command"               // Lesson 52
+	QuestionReply   Kind = "send_user_message_question_reply" // Lesson 62
+	CurrentTime     Kind = "current_time_reminder"            // Lesson 68
+	TimeUnavailable Kind = "current_time_unavailable"         // Lesson 68
+)
+
+// The roles a Spec may have: the two above.
+const (
+	Developer = "developer"
+	User      = "user"
+)
+
+// Spec is how a Kind is said.
+type Spec struct {
+	Kind Kind
+	// Role is the message's: Developer or User.
+	Role string
+	// Open and Close are the marks before and after the body, "" for
+	// none. Codex's, letter for letter.
+	Open, Close string
+}
+
+var specs = []Spec{
+	// The instructions are the first message, and have no marks: nothing
+	// comes before them that they could be taken for.
+	{Kind: Instructions, Role: Developer},
+	marked(TurnAborted, User),
+	marked(ContentFilter, Developer),
+	marked(UserShell, User),
+	marked(QuestionReply, User),
+	marked(CurrentTime, Developer),
+	marked(TimeUnavailable, Developer),
+}
+
+func marked(k Kind, role string) Spec {
+	return Spec{Kind: k, Role: role, Open: "<" + string(k) + ">", Close: "</" + string(k) + ">"}
+}
+
+// All are the Specs there are, one for each Kind.
+func All() []Spec { return slices.Clone(specs) }
+
+// Of is k's Spec. It panics if there is none: a Kind without one is a
+// mistake in the program.
+func Of(k Kind) Spec {
+	for _, s := range specs {
+		if s.Kind == k {
+			return s
+		}
+	}
+	panic("fragment: no Spec for " + string(k))
+}
+
+// Text is body between the marks of k.
+func Text(k Kind, body string) string {
+	s := Of(k)
+	return s.Open + body + s.Close
+}
+
+// New is the message that says body, as k: k's role, k's marks.
+func New(k Kind, body string) codexapi.Item {
+	if Of(k).Role == Developer {
+		return codexapi.DeveloperMessage(Text(k, body))
+	}
+	return codexapi.UserMessage(Text(k, body))
+}
+
+// Body is what text says between the marks of k; false if it does not
+// stand between them.
+func Body(k Kind, text string) (string, bool) {
+	s := Of(k)
+	body, open := strings.CutPrefix(text, s.Open)
+	body, closed := strings.CutSuffix(body, s.Close)
+	return body, open && closed
+}

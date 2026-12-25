@@ -14,6 +14,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/dynamic"
 	"github.com/programming-pupil/kernel-codex/engine"
+	"github.com/programming-pupil/kernel-codex/fragment"
 	"github.com/programming-pupil/kernel-codex/history"
 	"github.com/programming-pupil/kernel-codex/ids"
 	"github.com/programming-pupil/kernel-codex/imagegen"
@@ -527,7 +528,7 @@ func Start(ctx context.Context, cfg Config) *Session {
 	if cfg.Restored != nil {
 		s.restore(cfg.Restored) // Lesson 39
 	} else if cfg.Instructions != "" {
-		s.record(codexapi.DeveloperMessage(cfg.Instructions))
+		s.record(fragment.New(fragment.Instructions, cfg.Instructions))
 	}
 	var names []string
 	for _, t := range cfg.Engine.Tools {

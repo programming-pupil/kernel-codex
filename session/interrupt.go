@@ -1,11 +1,12 @@
 package session
 
 import (
-	"fmt"
-	"strings"
+	"slices"
 	"time"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/fragment"
+	"github.com/programming-pupil/kernel-codex/tools/unifiedexec"
 )
 
 // Lesson 11: a turn can be stopped at any time, alone: the session goes
@@ -51,7 +52,7 @@ func (s *Session) abortTurn(reason AbortReason) {
 	// The commands the user typed while it ran stop with it (Lesson 52).
 	s.stopBesides(func(b *beside) bool { return b.turn == a.id })
 	if reason == Interrupted { // Codex records the marker for this reason only
-		s.record(codexapi.UserMessage(s.abortedMarker(s.cells.Untold(stopped))))
+		s.record(s.abortedMarker(s.cells.Untold(stopped)))
 	}
 	// Input steered in that never reached the model goes with the slot,
 	// unrecorded (Lesson 12): the user stopped the turn, and what they
@@ -83,45 +84,11 @@ func (s *Session) waitTurn(id string, d time.Duration) (r turnResult, ok bool) {
 	}
 }
 
-// turnAbortedMarker goes into the history once a turn the user stopped is
-// over, after all the turn wrote. It is a user message: in the next turn
-// the model reads that the user stopped it on purpose, and that what it
-// ran may be half done. Codex's format and words (core/src/context/
-// turn_aborted.rs), but for one sentence, turnAbortedRunning's.
-const turnAbortedMarker = "<turn_aborted>\n" +
-	"The user interrupted the previous turn on purpose. " +
-	"If any tools/commands were aborted, they may have partially executed.\n" +
-	"</turn_aborted>"
-
-// turnAbortedRunning is the marker with Codex's sentence between the two:
-// the commands the model started may still run, since stopping a turn
-// does not stop them (Lesson 50). Codex always says it; kcodex says it
-// only when a command still runs: a model told of commands that are not
-// there may go looking for them.
-const turnAbortedRunning = "<turn_aborted>\n" +
-	"The user interrupted the previous turn on purpose. " +
-	"Any running unified exec processes may still be running in the background. " +
-	"If any tools/commands were aborted, they may have partially executed.\n" +
-	"</turn_aborted>"
-
-// abortedMarker is the marker for a turn stopped now: turnAbortedRunning
-// if a command the model started still runs, turnAbortedMarker if not.
-// scripts are those that ran on when the user stopped the turn, and were
-// stopped with it: the model thinks that they run (Lesson 72). Codex does
-// not say that they do not.
-func (s *Session) abortedMarker(scripts []int) string {
-	marker := turnAbortedMarker
-	for _, t := range s.terminals.List() {
-		if t.Running {
-			marker = turnAbortedRunning
-			break
-		}
-	}
-	if len(scripts) > 0 {
-		marker = strings.Replace(marker, "If any tools", fmt.Sprintf("Scripts that were running were stopped as well: wait says how far each got (cell IDs: %s). If any tools",
-			strings.Trim(strings.ReplaceAll(fmt.Sprint(scripts), " ", ", "), "[]")), 1)
-	}
-	return marker
+// abortedMarker is what the history says of a turn stopped now, scripts
+// those stopped with it (fragment.Aborted).
+func (s *Session) abortedMarker(scripts []int) codexapi.Item {
+	running := slices.ContainsFunc(s.terminals.List(), func(t unifiedexec.Info) bool { return t.Running })
+	return fragment.Aborted(running, scripts)
 }
 
 // unanswered returns the calls in items that have no output, in order. A

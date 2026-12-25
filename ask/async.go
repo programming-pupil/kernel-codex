@@ -5,6 +5,8 @@ import (
 	"errors"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/programming-pupil/kernel-codex/fragment"
 )
 
 // Lesson 62: a question the model does not wait for. It asks, is told at
@@ -100,19 +102,13 @@ func (q Posted) Reply(answer string) Reply {
 	return Reply{Answer: answer, Question: strings.NewReplacer("\n", " ", "\r", " ").Replace(title), ID: q.ID}
 }
 
-// The marks around replies in a message of the user's: Codex's.
-const (
-	repliesOpen  = "<send_user_message_question_reply>"
-	repliesClose = "</send_user_message_question_reply>"
-)
-
 // Message is rs as the user's message that carries them to the model:
 //
 //	<send_user_message_question_reply>
 //	[{"answer":"留着","question":"删哪几条？","questionItemId":"[\"request_user_input_async\",\"call_1\",0]"}]
 //	</send_user_message_question_reply>
 func Message(rs ...Reply) string {
-	return repliesOpen + "\n" + encode(rs) + "\n" + repliesClose
+	return fragment.Text(fragment.QuestionReply, "\n"+encode(rs)+"\n")
 }
 
 // ParseMessage reads the replies out of a message of the user's; false if
@@ -121,9 +117,8 @@ func Message(rs ...Reply) string {
 // hand has answered the question, as far as anyone can tell, the model
 // least of all. Codex's TUI parses it the same way.
 func ParseMessage(text string) ([]Reply, bool) {
-	text, open := strings.CutPrefix(strings.TrimSpace(text), repliesOpen)
-	text, closed := strings.CutSuffix(text, repliesClose)
-	if !open || !closed {
+	text, ok := fragment.Body(fragment.QuestionReply, strings.TrimSpace(text))
+	if !ok {
 		return nil, false
 	}
 	var rs []struct{ Answer, Question, QuestionItemID *string }

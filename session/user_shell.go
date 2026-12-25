@@ -9,6 +9,7 @@ import (
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/engine"
+	"github.com/programming-pupil/kernel-codex/fragment"
 	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/shellenv"
 	"github.com/programming-pupil/kernel-codex/tools/unifiedexec"
@@ -61,7 +62,7 @@ type shellResult struct {
 // model is told so. Codex: user_shell_command_fragment (core/src/
 // user_shell_command.rs).
 func (r shellResult) item(command string, policy models.TruncationPolicy) codexapi.Item {
-	return codexapi.UserMessage(userShellRecord(command, r.exitCode, r.took, r.out.Cut(r.notice, policy)))
+	return fragment.ShellCommand(command, r.exitCode, r.took, r.out.Cut(r.notice, policy))
 }
 
 // done is the event the client gets, for submission id: the output is not
@@ -158,12 +159,4 @@ func runShell(ctx context.Context, dir string, t userShellTask, sh usershell.Com
 	default:
 		return shellResult{exitCode: -1, notice: "execution error: " + err.Error(), out: out}
 	}
-}
-
-// userShellRecord is what a user shell command leaves in the history:
-// Codex's format, word for word (core/src/context/user_shell_command.rs),
-// the markers and the body run together.
-func userShellRecord(command string, exitCode int, took time.Duration, output string) string {
-	return fmt.Sprintf("<user_shell_command>\n<command>\n%s\n</command>\n<result>\nExit code: %d\nDuration: %.4f seconds\nOutput:\n%s\n</result>\n</user_shell_command>",
-		command, exitCode, took.Seconds(), output)
 }

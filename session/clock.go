@@ -1,11 +1,11 @@
 package session
 
 import (
-	"strings"
 	"time"
 
 	"github.com/programming-pupil/kernel-codex/clock"
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/fragment"
 )
 
 // Lesson 68: the time, told without being asked for.
@@ -21,12 +21,6 @@ import (
 // ago is not. Codex keeps the time of the last one in memory, per session
 // (core/src/session/time_reminder.rs).
 
-// The messages are Codex's (core/src/context/current_time_reminder.rs).
-const (
-	timeOpen, timeClose = "<current_time_reminder>", "</current_time_reminder>"
-	timeUnavailable     = "<current_time_unavailable>failed to read current time</current_time_unavailable>"
-)
-
 // remind is the turn's engine.Config.Remind; nil if the model is not to be
 // told.
 func (c *Config) remind() func([]codexapi.Item) []codexapi.Item {
@@ -38,32 +32,31 @@ func (c *Config) remind() func([]codexapi.Item) []codexapi.Item {
 		by = c.Clock
 	}
 	return func(items []codexapi.Item) []codexapi.Item {
-		text := reminder(items, by, c.TimeReminder)
-		if text == "" {
-			return nil
+		if it, ok := tellTime(items, by, c.TimeReminder); ok {
+			return []codexapi.Item{it}
 		}
-		return []codexapi.Item{codexapi.DeveloperMessage(text)}
+		return nil
 	}
 }
 
-// reminder is what to tell the model of the time, after items; "": nothing.
-// It is told the time if it never was, if it was every ago or longer, and
-// if what it was told is still to come: the clock was set back, and the
-// model would take the wrong one for the last. A clock that cannot be read
-// is told once: until it can, the model knows that what it was told before
-// is old.
-func reminder(items []codexapi.Item, by clock.Clock, every time.Duration) string {
+// tellTime is what to tell the model of the time, after items; false:
+// nothing. It is told the time if it never was, if it was every ago or
+// longer, and if what it was told is still to come: the clock was set back,
+// and the model would take the wrong one for the last. A clock that cannot
+// be read is told once: until it can, the model knows that what it was told
+// before is old.
+func tellTime(items []codexapi.Item, by clock.Clock, every time.Duration) (codexapi.Item, bool) {
 	last, unavailable := lastTold(items)
 	now, err := by.Now()
 	switch ago := now.Sub(last); {
 	case err != nil && unavailable:
-		return ""
+		return codexapi.Item{}, false
 	case err != nil:
-		return timeUnavailable
+		return fragment.New(fragment.TimeUnavailable, fragment.NoTime), true
 	case !last.IsZero() && ago >= 0 && ago < every:
-		return ""
+		return codexapi.Item{}, false
 	}
-	return timeOpen + clock.Say(now) + timeClose
+	return fragment.New(fragment.CurrentTime, clock.Say(now)), true
 }
 
 // lastTold is the time the model was last told; zero if it never was, or
@@ -72,15 +65,15 @@ func reminder(items []codexapi.Item, by clock.Clock, every time.Duration) string
 func lastTold(items []codexapi.Item) (at time.Time, unavailable bool) {
 	for i := len(items) - 1; i >= 0; i-- {
 		it := items[i]
-		if it.Type != "message" || it.Role != "developer" || len(it.Content) != 1 {
+		if it.Type != "message" || it.Role != fragment.Developer || len(it.Content) != 1 {
 			continue
 		}
 		text := it.Content[0].Text
-		if text == timeUnavailable {
+		if _, ok := fragment.Body(fragment.TimeUnavailable, text); ok {
 			return time.Time{}, true
 		}
-		if s, ok := strings.CutPrefix(text, timeOpen); ok {
-			if at, err := time.Parse(clock.Layout, strings.TrimSuffix(s, timeClose)); err == nil {
+		if said, ok := fragment.Body(fragment.CurrentTime, text); ok {
+			if at, err := time.Parse(clock.Layout, said); err == nil {
 				return at, false
 			}
 		}

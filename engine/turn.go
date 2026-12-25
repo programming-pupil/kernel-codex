@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/fragment"
 	"github.com/programming-pupil/kernel-codex/model"
 )
 
@@ -452,7 +453,7 @@ func RunTurn(ctx context.Context, cfg Config, h History, userMessage string) (Re
 				return res, err
 			}
 			if model.ContentFiltered(err) { // Lesson 36: whether it goes again or not
-				it := contentFilterGuidance()
+				it := fragment.Filtered()
 				h.Record(it)
 				cfg.notify(InputRecorded{Item: it})
 			}

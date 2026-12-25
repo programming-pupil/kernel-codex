@@ -1,7 +1,7 @@
 package session
 
 import (
-	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/fragment"
 	"github.com/programming-pupil/kernel-codex/rollout"
 )
 
@@ -36,7 +36,7 @@ func (r *Restored) Interrupt() []rollout.Item {
 	if r.open == "" {
 		return nil
 	}
-	marker := codexapi.UserMessage(turnAbortedMarker)
+	marker := fragment.Aborted(false, nil)
 	r.items = append(r.items, marker)
 	aborted, _ := persisted(Event{ID: r.open, Msg: TurnAborted{Reason: Interrupted}})
 	r.open, r.program = "", ""
