@@ -1,6 +1,7 @@
 package codemode
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"time"
@@ -26,7 +27,7 @@ type Cell struct {
 func Start(ctx context.Context, s Script) *Cell {
 	ctx, stop := context.WithCancelCause(ctx)
 	r := &run{ctx: ctx, vm: goja.New(), last: lastLine(s.Source), tools: s.Tools, limits: s.Limits.orDefault(),
-		arrived: make(chan struct{}, 1), yield: make(chan struct{}, 1), stuck: make(chan struct{}), timers: map[int]*timer{}}
+		arrived: make(chan struct{}, 1), yield: make(chan struct{}, 1), stuck: make(chan struct{}), timers: map[int]*timer{}, kept: cmp.Or(s.Store, &Store{})}
 	r.shown.limit = r.limits.Shown
 	r.watch = &watch{limits: r.limits, stop: r.stop}
 	c := &Cell{r: r, stop: stop, over: make(chan struct{}), gone: make(chan struct{})}
@@ -99,9 +100,9 @@ func (c *Cell) Wait(ctx context.Context, d time.Duration, wake <-chan struct{}) 
 }
 
 // Take is what came of the script since it was last asked: what it has
-// shown since, and all the calls it has made. over says that this is the
-// end, and Err and Unseen are set; else it goes on, and there is more to
-// come.
+// shown and stored since, and all the calls it has made. over says that this
+// is the end, and Err, Unseen and Missed are set; else it goes on, and there
+// is more to come.
 //
 // This is where it is settled which came first, the end of the script or
 // whoever stopped waiting for it: the two take one lock. So the end is told
@@ -111,6 +112,7 @@ func (c *Cell) Take() (out Outcome, over bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	out.Shown, out.Omitted, out.Unkept = r.shown.take()
+	out.Stored, out.Missed = r.keeps()
 	select {
 	case <-r.yield: // whatever it was to be looked at for, is in out
 	default:

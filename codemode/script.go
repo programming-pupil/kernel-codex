@@ -29,6 +29,9 @@ type Script struct {
 	Tools []Tool
 	// Limits is what it may use up; a field left at 0 is DefaultLimits'.
 	Limits Limits
+	// Store is what it finds of earlier scripts, and leaves for later ones
+	// (Lesson 73); nil: nothing, and nobody.
+	Store *Store
 }
 
 // Outcome is what came of a script.
@@ -46,6 +49,10 @@ type Outcome struct {
 	// something thrown in an async function, that the script neither
 	// awaited nor caught.
 	Unseen []string
+	// Stored is what it stored, the last value of each key; Missed are the
+	// keys it looked for that have nothing. Lesson 73.
+	Stored []Stored
+	Missed []string
 	// Err says why it did not get to its end; nil: it did, or called
 	// exit(). A *ScriptError is the script's own fault, ctx's error the
 	// caller's doing, any other a limit.
@@ -98,6 +105,7 @@ type run struct {
 	tools  []Tool
 	limits Limits
 	watch  *watch
+	kept   *Store // Lesson 73
 
 	// The prelude's functions: a value as text; an error's stack;
 	// JSON.parse; an Error.
@@ -116,6 +124,8 @@ type run struct {
 	mu      sync.Mutex // guards what is below: others may look, and go on without the script
 	out     Outcome    // what is known of it at the end: Err, Unseen
 	shown   shown      // since it was last taken
+	stored  []Stored   // since it was last taken
+	missed  []string   // keys it looked for, and found nothing
 	calls   []*call
 	came    []arrival // what the script has not got yet, in the order it came
 	waiting int       // how many calls have no reply
@@ -296,7 +306,8 @@ func (r *run) prepare() error {
 		fn(func(a []goja.Value) { r.picture(a[0].String()) }),
 		fn(func([]goja.Value) { r.vm.Interrupt(exited{}) }),
 		r.vm.ToValue(maxString), r.vm.ToValue(maxArray), docs,
-		r.vm.ToValue(r.setTimeout), fn(func(a []goja.Value) { r.clearTimeout(a[0]) }), fn(func([]goja.Value) { r.handOver() }))
+		r.vm.ToValue(r.setTimeout), fn(func(a []goja.Value) { r.clearTimeout(a[0]) }), fn(func([]goja.Value) { r.handOver() }),
+		r.vm.ToValue(r.store), r.vm.ToValue(r.load))
 	if err != nil {
 		return fmt.Errorf("codemode: prelude: %w", err)
 	}

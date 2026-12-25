@@ -1,11 +1,12 @@
 // What a script finds besides the language, and what it finds gone. It runs
 // before the script, in the same engine; what it keeps in its own variables
 // (stringify, the functions of Go), a script cannot change.
-(function (tools, call, show, picture, exit, maxString, maxArray, docs, setTimer, clearTimer, yieldNow) {
+(function (tools, call, show, picture, exit, maxString, maxArray, docs, setTimer, clearTimer, yieldNow, keep, recall) {
 	"use strict";
 	const { parse, stringify } = JSON;
 	const E = Error;
-	const { defineProperty, getPrototypeOf } = Object;
+	const { defineProperty, getPrototypeOf, prototype: object } = Object;
+	const { isArray } = Array;
 	const { apply } = Reflect;
 
 	// No script made by a script: this one was looked at before it ran, how
@@ -60,6 +61,31 @@
 		}
 		return url;
 	};
+	// Lesson 73: what a script may keep for the next is what JSON brings back
+	// as it was. The rest it would drop, or make {} or null of, without a
+	// word: a Map with two thousand orders would come back empty.
+	const same = (_, v) => {
+		const no = (what, how) => { throw new TypeError(`${what} cannot be stored: ${how}`); };
+		switch (typeof v) {
+		case "function": case "symbol": return no(`a ${typeof v}`, "store data only");
+		case "bigint": return no("a BigInt", "store String(n)");
+		case "number": return v - v === 0 ? v : no(String(v), "store null, or a string");
+		case "object": break;
+		default: return v;
+		}
+		if (v === null || isArray(v)) return v;
+		if (v instanceof E) return String(v);
+		if (v instanceof Promise) return no("a promise", "await it first");
+		if (v instanceof Map) return no("a Map", "store [...map], and load it with new Map(load(key))");
+		if (v instanceof Set) return no("a Set", "store [...set], and load it with new Set(load(key))");
+		const p = getPrototypeOf(v);
+		return p === null || p === object ? v : no(`a ${v.constructor?.name || "special object"}`, "store a plain object with what you need of it");
+	};
+	const named = (key) => {
+		if (typeof key === "number") return String(key);
+		if (typeof key !== "string" || key === "") throw new TypeError("the key is a string: store(key, value), load(key)");
+		return key;
+	};
 	// tools.name(input): a call starts at once, in the order the script makes
 	// them; what comes back is the promise of its result.
 	const functions = { __proto__: null };
@@ -87,6 +113,17 @@
 		},
 		clearTimeout(id) { clearTimer(Number(id) || 0); },
 		yield_control() { yieldNow(); },
+		store(key, value) {
+			key = named(key);
+			const json = stringify(value, same);
+			if (json === undefined) throw new TypeError(`store(${stringify(key)}): there is no value, it is undefined`);
+			const wrong = keep(key, json);
+			if (wrong) throw new RangeError(`store(${stringify(key)}): ${wrong}`);
+		},
+		load(key) {
+			const json = recall(named(key));
+			return json === undefined ? undefined : parse(json);
+		},
 	});
 	// ALL_TOOLS: [{name, description}], made when it is first looked at.
 	if (docs) {

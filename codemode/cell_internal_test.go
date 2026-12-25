@@ -2,7 +2,10 @@ package codemode
 
 import (
 	"context"
+	"fmt"
 	"testing"
+
+	"github.com/dop251/goja"
 )
 
 // TestOverJustThen: a script that got to its end as it was stopped got to
@@ -16,5 +19,22 @@ func TestOverJustThen(t *testing.T) {
 		if err := (&run{ctx: ctx}).outcome(done); err != nil {
 			t.Fatalf("stopped (%v), and it was over", err)
 		}
+	}
+}
+
+// TestStoresNothingOnceOver: a script that was stopped while it was in some
+// function of the language's stores nothing when it comes back from it. Its
+// outcome is told by then, and does not have it. Lesson 73.
+func TestStoresNothingOnceOver(t *testing.T) {
+	r := &run{vm: goja.New(), kept: new(Store)}
+	put := func(key string) {
+		r.store(goja.FunctionCall{Arguments: []goja.Value{r.vm.ToValue(key), r.vm.ToValue("1")}})
+	}
+	put("before")
+	r.end(context.Canceled)
+	put("after")
+	out, _ := (&Cell{r: r}).Take()
+	if got := fmt.Sprint(out.Stored, r.kept.List()); got != `["before" (1 B)] ["before" (1 B)]` {
+		t.Errorf("told and there: %s", got)
 	}
 }
