@@ -53,7 +53,7 @@ type process struct {
 	say  *speaker
 	from *listener
 	kill func()        // ends it at once; it may be called again
-	wait func() string // after kill: waits until it is gone, and says how it went, in a few words
+	wait func() string // waits until it is gone, and says how it went, in a few words
 
 	mu  sync.Mutex
 	why error // what it was ended for, if it was
@@ -183,7 +183,16 @@ func (p *process) hear() (message, error) {
 
 // lost is what to say of a process that says nothing more, or nonsense.
 func (p *process) lost(err error) error {
-	how := p.reap()
+	if errors.Is(err, io.EOF) {
+		// A process that ends closes its files first, and is gone a moment
+		// later. Killed in between, it would have died of that, whatever it
+		// was: /usr/bin/true was seen to. So it is let go by itself, if it
+		// goes. Lesson 75.
+		defer time.AfterFunc(grace, p.kill).Stop()
+	} else {
+		p.kill()
+	}
+	how := p.wait()
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	var nonsense errNonsense

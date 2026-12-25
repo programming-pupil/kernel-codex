@@ -382,6 +382,20 @@ func TestInAProcessCheck(t *testing.T) {
 	}
 }
 
+// TestInAProcessLastMoment: a process closes its files before it is gone.
+// What is told is what it died of, not that it was killed then. One that has
+// closed them and stays is killed.
+func TestInAProcessLastMoment(t *testing.T) {
+	for do, want := range map[string]string{
+		"exec >&-; i=0; while [ $i -lt 10000 ]; do i=$((i+1)); done; exit 3": "the process of the script died: exit status 3",
+		"exec sleep 60 >&-": "the process of the script died: signal: killed",
+	} {
+		if err := (&Host{Path: "/bin/sh", Args: []string{"-c", do}}).Check(t.Context()); err == nil || err.Error() != want {
+			t.Errorf("%s: %v, want %q", do, err, want)
+		}
+	}
+}
+
 // TestNonsense: a process that does not say what it may. It is ended, and so
 // is the script: with what it had said before.
 func TestNonsense(t *testing.T) {
