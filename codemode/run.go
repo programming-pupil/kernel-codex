@@ -3,6 +3,7 @@ package codemode
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"sync"
 	"time"
 )
@@ -88,6 +89,15 @@ func (r *run) show(text string) {
 	}
 }
 
+// more is the rest of a text that came in pieces.
+func (r *run) more(text string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if !r.closed {
+		r.shown.more(text)
+	}
+}
+
 func (r *run) picture(dataURL string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -135,32 +145,45 @@ func (c *call) called(over bool) Called {
 	return Called{Name: c.tool.Name, Failed: c.failed, Late: over && !c.seen, Running: !c.done, Text: c.reply.Text}
 }
 
-// call starts the call id, the next one. A script that is over starts none.
-func (r *run) call(id, tool int, input string) {
+// call starts the call id, the next one.
+func (r *run) call(_, tool int, input string) {
+	if start := r.enter(tool, input); start != nil {
+		start()
+	}
+}
+
+// enter puts a call in the books, and returns what starts it: from here on
+// it will run to its end. nil: the script is over, and calls nothing.
+func (r *run) enter(tool int, input string) (start func()) {
 	c := &call{tool: &r.tools[tool]}
 	r.mu.Lock()
+	defer r.mu.Unlock()
 	if r.closed {
-		r.mu.Unlock()
-		return
+		return nil
 	}
+	id := len(r.calls)
 	r.calls = append(r.calls, c)
 	r.running.Add(1)
-	r.mu.Unlock()
-	var wait func() Reply
-	defer func() {
-		if wait == nil { // Call panicked: no reply will come, and Run is not to wait for one
-			r.running.Done()
-		}
-	}()
-	wait = c.tool.Call(r.ctx, input)
-	go func() {
-		defer r.running.Done()
-		reply := wait()
-		r.mu.Lock()
-		c.reply, c.failed, c.done = reply, reply.Failed, true
-		r.mu.Unlock()
-		r.reply(id, reply)
-	}()
+	return func() {
+		var wait func() Reply
+		defer func() {
+			if wait == nil { // Call panicked: no reply will come, and Run is not to wait for one
+				r.running.Done()
+			}
+		}()
+		wait = c.tool.Call(r.ctx, input)
+		go func() {
+			defer r.running.Done()
+			reply := wait()
+			if n := len(reply.Data) + len(reply.Text); n > maxPayload {
+				reply = Reply{Failed: true, Text: fmt.Sprintf("the result is %s, more than %s: ask for less of it", size(n), size(maxPayload))}
+			}
+			r.mu.Lock()
+			c.reply, c.failed, c.done = reply, reply.Failed, true
+			r.mu.Unlock()
+			r.reply(id, reply)
+		}()
+	}
 }
 
 // got says that the script has the reply of the call id, unless it is over:

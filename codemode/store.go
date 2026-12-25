@@ -50,14 +50,22 @@ type Stored struct {
 
 func (s Stored) String() string { return fmt.Sprintf("%q (%s)", s.Key, size(s.Bytes)) }
 
-// put keeps value, JSON, under key, in the place of what was there. The
-// error says what to do instead: then what was there still is.
-func (s *Store) put(key, value string) error {
+// fits says what is wrong with value, JSON, as something to keep under key.
+func fits(key, value string) error {
 	if len(key) > maxKey {
 		return fmt.Errorf("the key is %d bytes long, more than %d", len(key), maxKey)
 	}
 	if len(value) > maxValue {
 		return fmt.Errorf("the value is %s as JSON, more than %s: store only the fields you need", size(len(value)), size(maxValue))
+	}
+	return nil
+}
+
+// put keeps value, JSON, under key, in the place of what was there. The
+// error says what to do instead: then what was there still is.
+func (s *Store) put(key, value string) error {
+	if err := fits(key, value); err != nil {
+		return err
 	}
 	if !json.Valid([]byte(value)) { // it is JSON's own words: only too deep a value is not valid
 		return fmt.Errorf("the value has too many levels, one in the other, to be read back")
@@ -156,6 +164,7 @@ func (r *run) put(key, value string) (wrong string) {
 // nothing is noted: a script that takes undefined for an empty list gives a
 // wrong answer that looks right.
 func (r *run) get(key string) (value string, ok bool) {
+	key = short(key, maxKey) // a longer one is not there, and up to a hundred are noted
 	if v, ok := r.kept.get(key); ok {
 		return v, true
 	}

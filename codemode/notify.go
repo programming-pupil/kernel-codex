@@ -77,3 +77,6 @@ func (r *run) handOver() {
 	defer r.mu.Unlock()
 	r.askLook(false)
 }
+
+// waits is nothing here: what the script says is there as it says it.
+func (r *run) waits() {}

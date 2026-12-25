@@ -131,6 +131,7 @@
 		notify(value) {
 			const said = string(value);
 			if (!said.trim()) throw new TypeError("notify() takes something to say");
+			if (said.length > maxArray) throw new RangeError("notify() is for a line or two: text() shows what is long");
 			tell(said);
 		},
 		store(key, value) {

@@ -58,6 +58,9 @@ type world interface {
 	get(key string) (value string, ok bool)
 	notify(text string)
 	handOver()
+	// waits says that the script is about to wait: whatever it has said is to
+	// be on its way by then.
+	waits()
 	// docs is what ALL_TOOLS is, as JSON.
 	docs() string
 	// unseen are the errors the script did not look at, before its end.
@@ -322,6 +325,7 @@ type pending struct {
 func (e *engine) call(fc goja.FunctionCall) goja.Value {
 	i := int(fc.Argument(0).ToInteger())
 	p, resolve, reject := e.vm.NewPromise()
+	input := fc.Argument(1).String()
 	c := &pending{name: e.tools[i].Name, at: e.here(), settle: func(v any, failed bool) error {
 		if failed {
 			return reject(v)
@@ -332,13 +336,17 @@ func (e *engine) call(fc goja.FunctionCall) goja.Value {
 		_ = reject(e.error(fmt.Sprintf("a script makes %d calls at most: do the rest in another", e.limits.Calls), c.at))
 		return e.vm.ToValue(p)
 	}
+	if len(input) > maxPayload {
+		_ = reject(e.error(fmt.Sprintf("%s: the input is %s, more than %s", c.name, size(len(input)), size(maxPayload)), c.at))
+		return e.vm.ToValue(p)
+	}
 	e.calls = append(e.calls, c)
 	e.waiting++
 	// Whoever runs the call may let the script wait for its turn: that is
 	// no time it computes.
 	e.watch.off()
 	defer e.watch.on()
-	e.world.call(len(e.calls)-1, i, fc.Argument(1).String())
+	e.world.call(len(e.calls)-1, i, input)
 	return e.vm.ToValue(p)
 }
 
@@ -390,6 +398,7 @@ func (e *engine) next() error {
 		case e.waiting == 0 && len(e.timers) == 0:
 			return errNobodySettles
 		}
+		e.world.waits()
 		select {
 		case <-e.arrived:
 		case <-e.ctx.Done():

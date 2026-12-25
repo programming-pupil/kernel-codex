@@ -20,6 +20,9 @@ type Cell struct {
 	gone chan struct{} // closed once the script's goroutine has ended
 }
 
+// everyScript is the Host of the scripts that have none, for tests.
+var everyScript *Host
+
 // Start starts s, and returns at once. It runs until it is over, one of its
 // limits is reached, ctx ends, or Stop.
 func Start(ctx context.Context, s Script) *Cell {
@@ -27,20 +30,28 @@ func Start(ctx context.Context, s Script) *Cell {
 	r := &run{ctx: ctx, tools: s.Tools, limits: s.Limits.orDefault(), kept: cmp.Or(s.Store, &Store{}), tell: s.Notify,
 		stuck: make(chan struct{}), yield: make(chan bool, 1), looked: true} // whoever starts it looks first
 	r.shown.limit = r.limits.Shown
-	e := newEngine(ctx, s.Source, known(s.Tools), r.limits, r, r.stop)
-	r.reply = func(id int, reply Reply) { e.arrive(arrival{id: id, reply: reply}) }
-	r.halt = func(reason error) { e.vm.Interrupt(reason) }
 	c := &Cell{r: r, stop: stop, over: make(chan struct{}), gone: make(chan struct{})}
 	done := make(chan error, 1)
-	go func() {
-		defer close(c.gone)
-		defer func() {
-			if v := recover(); v != nil { // the engine's own fault, not the end of kcodex
-				done <- fmt.Errorf("the script engine panicked: %v", v)
-			}
+	if h := cmp.Or(s.Host, everyScript); h != nil { // Lesson 74
+		r.halt = func(error) {} // the end of ctx is the end of the process
+		go func() {
+			defer close(c.gone)
+			r.hosted(h, s, done)
 		}()
-		done <- e.script(s.Source)
-	}()
+	} else {
+		e := newEngine(ctx, s.Source, known(s.Tools), r.limits, r, r.stop)
+		r.reply = func(id int, reply Reply) { e.arrive(arrival{id: id, reply: reply}) }
+		r.halt = func(reason error) { e.vm.Interrupt(reason) }
+		go func() {
+			defer close(c.gone)
+			defer func() {
+				if v := recover(); v != nil { // the engine's own fault, not the end of kcodex
+					done <- fmt.Errorf("the script engine panicked: %v", v)
+				}
+			}()
+			done <- e.script(s.Source)
+		}()
+	}
 	go func() {
 		defer stop(nil) // nothing of it needs ctx any more
 		defer close(c.over)

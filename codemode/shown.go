@@ -45,6 +45,14 @@ func (s *shown) text(t string) {
 		s.rest[n-1].text = append(s.rest[n-1].text, '\n')
 		s.bytes++
 	}
+	s.more(t)
+}
+
+// more adds the rest of a text that comes in pieces. Lesson 74.
+func (s *shown) more(t string) {
+	if n := len(s.rest); n == 0 || s.rest[n-1].picture != "" {
+		s.rest = append(s.rest, piece{}) // it was taken in between
+	}
 	last := &s.rest[len(s.rest)-1]
 	last.text = append(last.text, t...)
 	s.bytes += len(t)

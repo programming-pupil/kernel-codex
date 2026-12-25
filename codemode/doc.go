@@ -12,8 +12,14 @@
 // the user's machine, would be the opposite: all of that is there, and
 // would have to be taken away.
 //
-// Codex runs its scripts in V8, in a process of their own
-// (code-mode-runtime, code-mode-host). Here they run in kcodex's process:
-// an engine that is a Go package needs no other. What that costs is said
-// at Limits.
+// A script can still get the better of its engine: goja is a lot of Go, and
+// what of it goes wrong goes wrong in the process it is in. So a script can
+// have a process to itself (Host, Lesson 74): its engine is there, and here
+// are its calls, and what it has shown and stored (run, engine, world). That
+// is how kcodex exec runs them, and any program that calls Serve first thing
+// can. Without, a script runs in this process. What that costs is said at
+// Limits.
+//
+// Codex runs its scripts in V8, in a process that is there for all of them
+// (code-mode-runtime, code-mode-host).
 package codemode

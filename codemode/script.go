@@ -24,6 +24,10 @@ type Script struct {
 	// it: whoever waits (Cell.Wait) gets it with what the script shows. nil:
 	// it is always shown. The script stands still until it returns. Lesson 73.
 	Notify func(text string)
+	// Host gives the script a process of its own: it can take what it will
+	// there, and die of it. nil: it runs in this process, and one that gets
+	// the better of the engine ends this program. Lesson 74.
+	Host *Host
 }
 
 // Outcome is what came of a script.
