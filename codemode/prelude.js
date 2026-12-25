@@ -1,7 +1,7 @@
 // What a script finds besides the language, and what it finds gone. It runs
 // before the script, in the same engine; what it keeps in its own variables
 // (stringify, the functions of Go), a script cannot change.
-(function (tools, call, show, picture, exit, maxString, maxArray, docs, setTimer, clearTimer, yieldNow, keep, recall) {
+(function (tools, call, show, picture, exit, maxString, maxArray, docs, setTimer, clearTimer, yieldNow, keep, recall, tell) {
 	"use strict";
 	const { parse, stringify } = JSON;
 	const E = Error;
@@ -113,6 +113,11 @@
 		},
 		clearTimeout(id) { clearTimer(Number(id) || 0); },
 		yield_control() { yieldNow(); },
+		notify(value) {
+			const said = string(value);
+			if (!said.trim()) throw new TypeError("notify() takes something to say");
+			tell(said);
+		},
 		store(key, value) {
 			key = named(key);
 			const json = stringify(value, same);

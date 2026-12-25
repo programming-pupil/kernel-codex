@@ -27,7 +27,8 @@ type Cell struct {
 func Start(ctx context.Context, s Script) *Cell {
 	ctx, stop := context.WithCancelCause(ctx)
 	r := &run{ctx: ctx, vm: goja.New(), last: lastLine(s.Source), tools: s.Tools, limits: s.Limits.orDefault(),
-		arrived: make(chan struct{}, 1), yield: make(chan struct{}, 1), stuck: make(chan struct{}), timers: map[int]*timer{}, kept: cmp.Or(s.Store, &Store{})}
+		arrived: make(chan struct{}, 1), yield: make(chan bool, 1), stuck: make(chan struct{}), timers: map[int]*timer{}, kept: cmp.Or(s.Store, &Store{}),
+		tell: s.Notify, looked: true} // whoever starts it looks first
 	r.shown.limit = r.limits.Shown
 	r.watch = &watch{limits: r.limits, stop: r.stop}
 	c := &Cell{r: r, stop: stop, over: make(chan struct{}), gone: make(chan struct{})}
@@ -82,19 +83,39 @@ func (c *Cell) Over() <-chan struct{} { return c.over }
 func (c *Cell) Gone() <-chan struct{} { return c.gone }
 
 // Wait waits until the script is over, d has passed, something comes on
-// wake, ctx ends, or the script asks to be looked at (yield_control());
-// whichever is first. wake may be nil.
+// wake, ctx ends, or the script asks to be looked at (yield_control(),
+// notify()); whichever is first. wake may be nil. Take must follow: until
+// then, what the script says with notify() waits for it.
 //
 // It does not say which it was, for that says nothing: a script may be over
 // just as the time is up, and Go takes either. Ask Take, which looks.
 func (c *Cell) Wait(ctx context.Context, d time.Duration, wake <-chan struct{}) {
+	c.r.mu.Lock()
+	c.r.looked = true
+	c.r.mu.Unlock()
 	t := time.NewTimer(d)
 	defer t.Stop()
 	select {
 	case <-c.over:
-	case <-c.r.yield:
+	case said := <-c.r.yield:
+		if said {
+			c.lastWord(ctx)
+		}
 	case <-t.C:
 	case <-wake:
+	case <-ctx.Done():
+	}
+}
+
+// lastWord waits a moment for a script that has just said something to be
+// over: many say "done" in their last line. Told that it runs on, the model
+// asks again, for a request, only to hear that it is over. Lesson 73.
+func (c *Cell) lastWord(ctx context.Context) {
+	t := time.NewTimer(moment)
+	defer t.Stop()
+	select {
+	case <-c.over:
+	case <-t.C:
 	case <-ctx.Done():
 	}
 }
@@ -113,6 +134,8 @@ func (c *Cell) Take() (out Outcome, over bool) {
 	defer r.mu.Unlock()
 	out.Shown, out.Omitted, out.Unkept = r.shown.take()
 	out.Stored, out.Missed = r.keeps()
+	out.Quiet, r.quiet = r.quiet, 0
+	r.looked = false // and whoever wants more, waits
 	select {
 	case <-r.yield: // whatever it was to be looked at for, is in out
 	default:

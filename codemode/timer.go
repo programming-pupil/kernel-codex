@@ -76,8 +76,5 @@ func (r *run) stopTimers() {
 func (r *run) handOver() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	select {
-	case r.yield <- struct{}{}:
-	default:
-	}
+	r.askLook(false)
 }

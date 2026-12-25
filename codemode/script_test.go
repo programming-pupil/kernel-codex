@@ -101,8 +101,8 @@ func TestFindsOnlyTheLanguage(t *testing.T) {
 	}
 	want := strings.Fields(`AggregateError Array BigInt Boolean Date Error EvalError Infinity JSON Map Math NaN Number Object
 		Promise Proxy RangeError ReferenceError Reflect RegExp Set String Symbol SyntaxError TypeError URIError WeakMap WeakSet
-		clearTimeout decodeURI decodeURIComponent encodeURI encodeURIComponent escape exit globalThis image isFinite isNaN load parseFloat
-		parseInt setTimeout store text tools undefined unescape yield_control`) // Lesson 72: clearTimeout, setTimeout, yield_control; 73: load, store
+		clearTimeout decodeURI decodeURIComponent encodeURI encodeURIComponent escape exit globalThis image isFinite isNaN load notify parseFloat
+		parseInt setTimeout store text tools undefined unescape yield_control`) // Lesson 72: clearTimeout, setTimeout, yield_control; 73: load, notify, store
 	slices.Sort(want)
 	if got != strings.Join(want, " ") {
 		t.Errorf("a script finds\n%s\nwant\n%s", got, strings.Join(want, " "))

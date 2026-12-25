@@ -32,6 +32,10 @@ type Script struct {
 	// Store is what it finds of earlier scripts, and leaves for later ones
 	// (Lesson 73); nil: nothing, and nobody.
 	Store *Store
+	// Notify gets what the script says with notify() while nobody waits for
+	// it: whoever waits (Cell.Wait) gets it with what the script shows. nil:
+	// it is always shown. The script stands still until it returns. Lesson 73.
+	Notify func(text string)
 }
 
 // Outcome is what came of a script.
@@ -53,6 +57,9 @@ type Outcome struct {
 	// keys it looked for that have nothing. Lesson 73.
 	Stored []Stored
 	Missed []string
+	// Quiet is how many times it said something with notify() that did not go
+	// out at once, beyond twenty: it is in Shown. Lesson 73.
+	Quiet int
 	// Err says why it did not get to its end; nil: it did, or called
 	// exit(). A *ScriptError is the script's own fault, ctx's error the
 	// caller's doing, any other a limit.
@@ -105,7 +112,8 @@ type run struct {
 	tools  []Tool
 	limits Limits
 	watch  *watch
-	kept   *Store // Lesson 73
+	kept   *Store            // Lesson 73, as the next
+	tell   func(text string) // Script.Notify
 
 	// The prelude's functions: a value as text; an error's stack;
 	// JSON.parse; an Error.
@@ -118,7 +126,7 @@ type run struct {
 	why   error         // what it was told; set before stuck is closed
 
 	arrived chan struct{}  // has something in it when came has
-	yield   chan struct{}  // has something in it when the script asks to be looked at
+	yield   chan bool      // has something in it when the script asks to be looked at: true, for it said something
 	running sync.WaitGroup // the calls that have no reply yet
 
 	mu      sync.Mutex // guards what is below: others may look, and go on without the script
@@ -126,6 +134,9 @@ type run struct {
 	shown   shown      // since it was last taken
 	stored  []Stored   // since it was last taken
 	missed  []string   // keys it looked for, and found nothing
+	looked  bool       // somebody waits for it, or is about to, and will Take
+	notices int        // how often it said notify()
+	quiet   int        // of those, how many were too many, since it was last taken
 	calls   []*call
 	came    []arrival // what the script has not got yet, in the order it came
 	waiting int       // how many calls have no reply
@@ -307,7 +318,7 @@ func (r *run) prepare() error {
 		fn(func([]goja.Value) { r.vm.Interrupt(exited{}) }),
 		r.vm.ToValue(maxString), r.vm.ToValue(maxArray), docs,
 		r.vm.ToValue(r.setTimeout), fn(func(a []goja.Value) { r.clearTimeout(a[0]) }), fn(func([]goja.Value) { r.handOver() }),
-		r.vm.ToValue(r.store), r.vm.ToValue(r.load))
+		r.vm.ToValue(r.store), r.vm.ToValue(r.load), fn(func(a []goja.Value) { r.notify(a[0].String()) }))
 	if err != nil {
 		return fmt.Errorf("codemode: prelude: %w", err)
 	}
