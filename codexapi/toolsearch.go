@@ -39,7 +39,7 @@ func ToolSearch(description string, parameters json.RawMessage) Tool {
 }
 
 func (t Tool) marshalToolSearch() ([]byte, error) {
-	return json.Marshal(struct {
+	return marshal(struct {
 		Type        string          `json:"type"`
 		Execution   string          `json:"execution"`
 		Description string          `json:"description"`
@@ -61,7 +61,7 @@ func (it Item) marshalToolSearchCall() ([]byte, error) {
 	if !json.Valid(arguments) {
 		arguments = json.RawMessage("{}")
 	}
-	return json.Marshal(struct {
+	return marshal(struct {
 		plain
 		Arguments json.RawMessage `json:"arguments"`
 	}{plain(it), arguments})
@@ -97,7 +97,7 @@ func toolSearchOutput(call Item, r Result) Item {
 	for i, t := range r.Tools {
 		tools[i] = t.deferred()
 	}
-	raw, err := json.Marshal(tools)
+	raw, err := marshal(tools)
 	if err != nil {
 		// a schema that is no JSON, which a Registry does not take
 		raw = json.RawMessage("[]")

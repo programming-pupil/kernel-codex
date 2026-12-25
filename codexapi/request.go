@@ -5,6 +5,7 @@
 package codexapi
 
 import (
+	"bytes"
 	"encoding/json"
 	"net/http"
 	"slices"
@@ -247,17 +248,17 @@ func (it Item) MarshalJSON() ([]byte, error) {
 	type plain Item // same fields, no MarshalJSON: no recursion
 	switch it.Type {
 	case "reasoning":
-		return json.Marshal(struct {
+		return marshal(struct {
 			plain
 			Summary []ContentPart `json:"summary"` // required, may be []
 		}{plain(it), orEmpty(it.Summary)})
 	case "function_call":
-		return json.Marshal(struct {
+		return marshal(struct {
 			plain
 			Arguments string `json:"arguments"` // required, may be ""
 		}{plain(it), it.Arguments})
 	case "custom_tool_call": // Lesson 56
-		return json.Marshal(struct {
+		return marshal(struct {
 			plain
 			Input string `json:"input"` // required, may be ""
 		}{plain(it), it.Input})
@@ -272,12 +273,26 @@ func (it Item) MarshalJSON() ([]byte, error) {
 		if it.OutputParts != nil { // Lesson 59
 			output = it.OutputParts
 		}
-		return json.Marshal(struct {
+		return marshal(struct {
 			plain
 			Output any `json:"output"`
 		}{plain(it), output})
 	}
-	return json.Marshal(plain(it))
+	return marshal(plain(it))
+}
+
+// marshal is json.Marshal, but for <, > and &, which it leaves as they are.
+// Whoever writes the whole decides: a request's body has them as \u003c, a
+// session's file and what a person reads as <. Were they escaped here, no
+// one could undo it. Lesson 76.
+func marshal(v any) ([]byte, error) {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return nil, err
+	}
+	return bytes.TrimSuffix(b.Bytes(), []byte("\n")), nil
 }
 
 // UnmarshalJSON reads an item back, from a session's file above all: its
@@ -345,13 +360,13 @@ type ContentPart struct {
 // "text": it has none, not an empty one.
 func (p ContentPart) MarshalJSON() ([]byte, error) {
 	if p.Type == "input_image" {
-		return json.Marshal(struct {
+		return marshal(struct {
 			Type     string `json:"type"`
 			ImageURL string `json:"image_url"`
 		}{p.Type, p.ImageURL})
 	}
 	type plain ContentPart
-	return json.Marshal(plain(p))
+	return marshal(plain(p))
 }
 
 // DeveloperMessage is an instruction from the program: the rules the model
@@ -508,7 +523,7 @@ func (t Tool) MarshalJSON() ([]byte, error) {
 		return t.marshalHosted()
 	}
 	if t.Type == "custom" {
-		return json.Marshal(struct {
+		return marshal(struct {
 			Type         string      `json:"type"`
 			Name         string      `json:"name"`
 			Description  string      `json:"description"`
@@ -520,7 +535,7 @@ func (t Tool) MarshalJSON() ([]byte, error) {
 		return t.marshalToolSearch()
 	}
 	if t.Type == "namespace" {
-		return json.Marshal(struct {
+		return marshal(struct {
 			Type        string `json:"type"`
 			Name        string `json:"name"`
 			Description string `json:"description"`
@@ -530,7 +545,7 @@ func (t Tool) MarshalJSON() ([]byte, error) {
 	type function Tool // the same fields, without this method
 	f := function(t)
 	f.Tools = nil
-	return json.Marshal(f)
+	return marshal(f)
 }
 
 // FunctionTool returns a strict function tool.
@@ -590,10 +605,10 @@ type Namespace struct {
 // MarshalJSON writes tool_search as the tool it is.
 func (n Namespace) MarshalJSON() ([]byte, error) {
 	if n.toolSearch != nil {
-		return json.Marshal(*n.toolSearch)
+		return marshal(*n.toolSearch)
 	}
 	type plain Namespace
-	return json.Marshal(plain(n))
+	return marshal(plain(n))
 }
 
 // AdditionalTools is an item that gives the model tools from inside the
@@ -628,7 +643,7 @@ func AdditionalTools(tools []Tool) (Item, error) {
 	if at >= 0 {
 		ns = slices.Insert(ns, at, Namespace{Type: "namespace", Name: FunctionsNamespace, Tools: plain})
 	}
-	raw, err := json.Marshal(ns)
+	raw, err := marshal(ns)
 	if err != nil {
 		return Item{}, err
 	}

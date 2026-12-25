@@ -149,18 +149,30 @@ func newMatcher(term string) (*matcher, error) {
 	if term == "" {
 		return nil, errNoTerm
 	}
-	var b bytes.Buffer
-	enc := json.NewEncoder(&b)
-	enc.SetEscapeHTML(false) // as rollout writes lines: < is <, not \u003c
-	if err := enc.Encode(term); err != nil {
+	asWritten, err := inJSON(term, false) // as rollout writes lines: < is <, not \u003c
+	if err != nil {
 		return nil, err
 	}
-	escaped := strings.TrimSuffix(b.String(), "\n")
-	escaped = escaped[1 : len(escaped)-1] // without its quotes
-	return &matcher{
-		line: foldContains(escaped),
-		text: regexp.MustCompile("(?i)" + regexp.QuoteMeta(term)),
-	}, nil
+	m := &matcher{line: foldContains(asWritten), text: regexp.MustCompile("(?i)" + regexp.QuoteMeta(term))}
+	// Up to Lesson 76 what was said was written with \u003c, and those
+	// files are there still.
+	if old, err := inJSON(term, true); err == nil && old != asWritten {
+		now, before := m.line, foldContains(old)
+		m.line = func(b []byte) bool { return now(b) || before(b) }
+	}
+	return m, nil
+}
+
+// inJSON is s as it stands in a JSON string, without its quotes.
+func inJSON(s string, escapeHTML bool) (string, error) {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(escapeHTML)
+	if err := enc.Encode(s); err != nil {
+		return "", err
+	}
+	quoted := strings.TrimSuffix(b.String(), "\n")
+	return quoted[1 : len(quoted)-1], nil
 }
 
 // foldContains is a test of b: has it term, in any case? Go's regexp,
