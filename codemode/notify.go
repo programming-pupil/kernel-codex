@@ -65,3 +65,15 @@ func (r *run) askLook(said bool) {
 	default:
 	}
 }
+
+// handOver has whoever waits for the script look at what it has shown, now:
+// the one waiting, or, if nobody is, the next who comes to. Taken, however
+// that came about, it is over with. It is sent with the lock held, so that
+// one never outlives what it was sent for (Take).
+//
+// In Codex it counts only if somebody waits as it is called.
+func (r *run) handOver() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.askLook(false)
+}

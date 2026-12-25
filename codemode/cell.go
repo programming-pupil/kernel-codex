@@ -5,8 +5,6 @@ import (
 	"context"
 	"fmt"
 	"time"
-
-	"github.com/dop251/goja"
 )
 
 // Lesson 72: a script that takes long. Whoever started it need not wait for
@@ -26,11 +24,12 @@ type Cell struct {
 // limits is reached, ctx ends, or Stop.
 func Start(ctx context.Context, s Script) *Cell {
 	ctx, stop := context.WithCancelCause(ctx)
-	r := &run{ctx: ctx, vm: goja.New(), last: lastLine(s.Source), tools: s.Tools, limits: s.Limits.orDefault(),
-		arrived: make(chan struct{}, 1), yield: make(chan bool, 1), stuck: make(chan struct{}), timers: map[int]*timer{}, kept: cmp.Or(s.Store, &Store{}),
-		tell: s.Notify, looked: true} // whoever starts it looks first
+	r := &run{ctx: ctx, tools: s.Tools, limits: s.Limits.orDefault(), kept: cmp.Or(s.Store, &Store{}), tell: s.Notify,
+		stuck: make(chan struct{}), yield: make(chan bool, 1), looked: true} // whoever starts it looks first
 	r.shown.limit = r.limits.Shown
-	r.watch = &watch{limits: r.limits, stop: r.stop}
+	e := newEngine(ctx, s.Source, known(s.Tools), r.limits, r, r.stop)
+	r.reply = func(id int, reply Reply) { e.arrive(arrival{id: id, reply: reply}) }
+	r.halt = func(reason error) { e.vm.Interrupt(reason) }
 	c := &Cell{r: r, stop: stop, over: make(chan struct{}), gone: make(chan struct{})}
 	done := make(chan error, 1)
 	go func() {
@@ -40,7 +39,7 @@ func Start(ctx context.Context, s Script) *Cell {
 				done <- fmt.Errorf("the script engine panicked: %v", v)
 			}
 		}()
-		done <- r.script(s.Source)
+		done <- e.script(s.Source)
 	}()
 	go func() {
 		defer stop(nil) // nothing of it needs ctx any more
@@ -48,26 +47,6 @@ func Start(ctx context.Context, s Script) *Cell {
 		r.end(r.outcome(done))
 	}()
 	return c
-}
-
-// outcome waits for the script to be over, or to have to be left behind,
-// and says why it did not get to its end.
-func (r *run) outcome(done <-chan error) error {
-	select {
-	case err := <-done:
-		return err
-	case <-r.ctx.Done():
-		select {
-		case err := <-done: // it was over, just then
-			return err
-		default:
-			err := context.Cause(r.ctx)
-			r.vm.Interrupt(err)
-			return err
-		}
-	case <-r.stuck:
-		return r.why
-	}
 }
 
 // Stop ends the script, and the calls it has made, for reason: that is the

@@ -6,8 +6,6 @@ import (
 	"slices"
 	"strings"
 	"sync"
-
-	"github.com/dop251/goja"
 )
 
 // Lesson 73: what one script leaves for the next. A script that fetched two
@@ -167,18 +165,6 @@ func (r *run) get(key string) (value string, ok bool) {
 		r.missed = append(r.missed, key)
 	}
 	return "", false
-}
-
-// store and load are the two as the engine calls them.
-func (r *run) store(fc goja.FunctionCall) goja.Value {
-	return r.vm.ToValue(r.put(fc.Argument(0).String(), fc.Argument(1).String()))
-}
-
-func (r *run) load(fc goja.FunctionCall) goja.Value {
-	if v, ok := r.get(fc.Argument(0).String()); ok {
-		return r.vm.ToValue(v)
-	}
-	return goja.Undefined()
 }
 
 // keeps is what there is to say of the store since it was last asked: what
