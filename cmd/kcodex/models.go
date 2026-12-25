@@ -156,8 +156,9 @@ func catalogManager(p provider.Info, env provider.LookupEnv) (*models.Manager, e
 
 // setCatalog says in ac where the models are looked up: the catalog
 // model_catalog_json names, or the provider's own, if it has one; else
-// neither, and the built-in one it is.
-func setCatalog(ctx context.Context, ac *kc.Config, cfg config.Values, prov provider.Info, stderr io.Writer) error {
+// neither, and the built-in one it is. how says whether the provider's
+// server may be asked for it.
+func setCatalog(ctx context.Context, ac *kc.Config, cfg config.Values, prov provider.Info, how models.Strategy, stderr io.Writer) error {
 	var err error
 	if ac.Catalog, err = modelCatalog(cfg); err != nil || ac.Catalog != nil {
 		return err
@@ -169,7 +170,7 @@ func setCatalog(ctx context.Context, ac *kc.Config, cfg config.Values, prov prov
 	if ac.Models, err = catalogManager(prov, os.LookupEnv); err != nil || ac.Models == nil {
 		return err
 	}
-	if err := ac.Models.Refresh(ctx, models.OnlineIfUncached); err != nil {
+	if err := ac.Models.Refresh(ctx, how); err != nil {
 		fmt.Fprintln(stderr, "kcodex: warning: model catalog:", err)
 	}
 	return nil

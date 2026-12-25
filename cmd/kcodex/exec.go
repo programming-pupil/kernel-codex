@@ -599,7 +599,7 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "kcodex:", err)
 		return 1
 	}
-	if err := setCatalog(ctx, &ac, cfg, prov, stderr); err != nil {
+	if err := setCatalog(ctx, &ac, cfg, prov, models.OnlineIfUncached, stderr); err != nil {
 		fmt.Fprintln(stderr, "kcodex:", err)
 		return 1
 	}

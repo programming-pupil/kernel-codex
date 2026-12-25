@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/config"
 	kc "github.com/programming-pupil/kernel-codex/kcodex"
 	"github.com/programming-pupil/kernel-codex/models"
 )
@@ -68,18 +69,35 @@ func runDebugTools(args []string, stdout, stderr io.Writer) int {
 
 // toolsFor makes the Agent exec would, and asks it what it gives name.
 func toolsFor(c configFlags, name string, shell bool, stderr io.Writer) (string, []codexapi.Tool, error) {
-	stack, cfg, err := loadConfig(c, stderr)
+	agent, cfg, err := lookAtExec(c, name, shell, models.OnlineIfUncached, nil, stderr)
 	if err != nil {
 		return "", nil, err
 	}
+	ts, err := agent.ToolsFor(cfg.Model)
+	if err != nil { // the turn goes on without the prefixes, and so does this
+		fmt.Fprintln(stderr, "kcodex: warning:", err)
+	}
+	return cfg.Model, ts, nil
+}
+
+// lookAtExec makes the Agent exec would, to look at: its Model has no key,
+// its tools no directory, and nothing of it is kept. name, if not "", is the
+// model instead of the config's; how says whether the provider's server may
+// be asked for its catalog. look, if not nil, may change the Config before
+// the Agent is made of it.
+func lookAtExec(c configFlags, name string, shell bool, how models.Strategy, look func(*kc.Config, config.Values), stderr io.Writer) (*kc.Agent, config.Values, error) {
+	stack, cfg, err := loadConfig(c, stderr)
+	if err != nil {
+		return nil, cfg, err
+	}
 	rules, err := stack.Requirements.Rules()
 	if err != nil {
-		return "", nil, err
+		return nil, cfg, err
 	}
 	cfg.Model = cmp.Or(name, cfg.Model)
 	id, prov, err := selectProvider(cfg, false, io.Discard)
 	if err != nil {
-		return "", nil, err
+		return nil, cfg, err
 	}
 	ac := agentConfig(cfg)
 	var less string // Lesson 63
@@ -94,14 +112,19 @@ func toolsFor(c configFlags, name string, shell bool, stderr io.Writer) (string,
 		}
 		return os.LookupEnv(name)
 	}); err != nil {
-		return "", nil, err
+		return nil, cfg, err
 	}
 	if c, ok := ac.Model.(io.Closer); ok {
 		defer c.Close()
 	}
 	ac.Searcher = searcher(ac.Model, prov) // Lesson 64
-	if err := setCatalog(context.Background(), &ac, cfg, prov, stderr); err != nil {
-		return "", nil, err
+	if err := setCatalog(context.Background(), &ac, cfg, prov, how, stderr); err != nil {
+		if how != models.Offline || cfg.ModelCatalogJSON != "" {
+			return nil, cfg, err
+		}
+		// A provider's catalog is cached by the key it came for: without
+		// the key, nobody knows which one is meant (Lesson 76).
+		fmt.Fprintln(stderr, "kcodex: warning: model catalog:", err)
 	}
 	ac.Tools = execTools(nil, shell, cfg.Tools, cfg.Features)         // described, not run: no directory
 	if no := giveImageGen(&ac, cfg, id, prov, nil, shell); no != "" { // Lesson 69
@@ -111,18 +134,17 @@ func toolsFor(c configFlags, name string, shell bool, stderr io.Writer) (string,
 	if canAsk(cfg.Tools, shell, stderr) { // as exec would, run here (Lesson 61)
 		ac.Ask, ac.AskAsync = (&execAsker{}).ask, true // which of the two, the model decides (Lesson 62)
 	}
+	if look != nil {
+		look(&ac, cfg)
+	}
 	agent, err := kc.New(ac)
 	if err != nil {
-		return "", nil, err
+		return nil, cfg, err
 	}
 	if agent.Model().Origin == models.Synthetic {
 		fmt.Fprintln(stderr, "kcodex: warning:", models.FallbackWarning(cfg.Model))
 	}
-	ts, err := agent.ToolsFor(cfg.Model)
-	if err != nil { // the turn goes on without the prefixes, and so does this
-		fmt.Fprintln(stderr, "kcodex: warning:", err)
-	}
-	return cfg.Model, ts, nil
+	return agent, cfg, nil
 }
 
 // printTools lists the tools for a person.
