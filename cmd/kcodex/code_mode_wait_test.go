@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/programming-pupil/kernel-codex/codexapi/apitest"
@@ -37,7 +38,8 @@ func TestExecWaits(t *testing.T) {
 }
 
 // TestPrintWaits: how a call of wait reads: how long at most, if it says,
-// that it is to stop a script; and how it went.
+// that it is to stop a script; and how it went. The clock is a fake one: on a
+// real one the 0ms is 1ms now and then.
 func TestPrintWaits(t *testing.T) {
 	yes, no := true, false
 	for _, tc := range []struct {
@@ -49,14 +51,16 @@ func TestPrintWaits(t *testing.T) {
 		{`{"cell_id":"3","terminate":true}`, "Script terminated\nWall time 0.0 seconds\nOutput:\nCalls it had made", &yes, "stopping script 3\n succeeded in 0ms:\nCalls it had made\n"},
 		{`{"cell_id":"4"}`, "error: there is no script 4", &no, "waiting for script 4\n failed in 0ms:\nerror: there is no script 4\n"},
 	} {
-		var b strings.Builder
-		p := &execPrinter{w: &b}
-		call := modeltest.Call("c", "wait", tc.args)
-		p.print(engine.ToolStarted{Call: call})
-		p.print(engine.ToolDone{Call: call, Output: tc.output, Success: tc.success})
-		if b.String() != tc.want {
-			t.Errorf("%s: prints\n%s\nwant\n%s", tc.args, b.String(), tc.want)
-		}
+		synctest.Test(t, func(t *testing.T) {
+			var b strings.Builder
+			p := &execPrinter{w: &b}
+			call := modeltest.Call("c", "wait", tc.args)
+			p.print(engine.ToolStarted{Call: call})
+			p.print(engine.ToolDone{Call: call, Output: tc.output, Success: tc.success})
+			if b.String() != tc.want {
+				t.Errorf("%s: prints\n%s\nwant\n%s", tc.args, b.String(), tc.want)
+			}
+		})
 	}
 	var b strings.Builder
 	p := &execPrinter{w: &b}
