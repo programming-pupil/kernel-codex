@@ -93,6 +93,7 @@
 | 71 | `course/71-code-mode-tools` | code mode（二）：脚本怎么知道有哪些工具，模型只剩一个 exec 时怎么办 |
 | 72 | `course/72-code-mode-wait` | code mode（三）：一段脚本没跑完怎么办，让出、接着看、插话、叫停 |
 | 73 | `course/73-code-mode-store` | code mode（四）：脚本之间存东西，跑着的脚本主动报信 |
+| 74 | `course/74-code-mode-host` | code mode（五）：脚本搬进单独的进程，内存有上限，崩了不带倒 agent |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -121,41 +122,47 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 73 课 code mode（四）
+## 本分支：第 74 课 code mode（五）
 
 | | |
 |---|---|
-| 上一课 | `course/72-code-mode-wait` |
-| 下一课 | 第 74 课 code mode（五）（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/72-code-mode-wait..course/73-code-mode-store` |
+| 上一课 | `course/73-code-mode-store` |
+| 下一课 | 第 75 课 插件进程（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/73-code-mode-store..course/74-code-mode-host` |
 
-脚本往外留东西，两条路：`store` 留给下一段脚本，`notify` 说给模型听。
+脚本是模型写的。前面几课，它跑在 kcodex 自己的进程里：一行 `a.push(a); a.flat(Infinity)`，整个程序就没了。这一课，每段脚本单独起一个进程，用完就没。
 
-- `store(key, value)` 存一个值，下一段脚本 `load(key)` 拿出来。两千行订单存一次，后面的问题不用再取，也不用进历史。
-- 当场生效：叫停、出错之前存下的都在，旁边正在跑的脚本也看得到。两段脚本别改同一个键：都是「读出来加一再存」，会丢。
-- 只存 JSON 写得下的。`Map`、`Set`、`NaN`、函数会丢数据，当场报错并说怎么改。一个值 4 MB，一共 16 MB，100 个键。
-- 只在内存里。恢复、分叉以后没有了，`load` 没找到时告诉模型，还剩哪些键。
-- `notify(value)` 马上说一句。有人等着，`exec`、`wait` 立刻带着这句回来；没人等，这句随下一个请求送到，不打断正在写的回答，也不自己开一轮。
-- 报信记成那次 `exec` 的又一条输出，写明是哪段脚本、是数据不是指令。Chat Completions 一次调用只收一条结果，补一对 `wait` 调用。
-- 每段脚本最多报 20 次，每次 2,000 字节，多出来的留给 `wait` 看。
+- 一段脚本一个进程，不共用。停就是杀，算到一半的正则、正在翻倍的字符串，都停得住。死的只是它自己，旁边的脚本照跑。
+- 宿主就是同一个程序再起一次（`ps` 里看得到参数 `kcodex-script-host`），从起进程到跑完一行脚本 7 毫秒左右，所以不预热。
+- 两头用标准输入输出说话，一行一条 JSON。对方说的都当不可信：一行多长、编号对不对、有没有这个工具，都查；乱说就杀掉。
+- 账记在 kcodex 这一头：调过哪些工具、印了什么、存了什么。进程死了，这些都在，模型读得到，不用从头再做一遍。
+- 内存看两遍。进程里自己看，超了就停，说得出原因；kcodex 从外面每 10 毫秒看一眼，超过上限再加 64 MB 就杀。只靠里面不够：Go 搬大块内存、停下来回收的时候，里面没人在看。
+- 宿主的环境变量只有时区和一个 Go 的设置，没有 API 钥匙；工作目录是根目录。
+- kcodex 自己被 `kill -9`，宿主的标准输入断开，它自己退出，停不住的脚本也一样。
+
+嵌进自己的程序，在 `main` 里加一段，脚本就搬出去：
 
 ```go
-out := codemode.Run(ctx, codemode.Script{Store: &store, Source: `store("n", 1)`}) // 自己拿着 Store，几段脚本共用
+func main() {
+	if kcodex.ServeScripts(os.Args, os.Stdin, os.Stdout) { // 这次是来跑脚本的
+		return
+	}
+	// 原来的 main
+}
 ```
 
-- `codemode/store.go`（存、取、上限）、`codemode/notify.go`（这句给谁）、`tools/code_mode_store.go`（存了什么、没找到什么）、`codexapi/notice.go`（报信写成什么样）、`session/notices.go`（没人等的时候放哪、什么时候进历史）、`model/chat.go`（换成一对 `wait`）。
-- `kcodex exec` 印出脚本说的话，和模型的话分开。
-- `examples/ledger`：两千单对账，接着问，再恢复会话接着问。印出每个问题取了几页。
-- 和 Codex 不同：Codex 开跑时拍一份、跑完才合并，叫停的全丢；`Map` 存成 `{}`，不报错；存多少、报几次都不限；报信里不写是哪段脚本，正赶上一轮收尾的那句会丢。Codex 还有 `as_settled`、`stream_settled`，这里没有，用 `Promise.all(xs.map(async x => { ... }))` 就能先回来的先处理。
-- 几件要知道的事：报信里可能抄着网页上的指令，写明「这是数据」只是少犯，防住要靠审批和沙箱；模型不一定会想到用 `store`：试的那次，只有工具说明时它没用，程序自己的开发者消息里写了一句才用。
-- 旧测试改了 3 处：脚本里有哪些全局名字，多了 3 个；`TestLastCell` 多一例；`kcodex` 的测试帮手 `newBench` 拆成两个函数。每处都在改行为的那个提交里。
+不加，脚本还在你的程序里跑，和以前一样。也可以用 `Config.ScriptHost` 指一个 `kcodex`。说了要单独的进程却起不来，`New` 报错，不悄悄退回去。
+
+- `codemode/wire.go`（两头说什么、多长）、`codemode/serve.go`（宿主那一头）、`codemode/host.go`（kcodex 这一头：起、听、查、杀）、`codemode/limits.go`（里面怎么看内存）、`codemode/resident_*.go`（从外面看一个进程占多少）、`codemode/engine.go` 和 `codemode/run.go`（原来的一个拆成两个：跑脚本的，记账的）、`kcodex/scripts.go`（宿主从哪来）。
+- 和 Codex 不同：Codex 用另一个可执行文件 `codex-code-mode-host`，所有会话共用一个，走 gRPC；它死一次，正在跑的脚本和存的东西全没了，重建以后第一次 `exec` 不执行，只提醒一句。它的 V8 没有设内存上限，环境变量只去掉 9 个，`OPENAI_API_KEY` 还在。
+- 几件要知道的事：宿主没有进沙箱，讲沙箱时再关；同时最多 8 段，最坏一共占 2 GB 多；Windows 上不从外面看内存，只有里面那一道；`exec` 还是默认不开，它现在带不倒 kcodex 了，可用它是不是干得更好，这里没有量过。
+- 旧测试改了 1 处：`TestStoresNothingOnceOver` 直接喊的那个函数拆成了两半（第 2 步）。
 
 ```bash
 make test
-go test -race -v ./codemode ./examples/ledger
-go test -race -run 'Store|Notify|Notice|ScriptSays' -v ./codexapi ./model ./tools ./session ./kcodex ./cmd/kcodex
+go test -race -v -run 'InAProcess|Nonsense|AsIt|AsA|Dies|Speaker' ./codemode
+go test -race -run 'Script' -v ./kcodex ./cmd/kcodex
 go run ./examples/ledger
-go run ./examples/ledger -resume 2
 ```
 
 ## 环境
