@@ -89,7 +89,8 @@ func TestTimersLetGo(t *testing.T) {
 	}
 	before := inUse()
 	for range 3 {
-		out := codemode.Run(t.Context(), codemode.Script{Source: `const rows = new Array(1000000).fill(1); setTimeout(() => text(rows.length), 86400000)`})
+		out := codemode.Run(t.Context(), codemode.Script{Source: `const rows = new Array(1000000).fill(1); setTimeout(() => text(rows.length), 86400000)`,
+			Limits: codemode.Limits{Busy: time.Minute}})
 		if out.Err != nil {
 			t.Fatal(out.Err)
 		}

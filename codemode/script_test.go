@@ -254,7 +254,7 @@ func TestShownLimit(t *testing.T) {
 		"text('123456789'); image('" + pic + "'); text('123456789')":                       {"1234\n[… 10 bytes left out …]\n" + pic + "\n6789", 10, 0},
 		"text('ab'); for (let i = 0; i < 22; i++) image('" + pic + "'); text('123456789')": {"ab\n" + strings.Repeat(pic+"\n", 20) + "12\n[… 3 bytes left out …]\n6789", 3, 2},
 	} {
-		out := codemode.Run(t.Context(), codemode.Script{Source: src, Limits: codemode.Limits{Shown: 8}})
+		out := codemode.Run(t.Context(), codemode.Script{Source: src, Limits: codemode.Limits{Shown: 8, Busy: time.Minute}}) // a hundred thousand lines, under -race
 		if got := shown(out); got != want.shown || out.Omitted != want.omitted || out.Unkept != want.unkept || out.Err != nil {
 			t.Errorf("%.70s\nshowed %q, omitted %d, %d pictures, %v; want %+v", src, got, out.Omitted, out.Unkept, out.Err, want)
 		}
