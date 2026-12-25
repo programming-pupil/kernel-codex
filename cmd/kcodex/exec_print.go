@@ -18,6 +18,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/patch"
 	"github.com/programming-pupil/kernel-codex/plan"
+	"github.com/programming-pupil/kernel-codex/pluginhost"
 	"github.com/programming-pupil/kernel-codex/tools"
 	"github.com/programming-pupil/kernel-codex/turndiff"
 	"github.com/programming-pupil/kernel-codex/websearch"
@@ -65,6 +66,14 @@ type execPrinter struct {
 	// attached are the pictures that go with the prompt, a line each
 	// (Lesson 60).
 	attached []string
+
+	// plugins are the programs that write a line between the steps, for the
+	// header their names, state what they are told, and since when kcodex
+	// has been at it (ui_plugins.go). Lesson 75.
+	plugins     *pluginhost.Host
+	pluginNames string
+	state       pluginhost.State
+	since       time.Time
 
 	usage codexapi.Usage
 	open  int           // the questions exec resume asks again, in place of a prompt. Lesson 62
@@ -133,6 +142,9 @@ func (p *execPrinter) header(model, effort string, tools []codexapi.Tool, prompt
 	if s := imageGenHeader(tools, p.imageGen); s != "" { // Lesson 69
 		lines = append(lines, [2]string{"image generation", s})
 	}
+	if p.pluginNames != "" { // Lesson 75
+		lines = append(lines, [2]string{"ui plugins", p.pluginNames})
+	}
 	if p.session != "" {
 		lines = append(lines, [2]string{"session id", p.session})
 	}
@@ -180,6 +192,8 @@ func (p *execPrinter) print(ev engine.Event) {
 				p.item(it)
 			}
 		}
+		p.state.Requests++
+		p.updatePlugins()
 	case engine.InputRecorded: // Lesson 73
 		if cell, text, ok := ev.Item.Notice(); ok {
 			p.scriptSays(cell, text)
@@ -201,6 +215,7 @@ func (p *execPrinter) print(ev engine.Event) {
 			p.call(ev.Call)
 		}
 	case engine.ToolDone:
+		defer p.updatePlugins() // it may have changed a file
 		since := time.Since(p.started[ev.Call.CallID])
 		took := duration(since)
 		delete(p.started, ev.Call.CallID)

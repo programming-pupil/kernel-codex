@@ -96,6 +96,7 @@ func TestFeaturesListPinned(t *testing.T) {
 		"local_thread_store_compression  under development  false\n" +
 		"shell_snapshot                  stable             true\n" +
 		"sleep_tool                      stable             true\n" +
+		"ui_plugins                      experimental       false\n" +
 		"unbounded_connection_retries    stable             true\n" +
 		"unified_exec_tty                stable             true\n" +
 		"view_image                      stable             true\n"

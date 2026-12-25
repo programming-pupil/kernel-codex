@@ -386,6 +386,11 @@ type Values struct {
 	// Tools says which tools the model gets that it does not get anyway,
 	// and which it does not get after all. Lessons 58 and 61.
 	Tools ToolsConfig `toml:"tools"`
+
+	// UIPlugins are the programs that may write a line into kcodex's
+	// screen, by name (ui_plugins.go), if the feature ui_plugins is on. A
+	// project may not set them (denied). Lesson 75.
+	UIPlugins map[string]UIPlugin `toml:"ui_plugins"`
 }
 
 // ToolsConfig is the [tools] table.
@@ -455,6 +460,9 @@ func (s *Stack) Values() (Values, error) {
 		return v, err
 	}
 	if err := s.checkImageGen(v); err != nil {
+		return v, err
+	}
+	if err := s.checkUIPlugins(v); err != nil {
 		return v, err
 	}
 	if err := s.checkWebSearch(v); err != nil {

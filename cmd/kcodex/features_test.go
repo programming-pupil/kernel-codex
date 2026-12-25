@@ -27,6 +27,7 @@ instant_interrupt               under development  true
 local_thread_store_compression  under development  false
 shell_snapshot                  stable             true
 sleep_tool                      stable             true
+ui_plugins                      experimental       false
 unbounded_connection_retries    stable             true
 unified_exec_tty                stable             true
 view_image                      stable             true
@@ -42,6 +43,7 @@ instant_interrupt               under development  false
 local_thread_store_compression  under development  false
 shell_snapshot                  stable             true
 sleep_tool                      stable             true
+ui_plugins                      experimental       false
 unbounded_connection_retries    stable             false
 unified_exec_tty                stable             true
 view_image                      stable             true
@@ -58,6 +60,7 @@ instant_interrupt               under development  true
 local_thread_store_compression  under development  false
 shell_snapshot                  stable             true
 sleep_tool                      stable             true
+ui_plugins                      experimental       false
 unbounded_connection_retries    stable             false
 unified_exec_tty                stable             true
 view_image                      stable             true
@@ -72,6 +75,7 @@ instant_interrupt               under development  true
 local_thread_store_compression  under development  false
 shell_snapshot                  stable             true
 sleep_tool                      stable             true
+ui_plugins                      experimental       false
 unbounded_connection_retries    stable             true
 unified_exec_tty                stable             true
 view_image                      stable             true

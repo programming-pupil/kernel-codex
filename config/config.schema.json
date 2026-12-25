@@ -51,6 +51,10 @@
           "description": "Let the model wait without holding a process, until something comes in. Stable; on by default.",
           "type": "boolean"
         },
+        "ui_plugins": {
+          "description": "Let the programs of [ui_plugins] write a line into kcodex's screen. Experimental; off by default.",
+          "type": "boolean"
+        },
         "unbounded_connection_retries": {
           "description": "Wait for a server that cannot be reached, without counting the tries. Stable; on by default.",
           "type": "boolean"
@@ -402,6 +406,24 @@
           },
           "type": "object"
         }
+      },
+      "type": "object"
+    },
+    "ui_plugins": {
+      "additionalProperties": {
+        "additionalProperties": false,
+        "properties": {
+          "args": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "command": {
+            "type": "string"
+          }
+        },
+        "type": "object"
       },
       "type": "object"
     },

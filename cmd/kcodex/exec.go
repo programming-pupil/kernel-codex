@@ -300,10 +300,19 @@ What one script stores, a later one can load, for as long as kcodex exec
 runs: a session resumed has none of it. What a script has to say while the
 model does not wait for it is printed as the model gets it ("script 1 says:").
 
+Programs of yours can write a line of their own between the steps, with the
+feature ui_plugins on: which branch this is, what it has cost so far. Each is
+a table in config.toml, [ui_plugins.<name>], with command, an absolute path,
+and args. kcodex starts it once, tells it the directory, the model, the
+requests and tokens so far, none of what is said, and prints its answer if it
+is a new one. The line is for you: the model does not see it. One that hangs,
+dies or talks nonsense is ended, with all it started, and that is printed. It
+runs with your rights, outside any sandbox: it can do what you can.
+
 A project's files are used only if you trust it: -trust adds it to your
 config.toml as trusted, for this run and the next ones. Even then, a
 project cannot set where requests go (openai_base_url, model_provider,
-model_providers) and a few other keys.
+model_providers), programs to run ([ui_plugins]) and a few other keys.
 
 An admin's /etc/kcodex/requirements.toml has the last word: the models
 one may use (allowed_models), where requests go (openai_base_url,
@@ -743,6 +752,8 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	if saved != nil {
 		p.workdir = cwd
 	}
+	plugins := uiPlugins(cfg, stderr) // Lesson 75
+	p.pluginNames = pluginNames(plugins)
 	on := p.print
 	if asker != nil {
 		asker.p, asker.posted.steer, on = p, sess.Steer, asker.watch
@@ -760,6 +771,8 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	p.goOn, p.attached, p.open = goOn, attached(pictures), len(open)
 	given, _ := agent.ToolsFor(cfg.Model) // what is wrong with the entry's words, the turn says
 	p.header(cfg.Model, cmp.Or(params.Effort, "none"), given, prompt)
+	p.startPlugins(plugins, cwd, cfg.Model, params.Effort)
+	defer p.closePlugins()
 	// SIGTERM suspends the turn, for exec resume to go on with (Lesson 40).
 	suspended := suspendOnTerm(sess, stop)
 	var res kc.Result
@@ -767,6 +780,7 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	turns := 0
 	run := func(turn func() (kc.Result, error)) {
 		p.diff = turndiff.Diff{}
+		p.turnOver(false)
 		res, err = turn()
 		if asker != nil {
 			asker.settle()
@@ -776,6 +790,9 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		if err := writeDiff(*diffFile, p.diff, turns > 0); err != nil {
 			fmt.Fprintln(stderr, "kcodex:", err)
 			diffErr = err
+		}
+		if !errors.Is(err, kc.ErrSuspended) { // then somebody waits for kcodex to be gone
+			p.turnOver(true)
 		}
 		turns++
 	}

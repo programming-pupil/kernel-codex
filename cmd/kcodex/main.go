@@ -20,6 +20,7 @@ import (
 	"os"
 
 	kc "github.com/programming-pupil/kernel-codex/kcodex"
+	"github.com/programming-pupil/kernel-codex/pluginhost"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".
@@ -49,6 +50,9 @@ Usage:
 
 func main() {
 	if kc.ServeScripts(os.Args, os.Stdin, os.Stdout) { // Lesson 74
+		return
+	}
+	if pluginhost.ServeKeeper(os.Args, os.Stdin) { // Lesson 75
 		return
 	}
 	if isPatchName(os.Args[0]) { // Lesson 55

@@ -4,8 +4,11 @@ package pluginhost
 
 import (
 	"fmt"
+	"os"
 	"os/exec"
+	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -30,6 +33,7 @@ func open(p Plugin, grace time.Duration, k *keeper) (*process, error) {
 	if err != nil {
 		return nil, err
 	}
+	onlyThree()
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
@@ -75,6 +79,19 @@ func open(p Plugin, grace time.Duration, k *keeper) (*process, error) {
 		},
 	}, nil
 }
+
+// onlyThree sees to it that what is started from now on gets its three
+// streams, and nothing else that is open here. Go says so of every file it
+// opens; but one that this program was started with, by a shell's 5<secrets
+// or a parent that was careless, would go to every child.
+var onlyThree = sync.OnceFunc(func() {
+	files, _ := os.ReadDir("/dev/fd")
+	for _, f := range files {
+		if fd, err := strconv.Atoi(f.Name()); err == nil && fd > 2 {
+			syscall.CloseOnExec(fd)
+		}
+	}
+})
 
 // environment is what a plugin gets of env: what any program needs to find
 // its way. The keys in there are none of its business. The names are those

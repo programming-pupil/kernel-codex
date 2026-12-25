@@ -467,8 +467,9 @@ func printRequirements(w io.Writer, r *config.Requirements) {
 // 26); its key in the config, and the arguments of its auth command
 // (Lesson 27). Codex keeps those as RedactedString, which prints
 // <redacted>. So may the variables set for commands be (Lesson 53): Codex
-// prints the whole policy as <redacted> (protocol/src/environment.rs).
-var secretKey = regexp.MustCompile(`^(model_providers\.[^.]+\.((http_headers|query_params)\.|experimental_bearer_token$|auth\.args$)|shell_environment_policy\.set\.)`)
+// prints the whole policy as <redacted> (protocol/src/environment.rs). And
+// what a plugin is started with (Lesson 75).
+var secretKey = regexp.MustCompile(`^(model_providers\.[^.]+\.((http_headers|query_params)\.|experimental_bearer_token$|auth\.args$)|shell_environment_policy\.set\.|ui_plugins\.[^.]+\.args$)`)
 
 // redact writes <redacted> for each value of lines that may be a secret.
 func redact(lines []keyValue) []keyValue {

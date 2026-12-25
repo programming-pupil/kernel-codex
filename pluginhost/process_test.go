@@ -31,6 +31,14 @@ func TestMain(m *testing.M) {
 		h.Update(State{})
 		time.Sleep(time.Minute)
 		return
+	case "has a file open": // number 3, that its plugin looks for
+		done := make(chan Line)
+		h := newHost([]Plugin{shell("looks", "", `text=closed; if (: <&3) 2>/dev/null; then text=open; fi`, "")}, patient, nil,
+			func(l Line) { done <- l })
+		h.Update(State{})
+		fmt.Println(<-done)
+		h.Close()
+		return
 	case "gets away":
 		cmd := exec.Command("/bin/sleep", "30")
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
@@ -314,6 +322,21 @@ func TestSurroundings(t *testing.T) {
 	got := shows(t, patient, shell("looks", "", `text="$(pwd) ${OPENAI_API_KEY-none} $LC_TIME ${PATH:+path}"`, ""), 1)
 	if got != "looks: / none C path" {
 		t.Errorf("shown: %s", got)
+	}
+}
+
+// TestOnlyThree: a file kcodex was started with is not for its plugins.
+func TestOnlyThree(t *testing.T) {
+	f, err := os.Open(self(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	cmd := exec.Command(self(t), "has a file open")
+	cmd.ExtraFiles = []*os.File{f}
+	out, err := cmd.CombinedOutput()
+	if string(out) != "{looks closed <nil>}\n" {
+		t.Errorf("%s%v", out, err)
 	}
 }
 

@@ -60,6 +60,7 @@ var denied = []string{
 	"experimental_realtime_webrtc_call_base_url",
 	"experimental_realtime_ws_base_url",
 	"otel",
+	"ui_plugins", // kcodex's own: programs that run as the user (Lesson 75)
 }
 
 // loadProject finds the project cwd is in and reads its layers: one for

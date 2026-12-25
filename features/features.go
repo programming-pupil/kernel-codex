@@ -129,10 +129,14 @@ const (
 	// catalog says. Codex's has no such false: its catalog goes before the
 	// config. Lesson 71.
 	CodeModeOnly = "code_mode_only"
+	// UIPlugins: the programs of the config's [ui_plugins] may write a line
+	// into kcodex's screen. kcodex's own flag: Codex's plugin host has none,
+	// for nothing starts it yet. Lesson 75.
+	UIPlugins = "ui_plugins"
 )
 
 // All is kcodex's features. Their stages and defaults are Codex's, but
-// for ImageGeneration's default: its instant_interrupt is under
+// for UIPlugins, which Codex does not have, and ImageGeneration's default: its instant_interrupt is under
 // development, yet on by default.
 var All = Registry{
 	{
@@ -186,6 +190,10 @@ var All = Registry{
 	{
 		Key: CodeModeOnly, Stage: UnderDevelopment, Default: false,
 		Doc: "give the model its tools in scripts alone; not set, the model catalog says",
+	},
+	{
+		Key: UIPlugins, Stage: Experimental, Default: false,
+		Doc: "let the programs of [ui_plugins] write a line into kcodex's screen",
 	},
 }
 
