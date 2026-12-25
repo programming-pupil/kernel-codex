@@ -6,6 +6,7 @@ package procgroup
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"syscall"
 	"time"
@@ -27,7 +28,7 @@ const killTime = 200 * time.Millisecond
 // goes round again, until the group is empty. Codex kills once
 // (kill_process_group in utils/pty/src/process_group.rs). Lesson 56.
 func Kill(p *os.Process) error {
-	err := syscall.Kill(-p.Pid, syscall.SIGKILL) // -pid: the group
+	err := signal(p, syscall.SIGKILL)
 	if errors.Is(err, syscall.ESRCH) {
 		return os.ErrProcessDone
 	}
@@ -36,9 +37,21 @@ func Kill(p *os.Process) error {
 	}
 	for end := time.Now().Add(killTime); time.Now().Before(end); {
 		time.Sleep(time.Millisecond)
-		if syscall.Kill(-p.Pid, syscall.SIGKILL) != nil {
+		if signal(p, syscall.SIGKILL) != nil {
 			break // nobody left to signal
 		}
 	}
 	return nil
+}
+
+// signal sends sig to the group p leads. Every signal to a group goes
+// through here, for its number goes to kill(2) with a minus before it, and
+// some have another meaning there: 0 is the group of whoever calls, 1 made
+// -1 is every process it may signal, and -1, which a released os.Process
+// has, made 1 is init. Lesson 75.
+func signal(p *os.Process, sig syscall.Signal) error {
+	if p.Pid <= 1 {
+		return fmt.Errorf("no process group is led by %d", p.Pid)
+	}
+	return syscall.Kill(-p.Pid, sig)
 }
