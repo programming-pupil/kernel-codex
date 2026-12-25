@@ -3,6 +3,7 @@ package codemode
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -218,7 +219,7 @@ func TestInAProcessLimits(t *testing.T) {
 		// It sees for itself, too: no more than 120 MB, and a moment to look.
 		"a list, unguarded": {itself, `text("before"); const page = "x".repeat(1 << 20), a = []; for (let i = 0; i < 120; i++) a.push(page + i);
 			for (const end = Date.now() + 300; Date.now() < end;); text(a.length)`, "before", "more than 64 MB of memory"},
-		"results it holds on": {itself, `text("before"); const a = []; for (let i = 0; i < 20; i++) a.push(tools.big()); await Promise.all(a); text(a.length)`, "before", "more than 64 MB of memory"},
+		"results it holds on": {itself, `text("before"); const a = []; for (let i = 0; i < 20; i++) a.push(tools.big()); await Promise.all(a); text(a.length)`, "before", "more than 32 MB of memory"},
 		// Not too much: 80 MB in use of 128, and 200 more by and by.
 		"what it lets go of": {itself, `const page = "x".repeat(1 << 20), keep = Array.from({length: 80}, (_, i) => page + i);
 			for (let i = 0; i < 200; i++) page + i; text(keep.length)`, "80", ""},
@@ -227,6 +228,8 @@ func TestInAProcessLimits(t *testing.T) {
 			start, limits := time.Now(), Limits{Memory: 64 << 20, Busy: time.Minute} // megabytes, under -race
 			if strings.Contains(tc.err, "computed") {
 				limits.Busy = 300 * time.Millisecond
+			} else if strings.Contains(tc.err, "32 MB") { // enough of them, and read soon
+				limits.Memory /= 2
 			} else if tc.err == "" {
 				limits.Memory *= 2
 			}
@@ -487,6 +490,30 @@ func TestNobodyHome(t *testing.T) {
 			})
 		})
 	}
+	synctest.Test(t, func(t *testing.T) { // four results at once, and it takes 10 s for each
+		h := talkingTo(func(in io.Reader, out io.Writer) {
+			from := bufio.NewReader(in)
+			_, _ = io.WriteString(out, ready)
+			_, _ = from.ReadString('\n')
+			for i := range 4 {
+				fmt.Fprintf(out, `{"type":"call","id":%d}`+"\n", i)
+			}
+			for range 4 {
+				time.Sleep(10 * time.Second)
+				line, _ := from.ReadBytes('\n')
+				var m message
+				_ = json.Unmarshal(line, &m)
+				fmt.Fprintf(out, `{"type":"got","id":%d}`+"\n", m.ID)
+			}
+			_, _ = io.WriteString(out, `{"type":"end"}`+"\n")
+		})
+		tool := Tool{Name: "x", Call: func(context.Context, string) func() Reply { return func() Reply { return Reply{Text: "x"} } }}
+		start := time.Now()
+		out := Run(t.Context(), Script{Host: h, Source: "x", Tools: []Tool{tool}})
+		if took := time.Since(start); took != 40*time.Second || out.Err != nil {
+			t.Errorf("after %v: %v", took, out.Err)
+		}
+	})
 	synctest.Test(t, func(t *testing.T) {
 		out := Run(t.Context(), Script{Host: inPipes(), Source: `await new Promise(r => setTimeout(r, 3600e3)); text("there")`})
 		if shownBy(out) != "there" || out.Err != nil {

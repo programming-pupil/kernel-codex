@@ -49,11 +49,12 @@ func (h *Host) Check(ctx context.Context) error {
 
 // process is what a script runs in, seen from here.
 type process struct {
-	pid  int // 0: it is none, in a test
-	say  *speaker
-	from *listener
-	kill func()        // ends it at once; it may be called again
-	wait func() string // waits until it is gone, and says how it went, in a few words
+	pid     int // 0: it is none, in a test
+	say     *speaker
+	from    *listener
+	kill    func()        // ends it at once; it may be called again
+	telling chan struct{} // holds one: somebody tells it something
+	wait    func() string // waits until it is gone, and says how it went, in a few words
 
 	mu  sync.Mutex
 	why error // what it was ended for, if it was
@@ -92,7 +93,7 @@ func (h *Host) open() (*process, error) {
 }
 
 func newProcess(in io.Writer, out io.Reader, kill func(), wait func() string) *process {
-	return &process{say: newSpeaker(in), from: newListener(out), kill: kill, wait: sync.OnceValue(wait)}
+	return &process{say: newSpeaker(in), from: newListener(out), kill: kill, wait: sync.OnceValue(wait), telling: make(chan struct{}, 1)}
 }
 
 // environment is what a script's process gets of env, the environment of
@@ -163,8 +164,12 @@ func (p *process) reap() string {
 // errSilent is a process that lives, and does nothing it is there for.
 var errSilent = fmt.Errorf("the process of the script said nothing for %v, and was ended", silence)
 
-// tell sends m. If the process does not take it, it is ended.
+// tell sends m. If the process does not take it, it is ended. The time for
+// that begins when it is m's turn: twenty results of 4 MB that are there at
+// once wait for each other, and that is no silence of the process. Lesson 75.
 func (p *process) tell(m message) {
+	p.telling <- struct{}{}
+	defer func() { <-p.telling }()
 	defer time.AfterFunc(silence, func() { p.end(errSilent) }).Stop()
 	p.say.say(m, true)
 }
