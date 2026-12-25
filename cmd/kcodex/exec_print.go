@@ -180,6 +180,10 @@ func (p *execPrinter) print(ev engine.Event) {
 				p.item(it)
 			}
 		}
+	case engine.InputRecorded: // Lesson 73
+		if cell, text, ok := ev.Item.Notice(); ok {
+			p.scriptSays(cell, text)
+		}
 	case engine.ToolWriting: // Lesson 56
 		fmt.Fprintln(p.w, p.style("writing "+ev.Call.QualifiedName()+": "+ev.News, dim))
 		p.shown = ""

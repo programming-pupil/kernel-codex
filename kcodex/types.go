@@ -352,6 +352,12 @@ func CodeMode() Tool { return tools.CodeMode() }
 // call's events, under the turn before's call (ToolStarted.Parent).
 // Interrupting a turn stops the scripts of all turns, CleanBackgroundTerminals
 // stops them too, and so does Close. Lesson 72.
+//
+// What such a script says with notify(), while no call waits for it, goes to
+// the model with its next request; no turn is started for it. The events have
+// it as InputRecorded, and Item.Notice reads it. What a script keeps for
+// later ones with store() is memory of the session's, 16 MB at most, and is
+// not there any more when the session is resumed, or forked. Lesson 73.
 func CodeModeWait() Tool { return tools.CodeModeWait() }
 
 // CurrTime is the tool clock.curr_time (tools.CurrTime): the time, in UTC,

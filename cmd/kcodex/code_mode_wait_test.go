@@ -3,6 +3,7 @@ package main
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/programming-pupil/kernel-codex/codexapi/apitest"
 	"github.com/programming-pupil/kernel-codex/engine"
@@ -63,5 +64,32 @@ func TestPrintWaits(t *testing.T) {
 	p.leftRunning([]int{1, 4})
 	if want := "warning: scripts 1, 4 were still running, and stopped with the session: what the answer says of it may not be done\n"; b.String() != want {
 		t.Errorf("%q, want %q", b.String(), want)
+	}
+}
+
+// TestExecScriptSays: what a script says while the model is at something
+// else is printed once, as the model gets it; control characters in it do
+// nothing. Lesson 73.
+func TestExecScriptSays(t *testing.T) {
+	g := modeltest.NewGate()
+	s := apitest.New(t, modeltest.Calls(modeltest.CustomCall("call_1", "exec", `store("n", 1); yield_control(); await new Promise(done => setTimeout(done, 50)); notify("found\u001b[2J it")`)),
+		modeltest.Answer("在找。").Hold(0, g), modeltest.Answer("找到了。"))
+	configHome(t, "model = \"gpt-5.5\"\nopenai_base_url = \""+s.URL()+"\"\n", "")
+	t.Setenv("OPENAI_API_KEY", "test-key")
+	workDir(t)
+	go func() { // well after the script is over, unless this machine is very slow: then the test fails
+		<-g.Reached()
+		time.Sleep(2 * time.Second)
+		g.Open()
+	}()
+	out, errs := execOut(t, "exec", "-enable", "code_mode", "找")
+	if want := "\nscript 1 says:\nfound"; strings.Count(errs, want) != 1 || strings.Contains(errs, "\x1b[2J") {
+		t.Errorf("want %q, once:\n%q", want, errs)
+	}
+	if want := "\nStored for later scripts: \"n\" (1 B)\n"; !strings.Contains(errs, want) {
+		t.Errorf("want %q:\n%s", want, errs)
+	}
+	if !strings.Contains(out, "找到了。") {
+		t.Errorf("the answer: %q", out)
 	}
 }

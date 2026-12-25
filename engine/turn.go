@@ -315,7 +315,8 @@ type Preempted struct {
 // InputRecorded: an item that came in while the turn ran (Config.Pending)
 // is recorded; the next request carries it. This is when the model gets to
 // see it, not before. The session reports a configuration_update it
-// records as the turn starts the same way (Lesson 24).
+// records as the turn starts the same way (Lesson 24), and what a script
+// said since the last turn (codexapi.Item.Notice, Lesson 73).
 type InputRecorded struct {
 	Item codexapi.Item
 }

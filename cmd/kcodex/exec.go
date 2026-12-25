@@ -295,6 +295,9 @@ more or less: it runs in kcodex itself, where memory has no strict bound.
 One that is not over after 10 seconds, or as long as it asks for, hands back
 what it has shown, and runs on; with wait the model looks in again, or stops
 it. Ctrl+C stops every script; so does the end of kcodex exec, which says so.
+What one script stores, a later one can load, for as long as kcodex exec
+runs: a session resumed has none of it. What a script has to say while the
+model does not wait for it is printed as the model gets it ("script 1 says:").
 
 A project's files are used only if you trust it: -trust adds it to your
 config.toml as trusted, for this run and the next ones. Even then, a

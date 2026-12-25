@@ -75,6 +75,15 @@ func (p *execPrinter) waiting(c codexapi.Item, id string, most time.Duration, st
 	p.shown = c.CallID
 }
 
+// scriptSays prints what script id said by itself (notify), as the model is
+// about to read it. While a call waits for the script, it is in the output
+// of that call. Lesson 73.
+func (p *execPrinter) scriptSays(id int, text string) {
+	fmt.Fprintln(p.w, p.style(fmt.Sprintf("script %d says:", id), bold))
+	p.lines(harmless(text), shownLines, dim)
+	p.shown = ""
+}
+
 // leftRunning says that the model's scripts ids still ran when it was done,
 // and that they do not any more: its answer may count on what they were to
 // do. Lesson 72.
