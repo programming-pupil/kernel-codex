@@ -62,11 +62,15 @@ type Host struct {
 // plugin's last, one at a time; not after Close. Nothing is started before
 // the first Update.
 func New(plugins []Plugin, show func(Line)) *Host {
-	return newHost(plugins, DefaultLimits, open, show)
+	return newHost(plugins, DefaultLimits, nil, show)
 }
 
-func newHost(plugins []Plugin, l Limits, open func(Plugin) (*process, error), show func(Line)) *Host {
-	h := &Host{limits: l, open: open, show: show, closing: make(chan struct{}), settled: make(chan struct{})}
+// newHost has the plugins start in processes, unless a test has its own way.
+func newHost(plugins []Plugin, l Limits, start func(Plugin) (*process, error), show func(Line)) *Host {
+	h := &Host{limits: l, open: start, show: show, closing: make(chan struct{}), settled: make(chan struct{})}
+	if h.open == nil {
+		h.open = func(p Plugin) (*process, error) { return open(p, l.Grace) }
+	}
 	for _, p := range plugins {
 		r := &runner{Host: h, plugin: p, wake: make(chan struct{}, 1)}
 		h.runners = append(h.runners, r)

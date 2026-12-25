@@ -10,7 +10,9 @@
 // for. What it is not for: a program started here is the user, as far as the
 // system can tell, and reads and writes what the user can. A process keeps a
 // program's trouble to itself; to keep a program from the user's files takes
-// a sandbox.
+// a sandbox. So does keeping hold of a program that wants to get away: what a
+// plugin starts ends with it, unless it leaves for a session of its own
+// (setsid), as a daemon does.
 //
 // Codex has a process for plugins that draw (plugin-host, code-mode-runtime's
 // ui/), and nothing starts it yet. It holds JavaScript, up to 32 plugins to a

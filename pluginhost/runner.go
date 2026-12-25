@@ -244,6 +244,10 @@ func (c *conversation) tell(m message) {
 	go func() { _, _ = c.in.Write(append(b, '\n')) }()
 }
 
+// drain is how long is waited for the end of a pipe, once all that is known to
+// write to it is gone.
+const drain = time.Second
+
 // hear waits for what the plugin says next, and most at most. What it is
 // doing and what is to be done with it can come at the same moment, and then
 // it is here, and only here, that one of them is first: what it has said
@@ -266,7 +270,7 @@ func (r *runner) hear(most time.Duration, late error) (message, error) {
 				return h.message, errEnded
 			}
 			return h.message, h.err
-		case <-time.After(r.limits.Answer):
+		case <-time.After(drain): // somebody got away, and holds the pipe
 			return message{}, errEnded
 		}
 	case <-timer.C:
