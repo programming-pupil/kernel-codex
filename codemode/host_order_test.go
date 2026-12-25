@@ -57,8 +57,11 @@ func TestDiesAsItSaysSomething(t *testing.T) {
 				work := Tool{Name: "work", Call: func(ctx context.Context, _ string) func() Reply {
 					return func() Reply { time.Sleep(time.Minute); return Reply{Text: "done"} }
 				}}
-				c := Start(t.Context(), Script{Host: saying(tc.says...), Source: "x", Tools: []Tool{work}, Notify: func(s string) { said = append(said, s) }})
-				c.Take() // nobody waits: what it says with notify goes out
+				host, taken := saying(tc.says...), make(chan struct{})
+				late := &Host{start: func() (*process, error) { <-taken; return host.open() }}
+				c := Start(t.Context(), Script{Host: late, Source: "x", Tools: []Tool{work}, Notify: func(s string) { said = append(said, s) }})
+				c.Take()     // nobody waits: what it says with notify goes out
+				close(taken) // and only now does it say anything, or that is lost here
 				<-c.Over()
 				out, _ := c.Take()
 				if got := fmt.Sprintf("%s %v %v %v %v %v", shownBy(out), said, out.Stored, out.Unseen, out.Calls, out.Err); got != tc.want {
