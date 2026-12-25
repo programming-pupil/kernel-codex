@@ -56,7 +56,7 @@ const howScripts = `The script is the body of an async function: write it as it 
 - await tools.NAME(args) makes a call and gives its result. args is the object the tool itself takes. Several at once: await Promise.all(items.map(x => tools.NAME({...}))).
 - A call that fails throws an Error that says why; catch it to go on without it. A command that exits with a code other than 0 has not failed: look at its exit_code.
 - text(value) shows you a value: a string as it is, anything else as JSON. image(result) shows you a picture. What the script returns is shown too. You see nothing else, so show what you need: totals, the odd ones out, not every item.
-- exit() ends the script. Nothing is kept for the next one.
+- exit() ends the script. Its variables are gone then. store(key, value) keeps a value for later scripts, anything JSON can hold; load(key) gives it back, or undefined. Store what took many calls to get and may be asked about again: a later script loads it, and you need not read it or fetch it twice.
 - setTimeout(f, ms) and clearTimeout(id) are there. To wait: await new Promise(done => setTimeout(done, 1000)).
 - There is no import, require, console, fetch or file: what a script needs, it gets from tools.`
 
@@ -218,9 +218,12 @@ func (codeMode) HandleParts(ctx context.Context, call Call) (codexapi.Result, er
 		}
 		return call.Turn.look(ctx, c, waitFor(asked.YieldTimeMS, minYield), asked.MaxOutputTokens)
 	}
+	if call.Turn.Cells != nil {
+		s.Store = &call.Turn.Cells.store // Lesson 73
+	}
 	start := time.Now()
 	out := codemode.Run(ctx, s)
-	r := told(out, time.Since(start), atMost(call.Turn.Truncation, asked.MaxOutputTokens), missing(source, fns))
+	r := told(out, time.Since(start), atMost(call.Turn.Truncation, asked.MaxOutputTokens), missing(source, fns), call.Turn.Cells.kept(out))
 	if out.Err != nil {
 		return codexapi.Result{}, &Failure{r}
 	}
@@ -317,8 +320,9 @@ func (f *Failure) Error() string { return f.Result.String() }
 // not wait for, errors it did not look at. The first three lines are Codex's
 // (core/src/tools/code_mode/output.rs).
 //
-// noSuch says which tools the script called that there are none of.
-func told(out codemode.Outcome, took time.Duration, policy models.TruncationPolicy, noSuch string) codexapi.Result {
+// noSuch says which tools the script called that there are none of, and kept
+// what it stored (Cells.kept).
+func told(out codemode.Outcome, took time.Duration, policy models.TruncationPolicy, noSuch, kept string) codexapi.Result {
 	stopped := true
 	status := "Script completed"
 	switch {
@@ -354,6 +358,7 @@ func told(out codemode.Outcome, took time.Duration, policy models.TruncationPoli
 	if len(out.Unseen) > 0 {
 		say("Errors the script did not look at:\n- " + clip(strings.Join(out.Unseen, "\n- "), 4000))
 	}
+	say(kept)
 	if r.empty() {
 		say("(The script showed nothing: text(value) shows you a value.)")
 	}

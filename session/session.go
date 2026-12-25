@@ -506,7 +506,7 @@ func Start(ctx context.Context, cfg Config) *Session {
 	if cfg.Restored != nil {
 		before = cfg.Restored.items
 	}
-	s.cells = tools.NewCells(tools.LastCell(before))
+	s.cells = tools.CellsAfter(before)
 	if s.id == "" {
 		s.id = ids.NewV7()
 	}

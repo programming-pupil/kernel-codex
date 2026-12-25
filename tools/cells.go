@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/programming-pupil/kernel-codex/codemode"
+	"github.com/programming-pupil/kernel-codex/codexapi"
 )
 
 // Lesson 72: the scripts of a session. One that takes long runs on, under a
@@ -37,6 +38,12 @@ type Cells struct {
 	cells  []*cell // the oldest first
 	letGo  []int   // over, and gone to make room
 	closed bool
+
+	// store is what the scripts keep for each other; before says that there
+	// were scripts before this session was resumed, or forked, and what they
+	// kept is not here. Lesson 73.
+	store  codemode.Store
+	before bool
 }
 
 // cell is a script, and what there is to say of it once it is over.
@@ -52,6 +59,16 @@ type cell struct {
 // started here gets the next. In Codex a session resumed starts again at 1,
 // and an ID in its history may be another script's by then.
 func NewCells(last int) *Cells { return &Cells{first: last + 1, next: last + 1} }
+
+// CellsAfter returns the scripts of a session that goes on from items, its
+// history so far: none yet, and nothing stored. Lesson 73.
+func CellsAfter(items []codexapi.Item) *Cells {
+	t := NewCells(LastCell(items))
+	t.before = slices.ContainsFunc(items, func(it codexapi.Item) bool {
+		return it.IsToolCall() && it.QualifiedName() == CodeModeName
+	})
+	return t
+}
 
 // Why a script was stopped: the Err of its Outcome.
 var (
@@ -72,6 +89,7 @@ func (t *Cells) start(ctx context.Context, s codemode.Script, note string) (*cel
 	if busy := t.busy(); len(busy) >= maxRunning {
 		return nil, fmt.Errorf("%d scripts are running, and no more can (cells %s): wait for one, or stop one with wait and terminate, then run this one again", len(busy), list(busy))
 	}
+	s.Store = &t.store
 	c := &cell{Cell: codemode.Start(ctx, s), id: t.next, note: note}
 	t.next++
 	t.cells = append(t.cells, c)
