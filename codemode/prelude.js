@@ -1,7 +1,7 @@
 // What a script finds besides the language, and what it finds gone. It runs
 // before the script, in the same engine; what it keeps in its own variables
 // (stringify, the functions of Go), a script cannot change.
-(function (tools, call, show, picture, exit, maxString, maxArray, docs, setTimer, clearTimer, yieldNow, keep, recall, tell) {
+(function (tools, call, show, picture, exit, maxString, maxArray, maxLevels, docs, setTimer, clearTimer, yieldNow, keep, recall, tell) {
 	"use strict";
 	const { parse, stringify } = JSON;
 	const E = Error;
@@ -41,6 +41,21 @@
 	guard(Array.prototype, "fill", length, maxArray, "array");
 	guard(Array.prototype, "join", length, maxArray, "array");
 	guard(Array, "from", (_, args) => length(args[0]), maxArray, "array");
+	// Lesson 74: an array that holds itself has no bottom, and flat(Infinity) is
+	// Go code, which goes down for it, call in call, until Go ends the program.
+	const { flat } = Array.prototype;
+	const { min } = Math;
+	defineProperty(Array.prototype, "flat", {
+		writable: true, configurable: true,
+		value(depth = 1) {
+			depth = Number(depth);
+			const out = apply(flat, this, [min(depth, maxLevels)]);
+			for (let i = 0; depth > maxLevels && i < out.length; i++) {
+				if (isArray(out[i])) throw new RangeError(`flat: more than ${maxLevels} arrays, one in the other: does one hold itself?`);
+			}
+			return out;
+		},
+	});
 
 	// What JSON has no word for, and would write as {} or refuse.
 	const plain = (_, v) =>

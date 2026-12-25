@@ -46,6 +46,8 @@ const (
 	// a script asks for by its length.
 	maxString = 16 << 20
 	maxArray  = 1 << 20
+	// maxLevels is how many arrays, one in the other, flat goes through.
+	maxLevels = 1000
 	// maxTimers is how many timers may be set at a time, and longestTimer
 	// how far off one may be: JavaScript has them no longer than that.
 	maxTimers    = 1000

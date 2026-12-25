@@ -316,7 +316,7 @@ func (r *run) prepare() error {
 		fn(func(a []goja.Value) { r.show(a[0].String()) }),
 		fn(func(a []goja.Value) { r.picture(a[0].String()) }),
 		fn(func([]goja.Value) { r.vm.Interrupt(exited{}) }),
-		r.vm.ToValue(maxString), r.vm.ToValue(maxArray), docs,
+		r.vm.ToValue(maxString), r.vm.ToValue(maxArray), r.vm.ToValue(maxLevels), docs,
 		r.vm.ToValue(r.setTimeout), fn(func(a []goja.Value) { r.clearTimeout(a[0]) }), fn(func([]goja.Value) { r.handOver() }),
 		r.vm.ToValue(r.store), r.vm.ToValue(r.load), fn(func(a []goja.Value) { r.notify(a[0].String()) }))
 	if err != nil {
