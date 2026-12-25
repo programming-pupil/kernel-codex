@@ -220,7 +220,7 @@ func TestInAProcessLimits(t *testing.T) {
 			for (let i = 0; i < 200; i++) page + i; text(keep.length)`, "80", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
-			start, limits := time.Now(), Limits{Memory: 64 << 20}
+			start, limits := time.Now(), Limits{Memory: 64 << 20, Busy: time.Minute} // megabytes, under -race
 			if strings.Contains(tc.err, "computed") {
 				limits.Busy = 300 * time.Millisecond
 			} else if tc.err == "" {
@@ -233,7 +233,7 @@ func TestInAProcessLimits(t *testing.T) {
 				t.Errorf("showed %q, %v", got, out.Err)
 			}
 			<-c.Gone()
-			if took := time.Since(start); took > 10*time.Second {
+			if took := time.Since(start); took > 30*time.Second {
 				t.Errorf("it was there for %v", took)
 			}
 		})
@@ -505,7 +505,7 @@ func TestTooLong(t *testing.T) {
 		return func() Reply { return Reply{Text: strings.Repeat("z", maxPayload+1)} }
 	}}
 	for _, h := range []*Host{nil, inPipes()} {
-		out := Run(t.Context(), Script{Host: h, Tools: []Tool{long}, Limits: Limits{Shown: 8 << 20}, Source: `
+		out := Run(t.Context(), Script{Host: h, Tools: []Tool{long}, Limits: Limits{Shown: 8 << 20, Busy: time.Minute}, Source: `
 			text("<" + "é".repeat(1.5e6) + ">"); text("next");
 			for (const f of [() => tools.long("x"), () => tools.long("x".repeat(9e6)), () => notify("y".repeat(2e6)), () => store("k", "x".repeat(5e6)), () => store("k".repeat(201), 1)]) {
 				try { await f(); text("no error") } catch (e) { text(e.message) }
