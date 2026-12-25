@@ -5,6 +5,7 @@ package pluginhost
 import (
 	"bufio"
 	"fmt"
+	"math/rand/v2"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -285,6 +286,42 @@ func TestKeep(t *testing.T) {
 	}
 }
 
+// TestKeeperStays: "killall kcodex" is not for the keeper: it has the same
+// name, and is the one that has something to do then.
+func TestKeeperStays(t *testing.T) {
+	pids := filepath.Join(t.TempDir(), "pids")
+	victim := exec.Command("/bin/sh", "-c", `echo $$ >"$0"; echo; sleep 60`, pids)
+	victim.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	out, err := victim.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	k := exec.Command(self(t), keeperArg)
+	in, err := k.StdinPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, cmd := range []*exec.Cmd{victim, k} {
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := bufio.NewReader(out).ReadString('\n'); err != nil {
+		t.Fatal(err)
+	}
+	// More than a pipe holds: once it is written, the keeper has begun to read.
+	fmt.Fprintf(in, "+%d\n%s", victim.Process.Pid, strings.Repeat("\n", 1<<18))
+	for _, sig := range []syscall.Signal{syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP} {
+		_ = k.Process.Signal(sig)
+	}
+	_ = in.Close()
+	if err := k.Wait(); err != nil {
+		t.Errorf("the keeper: %v", err)
+	}
+	_ = victim.Wait()
+	allGone(t, pids, 1)
+}
+
 // TestKeeperGone: without its keeper a plugin goes on, and the next one has a
 // new keeper, that knows of both.
 func TestKeeperGone(t *testing.T) {
@@ -352,5 +389,27 @@ func TestTail(t *testing.T) {
 	}
 	if len(tl.b) != 10 || tl.line() != "last" {
 		t.Errorf("kept %q, the last line %q", tl.b, tl.line())
+	}
+}
+
+// TestClosedWhileStarting: Close at any moment of a real plugin's life, from
+// before its first line to its last, leaves nobody.
+func TestClosedWhileStarting(t *testing.T) {
+	dir := t.TempDir()
+	for i := range 40 {
+		pids := filepath.Join(dir, strconv.Itoa(i))
+		s := &screen{}
+		l := patient
+		l.Grace = 50 * time.Millisecond
+		h := newHost([]Plugin{shell("short", `echo $$ >'`+pids+`'; sleep 60 & echo $! >>'`+pids+`'`, "text=x", "sleep 60")}, l, nil, s.show)
+		h.Update(State{})
+		time.Sleep(time.Duration(rand.IntN(30)) * time.Millisecond)
+		h.Close()
+		if strings.Contains(s.String(), "!") {
+			t.Errorf("shown: %s", s)
+		}
+		if _, err := os.Stat(pids); err == nil { // it got as far as that
+			allGone(t, pids, 0)
+		}
 	}
 }
