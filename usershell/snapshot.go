@@ -154,16 +154,9 @@ func (s *Snapshots) Prepare(dir string) {
 	}
 	s.byDir[dir] = nil
 	s.wg.Go(func() {
-		n, err := s.take(dir)
-		if err != nil {
-			if s.o.Report != nil && s.ctx.Err() == nil {
-				s.o.Report(err)
-			}
-			return
+		if err := s.take(dir); err != nil && s.o.Report != nil && s.ctx.Err() == nil {
+			s.o.Report(err)
 		}
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		s.byDir[dir] = n
 	})
 }
 
@@ -215,8 +208,9 @@ func clean(dir string) string {
 
 // take takes the snapshot for dir. The file gets its name only once a
 // shell has sourced it without an error: nobody ever sees one that is
-// half written, or that no shell can read.
-func (s *Snapshots) take(dir string) (*Snapshot, error) {
+// half written, or that no shell can read. And whoever sees it finds it
+// Ready: both happen under the lock (Lesson 76).
+func (s *Snapshots) take(dir string) error {
 	sh, tooLong := s.o.Shell, fmt.Errorf("the startup files of %s took more than %v", s.o.Shell.Path, s.o.timeout)
 	ctx, cancel := context.WithTimeoutCause(s.ctx, s.o.timeout, tooLong)
 	defer cancel()
@@ -225,19 +219,19 @@ func (s *Snapshots) take(dir string) (*Snapshot, error) {
 	env := withoutTerminal(cmd.Env)
 	st, err := capture(ctx, sh, dir, env)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	// A startup file may set PATH anew, not add to it (Lesson 55).
 	st.exports = s.o.Env.WithPathFirst(st.exports)
 	// 0700, 0600: what the files set up may hold keys. Codex's have the
 	// umask's, which others can read as a rule.
 	if err := os.MkdirAll(s.o.Dir, 0o700); err != nil {
-		return nil, err
+		return err
 	}
 	removeStale(s.o.Dir, time.Now())
 	f, err := os.CreateTemp(s.o.Dir, s.o.ID+".*.tmp")
 	if err != nil {
-		return nil, err
+		return err
 	}
 	_, err = f.WriteString(st.script(sh.Kind, env, s.o.Env.Policy))
 	if err = errors.Join(err, f.Close()); err == nil {
@@ -245,13 +239,16 @@ func (s *Snapshots) take(dir string) (*Snapshot, error) {
 	}
 	path := strings.TrimSuffix(f.Name(), ".tmp") + ".sh"
 	if err == nil {
-		err = os.Rename(f.Name(), path)
+		s.mu.Lock()
+		if err = os.Rename(f.Name(), path); err == nil {
+			s.byDir[dir] = &Snapshot{shell: sh, path: path}
+		}
+		s.mu.Unlock()
 	}
 	if err != nil {
 		_ = os.Remove(f.Name())
-		return nil, err
 	}
-	return &Snapshot{shell: sh, path: path}, nil
+	return err
 }
 
 // check has a shell source the file at path, as a command's will, but stop
