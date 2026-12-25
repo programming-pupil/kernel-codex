@@ -2,6 +2,7 @@ package codemode
 
 import (
 	"fmt"
+	"runtime"
 	"runtime/metrics"
 	"sync"
 	"time"
@@ -148,6 +149,13 @@ func (w *watch) full() bool {
 	now, before := memory(), w.heap
 	if w.alone {
 		now, before = now+stacks(), 0
+		if now > w.limits.Memory {
+			// Some of it may be what the script has let go of, and Go has not
+			// come to take back: 183 MB were seen on a busy machine, and 80 of
+			// them in use. That is no reason to stop it. Lesson 75.
+			runtime.GC()
+			now = memory() + stacks()
+		}
 	}
 	if now <= before || now-before <= w.limits.Memory {
 		return false

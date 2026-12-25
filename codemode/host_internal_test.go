@@ -8,6 +8,8 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"runtime"
+	"runtime/debug"
 	"slices"
 	"strings"
 	"sync"
@@ -240,6 +242,32 @@ func TestInAProcessLimits(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestLetGo: what a script has let go of does not count against it, however
+// late Go is in taking it back. Here it does not come to that by itself.
+func TestLetGo(t *testing.T) {
+	defer debug.SetGCPercent(debug.SetGCPercent(-1))
+	runtime.GC()
+	var why error
+	w := &watch{alone: true, limits: Limits{Memory: memory() + stacks() + 32<<20}, stop: func(err error) { why = err }}
+	var kept [][]byte
+	take := func() {
+		kept = nil
+		for range 64 {
+			kept = append(kept, make([]byte, 1<<20))
+		}
+	}
+	take()
+	kept = nil
+	if w.check(); why != nil {
+		t.Errorf("it holds nothing any more, and was stopped: %v", why)
+	}
+	take()
+	if w.check(); why == nil {
+		t.Error("it holds twice what it may, and was not stopped")
+	}
+	runtime.KeepAlive(kept)
 }
 
 // TestInAProcessGuard: a process that takes too much, and does not see it, is
