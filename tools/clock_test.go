@@ -164,13 +164,14 @@ func (c *plays) Sleep(_ context.Context, d time.Duration) error {
 	return c.err
 }
 
-// holds is a clock that sleeps until it is let go of, and says so.
+// holds is a clock that sleeps until it is let go of, and says both.
 type holds struct {
 	clock.System
-	let chan struct{}
+	asleep, let chan struct{}
 }
 
 func (h *holds) Sleep(ctx context.Context, _ time.Duration) error {
+	close(h.asleep)
 	<-ctx.Done()
 	close(h.let)
 	return ctx.Err()
@@ -194,8 +195,8 @@ func TestSleepOnAnotherClock(t *testing.T) {
 	if got, ok := reg.RunCall(WithTurn(t.Context(), turn), sleepCall("1000")); got != "error: failed to read current time: the wire is cut" || ok {
 		t.Errorf("a clock that fails: %q, %t", got, ok)
 	}
-	held := &holds{let: make(chan struct{})}
-	turn = Turn{Clock: held, Came: inbox(time.Millisecond)}
+	held := &holds{asleep: make(chan struct{}), let: make(chan struct{})}
+	turn = Turn{Clock: held, Came: func() <-chan struct{} { return held.asleep }} // not before: then it would not run
 	reg.RunCall(WithTurn(t.Context(), turn), sleepCall("1000"))
 	select {
 	case <-held.let:
