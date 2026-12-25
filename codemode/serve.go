@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"runtime"
+	"runtime/debug"
 	"sync"
 	"time"
 )
@@ -16,6 +18,9 @@ const (
 	// for it to take one, before it is given up.
 	alive   = 5 * time.Second
 	silence = 15 * time.Second
+	// maxStack is how large a stack may get in a script's process. Go ends
+	// one where it gets larger, as it ends one at 1 GB otherwise.
+	maxStack = 32 << 20
 )
 
 // Serve runs one script for the kcodex at the other end of in and out, and
@@ -23,9 +28,19 @@ const (
 // gone, however it went. The program is to end at once then, by returning
 // from main: that is how a script is stopped that nothing else can stop.
 //
-// A program calls it first thing, when it was started for this (Host), and
-// does nothing else.
+// It makes the process one for a script: so much memory, two processors, no
+// large stacks. A program calls it first thing, when it was started for this
+// (Host), and does nothing else.
 func Serve(in io.Reader, out io.Writer) {
+	// Two: the script has one, whatever it does, and on the other Go takes
+	// back memory, and serve looks after the script.
+	runtime.GOMAXPROCS(2)
+	debug.SetMaxStack(maxStack)
+	serve(in, out, true)
+}
+
+// serve is Serve. alone says that the process is the script's.
+func serve(in io.Reader, out io.Writer, alone bool) {
 	p := &pipe{out: newSpeaker(out), answers: make(chan message, 1), over: make(chan struct{})}
 	p.out.say(message{Type: msgReady, Protocol: protocol}, true)
 	from := newListener(in)
@@ -35,6 +50,12 @@ func Serve(in io.Reader, out io.Writer) {
 	}
 	s := m.Script
 	limits := s.Limits.orDefault()
+	if alone {
+		// Go takes back memory more often as it nears this, and lets it be
+		// passed: what stops a script is watch. Without, one that holds 130 MB
+		// is let to grow to 260 before Go looks what of that is in use.
+		debug.SetMemoryLimit(int64(limits.Memory / 8 * 7))
+	}
 	ctx, stop := context.WithCancelCause(context.Background())
 	defer stop(nil)
 	var e *engine
@@ -42,6 +63,7 @@ func Serve(in io.Reader, out io.Writer) {
 		p.end(reason, nil)
 		e.vm.Interrupt(reason)
 	})
+	e.watch.alone = alone
 	defer e.vm.Interrupt(context.Canceled) // of use only where this is no process, in a test
 	go func() {
 		defer func() {
@@ -63,6 +85,7 @@ func Serve(in io.Reader, out io.Writer) {
 				p.answers <- m
 			case m.Type == msgReply:
 				e.arrive(arrival{id: m.ID, reply: Reply{Data: m.Data, Text: m.Text, Failed: m.Failed}})
+				e.watch.check() // it may be a lot, and the script not be computing
 			}
 		}
 	}()

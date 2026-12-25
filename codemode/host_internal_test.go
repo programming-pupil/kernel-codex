@@ -32,6 +32,17 @@ func TestMain(m *testing.M) {
 		newSpeaker(os.Stdout).say(message{Type: msgShow, Text: strings.Join(append(os.Environ(), "in "+wd), "\n")}, true)
 		fmt.Println(`{"type":"end"}`)
 		return
+	case "script-host greedy": // one that takes 100 MB, and does not look after itself
+		fmt.Println(`{"type":"ready","protocol":1}`)
+		_, _ = bufio.NewReader(os.Stdin).ReadString('\n')
+		all := make([]byte, 100<<20)
+		for i := 0; i < len(all); i += 4 << 10 {
+			all[i] = 1
+		}
+		for {
+			fmt.Println(`{"type":"alive"}`)
+			time.Sleep(alive)
+		}
 	case "script-parent": // a program that runs a script nothing stops, and is killed over it
 		h := processes()
 		open := h.start
@@ -57,9 +68,22 @@ func processes(args ...string) *Host {
 	return &Host{start: h.open}
 }
 
+// unguarded is a real host too, and nobody looks from here at how much memory
+// its processes take.
+func unguarded() *Host {
+	open := processes().start
+	return &Host{start: func() (*process, error) {
+		p, err := open()
+		if err == nil {
+			p.pid = 0
+		}
+		return p, err
+	}}
+}
+
 // inPipes is a host without a process.
 func inPipes() *Host {
-	return talkingTo(Serve)
+	return talkingTo(func(in io.Reader, out io.Writer) { serve(in, out, false) })
 }
 
 // talkingTo is a host whose other end is f, in a goroutine.
@@ -77,8 +101,13 @@ func talkingTo(f func(in io.Reader, out io.Writer)) *Host {
 	}}
 }
 
-// stuckScript is in Go code that nothing stops, for hours.
-const stuckScript = `text("before"); /^(?=(a+)+$)/.test("a".repeat(60) + "b"); text("after")`
+const (
+	// stuckScript is in Go code that nothing stops, for hours.
+	stuckScript = `text("before"); /^(?=(a+)+$)/.test("a".repeat(60) + "b"); text("after")`
+	// deepScript sets a field of an object with sixty thousand proxies around
+	// it. The engine goes through them, call in call.
+	deepScript = `text("before"); let o = {}; for (let i = 0; i < 6e4; i++) o = new Proxy(o, {}); o.x = 1; text("after")`
+)
 
 func shownBy(out Outcome) string {
 	var all []string
@@ -145,6 +174,81 @@ func TestInAProcess(t *testing.T) {
 	if v, _ := store.get("m"); !slices.Equal(said, []string{"half way"}) || v != `{"<é>":"\u2028"}` && v != "{\"<é>\":\"\u2028\"}" ||
 		!slices.Equal(last.Missed, []string{"none"}) || len(last.Unseen) != 1 {
 		t.Errorf("said %q, stored %q, missed %q, unseen %q", said, v, last.Missed, last.Unseen)
+	}
+}
+
+// TestInAProcessItDies: a script that would be the end of this program is
+// the end of its process, and those beside it run on.
+func TestInAProcessItDies(t *testing.T) {
+	var store Store
+	beside := Start(t.Context(), Script{Host: processes(), Store: &store, Source: `
+		while (!load("dead")) await new Promise(r => setTimeout(r, 10));
+		text("still here, with " + load("kept"))`})
+	out := Run(t.Context(), Script{Host: processes(), Store: &store, Source: `store("kept", 7);` + deepScript})
+	want := "the process of the script died: stack overflow. No other script is affected, and what was stored is still there"
+	if got := shownBy(out); got != "before" || out.Err == nil || out.Err.Error() != want {
+		t.Errorf("showed %q, %v", got, out.Err)
+	}
+	_ = store.put("dead", "true")
+	<-beside.Over()
+	if out, _ := beside.Take(); shownBy(out) != "still here, with 7" || out.Err != nil {
+		t.Errorf("the one beside it showed %q, %v", shownBy(out), out.Err)
+	}
+}
+
+// TestInAProcessLimits: what stops a script there is its process's end: also
+// one that is in Go code.
+func TestInAProcessLimits(t *testing.T) {
+	big := Tool{Name: "big", Call: func(context.Context, string) func() Reply {
+		return func() Reply { return Reply{Text: strings.Repeat("y", 4<<20)} }
+	}}
+	guarded, itself := processes(), unguarded()
+	for name, tc := range map[string]struct {
+		host            *Host
+		src, shown, err string
+	}{
+		"a list that grows":    {guarded, `text("before"); const a = []; for (;;) a.push({n: a.length})`, "before", "more than 64 MB of memory"},
+		"a string that does":   {guarded, `text("before"); let s = "x"; for (;;) s += s`, "before", "more than 64 MB of memory"},
+		"a loop":               {guarded, `text("before"); for (;;);`, "before", "computed for 300ms"},
+		"a regular expression": {guarded, stuckScript, "before", "computed for 300ms"},
+		// It sees for itself, too: no more than 120 MB, and a moment to look.
+		"a list, unguarded": {itself, `text("before"); const page = "x".repeat(1 << 20), a = []; for (let i = 0; i < 120; i++) a.push(page + i);
+			for (const end = Date.now() + 300; Date.now() < end;); text(a.length)`, "before", "more than 64 MB of memory"},
+		"results it holds on": {itself, `text("before"); const a = []; for (let i = 0; i < 20; i++) a.push(tools.big()); await Promise.all(a); text(a.length)`, "before", "more than 64 MB of memory"},
+		// Not too much: 80 MB in use of 128, and 200 more by and by.
+		"what it lets go of": {itself, `const page = "x".repeat(1 << 20), keep = Array.from({length: 80}, (_, i) => page + i);
+			for (let i = 0; i < 200; i++) page + i; text(keep.length)`, "80", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			start, limits := time.Now(), Limits{Memory: 64 << 20}
+			if strings.Contains(tc.err, "computed") {
+				limits.Busy = 300 * time.Millisecond
+			} else if tc.err == "" {
+				limits.Memory *= 2
+			}
+			c := Start(t.Context(), Script{Host: tc.host, Source: tc.src, Tools: []Tool{big}, Limits: limits})
+			<-c.Over()
+			out, _ := c.Take()
+			if got := shownBy(out); got != tc.shown || (out.Err == nil) != (tc.err == "") || out.Err != nil && !strings.Contains(out.Err.Error(), tc.err) {
+				t.Errorf("showed %q, %v", got, out.Err)
+			}
+			<-c.Gone()
+			if took := time.Since(start); took > 10*time.Second {
+				t.Errorf("it was there for %v", took)
+			}
+		})
+	}
+}
+
+// TestInAProcessGuard: a process that takes too much, and does not see it, is
+// ended from here.
+func TestInAProcessGuard(t *testing.T) {
+	if _, ok := resident(os.Getpid()); !ok {
+		t.Skip("there is no telling here how much a process takes")
+	}
+	out := Run(t.Context(), Script{Host: processes("greedy"), Source: "x", Limits: Limits{Memory: 1 << 20}})
+	if out.Err == nil || !strings.Contains(out.Err.Error(), "more than 1 MB of memory") {
+		t.Error(out.Err)
 	}
 }
 
@@ -259,7 +363,7 @@ func TestNonsense(t *testing.T) {
 		"something else":      {"Usage: program FILE\n", "sent a line that is no message: \"Usage: program FILE\\n\""},
 		"no ready":            {show, `it is no host for scripts: it began with "show"`},
 		"another version":     {`{"type":"ready","protocol":7}` + "\n", "it is of another version (7, not 1)"},
-		"no end":              {ready + show, "the process of the script died: it just ended."},
+		"no end":              {ready + show, "the process of the script died: it just ended. No other script is affected"},
 		"half an end":         {ready + show + `{"type":"end"}`, "the process of the script died"},
 		"not JSON":            {ready + show + "fatal error: oops\n", "a line that is no message"},
 		"a list":              {ready + show + "[1,2]\n", "a line that is no message"},

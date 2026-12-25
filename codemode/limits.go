@@ -12,18 +12,23 @@ import (
 //
 // They hold in the engine's own code: a loop that never ends, a list that
 // grows for ever, a function that calls itself. A function of the language
-// itself is Go code, and nothing stops that half way: one that goes on for
-// a minute does so, whoever waits (Run does not). Those that make as much
-// as they are told to in one call are kept to a size (prelude.js); the
-// rest can take a few times what they are given. And all of it is memory
-// of this process: Memory is a look at the heap every few milliseconds,
-// not a wall. Only a process of its own has walls, one the system can end:
-// Codex has one for its scripts.
+// itself is Go code, and nothing stops that half way. Those that make as much
+// as they are told to in one call are kept to a size (prelude.js); the rest
+// can take a few times what they are given.
+//
+// In a process of its own (Host, Lesson 74), a script is stopped all the
+// same: the process ends, whatever it is at. Memory is looked at from inside
+// and from outside there (guard).
+//
+// In this process nothing ends it but itself: one that goes on for a minute
+// does so, whoever waits (Run does not). And its memory is this program's:
+// Memory is a look at the heap every few milliseconds, not a wall.
 type Limits struct {
 	// Busy is how long a script may compute, all in all.
 	Busy time.Duration
-	// Memory is how many bytes the program's heap may grow by while a
-	// script computes. What else the program does meanwhile counts too.
+	// Memory is how many bytes a script's process may use, its stacks
+	// too. Without one, how many this program's heap may grow by while the
+	// script computes: what else the program does meanwhile counts too.
 	Memory uint64
 	// Depth is how many calls deep a function may go.
 	Depth int
@@ -54,6 +59,9 @@ const (
 	longestTimer = (1<<31 - 1) * time.Millisecond
 	// tick is how often a script that computes is looked at.
 	tick = 10 * time.Millisecond
+	// runtimeMemory is what a script's process may take beyond the script:
+	// Go's own, and what it has not given back yet.
+	runtimeMemory = 64 << 20
 	// grace is how long Run waits for a script told to stop: past that, it
 	// is in a function of the language's.
 	grace = time.Second
@@ -78,6 +86,7 @@ const tooDeep = "RangeError: a function called itself too many times"
 type watch struct {
 	limits Limits
 	stop   func(reason error) // called once at most
+	alone  bool               // the process is the script's: all of its memory counts (Lesson 74)
 
 	mu    sync.Mutex
 	timer *time.Timer // nil: the script does not compute
@@ -95,7 +104,7 @@ func (w *watch) on() {
 	w.since = time.Now()
 	// What grew while the script waited is not its doing: it may wait for
 	// an hour, and the program go on meanwhile. Lesson 72.
-	if now := heapBytes(); now > w.left {
+	if now := memory(); now > w.left {
 		w.heap += now - w.left
 	}
 	w.timer = time.AfterFunc(tick, w.look)
@@ -107,7 +116,7 @@ func (w *watch) off() {
 	w.timer.Stop()
 	w.timer = nil
 	w.used += time.Since(w.since)
-	w.left = heapBytes()
+	w.left = memory()
 }
 
 func (w *watch) look() {
@@ -116,22 +125,47 @@ func (w *watch) look() {
 	if w.timer == nil || w.fired {
 		return // it stopped computing just now, or has been told
 	}
-	switch heap := heapBytes(); {
-	case w.used+time.Since(w.since) > w.limits.Busy:
+	if w.used+time.Since(w.since) > w.limits.Busy {
 		w.fired = true
 		w.stop(tooLong{w.limits.Busy})
-	case heap > w.heap && heap-w.heap > w.limits.Memory:
-		w.fired = true
-		w.stop(tooMuch{w.limits.Memory})
-	default:
+	} else if !w.full() {
 		w.timer.Reset(tick)
 	}
 }
 
-// heapBytes is how much of the heap is in use, or was and has not been
-// taken back yet. Reading it stops nothing, as runtime.ReadMemStats would.
-func heapBytes() uint64 {
-	s := []metrics.Sample{{Name: "/memory/classes/heap/objects:bytes"}}
+// check looks at the memory now, whether the script computes or not. Only
+// where the process is the script's: else there is no telling whose it is.
+func (w *watch) check() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.alone && !w.fired {
+		w.full()
+	}
+}
+
+// full stops a script that has taken more memory than it may. mu is held.
+func (w *watch) full() bool {
+	now, before := memory(), w.heap
+	if w.alone {
+		now, before = now+stacks(), 0
+	}
+	if now <= before || now-before <= w.limits.Memory {
+		return false
+	}
+	w.fired = true
+	w.stop(tooMuch{w.limits.Memory})
+	return true
+}
+
+// memory is how much of the heap is in use, or was and has not been taken
+// back yet. Reading it stops nothing, as runtime.ReadMemStats would.
+func memory() uint64 { return metric("/memory/classes/heap/objects:bytes") }
+
+// stacks is how much the stacks take.
+func stacks() uint64 { return metric("/memory/classes/heap/stacks:bytes") }
+
+func metric(name string) uint64 {
+	s := []metrics.Sample{{Name: name}}
 	metrics.Read(s)
 	return s[0].Value.Uint64()
 }

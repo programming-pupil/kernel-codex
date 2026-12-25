@@ -191,7 +191,42 @@ func (p *process) lost(err error) error {
 	case errors.As(err, &nonsense):
 		return fmt.Errorf("the process of the script sent %s, and was ended", nonsense.what)
 	}
-	return fmt.Errorf("the process of the script died: %s. No other script is affected, and what was stored is still there", how)
+	return errDied{how}
+}
+
+// errDied is a process that ended before its script did.
+type errDied struct{ how string }
+
+func (e errDied) Error() string { return "the process of the script died: " + e.how }
+
+// guard ends the process if it takes more memory than the script may, and
+// runtimeMemory. It looks after itself too (watch), and mostly that is
+// first, and says so in time. But while Go moves half a gigabyte, for a
+// string that doubles, or stops all there is to take back memory, nobody in
+// there looks at anything. From here it can be seen all the time, and ended.
+func (p *process) guard(most uint64, over <-chan struct{}) {
+	last, pause := uint64(0), tick
+	for {
+		select {
+		case <-over:
+			return
+		case <-time.After(pause):
+		}
+		now, ok := resident(p.pid)
+		if !ok {
+			return // it is gone, or none
+		}
+		if now > most+runtimeMemory {
+			p.end(tooMuch{most})
+			return
+		}
+		if now != last {
+			pause = tick
+		} else { // it waits: there is no need to look so often
+			pause = min(2*pause, 10*tick)
+		}
+		last = now
+	}
 }
 
 // greet waits for the process to say that it is there.
@@ -252,6 +287,9 @@ func (r *run) hosted(h *Host, s Script, done chan<- error) {
 			}()
 		}
 	}()
+	over := make(chan struct{})
+	defer close(over)
+	go p.guard(r.limits.Memory, over)
 	p.tell(message{Type: msgRun, Script: &program{Source: s.Source, Tools: known(s.Tools), Limits: r.limits}})
 	for {
 		m, err := p.hear()
@@ -261,6 +299,9 @@ func (r *run) hosted(h *Host, s Script, done chan<- error) {
 			err = m.err()
 			fallthrough
 		case err != nil:
+			if errors.As(err, new(errDied)) {
+				err = fmt.Errorf("%w. No other script is affected, and what was stored is still there", err)
+			}
 			done <- err
 			return
 		}
