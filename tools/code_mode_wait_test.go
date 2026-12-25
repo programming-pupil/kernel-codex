@@ -362,6 +362,7 @@ func TestCells(t *testing.T) {
 		w.exec(`text("b"); const w = tools.work({min: 5}); yield_control(); await w`, 0, strings.Replace(runs1, "1", "6", 1)+"b\nCalls it has made so far: work\nOf those, not over yet: work")
 		w.wait(`{"cell_id":"6","yield_time_ms":300000}`, 5*time.Minute, "Script completed\nWall time T\nOutput:\n(The script showed nothing: text(value) shows you a value.)")
 		w.exec(`const w = tools.work({min: 5}); yield_control(); await w`, 0, strings.Replace(runs1, "1", "7", 1)+"(Nothing new is shown.)\nCalls it has made so far: work\nOf those, not over yet: work")
+		synctest.Wait() // the work of 5 was done at the same moment as that of 6
 		if ids := w.cells.Running(); !slices.Equal(ids, []int{7}) {
 			t.Errorf("running: %v", ids)
 		}
