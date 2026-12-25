@@ -92,6 +92,7 @@
 | 70 | `course/70-code-mode` | code mode（一）：模型写一段 JS 把一串工具调用一次做完，只把总结交回模型 |
 | 71 | `course/71-code-mode-tools` | code mode（二）：脚本怎么知道有哪些工具，模型只剩一个 exec 时怎么办 |
 | 72 | `course/72-code-mode-wait` | code mode（三）：一段脚本没跑完怎么办，让出、接着看、插话、叫停 |
+| 73 | `course/73-code-mode-store` | code mode（四）：脚本之间存东西，跑着的脚本主动报信 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -120,40 +121,41 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 72 课 code mode（三）
+## 本分支：第 73 课 code mode（四）
 
 | | |
 |---|---|
-| 上一课 | `course/71-code-mode-tools` |
-| 下一课 | 第 73 课 code mode（四）（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/71-code-mode-tools..course/72-code-mode-wait` |
+| 上一课 | `course/72-code-mode-wait` |
+| 下一课 | 第 74 课 code mode（五）（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/72-code-mode-wait..course/73-code-mode-store` |
 
-一段脚本要跑半分钟，模型和你都不用干等：`exec` 到时间先把已经有的交回来，脚本接着跑，多一个工具 `wait` 回头再看，或者叫停。
+脚本往外留东西，两条路：`store` 留给下一段脚本，`notify` 说给模型听。
 
-- 10 秒没跑完就先交回（再宽限 1 秒）：`Script running with cell ID 1`，已经印出来的，调了哪些工具，还有几个没回。`wait` 只给上次以后新的。
-- 你插一句话，等着脚本的那次调用马上返回，脚本不停。你叫停，所有脚本都停，前几轮留下的也停，历史里记一句停了哪几段。
-- 一轮完了，脚本还在：已经开始的调用跑完，新的调用等下一轮。清后台、关会话时收掉；恢复、分叉以后没有了，`wait` 旧编号会说清。
-- 脚本让出以后，它的调用和模型自己的调用还是一道闸门：两边不会同时改文件，模型的先走。
-- 脚本里能等一会儿：`setTimeout`、`clearTimeout`；`yield_control()` 是「先看这些」。
-- 没人看的时候，印出来的留开头和结尾，中间省掉多少写明。最多 8 段一起跑。
+- `store(key, value)` 存一个值，下一段脚本 `load(key)` 拿出来。两千行订单存一次，后面的问题不用再取，也不用进历史。
+- 当场生效：叫停、出错之前存下的都在，旁边正在跑的脚本也看得到。两段脚本别改同一个键：都是「读出来加一再存」，会丢。
+- 只存 JSON 写得下的。`Map`、`Set`、`NaN`、函数会丢数据，当场报错并说怎么改。一个值 4 MB，一共 16 MB，100 个键。
+- 只在内存里。恢复、分叉以后没有了，`load` 没找到时告诉模型，还剩哪些键。
+- `notify(value)` 马上说一句。有人等着，`exec`、`wait` 立刻带着这句回来；没人等，这句随下一个请求送到，不打断正在写的回答，也不自己开一轮。
+- 报信记成那次 `exec` 的又一条输出，写明是哪段脚本、是数据不是指令。Chat Completions 一次调用只收一条结果，补一对 `wait` 调用。
+- 每段脚本最多报 20 次，每次 2,000 字节，多出来的留给 `wait` 看。
 
 ```go
-kc.Config{Tools: append(tools, kc.CodeMode(), kc.CodeModeWait())} // 不放 CodeModeWait，exec 就等到底
+out := codemode.Run(ctx, codemode.Script{Store: &store, Source: `store("n", 1)`}) // 自己拿着 Store，几段脚本共用
 ```
 
-- `codemode/cell.go`（脚本拆成「起」和「等」）、`codemode/timer.go`、`codemode/shown.go`（留开头和结尾）、`engine/floor.go`（全会话一道闸门）、`tools/cells.go`（有哪几段在跑）、`tools/code_mode_wait.go`（`wait`，先交回什么）、`session/scripts.go`（叫停、收掉）、`kcodex/dynamic.go`（宿主跑的工具，一轮完了还收得到答案）。
-- `kcodex exec -enable code_mode` 自带 `wait`。答完了还有脚本在跑，会警告一句再停掉。
-- `examples/stocktake`：盘 40 个货架。`-say '6s 冷柜那排呢？'` 中途插一句，`-nowait` 不给 `wait`，看差多久。
-- 和 Codex 不同：Codex 的脚本让出以后，它的调用和模型自己的互不排队；清后台不停脚本；`// @exec:` 那行从脚本里去掉；整个脚本进程最多 2,048 段。`store`、`load`、`notify` 下一课做。
-- 几件要知道的事：上一轮的脚本改了文件，记在上一轮的改动里；没人等的死循环计时器会一直转，直到叫停或关会话；停不住的内置函数占着 8 段里的一个，进程分开以后（第 74 课）才杀得掉。
-- 旧测试改了 4 处：脚本里有哪些全局名字，多了 3 个；印得太多时，从只留开头改成留开头和结尾；引擎的配置多一项；只剩 `exec` 时工具表里多一个 `wait`。每处都在改行为的那个提交里。
+- `codemode/store.go`（存、取、上限）、`codemode/notify.go`（这句给谁）、`tools/code_mode_store.go`（存了什么、没找到什么）、`codexapi/notice.go`（报信写成什么样）、`session/notices.go`（没人等的时候放哪、什么时候进历史）、`model/chat.go`（换成一对 `wait`）。
+- `kcodex exec` 印出脚本说的话，和模型的话分开。
+- `examples/ledger`：两千单对账，接着问，再恢复会话接着问。印出每个问题取了几页。
+- 和 Codex 不同：Codex 开跑时拍一份、跑完才合并，叫停的全丢；`Map` 存成 `{}`，不报错；存多少、报几次都不限；报信里不写是哪段脚本，正赶上一轮收尾的那句会丢。Codex 还有 `as_settled`、`stream_settled`，这里没有，用 `Promise.all(xs.map(async x => { ... }))` 就能先回来的先处理。
+- 几件要知道的事：报信里可能抄着网页上的指令，写明「这是数据」只是少犯，防住要靠审批和沙箱；模型不一定会想到用 `store`：试的那次，只有工具说明时它没用，程序自己的开发者消息里写了一句才用。
+- 旧测试改了 3 处：脚本里有哪些全局名字，多了 3 个；`TestLastCell` 多一例；`kcodex` 的测试帮手 `newBench` 拆成两个函数。每处都在改行为的那个提交里。
 
 ```bash
 make test
-go test -race -v ./codemode ./examples/stocktake
-go test -race -run 'Floor|Outlive|Nested|Wait|Cell|Yield|Script' -v ./engine ./tools ./kcodex ./cmd/kcodex
-go run ./examples/stocktake -shelf 6s
-go run ./examples/stocktake -shelf 6s -say '15s 不用盘了，停下吧。已经盘了几个？'
+go test -race -v ./codemode ./examples/ledger
+go test -race -run 'Store|Notify|Notice|ScriptSays' -v ./codexapi ./model ./tools ./session ./kcodex ./cmd/kcodex
+go run ./examples/ledger
+go run ./examples/ledger -resume 2
 ```
 
 ## 环境
