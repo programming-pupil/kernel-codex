@@ -122,6 +122,7 @@ func messages(input []codexapi.Item) ([]codexapi.ChatMessage, error) {
 			reply = nil
 		}
 	}
+	answered, said := map[string]bool{}, 0
 	for _, it := range input {
 		switch {
 		case it.Type == "message" && it.Role == "assistant":
@@ -189,7 +190,14 @@ func messages(input []codexapi.Item) ([]codexapi.ChatMessage, error) {
 			if err != nil {
 				return nil, err
 			}
-			out = append(out, codexapi.ChatMessage{Role: "tool", ToolCallID: it.CallID, Content: &output})
+			id := it.CallID
+			if cell, _, ok := it.Notice(); ok && answered[id] {
+				said++
+				ask := noticed(cell, said)
+				id, out = ask.ToolCalls[0].ID, append(out, ask)
+			}
+			answered[id] = true
+			out = append(out, codexapi.ChatMessage{Role: "tool", ToolCallID: id, Content: &output})
 		default:
 			// configuration_update, additional_tools (Lesson 25), and any
 			// kind to come.
@@ -198,6 +206,22 @@ func messages(input []codexapi.Item) ([]codexapi.ChatMessage, error) {
 	}
 	flush()
 	return out, nil
+}
+
+// noticed is what comes before the n'th thing a script said by itself, a
+// second output of its call (codexapi.ScriptNotice). In Chat Completions the
+// "tool" messages stand right behind the message with their calls, one for
+// each, and OpenAI's answers 400 to any other. So this is written as if the
+// model had asked after the script, cell, just then: a call of wait, which it
+// has if a script can run on. As a "user" message the words would be sent
+// with less ado, and would be the user's. Lesson 73.
+//
+// The history has nothing of the call. It is the same one each time the
+// history is sent, for that only gets longer: what the server has cached of
+// it stays good.
+func noticed(cell, n int) codexapi.ChatMessage {
+	return codexapi.ChatMessage{Role: "assistant", ToolCalls: []codexapi.ChatToolCall{{ID: fmt.Sprintf("notice_%d", n), Type: "function",
+		Function: codexapi.ChatFunctionCall{Name: "wait", Arguments: fmt.Sprintf(`{"cell_id":"%d"}`, cell)}}}}
 }
 
 // chatArguments are the arguments of call it in Chat Completions, where

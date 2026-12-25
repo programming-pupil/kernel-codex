@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -154,6 +156,61 @@ func TestChatLoop(t *testing.T) {
 	if len(second) != 3 || second[1].ReasoningContent != "要读 a" || second[1].ToolCalls[0].ID != "call_a" ||
 		second[2].Role != "tool" || second[2].ToolCallID != "call_a" {
 		t.Errorf("second request's messages: %+v", second)
+	}
+}
+
+// TestChatNotice: what a script says by itself is a second output of its
+// call, which Chat Completions has no place for. It goes as the answer to a
+// question about that script, in the same words each time, and the server
+// takes it; as it stands in the history, the server does not. Lesson 73.
+func TestChatNotice(t *testing.T) {
+	call := modeltest.Call("a", "exec", `{"code":"…"}`)
+	history := []codexapi.Item{codexapi.UserMessage("盘一遍"), call, codexapi.ToolOutput(call, "Script running with cell ID 4\n"),
+		modeltest.Message("", "在盘了。"), codexapi.ScriptNotice(call, 4, "盘了一半"), codexapi.UserMessage("到哪了？"),
+		codexapi.ScriptNotice(call, 4, "盘完了"), codexapi.ScriptNotice(call, 4, "少 5 件")}
+	srv := apitest.New(t, modeltest.Answer("一半了。"), modeltest.Answer("完了。"))
+	srv.Chat()
+	c := &codexapi.Client{BaseURL: srv.URL(), APIKey: "test"}
+	for _, n := range []int{6, 8} {
+		s, err := model.Chat{Client: c}.Stream(t.Context(), model.Prompt{Model: "m", Input: history[:n]})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := model.Collect(s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var got []string
+	sent := srv.ChatRequests()
+	for _, m := range sent[1].Messages {
+		line := m.Role
+		if m.Content != nil {
+			line += " " + *m.Content
+		}
+		for _, c := range m.ToolCalls {
+			line += fmt.Sprintf(" calls %s: %s %s", c.ID, c.Function.Name, c.Function.Arguments)
+		}
+		got = append(got, strings.TrimSpace(line+" "+m.ToolCallID))
+	}
+	want := []string{"user 盘一遍", `assistant calls a: exec {"code":"…"}`, "tool Script running with cell ID 4\n a", "assistant 在盘了。",
+		`assistant calls notice_1: wait {"cell_id":"4"}`, "tool " + codexapi.ScriptNotice(call, 4, "盘了一半").Output + " notice_1", "user 到哪了？",
+		`assistant calls notice_2: wait {"cell_id":"4"}`, "tool " + codexapi.ScriptNotice(call, 4, "盘完了").Output + " notice_2",
+		`assistant calls notice_3: wait {"cell_id":"4"}`, "tool " + codexapi.ScriptNotice(call, 4, "少 5 件").Output + " notice_3"}
+	if !slices.Equal(got, want) {
+		t.Errorf("sent\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	if !reflect.DeepEqual(sent[0].Messages, sent[1].Messages[:len(sent[0].Messages)]) {
+		t.Error("the first messages are not the same the second time")
+	}
+
+	// As the history has it: the tool message behind another message.
+	raw := sent[0]
+	text := "盘了一半"
+	raw.Messages = append(raw.Messages[:4:4], codexapi.ChatMessage{Role: "tool", ToolCallID: "a", Content: &text})
+	var refused *codexapi.APIError
+	if _, err := c.ChatStream(t.Context(), raw); !errors.As(err, &refused) || refused.StatusCode != 400 ||
+		!strings.Contains(refused.Message, "must be a response to a preceeding message with 'tool_calls'") {
+		t.Errorf("the server says %v", err)
 	}
 }
 

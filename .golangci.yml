@@ -25,9 +25,11 @@ linters:
           msg: a library never ends the program; return an error
     misspell:
       # Codex's own spelling, quoted where kcodex names its constant
-      # (GRACEFULL_INTERRUPTION_TIMEOUT_MS).
+      # (GRACEFULL_INTERRUPTION_TIMEOUT_MS); and the API's own, in the words
+      # of an error the fake server gives as OpenAI does (Lesson 73).
       ignore-rules:
         - gracefull
+        - preceeding
   exclusions:
     rules:
       # The commands and the examples are programs; tests may print and

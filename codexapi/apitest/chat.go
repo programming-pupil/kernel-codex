@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
@@ -70,6 +71,10 @@ func (s *Server) serveChat(w http.ResponseWriter, r *http.Request, at int) {
 	missing := s.missingReasoning(req)
 	s.mu.Unlock()
 
+	if err := outOfPlace(req.Messages); err != nil { // Lesson 73
+		writeError(w, err)
+		return
+	}
 	if err := modeltest.PairingError(p.Input); err != nil {
 		var ae *codexapi.APIError
 		errors.As(err, &ae)
@@ -130,6 +135,30 @@ func (s *Server) serveChat(w http.ResponseWriter, r *http.Request, at int) {
 		return
 	}
 	s.end(w, r, reply.End)
+}
+
+// outOfPlace holds messages to a rule of Chat Completions that Responses
+// does not have: a "tool" message stands behind the message with its call,
+// with nothing but other "tool" messages between. The words are those of
+// OpenAI's API. Lesson 73.
+func outOfPlace(messages []codexapi.ChatMessage) *codexapi.APIError {
+	var open []string // the calls of the message before, not answered yet
+	for _, m := range messages {
+		if m.Role != "tool" {
+			open = nil
+			for _, c := range m.ToolCalls {
+				open = append(open, c.ID)
+			}
+			continue
+		}
+		i := slices.Index(open, m.ToolCallID)
+		if i < 0 {
+			return &codexapi.APIError{StatusCode: http.StatusBadRequest, Type: "invalid_request_error",
+				Message: "Invalid parameter: messages with role 'tool' must be a response to a preceeding message with 'tool_calls'."}
+		}
+		open = slices.Delete(open, i, i+1)
+	}
+	return nil
 }
 
 // missingReasoning is the first reasoning sent that req, which has tools,
