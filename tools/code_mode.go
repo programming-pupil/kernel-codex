@@ -219,7 +219,7 @@ func (codeMode) HandleParts(ctx context.Context, call Call) (codexapi.Result, er
 		return call.Turn.look(ctx, c, waitFor(asked.YieldTimeMS, minYield), asked.MaxOutputTokens)
 	}
 	if call.Turn.Cells != nil {
-		s.Store = &call.Turn.Cells.store // Lesson 73
+		s.Store, s.Host = &call.Turn.Cells.store, call.Turn.Cells.host // Lesson 73, 74
 	}
 	start := time.Now()
 	out := codemode.Run(ctx, s)

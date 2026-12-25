@@ -18,6 +18,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+
+	kc "github.com/programming-pupil/kernel-codex/kcodex"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".
@@ -46,6 +48,9 @@ Usage:
 `
 
 func main() {
+	if kc.ServeScripts(os.Args, os.Stdin, os.Stdout) { // Lesson 74
+		return
+	}
 	if isPatchName(os.Args[0]) { // Lesson 55
 		os.Exit(runApplyPatch(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 	}

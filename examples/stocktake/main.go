@@ -34,6 +34,9 @@ const (
 )
 
 func main() {
+	if kcodex.ServeScripts(os.Args, os.Stdin, os.Stdout) { // Lesson 74: scripts have processes of their own
+		return
+	}
 	name := flag.String("m", "gpt-6-luna", "model")
 	say := flag.String("say", "", "what to say while the model works, after how long: '6s 先告诉我到哪了'")
 	noWait := flag.Bool("nowait", false, "leave out the tool wait: exec returns when the script is over")

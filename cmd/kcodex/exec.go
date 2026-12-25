@@ -290,11 +290,12 @@ adds up, and only what the script shows goes into the session. A script can
 do what the model's tools can, and nothing else: it has no files, no network
 and no environment of its own. Each call it makes is printed below it. One
 that computes for more than 5 seconds, without the time its calls take, is
-stopped, and so is one that asks for more than 500 calls, or takes 256 MB,
-more or less: it runs in kcodex itself, where memory has no strict bound.
-One that is not over after 10 seconds, or as long as it asks for, hands back
-what it has shown, and runs on; with wait the model looks in again, or stops
-it. Ctrl+C stops every script; so does the end of kcodex exec, which says so.
+stopped, and so is one that asks for more than 500 calls, or takes more than
+256 MB. Each script has a process of its own (ps shows it with the argument
+kcodex-script-host): one that breaks its engine ends that, not kcodex. One
+that is not over after 10 seconds, or as long as it asks for, hands back what
+it has shown, and runs on; with wait the model looks in again, or stops it.
+Ctrl+C stops every script; so does the end of kcodex exec, which says so.
 What one script stores, a later one can load, for as long as kcodex exec
 runs: a session resumed has none of it. What a script has to say while the
 model does not wait for it is printed as the model gets it ("script 1 says:").

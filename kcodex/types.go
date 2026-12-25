@@ -337,9 +337,11 @@ func ImageGen(root *os.Root) Tool { return tools.ImageGen(root) }
 // one call of the model's, say, which reads only what the script shows. A
 // script can do what those tools do, and nothing else: it has no file, no
 // network, no environment. Its calls go the way of the model's own, and the
-// events have them (ToolStarted.Parent). It takes a while to stop a script
-// that runs wild, and there is no strict bound on its memory: it runs in
-// this process. Lesson 70.
+// events have them (ToolStarted.Parent). Lesson 70.
+//
+// A script that runs wild, or breaks its engine, is stopped, and no harm
+// done, if it has a process of its own: call ServeScripts first thing in
+// main, or set Config.ScriptHost. Lesson 74.
 func CodeMode() Tool { return tools.CodeMode() }
 
 // CodeModeWait is the tool wait (tools.CodeModeWait), for beside CodeMode: a

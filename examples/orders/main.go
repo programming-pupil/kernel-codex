@@ -85,6 +85,9 @@ func tools() ([]kcodex.Tool, error) {
 }
 
 func main() {
+	if kcodex.ServeScripts(os.Args, os.Stdin, os.Stdout) { // Lesson 74: scripts have processes of their own
+		return
+	}
 	name := flag.String("m", "gpt-6-luna", "model")
 	oneByOne := flag.Bool("one-by-one", false, "without exec: every call is the model's own")
 	flag.Parse()

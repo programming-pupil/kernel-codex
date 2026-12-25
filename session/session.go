@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/programming-pupil/kernel-codex/clock"
+	"github.com/programming-pupil/kernel-codex/codemode"
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/dynamic"
 	"github.com/programming-pupil/kernel-codex/engine"
@@ -196,6 +197,10 @@ type Config struct {
 	// it beside them; ToolModeCodeModeOnly, in it. "": as the model's
 	// catalog entry says, else beside them (toolMode). Lesson 71.
 	ToolMode string
+	// ScriptHost is what the scripts of tools.CodeMode have a process of
+	// their own by; nil: they run in this one. Read as the session starts.
+	// Lesson 74.
+	ScriptHost *codemode.Host
 	// Rollout, if set, is where the session writes itself down: the items
 	// of its history and a few of its events, each before anyone hears of
 	// it. The file is made as the first turn starts; the session closes
@@ -510,6 +515,7 @@ func Start(ctx context.Context, cfg Config) *Session {
 	}
 	s.cells = tools.CellsAfter(before)
 	s.cells.OnNotice(s.notices.put) // Lesson 73
+	s.cells.RunIn(cfg.ScriptHost)   // Lesson 74
 	if s.id == "" {
 		s.id = ids.NewV7()
 	}

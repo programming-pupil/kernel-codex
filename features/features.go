@@ -118,9 +118,11 @@ const (
 	// CodeMode: kcodex exec gives the model exec, which runs scripts that
 	// call its other tools (Lesson 70). Off by default, as in Codex. There
 	// the catalog turns it on all the same, for the models trained on it.
-	// Here it stays off until the user says so: a script that runs wild
-	// may take kcodex with it. On, the catalog says whether the model gets
-	// exec alone or beside its tools (Lesson 71).
+	// Here it stays off until the user says so. Up to Lesson 74 a script that
+	// ran wild could take kcodex with it. Now it has a process of its own;
+	// whether models do better with exec at what kcodex exec is for, nobody
+	// has measured here. On, the catalog says whether the model gets exec
+	// alone or beside its tools (Lesson 71).
 	CodeMode = "code_mode"
 	// CodeModeOnly: exec alone, whatever the catalog says, and CodeMode
 	// with it; set to false: exec beside the other tools, whatever the

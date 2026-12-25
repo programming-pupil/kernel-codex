@@ -19,9 +19,10 @@ import (
 // what a script does, it does by calls of the session's tools.
 
 const (
-	// maxRunning is how many scripts run at a time. Each is an engine in
-	// this process, with memory of its own. Codex has a process of their own
-	// for them, and stops at 2,048 (MAX_ACTIVE_CELLS).
+	// maxRunning is how many scripts run at a time. Each may take 256 MB
+	// (codemode.DefaultLimits), so all of them two gigabytes. Codex has one
+	// process for the scripts of all its sessions, and stops at 2,048
+	// (MAX_ACTIVE_CELLS).
 	maxRunning = 8
 	// maxKept is how many scripts that are over are kept for somebody to
 	// ask how it went. One more, and the oldest is let go.
@@ -45,6 +46,7 @@ type Cells struct {
 	store  codemode.Store
 	before bool
 	notice func(codexapi.Item) // OnNotice
+	host   *codemode.Host      // RunIn
 }
 
 // cell is a script, and what there is to say of it once it is over.
@@ -78,6 +80,10 @@ func CellsAfter(items []codexapi.Item) *Cells {
 // at. Lesson 73.
 func (t *Cells) OnNotice(f func(codexapi.Item)) { t.notice = f }
 
+// RunIn gives each script a process of its own, by h; nil: they run in this
+// one. Set it before any script starts. Lesson 74.
+func (t *Cells) RunIn(h *codemode.Host) { t.host = h }
+
 // Why a script was stopped: the Err of its Outcome.
 var (
 	// errTerminated: the model said so.
@@ -97,7 +103,7 @@ func (t *Cells) start(ctx context.Context, s codemode.Script, call Call, note st
 	if busy := t.busy(); len(busy) >= maxRunning {
 		return nil, fmt.Errorf("%d scripts are running, and no more can (cells %s): wait for one, or stop one with wait and terminate, then run this one again", len(busy), list(busy))
 	}
-	s.Store = &t.store
+	s.Store, s.Host = &t.store, t.host
 	if t.notice != nil {
 		it, id := codexapi.Item{Type: "function_call", CallID: call.ID}, t.next
 		if call.Freeform {
@@ -155,8 +161,9 @@ func (t *Cells) sweep() {
 	}
 }
 
-// busy are the IDs of the scripts that take up an engine. One that was told
-// to stop and cannot (codemode.Run) does, until it is gone.
+// busy are the IDs of the scripts that take up memory, and a processor. One
+// that was told to stop and cannot (codemode.Run) does, until it is gone. In a
+// process of its own, that is at once.
 func (t *Cells) busy() []int {
 	var ids []int
 	for _, c := range t.cells {
@@ -218,7 +225,7 @@ func (t *Cells) Untold(ids []int) []int {
 
 // Close ends the scripts, as Stop does, and lets none start any more. When
 // it returns, all are over: a script nothing can stop is left to itself a
-// second after it was told to (codemode.Run).
+// second after it was told to (codemode.Run), if it runs in this process.
 func (t *Cells) Close() {
 	t.mu.Lock()
 	t.closed = true

@@ -35,6 +35,9 @@ import (
 const instructions = "你是一家小网店的客服助手，帮店员查订单、改订单、退款。动钱之前先查订单。用中文回答，一两句话。"
 
 func main() {
+	if kcodex.ServeScripts(os.Args, os.Stdin, os.Stdout) { // Lesson 74: scripts have processes of their own
+		return
+	}
 	name := flag.String("m", "gpt-6-luna", "model")
 	all := flag.Bool("all", false, "every tool in every request, nothing to look for")
 	scripts := flag.Bool("scripts", false, "the model gets exec alone, and calls the tools in scripts")

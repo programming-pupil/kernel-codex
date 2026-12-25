@@ -44,6 +44,9 @@ var questions = []string{
 }
 
 func main() {
+	if kcodex.ServeScripts(os.Args, os.Stdin, os.Stdout) { // Lesson 74: scripts have processes of their own
+		return
+	}
 	name := flag.String("m", "gpt-6-luna", "model")
 	page := flag.Duration("page", 3*time.Second, "how long fetching a page of orders takes")
 	resume := flag.Int("resume", -1, "close the session before question `N`, and resume it; 0: never, -1: before the last one")

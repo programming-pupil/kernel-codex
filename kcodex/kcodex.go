@@ -318,6 +318,13 @@ type Config struct {
 	// the turn's model, exec alone for all of Codex's but gpt-5.5; beside
 	// the others if it does not say. Lesson 71.
 	ToolMode string
+	// ScriptHost is the program that runs CodeMode's scripts, each in a
+	// process of its own: one that calls ServeScripts first thing, as the
+	// command kcodex does. New starts it once, for a few milliseconds, and
+	// fails if it is none. "": this program, if it has called ServeScripts.
+	// If not, the scripts run in this program, and there one line of a
+	// script's can take its memory, or end it. Lesson 74.
+	ScriptHost string
 	// MaxRetries is how many times a request that failed for a reason that
 	// may pass goes out again (Lesson 15). 0: DefaultMaxRetries. Negative:
 	// never; then a server that cannot be reached ends the turn too.
@@ -528,7 +535,8 @@ func (a *Agent) setFeatures(c *session.Config, on features.Set) {
 	c.Engine.Retry = retry
 }
 
-// New checks cfg and makes an Agent of it. It sends no request.
+// New checks cfg and makes an Agent of it. It sends no request, and starts
+// no process, but one to see that it can (Config.ScriptHost).
 func New(cfg Config) (*Agent, error) {
 	if cfg.ModelName == "" {
 		return nil, errors.New("kcodex: Config.ModelName is empty")
@@ -668,6 +676,10 @@ func New(cfg Config) (*Agent, error) {
 	default:
 		return nil, fmt.Errorf("kcodex: Config.ToolMode is %q: want %s, %s or %s", cfg.ToolMode, ToolModeDirect, ToolModeCodeMode, ToolModeCodeModeOnly)
 	}
+	host, err := scriptHost(cfg.ScriptHost, reg) // Lesson 74
+	if err != nil {
+		return nil, fmt.Errorf("kcodex: a process for scripts: %w", err)
+	}
 	if err := cfg.ToolChoice.Check(reg.Specs()); err != nil { // Lesson 49
 		return nil, fmt.Errorf("kcodex: Config.ToolChoice: %w", err)
 	}
@@ -722,6 +734,7 @@ func New(cfg Config) (*Agent, error) {
 			Drawer:         cfg.Drawer,
 			ToolSearchFrom: cfg.ToolSearchFrom, // Lesson 65
 			ToolMode:       cfg.ToolMode,       // Lesson 71
+			ScriptHost:     host,               // Lesson 74
 
 			DynamicToolTimeout: cfg.DynamicToolTimeout, // Lesson 66
 			Clock:              cfg.Clock,              // Lesson 68
