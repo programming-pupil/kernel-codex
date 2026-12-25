@@ -45,6 +45,7 @@ type Host struct {
 	limits  Limits
 	open    func(Plugin) (*process, error)
 	runners []*runner
+	keeper  keeper
 	closing chan struct{}
 	once    sync.Once
 	wg      sync.WaitGroup
@@ -61,6 +62,8 @@ type Host struct {
 // New is a Host for plugins. show gets each line that is another than the
 // plugin's last, one at a time; not after Close. Nothing is started before
 // the first Update.
+//
+// The program calls ServeKeeper first thing in main.
 func New(plugins []Plugin, show func(Line)) *Host {
 	return newHost(plugins, DefaultLimits, nil, show)
 }
@@ -69,7 +72,7 @@ func New(plugins []Plugin, show func(Line)) *Host {
 func newHost(plugins []Plugin, l Limits, start func(Plugin) (*process, error), show func(Line)) *Host {
 	h := &Host{limits: l, open: start, show: show, closing: make(chan struct{}), settled: make(chan struct{})}
 	if h.open == nil {
-		h.open = func(p Plugin) (*process, error) { return open(p, l.Grace) }
+		h.open = func(p Plugin) (*process, error) { return open(p, l.Grace, &h.keeper) }
 	}
 	for _, p := range plugins {
 		r := &runner{Host: h, plugin: p, wake: make(chan struct{}, 1)}
@@ -128,6 +131,7 @@ func (h *Host) Settle(most time.Duration) []string {
 func (h *Host) Close() {
 	h.once.Do(func() { close(h.closing) })
 	h.wg.Wait()
+	h.keeper.close()
 }
 
 func (h *Host) say(l Line) {

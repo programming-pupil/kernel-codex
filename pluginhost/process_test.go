@@ -3,6 +3,7 @@
 package pluginhost
 
 import (
+	"bufio"
 	"fmt"
 	"os"
 	"os/exec"
@@ -16,10 +17,21 @@ import (
 	"github.com/programming-pupil/kernel-codex/internal/procgroup"
 )
 
-// TestMain: this test binary is also a program that a plugin starts, and that
-// leaves for a session of its own, with the pipes it was given.
+// TestMain: this test binary is also the keeper, a program that has a plugin
+// and is killed, and one that a plugin starts, and that leaves for a session
+// of its own with the pipes it was given. They all end by themselves, too.
 func TestMain(m *testing.M) {
-	if strings.Join(os.Args[1:], " ") == "gets away" {
+	if ServeKeeper(os.Args, os.Stdin) {
+		return
+	}
+	switch strings.Join(os.Args[1:], " ") {
+	case "holds a plugin": // that does not care that anything ends
+		h := newHost([]Plugin{shell("stays", children(os.Getenv("PIDS"), `trap "" TERM`)+"; trap '' TERM", "text=x", "sleep 60")}, patient, nil,
+			func(l Line) { fmt.Println(l.Text, l.Err) })
+		h.Update(State{})
+		time.Sleep(time.Minute)
+		return
+	case "gets away":
 		cmd := exec.Command("/bin/sleep", "30")
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
@@ -95,10 +107,10 @@ func running(t *testing.T, file string) (all, run []int) {
 }
 
 // allGone checks that n processes wrote their numbers to file, and that none
-// of them runs. They are killed already: it takes no time.
+// of them runs, or for long.
 func allGone(t *testing.T, file string, n int) {
 	t.Helper()
-	for end := time.Now().Add(2 * time.Second); ; time.Sleep(5 * time.Millisecond) {
+	for end := time.Now().Add(10 * time.Second); ; time.Sleep(5 * time.Millisecond) {
 		all, run := running(t, file)
 		if len(all) < n {
 			t.Fatalf("%d of its processes are known, want %d", len(all), n)
@@ -216,6 +228,70 @@ func TestGetsAway(t *testing.T) {
 	}
 	if run == nil {
 		t.Error("it is gone: then the documentation is wrong")
+	}
+}
+
+// TestKeeper: a program that is killed has no time to end its plugins. One
+// that ignores all there is to ignore is gone all the same.
+func TestKeeper(t *testing.T) {
+	pids := filepath.Join(t.TempDir(), "pids")
+	cmd := exec.Command(self(t), "holds a plugin")
+	cmd.Env = append(cmd.Environ(), "PIDS="+pids)
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	line, err := bufio.NewReader(out).ReadString('\n') // the plugin has answered
+	if line != "x <nil>\n" {
+		t.Errorf("%q, %v", line, err)
+	}
+	if _, run := running(t, pids); len(run) != 3 {
+		t.Errorf("%d run, want 3", len(run))
+	}
+	_ = cmd.Process.Kill() // -9
+	_ = cmd.Wait()
+	allGone(t, pids, 3)
+}
+
+// TestKeep: it ends those it has not been told are gone, and no others.
+func TestKeep(t *testing.T) {
+	start := func() *exec.Cmd {
+		cmd := exec.Command("/bin/sh", "-c", "sleep 60 & sleep 60")
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = procgroup.End(cmd.Process, 0); _ = cmd.Wait() })
+		return cmd
+	}
+	a, b := start(), start()
+	keep(strings.NewReader(fmt.Sprintf("+%d\n+%d\n+0\n+1\n-1\nx\n\n-%d\n", a.Process.Pid, b.Process.Pid, a.Process.Pid)), 10*time.Millisecond)
+	if len(procgroup.Members(a.Process.Pid)) == 0 {
+		t.Error("the one that it was to forget is gone")
+	}
+	if left := procgroup.Members(b.Process.Pid); left != nil {
+		t.Errorf("%d of the other are left", left)
+	}
+}
+
+// TestKeeperGone: without its keeper a plugin goes on, and the next one has a
+// new keeper, that knows of both.
+func TestKeeperGone(t *testing.T) {
+	var k keeper
+	defer k.close()
+	if err := k.watch(1 << 30); err != nil { // no such group
+		t.Fatal(err)
+	}
+	first := k.in
+	_ = first.Close()
+	if err := k.watch(1<<30 + 1); err != nil {
+		t.Fatal(err)
+	}
+	if k.in == first || len(k.groups) != 2 {
+		t.Errorf("the same keeper, or %d groups, want 2", len(k.groups))
 	}
 }
 

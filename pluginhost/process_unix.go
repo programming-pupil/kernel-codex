@@ -3,6 +3,7 @@
 package pluginhost
 
 import (
+	"fmt"
 	"os/exec"
 	"strings"
 	"syscall"
@@ -13,7 +14,7 @@ import (
 
 // open starts p, in a session of its own: away from the terminal, so that a
 // Ctrl-C there is not for it, and in a process group with all it will start.
-func open(p Plugin, grace time.Duration) (*process, error) {
+func open(p Plugin, grace time.Duration, k *keeper) (*process, error) {
 	cmd := exec.Command(p.Command, p.Args...)
 	cmd.Env = environment(cmd.Environ())
 	cmd.Dir = "/" // so as to hold on to no directory; the state says where the session is
@@ -32,6 +33,12 @@ func open(p Plugin, grace time.Duration) (*process, error) {
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
+	pid := cmd.Process.Pid
+	if err := k.watch(pid); err != nil {
+		_ = procgroup.End(cmd.Process, 0)
+		_ = cmd.Wait()
+		return nil, fmt.Errorf("nobody would end it if this program could not: %w", err)
+	}
 	exited := make(chan struct{})
 	go func() {
 		_ = procgroup.Exited(cmd.Process)
@@ -40,7 +47,7 @@ func open(p Plugin, grace time.Duration) (*process, error) {
 	var left error // that cannot be killed
 	return &process{
 		in: in, out: out, exited: exited,
-		memory: func() uint64 { return procgroup.Memory(cmd.Process.Pid) },
+		memory: func() uint64 { return procgroup.Memory(pid) },
 		stop: func(wait time.Duration) {
 			_ = in.Close() // that says it, to a plugin that keeps the rules
 			select {
@@ -54,6 +61,7 @@ func open(p Plugin, grace time.Duration) (*process, error) {
 		reap: func() (how, said string) {
 			select {
 			case <-exited:
+				k.forget(pid)
 				_ = cmd.Wait()
 				how = cmd.ProcessState.String()
 			case <-time.After(time.Second): // stuck in the kernel
