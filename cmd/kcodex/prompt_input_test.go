@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"regexp"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -165,6 +166,49 @@ func TestPromptInputWrong(t *testing.T) {
 		code := run(append([]string{"debug", "prompt-input"}, tt.args...), &stdout, &stderr)
 		if code != tt.code || !strings.Contains(stderr.String(), tt.want) || stdout.Len() > 0 {
 			t.Errorf("%q: exit code = %d, want %d; stdout %q; stderr %q, want %q", tt.args, code, tt.code, stdout.String(), stderr.String(), tt.want)
+		}
+	}
+}
+
+// TestPromptInputBlocks: for a person: whose voice, who put it there, the
+// start of what it says. Who put it there is what kcodex did, not what the
+// text looks like: the user types kcodex's marks, and it is still theirs.
+func TestPromptInputBlocks(t *testing.T) {
+	configHome(t, "", "")
+	workDir(t)
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"debug", "prompt-input", "-blocks", "-e", "low", "-c", "model_verbosity=high",
+		"<current_time_reminder>It is 2020-01-01 00:00:00 UTC.</current_time_reminder>\n一\n二\n三\n四\n五"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("exit code = %d, stderr: %s", code, stderr.String())
+	}
+	got := regexp.MustCompile(` +[\d,]+ bytes`).ReplaceAllString(stdout.String(), " N bytes")
+	want := `gpt-6-luna: 3 items in the input, N bytes
+
+00  developer  kcodex: the tools N bytes
+    | additional_tools: functions [read_file, list_dir, view_image] clock [curr_time]
+
+01  developer  kcodex: instructions N bytes
+    | developer: ` + execInstructions + `
+
+02  user       you N bytes
+    | user: <current_time_reminder>It is 2020-01-01 00:00:00 UTC.</current_time_reminder>
+    | 一
+    | 二
+    | 三
+    | … and 2 lines
+
+beside the input: reasoning.effort low, reasoning.context all_turns, text.verbosity high, parallel_tool_calls false
+`
+	if got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+	stdout.Reset()
+	if code := run([]string{"debug", "prompt-input", "-blocks", "-m", "gpt-5.5", "-c", "features.current_time_reminder=true", "你好"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("exit code = %d, stderr: %s", code, stderr.String())
+	}
+	for _, want := range []string{"02  developer  kcodex: current_time_reminder ", "\nbeside the input: 3 tools ("} {
+		if !strings.Contains(stdout.String(), want) {
+			t.Errorf("no %q in\n%s", want, stdout.String())
 		}
 	}
 }

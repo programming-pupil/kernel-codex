@@ -11,7 +11,9 @@ import (
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/config"
 	"github.com/programming-pupil/kernel-codex/features"
+	"github.com/programming-pupil/kernel-codex/fragment"
 	"github.com/programming-pupil/kernel-codex/images"
+	"github.com/programming-pupil/kernel-codex/inputview"
 	kc "github.com/programming-pupil/kernel-codex/kcodex"
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/models"
@@ -19,12 +21,15 @@ import (
 
 // Lesson 76: what the model is given to read, before a request is paid for.
 
-const debugPromptInputUsage = `Usage: kcodex debug prompt-input [-i file]... [-m model] [-e effort] [-dangerously-bypass-approvals-and-sandbox] [-p profile] [-c key=value]... [PROMPT]
+const debugPromptInputUsage = `Usage: kcodex debug prompt-input [-blocks] [-i file]... [-m model] [-e effort] [-dangerously-bypass-approvals-and-sandbox] [-p profile] [-c key=value]... [PROMPT]
 
 What the model would read if kcodex exec ran here with PROMPT: the input of
 the first request, as JSON, item by item. Without PROMPT, what kcodex says
 before you say anything. It is made by a real session, whose request is
 printed and not sent: no key is needed, and the session is kept nowhere.
+-blocks prints it for a person instead: a table of the items, in whose voice
+each speaks, who put it there and how many bytes of the request it takes, with
+the start of what it says; then what goes beside the input.
 -i, or -image, attaches a picture to the prompt, as exec's does.
 -dangerously-bypass-approvals-and-sandbox, or -yolo, as exec's: with the
 tools that run commands and change files.
@@ -34,6 +39,7 @@ func runDebugPromptInput(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("debug prompt-input", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.Usage = func() { fmt.Fprint(stderr, debugPromptInputUsage) }
+	asBlocks := fs.Bool("blocks", false, "print a table for a person, not the JSON")
 	fs.String("m", "", "model (config key: model)")
 	fs.String("e", "", "reasoning effort (config key: model_reasoning_effort)")
 	shell := fs.Bool("dangerously-bypass-approvals-and-sandbox", false, "with the tools that run commands and change files")
@@ -59,6 +65,13 @@ func runDebugPromptInput(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		fmt.Fprintln(stderr, "kcodex:", err)
 		return 1
+	}
+	if *asBlocks {
+		if err := printBlocks(stdout, req); err != nil {
+			fmt.Fprintln(stderr, "kcodex:", err)
+			return 1
+		}
+		return 0
 	}
 	enc := json.NewEncoder(stdout)
 	enc.SetEscapeHTML(false) // a person reads it: <stdin>, not \u003cstdin\u003e
@@ -93,4 +106,85 @@ func firstRequest(c configFlags, in kc.Input, shell bool, stderr io.Writer) (cod
 		return codexapi.ResponsesRequest{}, err
 	}
 	return draft.Requests()[0], nil
+}
+
+// How much of what an item says printBlocks shows.
+const (
+	blockLines = 4
+	blockWidth = 100
+)
+
+// printBlocks prints req as a table, for a person.
+func printBlocks(w io.Writer, req codexapi.ResponsesRequest) error {
+	all := 0
+	sizes := make([]int, len(req.Input))
+	for i, it := range req.Input {
+		b, err := json.Marshal(it)
+		if err != nil {
+			return err
+		}
+		sizes[i] = len(b)
+		all += len(b)
+	}
+	fmt.Fprintf(w, "%s: %s in the input, %s bytes\n", req.Model, plural(len(req.Input), "item"), thousands(all))
+	calls := map[string]int{}
+	for i, it := range req.Input {
+		fmt.Fprintf(w, "\n%02d  %-10s %-32s %8s bytes\n", i, it.Role, writtenBy(it), thousands(sizes[i]))
+		lines := strings.Split(inputview.Item(it, calls), "\n")
+		for _, l := range lines[:min(blockLines, len(lines))] {
+			fmt.Fprintf(w, "    | %s\n", inputview.Clip(l, blockWidth))
+		}
+		if more := len(lines) - blockLines; more > 0 {
+			fmt.Fprintf(w, "    | … and %s\n", plural(more, "line"))
+		}
+	}
+	fmt.Fprintf(w, "\nbeside the input: %s\n", strings.Join(beside(req), ", "))
+	return nil
+}
+
+// writtenBy says who put it in the input of a first request. It goes by the
+// note kcodex made as it did so, not by the marks in the text: the user may
+// type them too.
+func writtenBy(it codexapi.Item) string {
+	switch {
+	case it.From != "":
+		return "kcodex: " + it.From
+	case it.Type == "additional_tools":
+		return "kcodex: the tools"
+	case it.Role == fragment.User:
+		return "you"
+	}
+	return it.Type
+}
+
+// beside is what req asks for outside its input.
+func beside(req codexapi.ResponsesRequest) []string {
+	var out []string
+	if len(req.Tools) > 0 {
+		size := 0
+		for _, t := range req.Tools {
+			size += toolSize(t)
+		}
+		out = append(out, fmt.Sprintf("%s (%s bytes)", plural(len(req.Tools), "tool"), thousands(size)))
+	}
+	if r := req.Reasoning; r != nil {
+		for _, kv := range [][2]string{{"effort", r.Effort}, {"summary", r.Summary}, {"context", r.Context}} {
+			if kv[1] != "" {
+				out = append(out, "reasoning."+kv[0]+" "+kv[1])
+			}
+		}
+	}
+	if req.Text != nil && req.Text.Verbosity != "" {
+		out = append(out, "text.verbosity "+req.Text.Verbosity)
+	}
+	if req.ServiceTier != "" {
+		out = append(out, "service_tier "+req.ServiceTier)
+	}
+	if req.ParallelToolCalls != nil {
+		out = append(out, fmt.Sprintf("parallel_tool_calls %t", *req.ParallelToolCalls))
+	}
+	if len(out) == 0 {
+		return []string{"nothing but the model's name"}
+	}
+	return out
 }

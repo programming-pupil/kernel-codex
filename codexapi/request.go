@@ -221,6 +221,14 @@ type Item struct {
 	// the item all the same, and the model does not know it has searched.
 	// Lesson 63.
 	Action json.RawMessage `json:"action,omitempty"`
+
+	// From says what kcodex put the item there for, when it was kcodex: a
+	// fragment.Kind. "" for what the user said, the model wrote, a tool
+	// returned. It is noted as the item is made, never read off the words:
+	// the user can type any mark. It is not sent, and not in the session's
+	// file: an item read back has none. Codex sends its notes along to
+	// OpenAI (content_item_kinds, protocol/src/models.rs). Lesson 76.
+	From string `json:"-"`
 }
 
 // ConfigurationReasoning is what a configuration_update changes: the

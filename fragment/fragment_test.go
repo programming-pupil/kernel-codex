@@ -1,6 +1,7 @@
 package fragment_test
 
 import (
+	"encoding/json"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -53,6 +54,28 @@ func TestWords(t *testing.T) {
 	} {
 		if tt.got.Type != "message" || tt.got.Role != tt.role || len(tt.got.Content) != 1 || tt.got.Content[0].Text != tt.want {
 			t.Errorf("%s: %s %q, want %s %q", tt.name, tt.got.Role, tt.got.Content, tt.role, tt.want)
+		}
+	}
+}
+
+// Each says, to kcodex and to nobody else, what it is: the note is made with
+// the message, not read off its words, and is not sent.
+func TestNoted(t *testing.T) {
+	for _, s := range fragment.All() {
+		it := fragment.New(s.Kind, "好")
+		if it.From != string(s.Kind) {
+			t.Errorf("%s: noted as %q", s.Kind, it.From)
+		}
+		got, err := json.Marshal(it)
+		if err != nil {
+			t.Fatal(err)
+		}
+		it.From = ""
+		if want, _ := json.Marshal(it); string(got) != string(want) {
+			t.Errorf("%s: the note is sent: %s", s.Kind, got)
+		}
+		if u := codexapi.UserMessage(fragment.Text(s.Kind, "好")); u.From != "" {
+			t.Errorf("%s: the user typing the same words is noted as %q", s.Kind, u.From)
 		}
 	}
 }

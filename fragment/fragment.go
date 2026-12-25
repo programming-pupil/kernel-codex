@@ -99,12 +99,15 @@ func Text(k Kind, body string) string {
 	return s.Open + body + s.Close
 }
 
-// New is the message that says body, as k: k's role, k's marks.
+// New is the message that says body, as k: k's role, k's marks, and a note
+// for kcodex itself of what it is (codexapi.Item.From).
 func New(k Kind, body string) codexapi.Item {
+	it := codexapi.UserMessage(Text(k, body))
 	if Of(k).Role == Developer {
-		return codexapi.DeveloperMessage(Text(k, body))
+		it = codexapi.DeveloperMessage(Text(k, body))
 	}
-	return codexapi.UserMessage(Text(k, body))
+	it.From = string(k)
+	return it
 }
 
 // Body is what text says between the marks of k; false if it does not
