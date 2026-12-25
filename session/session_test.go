@@ -68,10 +68,12 @@ func within[T any](t *testing.T, what string, f func() T) T {
 	}
 }
 
-// next reads the next event, failing the test if it takes over a second.
+// next reads the next event, failing the test if it takes over a minute:
+// some come after real work, a wide picture made smaller, which takes a busy
+// machine over a second under the race detector.
 func next(t *testing.T, s *Session) Event {
 	t.Helper()
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	ev, err := s.NextEvent(ctx)
 	if err != nil {
