@@ -195,15 +195,16 @@ func TestPrewarmOnlyWhenIdle(t *testing.T) {
 	submit(t, s, Prewarm{})
 	submit(t, s, Prewarm{})
 	m.gate.Wait(t)
-	m.gate.Open()
+	// The loop answers in order: once the turn has started, it has taken both.
+	// The second came while the first was on its way, then.
 	r, err := s.StartTurn(t.Context(), "你好")
 	if err != nil {
 		t.Fatal(err)
 	}
+	m.gate.Open()
 	g.Wait(t) // the turn's request is out
 	submit(t, s, Prewarm{})
-	// The loop answers in order: once it says the session is busy, it has
-	// taken the Prewarm before.
+	// Once it says that the session is busy, it has taken that one, too.
 	if busy, _ := s.StartTurn(t.Context(), "再来"); busy.NotStarted != NotIdle {
 		t.Fatalf("StartTurn while busy: %+v", busy)
 	}
