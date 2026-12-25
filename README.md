@@ -95,6 +95,7 @@
 | 73 | `course/73-code-mode-store` | code mode（四）：脚本之间存东西，跑着的脚本主动报信 |
 | 74 | `course/74-code-mode-host` | code mode（五）：脚本搬进单独的进程，内存有上限，崩了不带倒 agent |
 | 75 | `course/75-plugin-process` | 插件进程：把不可信的脚本放进独立进程跑，通信有上限、超时就整组清理 |
+| 76 | `course/76-request-anatomy` | 一次请求的解剖：harness 想告诉模型的话放在哪 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -123,43 +124,46 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 75 课 插件进程
+## 本分支：第 76 课 一次请求的解剖
 
 | | |
 |---|---|
-| 上一课 | `course/74-code-mode-host` |
-| 下一课 | 第 76 课 一次请求的解剖（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/74-code-mode-host..course/75-plugin-process` |
+| 上一课 | `course/75-plugin-process` |
+| 下一课 | 第 77 课 prompt cache（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/75-plugin-process..course/76-request-anatomy` |
 
-上一课跑的是模型写的脚本，宿主是 kcodex 自己的代码，跑完一段就没。这一课的插件是别人写的程序：想用什么语言都行，会再起别的程序，还一直开着。kcodex 隔一会儿问它一句，它答一行字，印在屏幕上。
+从这一课起讲往请求里放什么。先把一次请求摊开：每一块是谁写的，为什么放在那儿。
 
-- 先报到，再问一句答一句，每句带编号。一行一条 JSON，一行最长 64 KB，一句话最多印 200 个字，控制字符去掉。
-- 每样都有时限和上限：5 秒内报到，1 秒内回答，连它起的一起最多 256 MB，一分钟最多起 3 次。到了就停掉它，说清楚是哪个插件、为什么。
-- 停就停一整组。先关标准输入、发 SIGTERM，等半秒，还在的再 SIGKILL。先杀组、后收尸：没收尸之前，这个组号不会被别人用上。
-- 一个插件一个 goroutine，各坏各的。问的都是最新的状态，中间的不排队，所以坏插件不会让对话等它。
-- 插件拿到的环境变量只有十来个（`PATH`、`HOME`、语言、时区这些），没有 API 钥匙；kcodex 开着的文件也不带过去。
-- kcodex 自己被 `kill -9` 也有人收：另有一个看门的进程，听着一根管子，管子断了就把还在的插件收掉。
+- kcodex 自己要对模型说的话搬到一处，`fragment/`：一种话一个 `Kind`，说清用谁的身份、包哪两个标签、写什么。什么时候说，还在原来的地方。后面各课往请求里加话，都加在这里。
+- 规矩用开发者消息，用户那边发生的事用用户消息加标签。标签只是给模型看的记号，用户也打得出来；kcodex 自己认一条话是谁写的，靠放进去时记的那一笔（`codexapi.Item.From`，不发出去）。
+- `kcodex debug prompt-input`：不发请求、不要钥匙、不留会话文件，把模型会读到的 `input` 印出来。它开一个真的会话跑一轮，只把模型换成 `model.Draft`，请求抄下来不发，所以印的就是要发的。
+- 顺带修了一处旧毛病：会话文件里 `<` 写成了 `\u003c`，会话搜索又按 `<` 去找，带 `<`、`>`、`&` 的词一直搜不到。
 
-写一个插件只要十几行，见 `examples/plugins/`。登记在自己的 `config.toml` 里，项目里的 `.kcodex/config.toml` 不许写：
+```console
+$ kcodex debug prompt-input -blocks -yolo '把 README 第一段改短一点'
+gpt-6-luna: 3 items in the input, 4,897 bytes
 
-```toml
-[features]
-ui_plugins = true
+00  developer  kcodex: the tools                   4,509 bytes
+    | additional_tools: functions [read_file, list_dir, exec_command, write_stdin, apply_patch, view_image…
 
-[ui_plugins.git]
-command = "/path/to/kernel-codex/examples/plugins/git_line.py"
+01  developer  kcodex: instructions                  280 bytes
+    | developer: 你是 kcodex，一个编程助手，在用户的工作目录里回答问题。需要时用工具看目录和文件，调用工具之前，先用一句话告诉用户你要看什么。回答简短。
+
+02  user       you                                   108 bytes
+    | user: 把 README 第一段改短一点
+
+beside the input: reasoning.effort medium, reasoning.context all_turns, text.verbosity low, parallel_tool_calls false
 ```
 
-- `pluginhost/wire.go`（两头说什么、多长）、`pluginhost/host.go`（对外的几个方法、各样上限）、`pluginhost/runner.go`（一个插件从起到停）、`pluginhost/process_unix.go`（真的进程）、`pluginhost/keeper.go`（看门的）、`internal/procgroup/`（一整组进程：有谁、占多少、怎么停）、`internal/lines/`（一行一行读，有上限）、`cmd/kcodex/ui_plugins.go`（`exec` 里什么时候问、印在哪）。
-- 和 Codex 不同：Codex 的 `plugin-host` 用 4 字节长度开头的分包，关插件时直接 SIGKILL 整组，不先打招呼；它还没有接到任何功能上，这个版本里只有测试在用。`ui_plugins` 这个开关和这张配置表是 kcodex 自己起的名字。
-- 几件要知道的事：单独一个进程不等于沙箱，插件照样读得到你的文件，讲沙箱时再关；自己另开会话（`setsid`）逃走的进程收不到；占不占处理器不管；Windows 上不起插件；`exec` 以外的地方还没接，讲终端界面时再用。
-- 旧测试改了 3 个文件：`codemode/host_internal_test.go` 里一个函数搬了家（第 1 步）；`cmd/kcodex` 里两个写死了整张开关表的测试加上 `ui_plugins`（第 6 步）。
+- `fragment/`（说什么、用谁的身份）、`inputview/`（一个条目怎么印给人看，请求快照用的也是它）、`model/draft.go`（抄下请求、不发）、`cmd/kcodex/prompt_input.go`（命令）。
+- 和 Codex 不同：`codex debug prompt-input` 只印 JSON，拼提示词的是另写的一段代码（`core/src/prompt_debug.rs`）；`-blocks` 是 kcodex 自己加的。Codex 把「这条是谁写的」存进会话文件，也发给 OpenAI；kcodex 现在只记在内存里，恢复的会话还得看标签认，讲上下文片段时再补。
+- 旧测试只改了两处，都是以前就会偶发失败的，各一个提交：`session` 的测试等下一个事件，时限从 1 秒放宽到一分钟（缩一张很宽的图，机器忙的时候 1 秒不够）；`cmd/kcodex` 的 `TestPrintWaits` 写死了 0ms，改用假的钟量。旧测试用到的几个旧名字放在两个新的测试文件里（`session/names_test.go`、`ask/names_test.go`）。
 
 ```bash
 make test
-go test -race -v ./internal/procgroup ./internal/lines
-go test -race -v ./pluginhost ./examples/plugins
-go test -race -v -run 'Plugin' ./config ./cmd/kcodex
+go test -race -v ./fragment ./model/modeltest
+go test -race -v -run 'PromptInput' ./cmd/kcodex
+go test -race -v -run 'Draft|ItemEscapes|SearchMarkup' ./model ./codexapi ./threadstore
 ```
 
 ## 环境
