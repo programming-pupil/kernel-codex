@@ -29,7 +29,7 @@ func TestScriptsOutOfTheWay(t *testing.T) {
 	m := modeltest.New(t,
 		modeltest.Calls(script("a", deep)),
 		modeltest.Calls(script("b", `text(load("kept") + 1)`)),
-		modeltest.Calls(script("c", "// @exec: {\"yield_time_ms\": 300}\n"+`text("at it"); /^(?=(a+)+$)/.test("a".repeat(60) + "b")`)),
+		modeltest.Calls(script("c", `text("at it"); yield_control(); /^(?=(a+)+$)/.test("a".repeat(60) + "b")`)),
 		modeltest.Answer("好了。"))
 	a, err := kcodex.New(kcodex.Config{Model: m, ModelName: "fake", Tools: []kcodex.Tool{kcodex.CodeMode(), kcodex.CodeModeWait()}, ScriptHost: os.Args[0]})
 	if err != nil {
