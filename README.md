@@ -94,6 +94,7 @@
 | 72 | `course/72-code-mode-wait` | code mode（三）：一段脚本没跑完怎么办，让出、接着看、插话、叫停 |
 | 73 | `course/73-code-mode-store` | code mode（四）：脚本之间存东西，跑着的脚本主动报信 |
 | 74 | `course/74-code-mode-host` | code mode（五）：脚本搬进单独的进程，内存有上限，崩了不带倒 agent |
+| 75 | `course/75-plugin-process` | 插件进程：把不可信的脚本放进独立进程跑，通信有上限、超时就整组清理 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -122,47 +123,43 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 74 课 code mode（五）
+## 本分支：第 75 课 插件进程
 
 | | |
 |---|---|
-| 上一课 | `course/73-code-mode-store` |
-| 下一课 | 第 75 课 插件进程（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/73-code-mode-store..course/74-code-mode-host` |
+| 上一课 | `course/74-code-mode-host` |
+| 下一课 | 第 76 课 一次请求的解剖（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/74-code-mode-host..course/75-plugin-process` |
 
-脚本是模型写的。前面几课，它跑在 kcodex 自己的进程里：一行 `a.push(a); a.flat(Infinity)`，整个程序就没了。这一课，每段脚本单独起一个进程，用完就没。
+上一课跑的是模型写的脚本，宿主是 kcodex 自己的代码，跑完一段就没。这一课的插件是别人写的程序：想用什么语言都行，会再起别的程序，还一直开着。kcodex 隔一会儿问它一句，它答一行字，印在屏幕上。
 
-- 一段脚本一个进程，不共用。停就是杀，算到一半的正则、正在翻倍的字符串，都停得住。死的只是它自己，旁边的脚本照跑。
-- 宿主就是同一个程序再起一次（`ps` 里看得到参数 `kcodex-script-host`），从起进程到跑完一行脚本 7 毫秒左右，所以不预热。
-- 两头用标准输入输出说话，一行一条 JSON。对方说的都当不可信：一行多长、编号对不对、有没有这个工具，都查；乱说就杀掉。
-- 账记在 kcodex 这一头：调过哪些工具、印了什么、存了什么。进程死了，这些都在，模型读得到，不用从头再做一遍。
-- 内存看两遍。进程里自己看，超了就停，说得出原因；kcodex 从外面每 10 毫秒看一眼，超过上限再加 64 MB 就杀。只靠里面不够：Go 搬大块内存、停下来回收的时候，里面没人在看。
-- 宿主的环境变量只有时区和一个 Go 的设置，没有 API 钥匙；工作目录是根目录。
-- kcodex 自己被 `kill -9`，宿主的标准输入断开，它自己退出，停不住的脚本也一样。
+- 先报到，再问一句答一句，每句带编号。一行一条 JSON，一行最长 64 KB，一句话最多印 200 个字，控制字符去掉。
+- 每样都有时限和上限：5 秒内报到，1 秒内回答，连它起的一起最多 256 MB，一分钟最多起 3 次。到了就停掉它，说清楚是哪个插件、为什么。
+- 停就停一整组。先关标准输入、发 SIGTERM，等半秒，还在的再 SIGKILL。先杀组、后收尸：没收尸之前，这个组号不会被别人用上。
+- 一个插件一个 goroutine，各坏各的。问的都是最新的状态，中间的不排队，所以坏插件不会让对话等它。
+- 插件拿到的环境变量只有十来个（`PATH`、`HOME`、语言、时区这些），没有 API 钥匙；kcodex 开着的文件也不带过去。
+- kcodex 自己被 `kill -9` 也有人收：另有一个看门的进程，听着一根管子，管子断了就把还在的插件收掉。
 
-嵌进自己的程序，在 `main` 里加一段，脚本就搬出去：
+写一个插件只要十几行，见 `examples/plugins/`。登记在自己的 `config.toml` 里，项目里的 `.kcodex/config.toml` 不许写：
 
-```go
-func main() {
-	if kcodex.ServeScripts(os.Args, os.Stdin, os.Stdout) { // 这次是来跑脚本的
-		return
-	}
-	// 原来的 main
-}
+```toml
+[features]
+ui_plugins = true
+
+[ui_plugins.git]
+command = "/path/to/kernel-codex/examples/plugins/git_line.py"
 ```
 
-不加，脚本还在你的程序里跑，和以前一样。也可以用 `Config.ScriptHost` 指一个 `kcodex`。说了要单独的进程却起不来，`New` 报错，不悄悄退回去。
-
-- `codemode/wire.go`（两头说什么、多长）、`codemode/serve.go`（宿主那一头）、`codemode/host.go`（kcodex 这一头：起、听、查、杀）、`codemode/limits.go`（里面怎么看内存）、`codemode/resident_*.go`（从外面看一个进程占多少）、`codemode/engine.go` 和 `codemode/run.go`（原来的一个拆成两个：跑脚本的，记账的）、`kcodex/scripts.go`（宿主从哪来）。
-- 和 Codex 不同：Codex 用另一个可执行文件 `codex-code-mode-host`，所有会话共用一个，走 gRPC；它死一次，正在跑的脚本和存的东西全没了，重建以后第一次 `exec` 不执行，只提醒一句。它的 V8 没有设内存上限，环境变量只去掉 9 个，`OPENAI_API_KEY` 还在。
-- 几件要知道的事：宿主没有进沙箱，讲沙箱时再关；同时最多 8 段，最坏一共占 2 GB 多；Windows 上不从外面看内存，只有里面那一道；`exec` 还是默认不开，它现在带不倒 kcodex 了，可用它是不是干得更好，这里没有量过。
-- 旧测试改了 1 处：`TestStoresNothingOnceOver` 直接喊的那个函数拆成了两半（第 2 步）。
+- `pluginhost/wire.go`（两头说什么、多长）、`pluginhost/host.go`（对外的几个方法、各样上限）、`pluginhost/runner.go`（一个插件从起到停）、`pluginhost/process_unix.go`（真的进程）、`pluginhost/keeper.go`（看门的）、`internal/procgroup/`（一整组进程：有谁、占多少、怎么停）、`internal/lines/`（一行一行读，有上限）、`cmd/kcodex/ui_plugins.go`（`exec` 里什么时候问、印在哪）。
+- 和 Codex 不同：Codex 的 `plugin-host` 用 4 字节长度开头的分包，关插件时直接 SIGKILL 整组，不先打招呼；它还没有接到任何功能上，这个版本里只有测试在用。`ui_plugins` 这个开关和这张配置表是 kcodex 自己起的名字。
+- 几件要知道的事：单独一个进程不等于沙箱，插件照样读得到你的文件，讲沙箱时再关；自己另开会话（`setsid`）逃走的进程收不到；占不占处理器不管；Windows 上不起插件；`exec` 以外的地方还没接，讲终端界面时再用。
+- 旧测试改了 3 个文件：`codemode/host_internal_test.go` 里一个函数搬了家（第 1 步）；`cmd/kcodex` 里两个写死了整张开关表的测试加上 `ui_plugins`（第 6 步）。
 
 ```bash
 make test
-go test -race -v -run 'InAProcess|Nonsense|AsIt|AsA|Dies|Speaker' ./codemode
-go test -race -run 'Script' -v ./kcodex ./cmd/kcodex
-go run ./examples/ledger
+go test -race -v ./internal/procgroup ./internal/lines
+go test -race -v ./pluginhost ./examples/plugins
+go test -race -v -run 'Plugin' ./config ./cmd/kcodex
 ```
 
 ## 环境
