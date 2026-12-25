@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/programming-pupil/kernel-codex/internal/procgroup"
 )
 
 // Lesson 74: a script in a process of its own. What it does there to the
@@ -212,7 +214,7 @@ func (p *process) guard(most uint64, over <-chan struct{}) {
 			return
 		case <-time.After(pause):
 		}
-		now, ok := resident(p.pid)
+		now, ok := procgroup.Resident(p.pid)
 		if !ok {
 			return // it is gone, or none
 		}

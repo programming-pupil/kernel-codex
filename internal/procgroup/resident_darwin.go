@@ -1,14 +1,14 @@
-package codemode
+package procgroup
 
 import (
 	"syscall"
 	"unsafe"
 )
 
-// resident is how much memory the process pid takes up, in bytes; false: it
+// Resident is how much memory the process pid takes up, in bytes; false: it
 // is gone, or not ours to look at. What proc_pidinfo(PROC_PIDTASKINFO) does,
 // <sys/proc_info.h>: it costs less than a microsecond.
-func resident(pid int) (uint64, bool) {
+func Resident(pid int) (uint64, bool) {
 	const pidInfo, taskInfo = 2, 4
 	var info struct {
 		Virtual, Resident uint64

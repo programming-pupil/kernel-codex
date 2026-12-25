@@ -10,6 +10,8 @@ import (
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	"github.com/programming-pupil/kernel-codex/internal/lines"
 )
 
 // Lesson 74: what kcodex and the process a script runs in say to each other,
@@ -150,29 +152,19 @@ func (e errNonsense) Error() string { return e.what }
 
 // listener reads messages. What it reads is not trusted: the other end may
 // be a script that has got the better of its engine.
-type listener struct{ r *bufio.Reader }
+type listener struct{ r *lines.Reader }
 
-func newListener(r io.Reader) *listener { return &listener{bufio.NewReaderSize(r, 1<<16)} }
+func newListener(r io.Reader) *listener { return &listener{lines.NewReader(r, maxLine)} }
 
 // next is the next message. A line that was not ended is none: whoever wrote
 // it died over it. The error is io.EOF then, too.
 func (l *listener) next() (m message, err error) {
-	var line []byte
-	for {
-		part, err := l.r.ReadSlice('\n')
-		if len(line)+len(part) > maxLine {
-			return m, errNonsense{fmt.Sprintf("a line of more than %d MB", maxLine>>20)}
-		}
-		if err == nil && line == nil {
-			line = part // whole, and not kept
-			break
-		}
-		line = append(line, part...)
-		if err == nil {
-			break
-		} else if !errors.Is(err, bufio.ErrBufferFull) {
-			return m, io.EOF
-		}
+	line, err := l.r.Next()
+	switch {
+	case errors.Is(err, lines.ErrTooLong):
+		return m, errNonsense{fmt.Sprintf("a line of more than %d MB", maxLine>>20)}
+	case err != nil:
+		return m, err
 	}
 	if err := json.Unmarshal(line, &m); err != nil {
 		return m, errNonsense{fmt.Sprintf("a line that is no message: %.80q", line)}

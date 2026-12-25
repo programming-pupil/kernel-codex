@@ -1,13 +1,13 @@
-package codemode
+package procgroup
 
 import (
 	"fmt"
 	"os"
 )
 
-// resident is how much memory the process pid takes up, in bytes; false: it
+// Resident is how much memory the process pid takes up, in bytes; false: it
 // is gone, or not ours to look at. statm has it in pages, second.
-func resident(pid int) (uint64, bool) {
+func Resident(pid int) (uint64, bool) {
 	b, err := os.ReadFile(fmt.Sprintf("/proc/%d/statm", pid))
 	if err != nil {
 		return 0, false

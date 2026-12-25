@@ -14,6 +14,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/programming-pupil/kernel-codex/internal/procgroup"
 )
 
 // Lesson 74: scripts in processes of their own. This test binary is their
@@ -243,7 +245,7 @@ func TestInAProcessLimits(t *testing.T) {
 // TestInAProcessGuard: a process that takes too much, and does not see it, is
 // ended from here.
 func TestInAProcessGuard(t *testing.T) {
-	if _, ok := resident(os.Getpid()); !ok {
+	if _, ok := procgroup.Resident(os.Getpid()); !ok {
 		t.Skip("there is no telling here how much a process takes")
 	}
 	out := Run(t.Context(), Script{Host: processes("greedy"), Source: "x", Limits: Limits{Memory: 1 << 20}})
