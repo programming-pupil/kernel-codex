@@ -134,7 +134,7 @@ func (s *Session) suspend(id string) (SuspendOutcome, bool, error) {
 	if len(a.input.Content) > 0 && !a.permit.wrote {
 		s.record(a.input)
 	}
-	a.pending.take() // steered in, never sent: dropped
+	s.notices.detach(a.pending) // steered in, never sent: dropped; what a script said is not (closeDown)
 	s.active = nil
 	s.deliver(Event{ID: a.id, Msg: TurnSuspended{}})
 	err := s.closeDown(id)

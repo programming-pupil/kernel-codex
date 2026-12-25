@@ -44,6 +44,10 @@ func (s *Session) abortTurn(reason AbortReason) {
 	for _, call := range unanswered(s.history.ForPrompt()) {
 		s.record(codexapi.ToolOutput(call, "aborted"))
 	}
+	// What a script said and the turn did not get to: the script is stopped,
+	// and nobody says it again. Lesson 73.
+	s.notices.detach(a.pending)
+	s.recordNotices(a.id, s.notices.take())
 	// The commands the user typed while it ran stop with it (Lesson 52).
 	s.stopBesides(func(b *beside) bool { return b.turn == a.id })
 	if reason == Interrupted { // Codex records the marker for this reason only

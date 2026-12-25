@@ -38,7 +38,12 @@ type bench struct {
 
 func newBench(t *testing.T, cfg kcodex.Config, start func(*kcodex.Agent) (*kcodex.Session, error), replies ...modeltest.Reply) *bench {
 	t.Helper()
-	b := &bench{t: t, m: modeltest.New(t, replies...), start: time.Now()}
+	return newBenchOf(t, cfg, start, modeltest.New(t, replies...))
+}
+
+func newBenchOf(t *testing.T, cfg kcodex.Config, start func(*kcodex.Agent) (*kcodex.Session, error), m *modeltest.Model) *bench {
+	t.Helper()
+	b := &bench{t: t, m: m, start: time.Now()}
 	work := kcodex.Parallel(kcodex.NewTool(kcodex.ToolSpec{Type: "function", Name: "work", Parameters: json.RawMessage(`{"type":"object","properties":{"minutes":{"type":"number"}}}`)},
 		func(ctx context.Context, a struct{ Minutes float64 }) (string, error) {
 			select {

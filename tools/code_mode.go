@@ -212,7 +212,7 @@ func (codeMode) HandleParts(ctx context.Context, call Call) (codexapi.Result, er
 			Doc: func() string { return f.doc(maxDoc) }})
 	}
 	if call.Turn.yields() { // Lesson 72
-		c, err := call.Turn.Cells.start(call.Turn.Outlive(ctx), s, missing(source, fns))
+		c, err := call.Turn.Cells.start(call.Turn.Outlive(ctx), s, call, missing(source, fns))
 		if err != nil {
 			return codexapi.Result{}, err
 		}
@@ -395,6 +395,9 @@ func (r *report) show(out codemode.Outcome, policy models.TruncationPolicy) {
 	}
 	if out.Omitted > 0 {
 		r.say(fmt.Sprintf("(%d bytes in the middle of what was shown are left out, too many to keep: show less.)", out.Omitted))
+	}
+	if out.Quiet > 0 { // Lesson 73
+		r.say(fmt.Sprintf("(notify() reaches you at once twenty times a script; %d more are above, like text().)", out.Quiet))
 	}
 	if out.Unkept > 0 {
 		r.say(fmt.Sprintf("(%d more pictures were shown, too many to keep: show fewer.)", out.Unkept))

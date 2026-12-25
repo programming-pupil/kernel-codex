@@ -478,6 +478,10 @@ func TestLastCell(t *testing.T) {
 	if got := tools.LastCell(items); got != 12 {
 		t.Errorf("%d, want 12", got)
 	}
+	items = append(items, codexapi.ScriptNotice(call("a"), 13, "script 14")) // Lesson 73
+	if got := tools.LastCell(items); got != 13 {
+		t.Errorf("%d, want 13: a script said something", got)
+	}
 	if got := tools.LastCell(nil); got != 0 {
 		t.Errorf("%d for none", got)
 	}

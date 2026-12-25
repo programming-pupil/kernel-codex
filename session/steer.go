@@ -32,7 +32,7 @@ type pendingInput struct {
 	closed bool
 
 	// arrived holds a value while items wait that came in after the last
-	// take. put sends it, take takes it back, both under mu: a value never
+	// take, but for those put in quietly (Lesson 73). put sends it, take takes it back, both under mu: a value never
 	// outlives the items it is for. If it did, the turn's next request,
 	// which carries them, would be cut short for nothing.
 	arrived chan struct{}
@@ -55,16 +55,35 @@ func newPendingInput() *pendingInput {
 func (p *pendingInput) put(it codexapi.Item) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if !p.add(it) {
+		return false
+	}
+	select {
+	case p.arrived <- struct{}{}:
+	default:
+	}
+	return true
+}
+
+// putQuietly is put, but the reply on its way is not cut short for it: it
+// waits for that one's end. Who sleeps, or waits for a script, is woken. It
+// is for what a script says (notify): the user speaks over the model, a tool
+// does not. Codex makes the same difference (watch_user_input counts the
+// user's input alone, core/src/session/input_queue.rs). Lesson 73.
+func (p *pendingInput) putQuietly(it codexapi.Item) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.add(it)
+}
+
+// add is what the two have in common. mu is held.
+func (p *pendingInput) add(it codexapi.Item) bool {
 	if p.closed {
 		return false
 	}
 	p.items = append(p.items, it)
 	if len(p.items) == 1 {
 		close(p.waiting)
-	}
-	select {
-	case p.arrived <- struct{}{}:
-	default:
 	}
 	return true
 }

@@ -44,6 +44,7 @@ type Cells struct {
 	// kept is not here. Lesson 73.
 	store  codemode.Store
 	before bool
+	notice func(codexapi.Item) // OnNotice
 }
 
 // cell is a script, and what there is to say of it once it is over.
@@ -70,6 +71,13 @@ func CellsAfter(items []codexapi.Item) *Cells {
 	return t
 }
 
+// OnNotice has f get what a script says while nobody waits for it (notify):
+// an item for the history (codexapi.ScriptNotice). f is called by the
+// script, which stands still meanwhile, and several may call it at once. Set
+// it before any script starts; without it, what they say waits to be looked
+// at. Lesson 73.
+func (t *Cells) OnNotice(f func(codexapi.Item)) { t.notice = f }
+
 // Why a script was stopped: the Err of its Outcome.
 var (
 	// errTerminated: the model said so.
@@ -78,8 +86,8 @@ var (
 	errClosed = errors.New("the session is closed: no new scripts")
 )
 
-// start starts s under the next ID, if there is room.
-func (t *Cells) start(ctx context.Context, s codemode.Script, note string) (*cell, error) {
+// start starts s, the script of call, under the next ID, if there is room.
+func (t *Cells) start(ctx context.Context, s codemode.Script, call Call, note string) (*cell, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.closed {
@@ -90,6 +98,13 @@ func (t *Cells) start(ctx context.Context, s codemode.Script, note string) (*cel
 		return nil, fmt.Errorf("%d scripts are running, and no more can (cells %s): wait for one, or stop one with wait and terminate, then run this one again", len(busy), list(busy))
 	}
 	s.Store = &t.store
+	if t.notice != nil {
+		it, id := codexapi.Item{Type: "function_call", CallID: call.ID}, t.next
+		if call.Freeform {
+			it.Type = "custom_tool_call"
+		}
+		s.Notify = func(text string) { t.notice(codexapi.ScriptNotice(it, id, text)) }
+	}
 	c := &cell{Cell: codemode.Start(ctx, s), id: t.next, note: note}
 	t.next++
 	t.cells = append(t.cells, c)

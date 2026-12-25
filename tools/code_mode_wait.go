@@ -57,7 +57,8 @@ func isWait(t codexapi.Tool) bool {
 // howYields is what a script's writer has to know if there is wait, beside
 // howScripts.
 const howYields = `- A script that takes more than 10 seconds hands back what it has shown so far, with a cell ID, and runs on: see the tool wait. If you know that it takes longer, and there is nothing else to do meanwhile, say how long to wait in its first line: // @exec: {"yield_time_ms": 120000}. "max_output_tokens" there is how much of what it shows to read.
-- yield_control() hands back what was shown so far right away; the script runs on.`
+- yield_control() hands back what was shown so far right away; the script runs on.
+- notify(value) tells you something right away while the script runs on, even if you are not waiting for it: the first one found, half of it done. If you leave a script running, let its last line be a notify: nothing else tells you that it is over.`
 
 func (t codeModeWait) Handle(ctx context.Context, call Call) (string, error) {
 	r, err := t.HandleParts(ctx, call)
@@ -170,7 +171,8 @@ func LastCell(items []codexapi.Item) int {
 	for _, it := range items {
 		if it.IsToolOutput() {
 			id, _ := StillRuns(it.Result().String())
-			last = max(last, id)
+			said, _, _ := it.Notice() // Lesson 73
+			last = max(last, id, said)
 		}
 	}
 	return last

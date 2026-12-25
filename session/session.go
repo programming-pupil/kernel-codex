@@ -302,6 +302,8 @@ type Session struct {
 	// does, and the end of the session. Lesson 72.
 	cells *tools.Cells
 	floor *engine.Floor
+	// notices is what they say while nobody waits for them. Lesson 73.
+	notices notices
 	// late are what the turns that are over wait for, by turn, while a
 	// script runs: it may have been started in one of them, and call the
 	// host's tools as that turn's. Only the loop touches it. Lesson 72.
@@ -507,6 +509,7 @@ func Start(ctx context.Context, cfg Config) *Session {
 		before = cfg.Restored.items
 	}
 	s.cells = tools.CellsAfter(before)
+	s.cells.OnNotice(s.notices.put) // Lesson 73
 	if s.id == "" {
 		s.id = ids.NewV7()
 	}
@@ -888,6 +891,7 @@ func (s *Session) startTaskWith(ctx context.Context, id string, t task, input co
 		s.resumeWarning(id) // Lesson 39
 		s.startWarnings(id) // Lesson 66
 	}
+	s.recordNotices(id, s.notices.attach(pending)) // Lesson 73: before the turn writes
 	tc := s.turnContext(id, p)
 	tc.said, tc.pending = input, pending
 	tc.program = o.program // Lesson 40
@@ -998,9 +1002,10 @@ func (s *Session) turnContext(id string, p *permit) *turnContext {
 // turn's model reads it. The turn has reported, so the loop is the
 // history's only writer now, as in abortTurn. Codex records what is left
 // the same way, once the task is over (on_task_finished, core/src/tasks/
-// mod.rs).
+// mod.rs). What a script said, and the turn did not get to, is the next
+// turn's (Lesson 73).
 func (s *Session) finishTurn(r turnResult) {
-	for _, it := range s.active.pending.take() {
+	for _, it := range s.notices.detach(s.active.pending) {
 		s.record(it)
 		s.deliver(Event{ID: r.id, Msg: TurnEvent{engine.InputRecorded{Item: it}}})
 	}
@@ -1047,6 +1052,9 @@ func (s *Session) closeDown(id string) error {
 	// 52).
 	s.stopBesides(func(*beside) bool { return true })
 	s.cells.Close() // Lesson 72: before what their calls use
+	// What scripts said, and no turn came for: whoever resumes the session
+	// has it. Lesson 73.
+	s.recordNotices("", s.notices.take())
 	s.terminals.Close()
 	s.snapshots.Close() // after the commands that may read them (Lesson 54)
 	s.checks.wait()     // Lesson 34
