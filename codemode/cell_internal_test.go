@@ -4,8 +4,6 @@ import (
 	"context"
 	"fmt"
 	"testing"
-
-	"github.com/dop251/goja"
 )
 
 // TestOverJustThen: a script that got to its end as it was stopped got to
@@ -26,13 +24,10 @@ func TestOverJustThen(t *testing.T) {
 // function of the language's stores nothing when it comes back from it. Its
 // outcome is told by then, and does not have it. Lesson 73.
 func TestStoresNothingOnceOver(t *testing.T) {
-	r := &run{vm: goja.New(), kept: new(Store)}
-	put := func(key string) {
-		r.store(goja.FunctionCall{Arguments: []goja.Value{r.vm.ToValue(key), r.vm.ToValue("1")}})
-	}
-	put("before")
+	r := &run{kept: new(Store)}
+	r.put("before", "1")
 	r.end(context.Canceled)
-	put("after")
+	r.put("after", "1")
 	out, _ := (&Cell{r: r}).Take()
 	if got := fmt.Sprint(out.Stored, r.kept.List()); got != `["before" (1 B)] ["before" (1 B)]` {
 		t.Errorf("told and there: %s", got)

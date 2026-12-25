@@ -134,39 +134,49 @@ func size(n int) string {
 	return strings.Replace(fmt.Sprintf("%.1f MB", float64(n)/(1<<20)), ".0 ", " ", 1)
 }
 
-// store is the script's store(key, value), value being JSON by now. It
+// put is the script's store(key, value), value being JSON by now. It
 // returns what is wrong, "" for nothing.
 //
 // It takes the run's lock, as Take does: what a script is said to have
 // stored is there, and what is not said is not. One that was stopped, and is
 // still in some function, stores nothing any more.
-func (r *run) store(fc goja.FunctionCall) goja.Value {
-	key, value := fc.Argument(0).String(), fc.Argument(1).String()
+func (r *run) put(key, value string) (wrong string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.closed {
-		return r.vm.ToValue("")
+		return ""
 	}
 	if err := r.kept.put(key, value); err != nil {
-		return r.vm.ToValue(err.Error())
+		return err.Error()
 	}
 	r.stored = slices.DeleteFunc(r.stored, func(s Stored) bool { return s.Key == key })
 	r.stored = append(r.stored, Stored{key, len(value)})
-	return r.vm.ToValue("")
+	return ""
 }
 
-// load is the script's load(key): the JSON, or undefined. A key that has
+// get is the script's load(key): the JSON, if there is any. A key that has
 // nothing is noted: a script that takes undefined for an empty list gives a
 // wrong answer that looks right.
-func (r *run) load(fc goja.FunctionCall) goja.Value {
-	key := fc.Argument(0).String()
+func (r *run) get(key string) (value string, ok bool) {
 	if v, ok := r.kept.get(key); ok {
-		return r.vm.ToValue(v)
+		return v, true
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if !slices.Contains(r.missed, key) && len(r.missed) < maxKeys {
 		r.missed = append(r.missed, key)
+	}
+	return "", false
+}
+
+// store and load are the two as the engine calls them.
+func (r *run) store(fc goja.FunctionCall) goja.Value {
+	return r.vm.ToValue(r.put(fc.Argument(0).String(), fc.Argument(1).String()))
+}
+
+func (r *run) load(fc goja.FunctionCall) goja.Value {
+	if v, ok := r.get(fc.Argument(0).String()); ok {
+		return r.vm.ToValue(v)
 	}
 	return goja.Undefined()
 }
