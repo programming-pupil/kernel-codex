@@ -10,9 +10,11 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/programming-pupil/kernel-codex/ask"
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/fragment"
 	"github.com/programming-pupil/kernel-codex/images"
 )
 
@@ -181,6 +183,29 @@ func TestSaid(t *testing.T) {
 				t.Errorf("got %q and %d pictures, want %q and %d", words, n, tt.words, tt.pictures)
 			}
 		})
+	}
+}
+
+// TestByKcodex: what kcodex writes in the user's place, they did not say; a
+// message of theirs that has such marks in it, they did. Lesson 80.
+func TestByKcodex(t *testing.T) {
+	where := fragment.New(fragment.EnvironmentContext, "\n  <cwd>/w</cwd>\n").Content
+	for name, content := range map[string][]codexapi.ContentPart{
+		"where they work": where, "a turn stopped": fragment.Aborted(false, nil).Content,
+		"a command of theirs": fragment.ShellCommand("ls", 0, time.Second, "a").Content,
+	} {
+		if words, _ := Said(content); !ByKcodex(content) || words != nil {
+			t.Errorf("%s: taken for the user's: %q", name, words)
+		}
+	}
+	text := codexapi.TextPart
+	for name, content := range map[string][]codexapi.ContentPart{
+		"nothing": nil, "words": {text("在吗")}, "a question about it": {text(where[0].Text + "\n这是什么？")},
+		"two parts": {where[0], text("这是什么？")}, "the model's": {{Type: "output_text", Text: where[0].Text}},
+	} {
+		if words, _ := Said(content); ByKcodex(content) || len(words) != len(content) {
+			t.Errorf("%s: taken for kcodex's; said %q", name, words)
+		}
 	}
 }
 

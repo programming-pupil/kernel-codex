@@ -2,11 +2,9 @@ package session
 
 import (
 	"slices"
-	"strings"
 
 	"github.com/programming-pupil/kernel-codex/ask"
 	"github.com/programming-pupil/kernel-codex/codexapi"
-	"github.com/programming-pupil/kernel-codex/fragment"
 	"github.com/programming-pupil/kernel-codex/tools"
 	"github.com/programming-pupil/kernel-codex/userinput"
 )
@@ -43,22 +41,10 @@ func openQuestions(items []codexapi.Item) []ask.Posted {
 				open = slices.DeleteFunc(open, func(q ask.Posted) bool {
 					return slices.ContainsFunc(rs, func(r ask.Reply) bool { return r.ID == q.ID })
 				})
-			} else if !byKcodex(it.Content) {
+			} else if !userinput.ByKcodex(it.Content) {
 				open = nil
 			}
 		}
 	}
 	return open
-}
-
-// byKcodex says whether a user message is one kcodex wrote in the user's
-// place: that a turn was stopped, that a command of theirs ran. Neither is
-// something they said.
-func byKcodex(content []codexapi.ContentPart) bool {
-	if len(content) != 1 {
-		return false
-	}
-	return slices.ContainsFunc([]fragment.Kind{fragment.TurnAborted, fragment.UserShell}, func(k fragment.Kind) bool {
-		return strings.HasPrefix(content[0].Text, fragment.Of(k).Open+"\n")
-	})
 }

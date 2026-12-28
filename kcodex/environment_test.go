@@ -13,6 +13,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/kcodex"
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
+	"github.com/programming-pupil/kernel-codex/threadstore"
 )
 
 // Lesson 80: what the model is told of where it works, and what of it again.
@@ -190,5 +191,52 @@ func TestEnvironmentChanges(t *testing.T) {
 		if n := len(ps[i-1].Input); !reflect.DeepEqual(ps[i].Input[:n], ps[i-1].Input) {
 			t.Errorf("request %d does not begin with request %d", i+1, i)
 		}
+	}
+}
+
+// TestEnvironmentNotSaid: what the model is told of where it works comes
+// first in the session, and is not what the user said first: not the
+// session's title, nothing a search finds. Nor is it an answer: a question
+// the model asked before midnight is as open after it.
+func TestEnvironmentNotSaid(t *testing.T) {
+	w := &wall{at: evening}
+	store := threadstore.NewMemory(nil)
+	m := modeltest.New(t, modeltest.Calls(modeltest.Call("c1", "request_user_input_async", `{"questions":[{"title":"刷什么漆？","options":["清漆","白漆"]}]}`)),
+		modeltest.Calls(clockCall("c2", "sleep", `{"duration_ms":36000000}`)), modeltest.Answer("还没定漆。"))
+	cfg := atShop(t, m, w)
+	cfg.Store, cfg.AskAsync, cfg.Tools = store, true, []kcodex.Tool{kcodex.Sleep()}
+	a, err := kcodex.New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := a.Start(t.Context())
+	say(t, s, "做一张桌子")
+	checkWhere(t, m, "after midnight", shopThen, "<current_date>2031-05-07</current_date>")
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	page, err := a.List(threadstore.ListParams{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Items) != 1 || page.Items[0].Preview != "做一张桌子" {
+		t.Errorf("the sessions are %+v", page.Items)
+	}
+	for term, want := range map[string]int{"桌子": 1, "lin": 0, "Tokyo": 0} {
+		hits, err := a.Search(threadstore.SearchParams{Term: term})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(hits.Items) != want {
+			t.Errorf("%q is in %d sessions, want %d", term, len(hits.Items), want)
+		}
+	}
+	saved, err := store.Load(s.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if qs := kcodex.OpenQuestions(saved); len(qs) != 1 {
+		t.Errorf("%d questions are open, want the one", len(qs))
 	}
 }

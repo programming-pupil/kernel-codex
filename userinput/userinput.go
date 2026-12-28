@@ -13,12 +13,14 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/programming-pupil/kernel-codex/ask"
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/fragment"
 	"github.com/programming-pupil/kernel-codex/images"
 )
 
@@ -214,8 +216,12 @@ func isClose(p codexapi.ContentPart) bool { return p.Type == "input_text" && p.T
 // at most one part further. Codex's user_input_parts
 // (core/src/event_mapping.rs) goes by what is next to it too. Replies to
 // the model's questions are said as a person reads them, each under its
-// question (ask.Quote), not in the JSON that carries them (Lesson 62).
+// question (ask.Quote), not in the JSON that carries them (Lesson 62). What
+// kcodex wrote in the user's place is nobody's words (Lesson 80).
 func Said(content []codexapi.ContentPart) (words []string, pictures int) {
+	if ByKcodex(content) {
+		return nil, 0
+	}
 	for i := 0; i < len(content); i++ {
 		p := content[i]
 		if end := labelled(content[i:]); end > 0 {
@@ -235,6 +241,20 @@ func Said(content []codexapi.ContentPart) (words []string, pictures int) {
 		}
 	}
 	return words, pictures
+}
+
+// ByKcodex says whether the content of a user's message is what kcodex wrote
+// in their place: that they stopped a turn, that a command of theirs ran,
+// where they work. They said none of it. With the first thing they did say
+// a session has its title.
+func ByKcodex(content []codexapi.ContentPart) bool {
+	if len(content) != 1 || content[0].Type != "input_text" {
+		return false
+	}
+	return slices.ContainsFunc([]fragment.Kind{fragment.TurnAborted, fragment.UserShell, fragment.EnvironmentContext}, func(k fragment.Kind) bool {
+		_, ok := fragment.Body(k, content[0].Text)
+		return ok
+	})
 }
 
 // Replies is what the content of a message answers, if it is the user's
