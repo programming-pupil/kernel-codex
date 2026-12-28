@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -46,6 +47,38 @@ func TestExecInstructions(t *testing.T) {
 	items, _, _ = promptInput(t, "-yolo", "你好")
 	if told := toldFirst(t, items); strings.Contains(told, "你跑不了命令") || !strings.Contains(told, "`rg`") {
 		t.Errorf("with one, exec says\n%s", told)
+	}
+}
+
+// TestInstructionsNameNoTool: kcodex's instructions call no tool by its
+// name. How each is used is in its description, which is there when the tool
+// is; a name in the instructions would be there without it.
+func TestInstructionsNameNoTool(t *testing.T) {
+	configHome(t, "", "")
+	workDir(t)
+	items, _, _ := promptInput(t, "-yolo", "-c", "tools.update_plan.enabled=true", "-c", "web_search=live", "你好")
+	told, named := toldFirst(t, items), 0
+	var look func(ts []codexapi.Tool)
+	look = func(ts []codexapi.Tool) {
+		for _, tool := range ts {
+			look(tool.Tools)
+			if named++; strings.Contains(told, tool.Name) && tool.Name != "" {
+				t.Errorf("the instructions speak of %s", tool.Name)
+			}
+		}
+	}
+	for _, it := range items {
+		if it.Type != "additional_tools" {
+			continue
+		}
+		var ts []codexapi.Tool
+		if err := json.Unmarshal(it.Tools, &ts); err != nil {
+			t.Fatal(err)
+		}
+		look(ts)
+	}
+	if named < 10 {
+		t.Errorf("only %d tools were looked for", named)
 	}
 }
 
@@ -146,7 +179,7 @@ func TestInstructionsAreForNewSessions(t *testing.T) {
 	}
 	flag := "model_instructions_file=" + file
 	m := modeltest.New(t, modeltest.Answer("一。"), modeltest.Answer("二。"), modeltest.Answer("三。"), modeltest.Answer("四。"),
-		modeltest.Answer("五。"), modeltest.Answer("六。"))
+		modeltest.Answer("五。"), modeltest.Answer("六。"), modeltest.Answer("七。"))
 	useModel(t, m)
 	const warning = "kcodex: warning: model_instructions_file is for new sessions"
 	warned := func(stderr string, want bool) {
@@ -174,6 +207,8 @@ func TestInstructionsAreForNewSessions(t *testing.T) {
 	_, out = exec("resume", "-c", flag, id2, "五")
 	warned(out, false)
 	_, out = exec("resume", id2, "六")
+	warned(out, false)
+	_, out = exec("fork", "-ephemeral", "-c", flag, id2, "七")
 	warned(out, false)
 	for i, p := range m.Prompts() {
 		if told := toldFirst(t, p.Input); strings.HasPrefix(told, "你是 kcodex") != (i < 3) || (told == "你是收银台。") != (i >= 3) {

@@ -34,6 +34,7 @@ import (
 type scene struct {
 	t       *testing.T
 	api     *apitest.Server
+	cfg     kcodex.Config // the agent's
 	agent   *kcodex.Agent
 	session *kcodex.Session
 	dir     string // where its files are kept
@@ -226,6 +227,31 @@ func TestPrefix(t *testing.T) {
 			},
 			want: []string{"", "", ""},
 		},
+		{
+			// Lesson 78: the program has other instructions by now, for new
+			// sessions; so has the config of a kcodex exec resume.
+			name:    "the session closed, and resumed with other instructions for the new ones",
+			replies: answers(2),
+			do: func(s *scene) {
+				s.say("一")
+				path := s.session.RolloutPath()
+				if err := s.session.Close(); err != nil {
+					s.t.Fatal(err)
+				}
+				s.cfg.Instructions = "你是跑堂，也管收银。"
+				a, err := kcodex.New(s.cfg)
+				if err != nil {
+					s.t.Fatal(err)
+				}
+				saved, err := rollout.Open(path, s.dir)
+				if err != nil {
+					s.t.Fatal(err)
+				}
+				s.goOn(a.Resume(s.t.Context(), saved))
+				s.say("二")
+			},
+			want: []string{""},
+		},
 
 		// What has to break it.
 		{
@@ -316,6 +342,7 @@ func TestPrefix(t *testing.T) {
 			if tt.config != nil {
 				tt.config(&cfg)
 			}
+			s.cfg = cfg
 			if s.agent, err = kcodex.New(cfg); err != nil {
 				t.Fatal(err)
 			}
