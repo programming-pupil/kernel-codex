@@ -97,6 +97,7 @@
 | 75 | `course/75-plugin-process` | 插件进程：把不可信的脚本放进独立进程跑，通信有上限、超时就整组清理 |
 | 76 | `course/76-request-anatomy` | 一次请求的解剖：harness 想告诉模型的话放在哪 |
 | 77 | `course/77-prompt-cache` | prompt cache：每次重发全部历史，为什么还能又快又便宜 |
+| 78 | `course/78-system-prompt` | 系统提示词：写什么，为什么按模型区分、会话内不变 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -125,55 +126,42 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 77 课 prompt cache
+## 本分支：第 78 课 系统提示词
 
 | | |
 |---|---|
-| 上一课 | `course/76-request-anatomy` |
-| 下一课 | 第 78 课 系统提示词（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/76-request-anatomy..course/77-prompt-cache` |
+| 上一课 | `course/77-prompt-cache` |
+| 下一课 | 第 79 课 提示词怎么改（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/77-prompt-cache..course/78-system-prompt` |
 
-每个请求都带着全部历史，服务器把认得的开头从缓存里读，只收一折。这一课把「认得多少」写成能算的规则，再让 kcodex 一直守着它。
+系统提示词是会话的第一条消息：模型在这里干活，要守哪些规矩。kcodex 原来只有一句话，这一课换成一份自己写的，再把它从哪来、什么时候定、存在哪接好。
 
-- `promptcache/`：这一课的规则。`Compare` 比两个请求，说哪几个设置变了、`input` 从第几条开始不一样；`Trail` 记着一次会话发过的请求，下一个还没发，就说得出能从头读到哪一条；`Rates` 把用量折成普通输入的价钱。WebSocket 判断能不能只发新增的那几条，用的也是 `Compare`。
-- 请求多带两样：`prompt_cache_key`（默认是会话 id，`Config.CacheKey` 可以换成别的）和 `prompt_cache_options.ttl`（`Config.CacheTTL`，缓存至少留 30 分钟还是 12 小时）。用量里多读一样 `cache_write_tokens`，写进缓存的那份比普通输入贵。
-- `kcodex debug cache`：照 `exec` 的样子开一个会话，每个参数一轮，说每个请求读了多少、写了多少、折合多少，断了就说断在哪。`-dry` 不发请求。
-- `promptcache/prefix_test.go`：两次请求之间能发生的事，一件一行，在线上的字节里看有没有动过前面的。以后往请求里加东西，在这张表里加一行。
+- `instructions/prompt.md`：提示词本身，分四节：跟用户说话、什么时候动手什么时候先问、改代码、查清楚再说。行尾的 `<!-- needs: … -->`、`<!-- unless: … -->` 说这一句要有（没有）哪个工具才说，模型看不到。每个工具怎么用不写在这里，写在工具自己的说明里。
+- 从哪来，按先后：配置里的 `model_instructions_file`（库里是 `Config.Instructions`），整个换掉；模型目录里这个模型的 `instructions_template`；都没有就用 `prompt.md`。自己写的 `model_catalog_json`，每个条目都要有提示词，空串也行。
+- 会话开始时定下，中途换模型不换。全文和来历写进会话文件第一行（`base_instructions`），续聊、分叉、回滚都沿用。这时配置里换了 `model_instructions_file`，只对新会话有用，会提醒一句。
+- `kcodex debug prompt-input -blocks` 按小标题列出提示词，每节多少字节。
 
 ```console
-$ kcodex debug cache -e low '从 README.md 看起，查一下：S17 店 5 月 5 日的日报为什么少了 6 单？'
+$ kcodex debug prompt-input -blocks -yolo '修一下 total'
+gpt-6-luna: 3 items in the input, 6,814 bytes
 …
-request 6 · turn 1 · 19 items
-  request 5, and 4 items after it: the first 15 can be read
-  input 3,499 = read 1,579 + written 1,917 + neither 3, billed as 2,557
-  the model calls list_dir
+01  developer  kcodex: instructions                2,214 bytes
+    | developer: 你是 kcodex，一个编程助手，和用户在同一个工作目录里干活。用给你的工具把用户交代的事办完，再把结果告诉他。
+    |   785 bytes  # 跟用户说话
+    |   548 bytes  # 什么时候动手，什么时候先问
+    |   353 bytes  # 改代码
+    |   261 bytes  # 查清楚再说
 
-request 7 · turn 1 · 21 items
-  request 6, and 2 items after it: the first 19 can be read
-  input 3,544 = read 3,496 + written 45 + neither 3, billed as 409
-  the model calls read_file
-
-$ kcodex debug cache -dry -m gpt-5.6-luna -e low '菜单上有什么？' '/effort high' '再说一遍'
-request 1 · turn 1 · 3 items
-
-effort=high
-
-request 2 · turn 2 · 4 items
-  BREAKS: reasoning is not what it was
-    was: {"effort":"low","context":"all_turns"}
-    is:  {"effort":"high","context":"all_turns"}
-  nothing of it can be read
-
-2 requests, none sent
+$ kcodex exec -c model_instructions_file=empty.md '在吗'
+kcodex: model instructions file is empty: /work/empty.md
 ```
 
-- 和 Codex 不同：Codex 没有 `debug cache`，也没有算「能读到哪」的代码，它的测试只比前后两个请求的开头。缓存留多久，Codex 由宿主每一轮给一次，kcodex 开 Agent 时给一次。单独问一句的临时分叉（`exec fork -ephemeral`）沿用原会话的缓存键，和 Codex 一样；存下来的分叉用自己的，第一句要付全价。
-- `promptcache` 里的单价和「不到 1,024 不存」照 2026 年 12 月 OpenAI 的文档写，以后会变。
+- 和 Codex 不同：Codex 的目录里 14 个模型带着 8 份提示词，kcodex 一份也不带，用自己的。续聊时 Codex 先看配置，再看会话文件；kcodex 反过来，因为它的提示词是历史的第一条，换了后面的缓存全白存。服务器给的目录里缺提示词，Codex 整份不读，kcodex 用自己的补上。人格（`personality`）没做：Codex 自己也撤了，只剩一个「不要」。
 
 ```bash
 make test
-go test -race -v ./promptcache
-go test -race -v -run 'Cache' ./cmd/kcodex ./kcodex ./session ./codexapi
+go test -race -v ./instructions
+go test -race -v -run 'Instructions|CatalogOfOnesOwn|PromptInput' ./cmd/kcodex ./kcodex ./models ./config
 ```
 
 ## 环境
