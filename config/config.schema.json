@@ -73,6 +73,12 @@
     "hide_agent_reasoning": {
       "type": "boolean"
     },
+    "include_environment_context": {
+      "type": "boolean"
+    },
+    "include_environment_context_time": {
+      "type": "boolean"
+    },
     "model": {
       "type": "string"
     },

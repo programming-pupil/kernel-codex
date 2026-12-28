@@ -372,6 +372,12 @@ type Values struct {
 	// the folder of the file that sets it. A project the user trusts may set
 	// it, as in Codex. Lesson 78.
 	ModelInstructionsFile string `toml:"model_instructions_file" path:"file"`
+	// IncludeEnvironmentContext, if false, keeps from the model where it
+	// works: the directory, the shell, the system, the day, the time zone.
+	// IncludeEnvironmentContextTime, if false, keeps the last two. Not set:
+	// true, as in Codex. Lesson 80.
+	IncludeEnvironmentContext     *bool `toml:"include_environment_context"`
+	IncludeEnvironmentContextTime *bool `toml:"include_environment_context_time"`
 	// ResponsesAPIMetadata is the user's own metadata: it goes with each
 	// request, in the turn's metadata, for whoever reads the requests on
 	// the way or at the server; the model never sees it. A project may
