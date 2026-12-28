@@ -87,6 +87,7 @@ type lookAt struct {
 	catalog models.Strategy // whether the provider's server may be asked for its catalog
 	root    *os.Root        // where the tools work; nil: they are described, not run
 	live    bool            // the Model has the key, and the requests go out
+	alone   bool            // nobody is there to ask, terminal or not (Lesson 79)
 	// change, if not nil, may change the Config before the Agent is made
 	// of it.
 	change func(*kc.Config, config.Values) error
@@ -139,8 +140,8 @@ func lookAtExec(c configFlags, l lookAt, stderr io.Writer) (*kc.Agent, config.Va
 	if no := giveImageGen(&ac, cfg, id, prov, l.root, l.shell); no != "" { // Lesson 69
 		fmt.Fprintln(stderr, "kcodex: warning:", no)
 	}
-	giveCodeMode(&ac, cfg)                  // Lesson 70
-	if canAsk(cfg.Tools, l.shell, stderr) { // as exec would, run here (Lesson 61)
+	giveCodeMode(&ac, cfg)                              // Lesson 70
+	if !l.alone && canAsk(cfg.Tools, l.shell, stderr) { // as exec would, run here (Lesson 61)
 		ac.Ask, ac.AskAsync = (&execAsker{}).ask, true // which of the two, the model decides (Lesson 62)
 	}
 	if l.change != nil {

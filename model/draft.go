@@ -26,6 +26,7 @@ type Draft struct {
 	As Model
 
 	mu       sync.Mutex
+	prompts  []Prompt
 	requests []codexapi.ResponsesRequest
 }
 
@@ -40,6 +41,7 @@ func (d *Draft) Stream(ctx context.Context, p Prompt) (Stream, error) {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	d.prompts = append(d.prompts, p)
 	d.requests = append(d.requests, req)
 	return Replay(codexapi.Completed{}), nil
 }
@@ -52,4 +54,12 @@ func (d *Draft) Requests() []codexapi.ResponsesRequest {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return slices.Clone(d.requests)
+}
+
+// Prompts are what the requests were made of, oldest first: for sending
+// them after all, changed (Lesson 79).
+func (d *Draft) Prompts() []Prompt {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return slices.Clone(d.prompts)
 }

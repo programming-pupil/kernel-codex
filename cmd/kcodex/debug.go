@@ -114,6 +114,11 @@ const debugUsage = `Usage:
       a session, a turn for each PROMPT: what the server reads of each
       request from its prompt cache, what the input is billed as, and where
       a request stops being what the one before it was; -dry: nothing is sent
+  kcodex debug compare [-send N] [-v] [-keep DIR] [-requests] [-yolo] [-m model] [-e effort] [-p profile] [-c key=value]... FILE
+      whether other words for what kcodex tells the model do better, on the
+      tasks in FILE, or whether it could as well be luck; without -send it
+      says how many requests that takes, and sends none; -need FROM,TO: how
+      many it takes to see a gain that big
   kcodex debug tool-search [-n limit] [-v] FILE [QUERY]...
       what the model finds with tool_search among the tools in FILE, for
       each QUERY; without one, what it is told of them; nothing is sent
@@ -168,6 +173,8 @@ func runDebug(args []string, stdout, stderr io.Writer) int {
 		return runDebugPromptInput(args[1:], stdout, stderr)
 	case len(args) > 0 && args[0] == "cache":
 		return runDebugCache(args[1:], stdout, stderr)
+	case len(args) > 0 && args[0] == "compare":
+		return runDebugCompare(args[1:], stdout, stderr)
 	case len(args) > 0 && args[0] == "tool-search":
 		return runDebugToolSearch(args[1:], stdout, stderr)
 	case len(args) > 0 && args[0] == "schema":
