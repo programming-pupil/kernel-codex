@@ -35,6 +35,10 @@ type Config struct {
 	// (model.Prompt.AccessProgram). The session picks it as the turn
 	// starts (Lesson 37). "": none is sent.
 	AccessProgram string
+	// CacheKey, if not "", goes with each request of the session, from
+	// its first to its last: what the server keeps them under in its
+	// prompt cache (model.Prompt.CacheKey). Lesson 77.
+	CacheKey string
 
 	// Tools are the descriptions the model sees. RunTool runs one call
 	// the model makes and returns its result. It must always return one,
@@ -509,6 +513,7 @@ func (cfg Config) prompt(input []codexapi.Item) model.Prompt {
 		Text:          cfg.Text,
 		ResponsesLite: cfg.ResponsesLite,
 		AccessProgram: cfg.AccessProgram,
+		CacheKey:      cfg.CacheKey, // Lesson 77
 		Meta:          cfg.Meta,
 		TurnState:     cfg.turnState,
 

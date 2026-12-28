@@ -43,6 +43,12 @@ type Config struct {
 	// Instructions, if not "", is a developer message recorded once,
 	// before the first turn.
 	Instructions string
+	// CacheKey, if set, says under which key the server is to keep the
+	// requests of the session with this id in its prompt cache
+	// (model.Prompt.CacheKey); "": under none. nil: the id is the key, so
+	// the session finds what it sent, also once it is resumed, and nothing
+	// of another's. It is asked once, as the session starts. Lesson 77.
+	CacheKey func(id string) string
 	// Admit, if set, is asked for room before each turn's task runs:
 	// room shared with other sessions, say. It returns a release, called
 	// once the task is over, or an error: then the task does not run. It
@@ -517,8 +523,15 @@ func Start(ctx context.Context, cfg Config) *Session {
 	s.cells = tools.CellsAfter(before)
 	s.cells.OnNotice(s.notices.put) // Lesson 73
 	s.cells.RunIn(cfg.ScriptHost)   // Lesson 74
+	if cfg.Restored != nil {
+		s.id = cfg.Restored.id // before the key is made of it (Lesson 77)
+	}
 	if s.id == "" {
 		s.id = ids.NewV7()
+	}
+	cfg.Engine.CacheKey = s.id // Lesson 77
+	if cfg.CacheKey != nil {
+		cfg.Engine.CacheKey = cfg.CacheKey(s.id)
 	}
 	s.cfg.Store(&cfg)
 	s.host.add(cfg.HostTools) // Lesson 67

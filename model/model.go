@@ -48,6 +48,11 @@ type Prompt struct {
 	// The engine passes on what the session picked for the turn. Lesson
 	// 37.
 	AccessProgram string
+	// CacheKey, if not "", is what the server keeps the request under in
+	// its prompt cache: requests under another key find nothing of it. The
+	// Chat API's requests go without: not every server that speaks it knows
+	// the field. Lesson 77.
+	CacheKey string
 	// Meta, if not nil, says who asks: which session, which turn. It
 	// goes with the request, for the server; the model never sees it. A
 	// fake model may ignore it. Lesson 30.

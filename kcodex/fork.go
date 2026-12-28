@@ -28,6 +28,14 @@ type ForkParams struct {
 	// fork is there (threadstore.ErrReferenced). Codex's local store
 	// points for its paginated threads, and copies for the others.
 	Copy bool
+	// SameCache has the fork's requests go under the key of the session
+	// forked (Config.CacheKey): the server finds the history in its cache.
+	// Not set, they go under the fork's own, and the first one pays for all
+	// the history again, though the server has it, word for word: what
+	// Codex does for a fork that is kept. For one that is not (ephemeral)
+	// it does this. Only this process knows of it: resumed later, the fork
+	// goes under its own key. Lesson 77.
+	SameCache bool
 }
 
 // Fork starts a new session from session id's history, kept in the
@@ -41,8 +49,9 @@ type ForkParams struct {
 // caller picks them. But if session id is open on the Agent, the fork
 // runs with the settings it has now, and goes on with the effort its
 // requests pinned (Lesson 24): its requests start as the other's do, and
-// the server's cache of them serves both. Codex keeps the pin so only for
-// its experimental prediction forks; an ordinary one pins afresh. Its
+// with p.SameCache the server's cache of them serves both. Codex keeps the
+// pin so only for its experimental prediction forks; an ordinary one pins
+// afresh. Its
 // DynamicTools are those session id has as it is forked (Lessons 66, 67).
 //
 // The Agent keeps track of the new session, as of one Start opened. With
@@ -59,6 +68,10 @@ func (a *Agent) Fork(ctx context.Context, id string, p ForkParams) (*Session, er
 	if src, ok := a.Session(id); ok {
 		cfg = cfg.WithSettings(src.s.Settings())
 		cfg.Pinned = src.s.Pinned()
+	}
+	if p.SameCache {
+		key := a.cacheKey(id)
+		cfg.CacheKey = func(string) string { return key }
 	}
 	saved, t, err := a.store.Fork(threadstore.ForkParams{ID: id, Meta: a.newMeta(&cfg),
 		Through: p.Through, Before: p.Before, Copy: p.Copy})
@@ -78,4 +91,17 @@ func (a *Agent) Fork(ctx context.Context, id string, p ForkParams) (*Session, er
 	s := a.goOn(ctx, cfg, saved, r, t)
 	a.add(s)
 	return s, nil
+}
+
+// cacheKey is the key session id's requests go under: the one it has, if it
+// is open on the Agent, for it may be a fork that has another's; else what
+// it would get, were it resumed. Lesson 77.
+func (a *Agent) cacheKey(id string) string {
+	if s, ok := a.Session(id); ok {
+		return s.s.Config().Engine.CacheKey
+	}
+	if a.cfg.CacheKey != nil {
+		return a.cfg.CacheKey(id)
+	}
+	return id
 }

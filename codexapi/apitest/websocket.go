@@ -184,7 +184,7 @@ func (c *wsConn) answer(ctx context.Context, data []byte) bool {
 	warmup := msg.Generate != nil && !*msg.Generate
 	rec := Request{Path: c.r.URL.Path, Query: c.r.URL.Query(), Header: c.r.Header.Clone(),
 		ClientMetadata: req.ClientMetadata, Websocket: c.n,
-		PreviousResponseID: req.PreviousResponseID, Input: req.Input, Warmup: warmup}
+		PreviousResponseID: req.PreviousResponseID, Input: req.Input, Warmup: warmup, Body: data}
 	if a := req.AccessPrograms; a != nil { // Lesson 37
 		rec.AccessProgram = a.Cyber
 	}

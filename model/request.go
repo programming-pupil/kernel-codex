@@ -15,6 +15,8 @@ func request(p Prompt) (codexapi.ResponsesRequest, error) {
 		ToolChoice:  p.ToolChoice.For(p.Tools), // Lesson 56: a custom tool by its own type
 		Reasoning:   p.Reasoning,
 		Text:        p.Text,
+
+		PromptCacheKey: p.CacheKey, // Lesson 77
 		// Lesson 49: nil, left out; Lite's false comes below
 		ParallelToolCalls: p.ParallelToolCalls,
 	}

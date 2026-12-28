@@ -65,6 +65,7 @@ type Model struct {
 	prompts []model.Prompt
 	metas   []*model.Metadata // each prompt's Meta (Lesson 30)
 	tokens  []string          // the sticky routing token each prompt carried (Lesson 30)
+	keys    []string          // each prompt's CacheKey (Lesson 77)
 	used    int               // replies of the script handed out
 }
 
@@ -105,6 +106,7 @@ func (m *Model) Stream(ctx context.Context, p model.Prompt) (model.Stream, error
 		token = p.TurnState.Token()
 	}
 	m.tokens = append(m.tokens, token)
+	m.keys = append(m.keys, p.CacheKey)
 	n := len(m.prompts)
 	m.mu.Unlock()
 
@@ -152,9 +154,9 @@ func (m *Model) Stream(ctx context.Context, p model.Prompt) (model.Stream, error
 }
 
 // Prompts returns a copy of every prompt received so far, refused ones
-// included, oldest first: what the model reads, so without Meta and
-// TurnState, which the model never sees, and which differ from run to
-// run. Metas and TurnStates have them.
+// included, oldest first: what the model reads, so without Meta,
+// TurnState and CacheKey, which the model never sees, and which differ
+// from run to run. Metas, TurnStates and CacheKeys have them.
 func (m *Model) Prompts() []model.Prompt {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -171,6 +173,14 @@ func (m *Model) TurnStates() []string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return slices.Clone(m.tokens)
+}
+
+// CacheKeys returns the CacheKey of every prompt received so far, in the
+// order of Prompts: "" for none. Lesson 77.
+func (m *Model) CacheKeys() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.Clone(m.keys)
 }
 
 // Metas returns a copy of the Meta of every prompt received so far, in
@@ -415,6 +425,7 @@ func clonePrompt(p model.Prompt) model.Prompt {
 		p.Text = &tc
 	}
 	p.Meta, p.TurnState = nil, nil // the server's, not the model's (Metas, TurnStates)
+	p.CacheKey = ""                // so is this (CacheKeys)
 	return p
 }
 

@@ -682,6 +682,7 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "kcodex:", err)
 			return 1
 		}
+		fp.SameCache = true // one question on the side: the history is in the server's cache (Lesson 77)
 	}
 	agent, err := kc.New(ac)
 	if err != nil {

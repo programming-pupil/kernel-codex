@@ -59,6 +59,11 @@ type ResponsesRequest struct {
 	// conversation. The server's default is true, so the field is always
 	// sent (no omitempty), like Codex does.
 	Store bool `json:"store"`
+	// PromptCacheKey is what the server keeps the request under, in its
+	// prompt cache: it finds there only what came under the same key, or,
+	// left out, under none. Codex sends the session's id, to every
+	// provider (Lesson 77).
+	PromptCacheKey string `json:"prompt_cache_key,omitempty"`
 	// Text says how the model writes its answer: Verbosity, how much of
 	// it. Nil leaves it to the model. Codex also puts the JSON Schema of
 	// --output-schema in it, as text.format. Lesson 24.

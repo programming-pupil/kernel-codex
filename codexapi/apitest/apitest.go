@@ -109,6 +109,10 @@ type Request struct {
 	// AccessProgram is the body's access_programs.cyber, "" if it had
 	// none: a warmup's too, which is not among Prompts. Lesson 37.
 	AccessProgram string
+	// Body is the request as it came: every byte the server's cache goes
+	// by, and the key it goes under, which Prompts leave out. nil for what
+	// is no request to a model. Lesson 77.
+	Body []byte
 }
 
 // New starts a server that answers requests with the replies, in order,
@@ -262,6 +266,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	lite := r.Header.Get(codexapi.ResponsesLiteHeader) == "true"
 	p := prompt(req, lite)
 	s.mu.Lock()
+	s.requests[at].Body = body // Lesson 77
 	s.requests[at].ClientMetadata = req.ClientMetadata
 	s.requests[at].Input = req.Input
 	s.requests[at].AccessProgram = p.AccessProgram

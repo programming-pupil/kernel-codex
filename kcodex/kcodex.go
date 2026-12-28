@@ -158,6 +158,24 @@ type Config struct {
 	// Instructions, if not "", is a developer message each session starts
 	// with.
 	Instructions string
+	// CacheKey says under which key the server is to keep the requests of
+	// a session, by its id, in its prompt cache. A request finds there only
+	// what came under its own key, whoever sent it; the rest is read, and
+	// paid for, anew. nil: the session's id, as with Codex: what each
+	// session was billed can be told from its own requests, and a session
+	// that begins as another did begins at the full price. A program whose
+	// sessions share a long beginning, for one user, returns one key for
+	// them all; one that returns "" sends none, and all the sessions of the
+	// account that send none share. Do not let users share who are not to
+	// know what the others ask: whether a request was in the cache is in
+	// its usage.
+	//
+	// It is asked once for each session, as it starts, is resumed or is
+	// forked, and has to say the same each time: a session resumed under
+	// another key pays for its history once more. Codex's PromptCacheKey
+	// (SessionDerived, Custom, Omit), which "hosts must reapply on cold
+	// resume". Lesson 77.
+	CacheKey func(sessionID string) string
 	// Tools are what the model may call, in every session of the Agent.
 	// They are shared: two sessions may call one tool at the same time,
 	// even a tool that is not Parallel, for the gate that runs such a call
@@ -713,6 +731,7 @@ func New(cfg Config) (*Agent, error) {
 				ToolChoice:  cloneChoice(cfg.ToolChoice), // Lesson 49
 			},
 			Instructions:   cfg.Instructions,
+			CacheKey:       cfg.CacheKey, // Lesson 77
 			Approval:       approval,
 			Cwd:            cfg.Cwd,
 			CommandEnv:     cfg.CommandEnv.Clone(),

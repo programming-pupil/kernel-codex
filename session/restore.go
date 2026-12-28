@@ -180,14 +180,13 @@ func (r *Restored) Open() string { return r.open }
 const resumedWithOtherModel = "This session was recorded with model `%s` but is resuming with `%s`. " +
 	"Consider switching back to `%s` as it may affect kcodex performance."
 
-// restore makes the session go on from r, as it starts: the history, the
-// last turn, the turn ids. Nothing of it is written again: the file has
+// restore makes the session, which has r's id already, go on from r, as it
+// starts: the history, the last turn, the turn ids. Nothing of it is written again: the file has
 // it. The settings in force are, if they are not the last ones written:
 // the file then says what the session goes on with, even if no turn
 // follows; Codex writes them the same way, as it resumes ("Persist changed
 // effective settings even when no turn follows the resume").
 func (s *Session) restore(r *Restored) {
-	s.id = r.id
 	s.history.Record(r.items...)
 	s.last = r.last
 	s.ids.Store(r.turns) // the next turn is the one after the last one written

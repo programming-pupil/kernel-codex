@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"slices"
 	"strings"
@@ -58,14 +59,18 @@ func (s *Server) ChatRequests() []codexapi.ChatRequest {
 // serveChat answers a request to Chat Completions, the at'th received.
 func (s *Server) serveChat(w http.ResponseWriter, r *http.Request, at int) {
 	var req codexapi.ChatRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	body, err := io.ReadAll(r.Body)
+	if err == nil {
+		err = json.Unmarshal(body, &req)
+	}
+	if err != nil {
 		writeError(w, &codexapi.APIError{StatusCode: http.StatusBadRequest,
 			Type: "invalid_request_error", Message: "apitest: " + err.Error()})
 		return
 	}
 	p := chatPrompt(req)
 	s.mu.Lock()
-	s.requests[at].Chat = &req
+	s.requests[at].Chat, s.requests[at].Body = &req, body // Lesson 77
 	s.prompts = append(s.prompts, p)
 	n := len(s.prompts)
 	missing := s.missingReasoning(req)
