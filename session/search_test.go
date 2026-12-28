@@ -411,7 +411,7 @@ func TestSearchAllowedSites(t *testing.T) {
 func TestSearchForModel(t *testing.T) {
 	forModel := func(found string, tokens int64) string {
 		t.Helper()
-		got, err := forModel(found, tokens)
+		got, err := forModel(time.Now().Format(time.DateOnly), found, tokens)
 		if err != nil {
 			t.Error(err)
 		}

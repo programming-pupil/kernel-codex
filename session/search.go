@@ -104,7 +104,7 @@ func (s *turnSearch) search(ctx context.Context, cmds codexapi.SearchCommands) (
 		}
 		return "", searchError(err)
 	}
-	return forModel(reply.Output, most)
+	return forModel(time.Now().Format(time.DateOnly), reply.Output, most)
 }
 
 // ask sends req, and sends it again if the server had trouble or could
@@ -168,7 +168,7 @@ func shortError(err error) string {
 
 // forModel is what was found, as the model reads it.
 //
-// It starts with the day. What was found is full of "Crawled: today" and
+// It starts with day, the day. What was found is full of "Crawled: today" and
 // "Published: last month", and the history keeps it for as long as the
 // session lasts; nothing else tells the model what day it is. Asked for
 // the latest version of a program, with the right one first in what was
@@ -183,7 +183,7 @@ func shortError(err error) string {
 // more, as Codex cuts any tool's as it goes into the history: the server
 // counts four characters as a token, and a page in Chinese that it sends
 // whole has three times the bytes.
-func forModel(found string, tokens int64) (string, error) {
+func forModel(day, found string, tokens int64) (string, error) {
 	if strings.TrimSpace(found) == "" {
 		return "Nothing was found.", nil
 	}
@@ -197,7 +197,6 @@ func forModel(found string, tokens int64) (string, error) {
 	if !done {
 		return "", searchError(errors.New(strings.TrimSpace(found)))
 	}
-	day := time.Now().Format(time.DateOnly)
 	c := unifiedexec.NewCapture()
 	_, _ = c.Write([]byte(found))
 	return c.Cut("Fetched on "+day+`; "today" and "ago" below count from that day.`+"\n\n",
