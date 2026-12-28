@@ -99,6 +99,7 @@
 | 77 | `course/77-prompt-cache` | prompt cache：每次重发全部历史，为什么还能又快又便宜 |
 | 78 | `course/78-system-prompt` | 系统提示词：写什么，为什么按模型区分、会话内不变 |
 | 79 | `course/79-tune-prompt` | 提示词怎么改：一句一句按模型换，改了怎么量出变好了 |
+| 80 | `course/80-environment` | 环境信息：cwd、shell、日期，变了怎么告诉模型 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -127,53 +128,47 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 79 课 提示词怎么改
+## 本分支：第 80 课 环境信息
 
 | | |
 |---|---|
-| 上一课 | `course/78-system-prompt` |
-| 下一课 | 第 80 课 环境信息（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/78-system-prompt..course/79-tune-prompt` |
+| 上一课 | `course/79-tune-prompt` |
+| 下一课 | 第 81 课 AGENTS.md（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/79-tune-prompt..course/80-environment` |
 
-提示词里换一句话，模型真的变好了，还是这几次碰巧？这一课做两件事：一句话能按模型换；换了有没有用，拿数说话。
+模型不知道自己在哪个目录、什么系统、今天几号，也多半不说自己不知道。问「上周五是几号」，gpt-6-luna 一次答 4 月 10 日，一次答 5 月 23 日，其实是 5 月 2 日。这一课在用户第一句话前面告诉它，变了再补一句。
 
-- 一句话有两个来源（`models/words.go`）：模型目录里这个模型的，没有就用 kcodex 自带的。目录里多读一个键 `content_filter_guidance`，回答被安全检查拦住时说的那句；空白的、超过 512 字节的不用，会提醒。`kcodex debug prompt-input -blocks` 列出哪几句是目录给的、哪句没采用、为什么。
-- `trial/`：两版说法、几道题，各跑很多次。`Judge` 按写好的规则判每条回信，先拿人判过的回信考它一遍；`Luck` 算「两版其实一样好，光凭运气也能差这么多」的机会；`Seen` 算跑这么多次，真有好处能不能看出来。
-- `kcodex debug compare`：上面这些合成一条命令。默认只说要发几个请求；`-send N` 才发，最多 N 个。回信一到就存下，中断了接着发剩下的，没到齐不说谁领先；换判法重判不花钱。
-- 提示词里加回一行「改完把管这一处的测试跑一遍」。上一课凭一道题把它删了，这次在三道题上量：没有它，gpt-6-luna 20 次一次也没去找测试；有它，去了 15 次。
+- `environment/`：说哪几样、怎么写。目录、shell、系统、日期、时区，一样一行。变没变，跟上次告诉模型的比；上次说了什么不另外记，从历史里读，所以续聊、分叉、回滚以后都对。变了的写在末尾，只写变了的。
+- 每一轮的话前面比一次，每次发请求前再比一次：一轮跑过了零点，模型也知道。读不到钟，就把日期和时区收回来，只说一次。
+- `clock/zone.go`：今天是几号，按用户那边算；时区每次现读，电脑带到别处，说的跟着变。
+- `kcodex exec` 默认就说。`include_environment_context = false` 整段不说，`include_environment_context_time = false` 只不说日期和时区，键名照 Codex。用库的默认不说，因为目录名里常有用户名，时区说得出人在哪；要说，设 `Config.Environment`。
+- 这几条是 kcodex 写的，不算用户说的话：不当会话标题，搜不到，也不算回答了模型的问题。
+- `kcodex debug compare` 不带这台电脑的环境；要环境，在试验文件里写一个编的（`examples/compare/system.toml`）。
+- 搜索结果开头那行日期，换成同一个钟、同一个时区。
 
 ```console
-$ kcodex debug compare -yolo examples/compare/run-tests.toml
-a  without the line: 0 bytes put in the place of 114
-b  with it: as it is
+$ kcodex debug prompt-input -blocks -yolo '上周五是几号？'
+…
+02  user       kcodex: environment_context           384 bytes
+    | user: <environment_context>
+    |   <cwd>/work/shop</cwd>
+    |   <shell>zsh</shell>
+    |   <os>macOS</os>
+    |   <current_date>2031-05-06</current_date>
+    |   <timezone>Asia/Tokyo</timezone>
+    | </environment_context>
 
-   runs of each   tokens each
-             10        ~2,154  door
-              5        ~2,375  done (guard)
-
-30 requests to gpt-6-luna, about 66,830 tokens of input. None is sent: -send 30 sends them.
-10 runs of each show, 4 times in 5, a gain from 0% good to 50%, from 20% good to 80%, from 50% good to 100%. A smaller one is mostly missed.
-
-$ kcodex debug compare -yolo -send 30 examples/compare/run-tests.toml
-   runs of each   a good   b good
-             10        0        5  door
-              5        5        5  done (guard)
-
-a  without the line: 0 bytes put in the place of 114
-b  with it: as it is
-
-b is better. Were the two the same, luck would give b such a lead 1 time in 61.
-The guards: no sign that b does worse. 5 runs of each show a drop from always to half the time 19 times in 100.
-30 replies: 56,465 tokens of input, 1,514 of output.
+03  user       you                                    97 bytes
+    | user: 上周五是几号？
 ```
 
-- 和 Codex 不同：目录里的话不合规矩，Codex 不出声就用自带的，kcodex 提醒一句。Codex 的目录里能换的话有几十种，kcodex 只读自己用得上的。量措辞的工具 Codex 仓库里没有。
-- 只看模型的下一步，不跑工具；一整件事办没办成，要另外搭一个能跑的地方，后面讲评测的课再说。
+- 和 Codex 不同：多一行 `<os>`。Codex 不说系统，模型看目录像不像 `/Users` 去猜；目录换成 `/work/shop`，它就照 Linux 写命令，4 次都错，加了这一行 4 次都对。Codex 补的时候，日期、时区、权限那几行一起重写，kcodex 一样一样比。Codex 把上次说了什么另记一份，写进会话文件。钟读不到，Codex 默认停下这一轮。
+- 权限、网络、多个环境、子 agent 名单，Codex 也写在这一条里，后面讲到它们的课再加。
 
 ```bash
 make test
-go test -race -v ./trial ./models ./fragment
-go test -race -v -run 'Compare|PromptInputWords|GuidanceFollows' ./cmd/kcodex ./session
+go test -race -v ./environment ./clock
+go test -race -v -run Environment ./kcodex ./cmd/kcodex
 ```
 
 ## 环境
