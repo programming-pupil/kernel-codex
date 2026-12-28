@@ -55,6 +55,7 @@ func (a *Agent) StartWith(ctx context.Context, o StartOptions) (*Session, error)
 	}
 	cfg.HostTools = ts.Host
 	cfg.Engine.SetToolset(ts.All)
+	a.instruct(&cfg)
 	cfg.Rollout = a.thread(&cfg, ts.Host)
 	s := a.start(ctx, cfg)
 	a.add(s)

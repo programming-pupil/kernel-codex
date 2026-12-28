@@ -35,6 +35,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/features"
 	"github.com/programming-pupil/kernel-codex/ids"
+	"github.com/programming-pupil/kernel-codex/instructions"
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/session"
@@ -158,6 +159,12 @@ type Config struct {
 	// Instructions, if not "", is a developer message each session starts
 	// with.
 	Instructions string
+	// ModelInstructions has each session start with kcodex's own
+	// instructions, a coding agent's, if Instructions is "" (package
+	// instructions): what kcodex exec tells the model of its work. They
+	// speak of the tools the session has, and no others. They are fixed as
+	// the session starts, and stay as they are while it lasts. Lesson 78.
+	ModelInstructions bool
 	// CacheKey says under which key the server is to keep the requests of
 	// a session, by its id, in its prompt cache. A request finds there only
 	// what came under its own key, whoever sent it; the rest is read, and
@@ -514,6 +521,8 @@ type Agent struct {
 	tools      []Tool
 	reg        *tools.Registry
 	runDynamic func(context.Context, DynamicToolCall) (ToolResult, error)
+	// modelInstructions is Config's: instruct reads it (Lesson 78).
+	modelInstructions bool
 
 	// mu guards sessions, the Agent's table: each session open on it,
 	// under its id (Lesson 41).
@@ -788,6 +797,8 @@ func New(cfg Config) (*Agent, error) {
 		reg:              reg,
 		runDynamic:       cfg.RunDynamicTool,
 		sessions:         make(map[string]*entry),
+
+		modelInstructions: cfg.ModelInstructions, // Lesson 78
 	}
 	a.cfg.Engine.SetToolset(toolset(reg))
 	if cfg.NoParallelToolCalls { // Lesson 49
@@ -926,10 +937,22 @@ type Session struct {
 // it, under its id, while it lasts (Session). Lesson 41.
 func (a *Agent) Start(ctx context.Context) *Session {
 	cfg := a.cfg
+	a.instruct(&cfg)
 	cfg.Rollout = a.thread(&cfg, nil)
 	s := a.start(ctx, cfg)
 	a.add(s)
 	return s
+}
+
+// instruct settles what the session about to start with cfg tells the model
+// of its work: the instructions of Config, or else, with ModelInstructions,
+// kcodex's own. A session that goes on from another's history does not come
+// here: its instructions are the first message there. Lesson 78.
+func (a *Agent) instruct(cfg *session.Config) {
+	if cfg.Instructions != "" || !a.modelInstructions {
+		return
+	}
+	cfg.Instructions = instructions.Bundled(cfg.Offers(cfg.Lookup(cfg.Engine.ModelName)))
 }
 
 // start starts a session with cfg, the Agent's, its file set: Start's,

@@ -1,0 +1,70 @@
+package instructions
+
+import (
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func with(names ...string) func(string) bool {
+	return func(name string) bool { return slices.Contains(names, name) }
+}
+
+// TestBundled: a session is told of what it can do, and not of what it
+// cannot.
+func TestBundled(t *testing.T) {
+	const (
+		rg     = "找文件、找字用 `rg`"
+		noRun  = "你跑不了命令"
+		noEdit = "你没有改文件的工具"
+	)
+	tests := []struct {
+		name  string
+		tools []string
+		want  []string
+		not   []string
+	}{
+		{"looks only", []string{"read_file", "list_dir"}, []string{noRun, noEdit}, []string{rg}},
+		{"edits, runs nothing", []string{"read_file", "apply_patch"}, []string{noRun}, []string{rg, noEdit}},
+		{"runs commands", []string{"exec_command"}, []string{rg}, []string{noRun, noEdit}},
+		{"both", []string{"exec_command", "apply_patch"}, []string{rg}, []string{noRun, noEdit}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := Bundled(with(tt.tools...))
+			for _, s := range tt.want {
+				if !strings.Contains(got, s) {
+					t.Errorf("does not say %q", s)
+				}
+			}
+			for _, s := range tt.not {
+				if strings.Contains(got, s) {
+					t.Errorf("says %q", s)
+				}
+			}
+			if strings.Contains(got, "<!--") || strings.Contains(got, "-->") {
+				t.Errorf("a mark is left in it:\n%s", got)
+			}
+		})
+	}
+}
+
+// marks are the marks of prompt.md, each with the line it is on.
+var marks = regexp.MustCompile(`(?m)^(.*?)<!--(.*)$`)
+
+// TestMarks: a mark is one Bundled knows, at the end of a line of a list. One
+// spelled otherwise would go to the model, or take its line away for good.
+func TestMarks(t *testing.T) {
+	good := regexp.MustCompile(`^ (needs|unless): [a-z_]+( [a-z_]+)* -->$`)
+	n := 0
+	for _, m := range marks.FindAllStringSubmatch(prompt, -1) {
+		n++
+		if !strings.HasPrefix(m[1], "- ") || !strings.HasSuffix(m[1], "。 ") || !good.MatchString(m[2]) {
+			t.Errorf("a mark Bundled does not know: %q", m[0])
+		}
+	}
+	if n == 0 || n != strings.Count(prompt, "<!--") {
+		t.Errorf("found %d marks of %d", n, strings.Count(prompt, "<!--"))
+	}
+}

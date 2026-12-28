@@ -48,6 +48,16 @@ func (c *Config) DeferredFor(m models.Info) []codexapi.Tool {
 	return b.later
 }
 
+// Offers says which tools a turn with the model m has, by name, however it
+// gets them: in its requests, looked for (DeferredFor), or from a script.
+// Lesson 78: the instructions speak of no other.
+func (c *Config) Offers(m models.Info) func(name string) bool {
+	all, _ := c.allRequests(m)
+	return func(name string) bool {
+		return slices.ContainsFunc(all.Tools, func(t codexapi.Tool) bool { return t.Type != "namespace" && t.Name == name })
+	}
+}
+
 // besides is what the calls of a turn find besides the tools of its
 // requests: later, those the model has to look for (Lesson 65), and
 // scripts, those its scripts may call, later's not among them (Lesson 70).

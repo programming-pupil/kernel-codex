@@ -1,0 +1,60 @@
+// Package instructions is the system prompt: what the model is told of its
+// work before the user says anything, the first message of every session.
+// Codex calls it the base instructions. Lesson 78.
+//
+// What belongs in it is what holds for every task and no other place says:
+// how to talk to the user, when to act and when to ask, how to change code,
+// what to check before saying it is done. How a tool is used goes in the
+// tool's description (Lesson 58), which comes and goes with the tool. What
+// is true of one folder, one day or one turn goes in a message of its own
+// (package fragment): the prompt is the beginning of every request, and a
+// word changed there is a history read, and paid for, anew (Lesson 77).
+//
+// The prompt is kcodex's own, not Codex's. A line stays in it for a reason,
+// and two were taken out for want of one. gpt-6-luna, told only who it is,
+// said a bug was fixed and ran no test, two times of two; with this prompt
+// it went to look for the tests, three of three, and so it did without the
+// line that told it to run them: "how you checked it" and "say so if you
+// did not" were enough. A line that asked it to mention, at the end, what
+// else it saw wrong changed nothing, three times of three. And one asked for
+// path:line, where read_file gives no line numbers: it made them up, five
+// times of seven. Now it asks for the function.
+package instructions
+
+import (
+	_ "embed"
+	"slices"
+	"strings"
+)
+
+//go:embed prompt.md
+var prompt string
+
+// Bundled is kcodex's prompt for a session that has the tools has says yes
+// to. A line of prompt.md may end in a mark that says which tools it is
+// for; the model never sees the mark:
+//
+//	<!-- needs: exec_command -->              only with one of these
+//	<!-- unless: apply_patch exec_command --> only with none of them
+//
+// for a prompt that speaks of a tool the session has not got sends the
+// model after it. Codex had to put that right twice within a week, in 2026:
+// its prompts told of update_plan where it was off (PR 41744), and of
+// request_user_input_async where there was none (PRs 42836 and 42878).
+func Bundled(has func(tool string) bool) string {
+	var out []string
+	for l := range strings.Lines(prompt) {
+		text, mark, marked := strings.Cut(strings.TrimRight(l, "\n"), " <!-- ")
+		if !marked || holds(mark, has) {
+			out = append(out, text)
+		}
+	}
+	return strings.TrimSpace(strings.Join(out, "\n"))
+}
+
+// holds reports whether the line that ends in mark is for a session with
+// the tools has says yes to.
+func holds(mark string, has func(string) bool) bool {
+	kind, names, _ := strings.Cut(strings.TrimSuffix(mark, " -->"), ": ")
+	return slices.ContainsFunc(strings.Fields(names), has) == (kind == "needs")
+}
