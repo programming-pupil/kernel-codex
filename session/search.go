@@ -60,6 +60,9 @@ type turnSearch struct {
 	model  string // the turn's
 	policy models.TruncationPolicy
 	header http.Header
+	// today is the day where the user is: the one the model is told, if it is
+	// told where it works (Lesson 80). nil: this computer's.
+	today func() string
 	// tail is what of the conversation a search sends. A call runs in a
 	// goroutine of its own, while the turn may be writing the history: the
 	// tail is taken as a request for the model goes out, before the reply
@@ -75,7 +78,7 @@ func (tc *turnContext) newSearch(m models.Info, meta *model.Metadata) *turnSearc
 	h := http.Header{} // who asks, as Codex sends it: the session's id is in the body
 	h.Set(codexapi.TurnMetadataHeader, meta.TurnMetadata())
 	return &turnSearch{server: tc.cfg.Searcher, how: tc.cfg.WebSearch, id: tc.sessionID, model: tc.cfg.Engine.ModelName,
-		policy: m.TruncationPolicy, header: h}
+		policy: m.TruncationPolicy, header: h, today: tc.cfg.today}
 }
 
 // asked notes what the turn asks the model with.
@@ -104,7 +107,11 @@ func (s *turnSearch) search(ctx context.Context, cmds codexapi.SearchCommands) (
 		}
 		return "", searchError(err)
 	}
-	return forModel(time.Now().Format(time.DateOnly), reply.Output, most)
+	today := s.today
+	if today == nil {
+		today = (&Config{}).today
+	}
+	return forModel(today(), reply.Output, most)
 }
 
 // ask sends req, and sends it again if the server had trouble or could
@@ -170,10 +177,14 @@ func shortError(err error) string {
 //
 // It starts with day, the day. What was found is full of "Crawled: today" and
 // "Published: last month", and the history keeps it for as long as the
-// session lasts; nothing else tells the model what day it is. Asked for
-// the latest version of a program, with the right one first in what was
-// found, gpt-6-luna gave the one before; with this line, the right one
-// (once each). Codex tells the model the day at the start of the session.
+// session lasts. Asked for the latest version of a program, with the right
+// one first in what was found, gpt-6-luna gave the one before; with this
+// line, the right one (once each). That was with no other word of the day.
+// Told it with the environment, as kcodex exec tells it (Lesson 80), and
+// asked six days later when a version "out today" came out, it was right
+// without the line too, three times of three. The line stays, 23 tokens of a
+// page of thousands: a program may tell the model no day, and a user turn
+// that off. Codex has the environment alone.
 //
 // What the server could not do it says in the same words, with a 200 OK:
 // "Internal Error ()", where a page would be. If there is nothing else,

@@ -6,12 +6,28 @@ import (
 	"time"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/environment"
 	"github.com/programming-pupil/kernel-codex/usershell"
 )
 
 // Lesson 80: where the model works, told before it asks (package
 // environment). Which directory is the turn's (Config.Cwd, a setting),
 // which day the clock's.
+
+// today is the day where the user is, for what kcodex dates itself: by the
+// clock and in the zone the model is told of, so that the two agree.
+func (c *Config) today() string {
+	var e environment.Config
+	if c.Environment != nil {
+		e = *c.Environment
+	}
+	e.NoTime = false
+	at, err := c.clock().Now()
+	if err != nil {
+		at = time.Now()
+	}
+	return e.At("", "", at).Date
+}
 
 // environment is what to tell the model of where it works, after items:
 // nothing, or one message.
