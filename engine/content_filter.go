@@ -10,6 +10,7 @@ import "github.com/programming-pupil/kernel-codex/fragment"
 // same (handle_response_stream_error in core/src/responses_retry.rs), and
 // tells the model each time a filter stops it.
 
-// ContentFilterGuidance is what the model is told. The words are in package
-// fragment, with all kcodex says (Lesson 76).
+// ContentFilterGuidance is what the model is told, unless its catalog entry
+// has other words (Config.FilterGuidance). They are in package fragment,
+// with all kcodex says (Lesson 76).
 const ContentFilterGuidance = fragment.ContentFilterGuidance

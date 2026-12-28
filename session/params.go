@@ -9,6 +9,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/ask"
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/engine"
+	"github.com/programming-pupil/kernel-codex/fragment"
 	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/tools"
 )
@@ -158,7 +159,11 @@ func (c *Config) allRequests(m models.Info) (engine.Config, error) {
 	// Lessons 63 and 64: the server's own has no description to add to,
 	// and web.run's is Codex's, in a namespace, where no prefix goes.
 	cfg.Tools = c.withSearch(cfg.Tools, cfg.ResponsesLite)
-	return cfg, errors.Join(badMessage, badPrefixes)
+	guidance, badGuidance := fragment.FilterWords(m) // Lesson 79
+	if guidance.Catalog {
+		cfg.FilterGuidance = guidance.Text
+	}
+	return cfg, errors.Join(badMessage, badPrefixes, badGuidance)
 }
 
 // oneQuestionTool leaves the model one way to ask the user, of the two ts

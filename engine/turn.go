@@ -160,6 +160,11 @@ type Config struct {
 	// starts with the same items as this one. Lesson 68.
 	Remind func(items []codexapi.Item) []codexapi.Item
 
+	// FilterGuidance, if not "", is what the model is told when a content
+	// filter stops its answer: its catalog entry's words
+	// (fragment.FilterWords). "": kcodex's own. Lesson 79.
+	FilterGuidance string
+
 	// Preempt, if set, says input came in that the model has not seen. A
 	// value on it while a reply comes in, and the turn stops waiting for
 	// that reply: it closes the stream and drops the rest of the reply;
@@ -461,6 +466,9 @@ func RunTurn(ctx context.Context, cfg Config, h History, userMessage string) (Re
 			}
 			if model.ContentFiltered(err) { // Lesson 36: whether it goes again or not
 				it := fragment.Filtered()
+				if cfg.FilterGuidance != "" { // Lesson 79
+					it = fragment.FilteredSaying(cfg.FilterGuidance)
+				}
 				h.Record(it)
 				cfg.notify(InputRecorded{Item: it})
 			}

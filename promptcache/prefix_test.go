@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -20,6 +21,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/kcodex"
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
+	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/rollout"
 	"github.com/programming-pupil/kernel-codex/session"
 )
@@ -183,6 +185,38 @@ func TestPrefix(t *testing.T) {
 			replies: append([]modeltest.Reply{cut, filtered}, answers(1)...),
 			do:      func(s *scene) { s.say("一") },
 			want:    []string{"", ""},
+		},
+		{
+			// Lesson 79: what was said in the words of the catalog as it was
+			// stays said in them.
+			name:    "a filter's words changed in the catalog",
+			replies: []modeltest.Reply{filtered, modeltest.Answer("好。"), filtered, modeltest.Answer("好。")},
+			config: func(c *kcodex.Config) {
+				n := 0
+				c.Models = models.NewManager(models.Source{Fetch: func(context.Context, string) (*codexapi.ModelsReply, error) {
+					n++
+					entry := models.BundledCatalog().Lookup("gpt-6.2-sol", models.Bundled)
+					words := fmt.Sprintf("第 %d 种说法。", n)
+					entry.ModelMessages.ContentFilterGuidance = &words
+					b, err := json.Marshal(models.Catalog{Models: []models.Info{entry}})
+					return &codexapi.ModelsReply{Body: b}, err
+				}}, nil)
+			},
+			do: func(s *scene) {
+				for _, words := range []string{"一", "二"} {
+					if err := s.cfg.Models.Refresh(s.t.Context(), models.Online); err != nil {
+						s.t.Fatal(err)
+					}
+					s.say(words)
+				}
+				last := s.api.Requests()[3].Body
+				for _, words := range []string{"第 1 种说法。", "第 2 种说法。"} {
+					if !bytes.Contains(last, []byte(words)) {
+						s.t.Errorf("the last request does not have %q", words)
+					}
+				}
+			},
+			want: []string{"", "", ""},
 		},
 		{
 			name:    "a picture",
