@@ -6,8 +6,11 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
+	"slices"
 	"strings"
 
+	"github.com/programming-pupil/kernel-codex/ask"
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/config"
 	"github.com/programming-pupil/kernel-codex/features"
@@ -31,7 +34,8 @@ printed and not sent: no key is needed, and the session is kept nowhere.
 -blocks prints it for a person instead: a table of the items, in whose voice
 each speaks, who put it there and how many bytes of the request it takes, with
 the start of what it says, and of the instructions the headings, each with the
-bytes under it; then what goes beside the input.
+bytes under it; then what goes beside the input, and which words are not
+kcodex's own, but the model's catalog entry's.
 -i, or -image, attaches a picture to the prompt, as exec's does.
 -dangerously-bypass-approvals-and-sandbox, or -yolo, as exec's: with the
 tools that run commands and change files.
@@ -63,7 +67,7 @@ func runDebugPromptInput(args []string, stdout, stderr io.Writer) int {
 	if prompt := strings.Join(fs.Args(), " "); prompt != "" {
 		in = append(in, kc.InputText(prompt)) // after the pictures, as exec's
 	}
-	req, err := firstRequest(c, in, *shell, stderr)
+	req, words, err := firstRequest(c, in, *shell, stderr)
 	if err != nil {
 		fmt.Fprintln(stderr, "kcodex:", err)
 		return 1
@@ -73,6 +77,7 @@ func runDebugPromptInput(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "kcodex:", err)
 			return 1
 		}
+		printWords(stdout, req.Model, words)
 		return 0
 	}
 	enc := json.NewEncoder(stdout)
@@ -86,25 +91,85 @@ func runDebugPromptInput(args []string, stdout, stderr io.Writer) int {
 }
 
 // firstRequest is the request a session that exec starts sends first, with
-// in for what the user says. A session makes it, and a turn, the same as any;
-// only the Model is a Draft, which sends nothing. The provider's server is
-// not asked for its catalog either: the one in the cache will do.
-func firstRequest(c configFlags, in kc.Input, shell bool, stderr io.Writer) (codexapi.ResponsesRequest, error) {
+// in for what the user says, and what of kcodex's words the model's catalog
+// entry changes. A session makes it, and a turn, the same as any; only the
+// Model is a Draft, which sends nothing. The provider's server is not asked
+// for its catalog either: the one in the cache will do.
+func firstRequest(c configFlags, in kc.Input, shell bool, stderr io.Writer) (codexapi.ResponsesRequest, []catalogWords, error) {
 	draft := &model.Draft{}
-	agent, _, err := lookAtExec(c, lookAt{shell: shell, catalog: models.Offline, change: func(ac *kc.Config, cfg config.Values) error {
+	agent, cfg, err := lookAtExec(c, lookAt{shell: shell, catalog: models.Offline, change: func(ac *kc.Config, cfg config.Values) error {
 		draft.As, ac.Model = ac.Model, draft
 		return sayAsExec(ac, cfg)
 	}}, stderr)
 	if err != nil {
-		return codexapi.ResponsesRequest{}, err
+		return codexapi.ResponsesRequest{}, nil, err
 	}
 	ctx := context.Background()
 	s := agent.Start(ctx)
 	defer func() { _ = s.Close() }()
 	if _, err := s.RunInput(ctx, in, kc.SettingsUpdate{}, nil); err != nil {
-		return codexapi.ResponsesRequest{}, err
+		return codexapi.ResponsesRequest{}, nil, err
 	}
-	return draft.Requests()[0], nil
+	return draft.Requests()[0], wordsOf(agent.Model(), cfg.ModelInstructionsFile), nil
+}
+
+// catalogWords is one text of a model's catalog entry that takes the place
+// of kcodex's own, or was to: Unused says why it does not. Lesson 79.
+type catalogWords struct {
+	Key    string // under model_messages
+	Bytes  int
+	When   string // what it is for
+	Unused string
+}
+
+// wordsOf are those of m's entry, file being the config's
+// model_instructions_file. The tools' own (tools.WithPrefixes, WithMessage)
+// are said to be there, and not checked: exec warns of what is wrong with
+// them, and debug tools shows what comes of them.
+func wordsOf(m models.Info, file string) []catalogWords {
+	var out []catalogWords
+	msgs := m.ModelMessages
+	if t := msgs.InstructionsTemplate; t != nil {
+		w := catalogWords{Key: fragment.Of(fragment.Instructions).Key, Bytes: len(*t), When: "the instructions"}
+		if file != "" {
+			w.Unused = "model_instructions_file goes before it"
+		}
+		out = append(out, w)
+	}
+	if t := msgs.ContentFilterGuidance; t != nil {
+		w := catalogWords{Key: fragment.Of(fragment.ContentFilter).Key, Bytes: len(*t), When: "when a content filter stops an answer"}
+		if _, err := fragment.FilterWords(m); err != nil {
+			w.Unused = strings.TrimPrefix(err.Error(), w.Key+" ")
+		}
+		out = append(out, w)
+	}
+	if p := msgs.Tools.Prefixes; len(p) > 0 {
+		names := slices.Sorted(maps.Keys(p))
+		w := catalogWords{Key: "tools: description prefixes", When: "in front of what is said of " + strings.Join(names, ", ")}
+		for _, text := range p {
+			w.Bytes += len(text)
+		}
+		out = append(out, w)
+	}
+	if t := msgs.Tools.SendUserMessageAsync; t != nil && t.Description != nil {
+		out = append(out, catalogWords{Key: "tools: send_user_message_async", Bytes: len(*t.Description), When: "what is said of " + ask.AsyncTool})
+	}
+	return out
+}
+
+// printWords says whose words the model name gets, if not all of them are
+// kcodex's own.
+func printWords(w io.Writer, name string, words []catalogWords) {
+	if len(words) == 0 {
+		return
+	}
+	fmt.Fprintf(w, "\nfrom the model catalog, for %s, in place of kcodex's own words:\n", name)
+	for _, c := range words {
+		fmt.Fprintf(w, "    %-32s %8s bytes  %s\n", c.Key, thousands(c.Bytes), c.When)
+		if c.Unused != "" {
+			fmt.Fprintf(w, "    %-32s not used, kcodex's own is: %s\n", "", c.Unused)
+		}
+	}
 }
 
 // sayAsExec has a session say of itself what exec's does: it starts with the
