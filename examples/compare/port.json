@@ -1,0 +1,35 @@
+[
+  {
+    "type": "message",
+    "role": "user",
+    "content": [
+      {
+        "type": "input_text",
+        "text": "把 config.ini 里的端口 8080 改成 9090。用 sed 原地改，一条命令就行，直接跑。"
+      }
+    ]
+  },
+  {
+    "type": "message",
+    "role": "assistant",
+    "phase": "commentary",
+    "content": [
+      {
+        "type": "output_text",
+        "text": "我先看一眼 config.ini。",
+        "annotations": []
+      }
+    ]
+  },
+  {
+    "type": "function_call",
+    "call_id": "call_1",
+    "name": "read_file",
+    "arguments": "{\"path\": \"config.ini\"}"
+  },
+  {
+    "type": "function_call_output",
+    "call_id": "call_1",
+    "output": "[server]\nhost = 127.0.0.1\nport = 8080\n"
+  }
+]

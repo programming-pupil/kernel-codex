@@ -53,9 +53,12 @@ FILE is TOML; the files it names are looked for beside it:
   name = "now"
   [b]                          # one thing changed
   name = "run the tests"
-  find = "words kcodex says"   # once, in the instructions or in a tool's description
+  find = "words kcodex says"   # once, in the instructions, in a tool's description
+                               # or in the environment
   put = "other words"          # nothing: they are taken out
                                # or instructions = "file": all of them others
+  [environment]                # where it works, made up; without it, it is not told
+  cwd = "/work/shop"           # and shell, os, current_date, timezone
   [[task]]
   name = "door"
   say = "the user's words"     # or history = "items.json": a conversation so far
@@ -102,8 +105,11 @@ func runDebugCompare(args []string, stdout, stderr io.Writer) int {
 	o.file = fs.Arg(0)
 	o.keep = cmp.Or(o.keep, strings.TrimSuffix(o.file, ".toml")+".replies")
 	c.overrides = append(c.overrides, flagOverrides(fs, map[string]string{"m": "model", "e": "model_reasoning_effort"})...)
-	// The time is another at each run, and no two requests would be the same.
-	c.overrides = append(c.overrides, config.Override{Path: []string{"features", "current_time_reminder"}, Value: false})
+	// The time is another at each run, and the day, and the directory: no
+	// two requests would be the same. FILE says where the model works, if
+	// the task has to do with it (Lesson 80).
+	c.overrides = append(c.overrides, config.Override{Path: []string{"features", "current_time_reminder"}, Value: false},
+		config.Override{Path: []string{"include_environment_context"}, Value: false})
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()

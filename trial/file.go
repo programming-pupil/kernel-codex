@@ -15,6 +15,7 @@ import (
 	"github.com/pelletier/go-toml/v2"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/environment"
 )
 
 // Read reads a trial from the TOML file at path; the files it names are
@@ -47,6 +48,14 @@ type file struct {
 	A    fileVersion `toml:"a"`
 	B    fileVersion `toml:"b"`
 	Task []fileTask  `toml:"task"`
+	// Environment has the names the model reads.
+	Environment *struct {
+		Cwd      string `toml:"cwd"`
+		Shell    string `toml:"shell"`
+		OS       string `toml:"os"`
+		Date     string `toml:"current_date"`
+		Timezone string `toml:"timezone"`
+	} `toml:"environment"`
 }
 
 type fileVersion struct {
@@ -84,7 +93,7 @@ type fileKnown struct {
 var plainName = regexp.MustCompile(`^[\p{L}\p{N}_-]+$`)
 
 func (f file) trial(dir string) (*Trial, error) {
-	t := &Trial{}
+	t := &Trial{Environment: (*environment.Context)(f.Environment)}
 	var err error
 	if t.A, err = f.A.version(dir, "a"); err != nil {
 		return nil, fmt.Errorf("a: %w", err)

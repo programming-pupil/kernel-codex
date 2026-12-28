@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/environment"
 	"github.com/programming-pupil/kernel-codex/fragment"
 	"github.com/programming-pupil/kernel-codex/model"
 )
@@ -19,10 +20,15 @@ import (
 type Trial struct {
 	A, B  Version
 	Tasks []Task
+	// Environment, if not nil, is where the model is told it works, before
+	// each task: made up, so that a trial is the same on every computer and
+	// on every day. nil: it is not told. Lesson 80.
+	Environment *environment.Context
 }
 
 // Version is what kcodex says, with one thing changed, or nothing: Find,
-// which must be there once and no more, for Put; or all of the instructions
+// which must be there once and no more, in the instructions, in what is said
+// of a tool, or of the environment, for Put; or all of the instructions
 // for Instructions. Change two sentences at once, and no trial says which
 // of them did it.
 type Version struct {
@@ -63,6 +69,11 @@ func (t *Trial) name(r Request) string {
 // which goes first takes turns too: a model may have a bad hour, and
 // whichever version had all its runs in it would look worse.
 func (t *Trial) Requests(base model.Prompt) ([]Request, error) {
+	if t.Environment != nil {
+		if it, ok := t.Environment.Tell(nil); ok {
+			base = with(base, []codexapi.Item{it})
+		}
+	}
 	a, err := t.A.apply(base)
 	if err != nil {
 		return nil, fmt.Errorf("a: %w", err)

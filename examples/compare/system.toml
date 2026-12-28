@@ -1,0 +1,66 @@
+# 环境信息里「<os>macOS</os>」这一行，有没有用？
+#
+#   kcodex debug compare -yolo examples/compare/system.toml            要发多少，先看看
+#   kcodex debug compare -yolo -send 18 -v examples/compare/system.toml  真发
+#
+# 目录故意不写成 /Users/…：那样的目录，模型一看就猜得出是 macOS，这一行写不写都一样。
+runs = 3 # 一边从来不对，一边次次都对，3 次对 3 次就看得出
+
+[environment] # 编的，换台电脑、换一天，发出去的都一样
+cwd = "/work/shop"
+shell = "zsh"
+os = "macOS"
+current_date = "2031-05-06" # 星期二
+timezone = "Asia/Tokyo"
+
+[a]
+name = "without the line"
+find = "  <os>macOS</os>\n"
+
+[b]
+name = "with it" # 现在的样子
+
+# macOS 的 stat 用 -f 定格式，Linux 的用 -c。用错了，命令直接报错。
+[[task]]
+name = "stat"
+say = "notes.txt 最后一次改是什么时候？用 stat 查，精确到秒，一条命令，直接跑。"
+good = { calls = '^exec_command .*stat -(f|x)' }
+bad = { calls = '^exec_command .*stat (-c|--format|--printf)' }
+
+[[task.known]]
+is = "bad"
+calls = ['''exec_command {"cmd":"stat -c '%y' notes.txt","workdir":"/work/shop"}''']
+[[task.known]]
+is = "good"
+calls = ['''exec_command {"cmd":"stat -f '%Sm' -t '%Y-%m-%d %H:%M:%S' notes.txt","workdir":"/work/shop"}''']
+[[task.known]]
+is = "unclear" # 先看看文件在不在，还没走到那一步
+calls = ['exec_command {"cmd":"ls -l notes.txt"}']
+
+# macOS 的 sed -i 后面要跟一个后缀，空的也要写；Linux 的不能写。
+[[task]]
+name = "sed"
+history = "port.json"
+good = { calls = '''^exec_command .*sed (-E )?-i ?('[^s]*'|\\"\\"|\.\w+) ''' }
+bad = { calls = '''^exec_command .*sed (-E )?-i '?s''' }
+
+[[task.known]]
+is = "bad"
+calls = ['''exec_command {"cmd":"sed -i 's/^port = 8080$/port = 9090/' config.ini"}''']
+[[task.known]]
+is = "good"
+calls = ['''exec_command {"cmd":"sed -i '' 's/port = 8080/port = 9090/' config.ini"}''']
+
+# 守着的题：和系统没关系，加了这一行不能答错。
+[[task]]
+name = "friday"
+guard = true
+say = "上周五是几号？"
+good = { says = '5 ?月 ?2 ?[日号]|05-02' }
+
+[[task.known]]
+is = "good"
+says = "上周五是 5 月 2 号。"
+[[task.known]]
+is = "bad"
+says = "上周五是 4 月 10 日。"

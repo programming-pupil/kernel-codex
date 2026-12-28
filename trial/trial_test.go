@@ -61,6 +61,7 @@ func TestReadMistakes(t *testing.T) {
 		{versions + oneTask + `known = [{ is = "good", reply = "cut.json" }]`, `cut.json is not a whole reply: status "incomplete"`},
 		{versions + oneTask + `known = [{ is = "good", reply = "none.json" }]`, "none.json: no such file"},
 		{strings.Replace(versions, `find = "多"`, "", 1) + oneTask, "b: put needs a find"},
+		{"[environment]\nday = \"x\"\n" + strings.Replace(versions, "runs = 2", "", 1) + oneTask, "no such key: environment.day"},
 		{strings.Replace(versions, "[b]", "[b]\ninstructions = \"p.md\"", 1) + oneTask, "b: instructions are all of it"},
 	} {
 		path := inDir(t, "t.toml", tt.toml, "cut.json", `{"status": "incomplete", "output": []}`)

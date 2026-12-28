@@ -2,11 +2,14 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
 )
@@ -72,5 +75,42 @@ func TestPromptInputEnvironment(t *testing.T) {
 		`    \|   <current_date>[-\d]+</current_date>\n    \|   <timezone>[^\n]+</timezone>\n    \| </environment_context>\n\n03  user       you `)
 	if !want.MatchString(stdout.String()) {
 		t.Errorf("it prints\n%s", stdout.String())
+	}
+}
+
+// TestDebugCompareEnvironment: a trial is the same here as anywhere: the
+// model is told nothing of this computer, only what the file says, if it does.
+func TestDebugCompareEnvironment(t *testing.T) {
+	configHome(t, "", "")
+	workDir(t)
+	const made = "[environment]\ncwd = \"/work/shop\"\ncurrent_date = \"2031-05-06\"\n"
+	for _, tt := range []struct{ name, toml, want string }{
+		{"none", "", ""},
+		{"made", made, "<environment_context>\n  <cwd>/work/shop</cwd>\n  <current_date>2031-05-06</current_date>\n</environment_context>"},
+	} {
+		if err := os.WriteFile(tt.name+".toml", []byte(strings.Replace(compareTOML, "[a]", tt.toml+"[a]", 1)), 0o666); err != nil {
+			t.Fatal(err)
+		}
+		var stdout, stderr bytes.Buffer
+		if code := run([]string{"debug", "compare", "-requests", tt.name + ".toml"}, &stdout, &stderr); code != 0 {
+			t.Fatalf("exit code = %d, stderr: %s", code, stderr.String())
+		}
+		b, err := os.ReadFile(tt.name + ".replies/hi-b.request.json")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var body struct{ Input []codexapi.Item }
+		if err := json.Unmarshal(b, &body); err != nil {
+			t.Fatal(err)
+		}
+		var told []string
+		for _, it := range body.Input {
+			if it.Role == "user" {
+				told = append(told, it.Content[0].Text)
+			}
+		}
+		if want := slices.DeleteFunc([]string{tt.want, "在吗"}, func(s string) bool { return s == "" }); !slices.Equal(told, want) {
+			t.Errorf("%s: told %q, want %q", tt.name, told, want)
+		}
 	}
 }
