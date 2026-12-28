@@ -233,11 +233,14 @@ func (regularTask) run(ctx context.Context, tc *turnContext, _ string) (engine.R
 	return engine.RunTurn(ctx, cfg, h, "") // the message is recorded: it may be more than a string
 }
 
-// recordInput records what the user said to start the turn, if anything.
+// recordInput records what the user said to start the turn, if anything, and
+// before it what the model has to be told of where it works (Lesson 80): in
+// one go, so that a turn stopped has both in the history or neither.
 func (tc *turnContext) recordInput() {
-	if len(tc.said.Content) > 0 {
-		tc.history.Record(tc.said)
+	if len(tc.said.Content) == 0 {
+		return
 	}
+	tc.history.Record(append(tc.cfg.environment(tc.history.ForPrompt()), tc.said)...)
 }
 
 // metadata is what each request of the turn says of who asks: this

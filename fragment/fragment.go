@@ -55,6 +55,8 @@ const (
 	QuestionReply   Kind = "send_user_message_question_reply" // Lesson 62
 	CurrentTime     Kind = "current_time_reminder"            // Lesson 68
 	TimeUnavailable Kind = "current_time_unavailable"         // Lesson 68
+
+	EnvironmentContext Kind = "environment_context" // Lesson 80
 )
 
 // The roles a Spec may have: the two above.
@@ -89,6 +91,7 @@ var specs = []Spec{
 	marked(QuestionReply, User),
 	marked(CurrentTime, Developer),
 	marked(TimeUnavailable, Developer),
+	marked(EnvironmentContext, User), // a fact about the user: where they work
 }
 
 func marked(k Kind, role string) Spec {

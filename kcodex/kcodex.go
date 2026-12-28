@@ -274,6 +274,16 @@ type Config struct {
 	// DefaultTimeReminder is what kcodex exec uses, once asked to. 0:
 	// never; the model asks with CurrTime. Lesson 68.
 	TimeReminder time.Duration
+	// Environment, if not nil, tells the model where it works: the session's
+	// working directory, the shell its commands run in, the system, what day
+	// it is, by Clock, and the time zone. &Environment{} is this computer.
+	// A model that is not told guesses, and does not say so. It is a message
+	// before the user's first words, of some 70 tokens.
+	//
+	// It names a directory of this computer, which as a rule has the name of
+	// its user in it, and the time zone they are in: nil, the default, sends
+	// none of it. kcodex exec does send it, as Codex does. Lesson 80.
+	Environment *Environment
 	// ToolChoice, if not nil, says which of Tools the model may call:
 	// each turn sends it until a reply has calls in it, then drops one
 	// that makes the model call (engine.Config.ToolChoice). nil: the
@@ -781,6 +791,7 @@ func New(cfg Config) (*Agent, error) {
 			DynamicToolTimeout: cfg.DynamicToolTimeout, // Lesson 66
 			Clock:              cfg.Clock,              // Lesson 68
 			TimeReminder:       cfg.TimeReminder,
+			Environment:        cloneEnvironment(cfg.Environment), // Lesson 80
 		},
 		specs:            slices.DeleteFunc(reg.Specs(), isToolSearch),
 		maxRetries:       cfg.MaxRetries,

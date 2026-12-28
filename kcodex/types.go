@@ -12,6 +12,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/dynamic"
 	"github.com/programming-pupil/kernel-codex/engine"
+	"github.com/programming-pupil/kernel-codex/environment"
 	"github.com/programming-pupil/kernel-codex/imagegen"
 	"github.com/programming-pupil/kernel-codex/images"
 	"github.com/programming-pupil/kernel-codex/model"
@@ -391,3 +392,15 @@ func Sleep() Tool { return tools.Sleep() }
 // quick requests in five minutes is told the time five times. Codex's
 // default is a second, which is before nearly every request. Lesson 68.
 const DefaultTimeReminder = time.Minute
+
+// Environment says how the model is told where it works
+// (Config.Environment). Lesson 80.
+type Environment = environment.Config
+
+func cloneEnvironment(e *Environment) *Environment {
+	if e == nil {
+		return nil
+	}
+	c := *e
+	return &c
+}

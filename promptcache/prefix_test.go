@@ -151,6 +151,14 @@ func TestPrefix(t *testing.T) {
 			want:    []string{"", "", ""},
 		},
 		{
+			// Lesson 80
+			name:    "the environment is told",
+			config:  func(c *kcodex.Config) { c.Environment = &kcodex.Environment{} },
+			replies: answers(2),
+			do:      func(s *scene) { s.say("一"); s.say("二") },
+			want:    []string{""},
+		},
+		{
 			name:    "the user stops a turn, and goes on",
 			replies: append([]modeltest.Reply{modeltest.Calls(read("c1")), modeltest.Answer("我想想").Hold(0, stopped)}, answers(1)...),
 			do: func(s *scene) {
