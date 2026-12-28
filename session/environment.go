@@ -5,7 +5,6 @@ import (
 	"os"
 	"time"
 
-	"github.com/programming-pupil/kernel-codex/clock"
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/usershell"
 )
@@ -24,13 +23,9 @@ func (c *Config) environment(items []codexapi.Item) []codexapi.Item {
 	if cwd == "" {
 		cwd, _ = os.Getwd() // where the commands run then; "" if it is gone
 	}
-	var by clock.Clock = clock.System{}
-	if c.Clock != nil {
-		by = c.Clock
-	}
 	var now time.Time
 	if !c.Environment.NoTime { // a clock that is not needed is not asked
-		if at, err := by.Now(); err == nil {
+		if at, err := c.clock().Now(); err == nil {
 			now = at
 		}
 	}

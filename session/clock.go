@@ -21,22 +21,30 @@ import (
 // ago is not. Codex keeps the time of the last one in memory, per session
 // (core/src/session/time_reminder.rs).
 
-// remind is the turn's engine.Config.Remind; nil if the model is not to be
-// told.
+// remind is the turn's engine.Config.Remind: what to tell the model before a
+// request, the time, and what has changed where it works while the turn runs
+// (Lesson 80): midnight goes by, and nobody types. nil: neither is told.
 func (c *Config) remind() func([]codexapi.Item) []codexapi.Item {
-	if c.TimeReminder <= 0 {
+	if c.TimeReminder <= 0 && c.Environment == nil {
 		return nil
-	}
-	var by clock.Clock = clock.System{}
-	if c.Clock != nil {
-		by = c.Clock
 	}
 	return func(items []codexapi.Item) []codexapi.Item {
-		if it, ok := tellTime(items, by, c.TimeReminder); ok {
-			return []codexapi.Item{it}
+		out := c.environment(items)
+		if c.TimeReminder > 0 {
+			if it, ok := tellTime(items, c.clock(), c.TimeReminder); ok {
+				out = append(out, it)
+			}
 		}
-		return nil
+		return out
 	}
+}
+
+// clock is what the session tells the time by.
+func (c *Config) clock() clock.Clock {
+	if c.Clock != nil {
+		return c.Clock
+	}
+	return clock.System{}
 }
 
 // tellTime is what to tell the model of the time, after items; false:

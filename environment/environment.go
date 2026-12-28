@@ -9,6 +9,21 @@
 // can go and see: the files there, the branch. What it has no use for it is
 // not told: the user's name, the computer's.
 //
+// All of it may change while a session goes on, and what was sent must not:
+// the server's cache serves a request as far as it begins like one before,
+// and what the model did, it did by what it was told then. gpt-6-luna dated
+// a note 2031-05-06, on that day; asked on the 12th whether the date was
+// right, with the day at the top of the session changed to the 12th, it
+// "corrected" the note, three times of three; with the 12th said at the end,
+// it left it, three of three. So a change is said at the end, and only what
+// changed: the rest was said before, and still holds.
+//
+// What the model was told last is not kept anywhere: the history says. So
+// it is right for a session resumed, forked, or taken back to before a
+// change, and for one whose user writes such a message themselves: what they
+// got wrong is put right after it. Codex keeps it beside the history, and
+// writes it to the session's file in lines of its own (WorldStateItem).
+//
 // Codex has it in core/src/context/world_state/environment.rs, in the same
 // words. It does not say the system.
 package environment
@@ -84,22 +99,24 @@ func system(goos string) string {
 	return goos
 }
 
-// lines are what is told of e, one line for each thing, in order. Codex's
-// names, and its order.
-func (e Context) lines() []line {
-	var out []line
-	for _, l := range []struct{ name, value string }{
-		{"cwd", e.Cwd}, {"shell", e.Shell}, {"os", e.OS}, {"current_date", e.Date}, {"timezone", e.Timezone},
-	} {
-		if l.value != "" {
-			out = append(out, line{l.name, "  <" + l.name + ">" + escape(l.value) + "</" + l.name + ">"})
+// things are the names of what is told, in order: Codex's, but for os.
+var things = []string{"cwd", "shell", "os", "current_date", "timezone"}
+
+// lines are what is told of e, a line for each of things: "" for one that is
+// not known.
+func (e Context) lines() map[string]string {
+	out := map[string]string{}
+	for i, value := range []string{e.Cwd, e.Shell, e.OS, e.Date, e.Timezone} {
+		if value != "" {
+			out[things[i]] = "  <" + things[i] + ">" + escape(value) + "</" + things[i] + ">"
 		}
 	}
 	return out
 }
 
-// line is one thing told, as it stands in the message.
-type line struct{ name, text string }
+// gone is the line that takes back what was told of a thing, now that it is
+// not known any more: the clock has stopped, say. Codex's words.
+func gone(thing string) string { return "  <" + thing + ` status="unavailable" />` }
 
 // escape keeps a value on its line and between its marks: the name of a
 // directory may hold any character but a slash.
@@ -114,33 +131,47 @@ func escape(value string) string {
 
 var marks = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;", "'", "&apos;")
 
-// Tell is the message that tells the model of e, after items, what it was
-// sent so far; false if there is nothing to tell.
+// Tell is the message that tells the model of e, after items, which it was
+// sent before: all of e if it was never told, else the things that are not
+// as it was last told. false: they all are.
 func (e Context) Tell(items []codexapi.Item) (codexapi.Item, bool) {
-	for _, it := range items {
-		if _, ok := told(it); ok {
-			return codexapi.Item{}, false
+	now, last := e.lines(), told(items)
+	body := "\n"
+	for _, thing := range things {
+		line := now[thing]
+		if line == "" && last[thing] != "" {
+			line = gone(thing)
+		}
+		if line != last[thing] {
+			body += line + "\n"
 		}
 	}
-	return message(e.lines())
-}
-
-// message is the message that says lines; false if there are none.
-func message(lines []line) (codexapi.Item, bool) {
-	if len(lines) == 0 {
+	if body == "\n" {
 		return codexapi.Item{}, false
-	}
-	body := "\n"
-	for _, l := range lines {
-		body += l.text + "\n"
 	}
 	return fragment.New(fragment.EnvironmentContext, body), true
 }
 
-// told is what it says of the environment, if that is what it is.
-func told(it codexapi.Item) (string, bool) {
-	if it.Type != "message" || it.Role != fragment.User || len(it.Content) != 1 {
-		return "", false
+// told is what the model was last told of each thing in items: its line,
+// letter for letter.
+func told(items []codexapi.Item) map[string]string {
+	last := map[string]string{}
+	for _, it := range items {
+		if it.Type != "message" || it.Role != fragment.User || len(it.Content) != 1 {
+			continue
+		}
+		body, ok := fragment.Body(fragment.EnvironmentContext, it.Content[0].Text)
+		if !ok {
+			continue
+		}
+		for line := range strings.Lines(body) {
+			line = strings.TrimSuffix(line, "\n")
+			for _, thing := range things {
+				if line == gone(thing) || strings.HasPrefix(line, "  <"+thing+">") {
+					last[thing] = line
+				}
+			}
+		}
 	}
-	return fragment.Body(fragment.EnvironmentContext, it.Content[0].Text)
+	return last
 }

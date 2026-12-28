@@ -3,8 +3,10 @@ package kcodex_test
 import (
 	"context"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -15,16 +17,33 @@ import (
 
 // Lesson 80: what the model is told of where it works, and what of it again.
 
-// wall is a clock that stands until a test moves it.
-type wall struct{ at time.Time }
+// wall is a clock that stands until a test sets it, or somebody sleeps.
+type wall struct {
+	mu sync.Mutex
+	at time.Time
+}
 
 func (w *wall) Now() (time.Time, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
 	if w.at.IsZero() {
 		return time.Time{}, errors.New("the clock has stopped")
 	}
 	return w.at, nil
 }
-func (w *wall) Sleep(context.Context, time.Duration) error { return nil }
+
+func (w *wall) Sleep(_ context.Context, d time.Duration) error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.at = w.at.Add(d)
+	return nil
+}
+
+func (w *wall) set(at time.Time) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.at = at
+}
 
 // evening is eleven at night in Tokyo, on 6 May 2031.
 var evening = time.Date(2031, 5, 6, 14, 0, 0, 0, time.UTC)
@@ -91,7 +110,7 @@ func say(t *testing.T, s *kcodex.Session, words string) {
 // ask for it sends none of it.
 func TestEnvironment(t *testing.T) {
 	m := modeltest.New(t, modeltest.Answer("在。"), modeltest.Answer("在。"))
-	a, err := kcodex.New(atShop(t, m, &wall{evening}))
+	a, err := kcodex.New(atShop(t, m, &wall{at: evening}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +125,7 @@ func TestEnvironment(t *testing.T) {
 	checkWhere(t, m, "the next", shopThen)
 
 	m = modeltest.New(t, modeltest.Answer("在。"))
-	cfg := atShop(t, m, &wall{evening})
+	cfg := atShop(t, m, &wall{at: evening})
 	cfg.Environment = nil
 	if a, err = kcodex.New(cfg); err != nil {
 		t.Fatal(err)
@@ -115,4 +134,61 @@ func TestEnvironment(t *testing.T) {
 	defer quiet.Close()
 	say(t, quiet, "在吗")
 	checkWhere(t, m, "not asked for")
+}
+
+// TestEnvironmentChanges: midnight goes by between two turns, or while the
+// model sleeps in the middle of one; the directory is another; the clock
+// stops. Each is told once, before what the user says next, or last in the
+// next request; what was told before stays, and each request begins with the
+// one before it.
+func TestEnvironmentChanges(t *testing.T) {
+	w := &wall{at: evening}
+	m := modeltest.New(t, modeltest.Answer("好。"), modeltest.Answer("好。"),
+		modeltest.Calls(clockCall("c1", "sleep", `{"duration_ms":36000000}`)), modeltest.Answer("醒了。"), // ten hours
+		modeltest.Answer("好。"), modeltest.Answer("好。"), modeltest.Answer("好。"))
+	cfg := atShop(t, m, w)
+	cfg.Tools = []kcodex.Tool{kcodex.Sleep()}
+	a, err := kcodex.New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := a.Start(t.Context())
+	defer s.Close()
+	want := []string{shopThen}
+	say(t, s, "一")
+	w.set(evening.Add(59 * time.Minute))
+	say(t, s, "二")
+	checkWhere(t, m, "a minute to midnight", want...)
+
+	say(t, s, "睡到早上")
+	want = append(want, "<current_date>2031-05-07</current_date>")
+	checkWhere(t, m, "after midnight, the turn still on", want...)
+	if says, before := toldWhere(m.Prompts()[3]); before[len(says)-1] != "" {
+		t.Errorf("the new day is told before %q, not last", before[len(says)-1])
+	}
+
+	w.set(evening.Add(5 * 24 * time.Hour))
+	if _, err := s.UpdateSettings(t.Context(), kcodex.SettingsUpdate{Cwd: kcodex.Value("/Users/lin/blog")}); err != nil {
+		t.Fatal(err)
+	}
+	say(t, s, "换个活")
+	want = append(want, "<cwd>/Users/lin/blog</cwd> <current_date>2031-05-11</current_date>")
+	checkWhere(t, m, "elsewhere, days later", want...)
+	if says, before := toldWhere(m.Prompts()[4]); before[len(says)-1] != "换个活" {
+		t.Errorf("it is told before %q, not before what the user says", before[len(says)-1])
+	}
+
+	w.set(time.Time{})
+	say(t, s, "几号")
+	want = append(want, `<current_date status="unavailable" /> <timezone status="unavailable" />`)
+	checkWhere(t, m, "the clock has stopped", want...)
+	say(t, s, "还停着")
+	checkWhere(t, m, "it still stands", want...)
+
+	ps := m.Prompts()
+	for i := 1; i < len(ps); i++ {
+		if n := len(ps[i-1].Input); !reflect.DeepEqual(ps[i].Input[:n], ps[i-1].Input) {
+			t.Errorf("request %d does not begin with request %d", i+1, i)
+		}
+	}
 }

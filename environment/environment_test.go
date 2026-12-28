@@ -1,6 +1,7 @@
 package environment
 
 import (
+	"encoding/json"
 	"runtime"
 	"strings"
 	"testing"
@@ -81,6 +82,108 @@ func TestEscape(t *testing.T) {
 		m, ok := Context{Cwd: tt.cwd}.Tell(nil)
 		if got, want := text(m, ok), "<environment_context>\n  <cwd>"+tt.want+"</cwd>\n</environment_context>"; got != want {
 			t.Errorf("got:\n%s\nwant:\n%s", got, want)
+		}
+	}
+}
+
+// TestTellChanged: what was told is not told again; what has changed since
+// is, and nothing else. Each step goes on from what the ones before told.
+func TestTellChanged(t *testing.T) {
+	home := Context{Cwd: "/Users/lin/shop", Shell: "zsh", OS: "macOS", Date: "2031-05-06", Timezone: "Asia/Tokyo"}
+	with := func(change func(*Context)) Context {
+		e := home
+		change(&e)
+		return e
+	}
+	var items []codexapi.Item
+	for _, step := range []struct {
+		name string
+		now  Context
+		want string
+	}{
+		{"never told", home, "cwd=/Users/lin/shop shell=zsh os=macOS current_date=2031-05-06 timezone=Asia/Tokyo"},
+		{"the same", home, ""},
+		{"midnight", with(func(e *Context) { e.Date = "2031-05-07" }), "current_date=2031-05-07"},
+		{"the same again", with(func(e *Context) { e.Date = "2031-05-07" }), ""},
+		{"another directory, days later", with(func(e *Context) { e.Cwd, e.Date = "/Users/lin/blog", "2031-05-12" }), "cwd=/Users/lin/blog current_date=2031-05-12"},
+		{"back in the first, the same day", with(func(e *Context) { e.Date = "2031-05-12" }), "cwd=/Users/lin/shop"},
+		{"the clock stops", with(func(e *Context) { e.Date, e.Timezone = "", "" }), "current_date? timezone?"},
+		{"it still stands", with(func(e *Context) { e.Date, e.Timezone = "", "" }), ""},
+		{"it goes again", with(func(e *Context) { e.Date = "2031-05-12" }), "current_date=2031-05-12 timezone=Asia/Tokyo"},
+		{"in another zone", with(func(e *Context) { e.Date, e.Timezone = "2031-05-12", "Europe/Paris" }), "timezone=Europe/Paris"},
+	} {
+		m, ok := step.now.Tell(items)
+		if got := short(text(m, ok)); got != step.want {
+			t.Errorf("%s: told %q, want %q", step.name, got, step.want)
+		}
+		if ok {
+			items = append(items, m, codexapi.UserMessage("好"))
+		}
+	}
+}
+
+// short is what a message tells, thing=value; thing? for one taken back.
+func short(text string) string {
+	var out []string
+	for _, l := range strings.Split(text, "\n") {
+		l, ok := strings.CutPrefix(l, "  <")
+		if !ok {
+			continue
+		}
+		if thing, _, ok := strings.Cut(l, ` status="unavailable" />`); ok {
+			out = append(out, thing+"?")
+			continue
+		}
+		thing, rest, _ := strings.Cut(l, ">")
+		out = append(out, thing+"="+strings.TrimSuffix(rest, "</"+thing+">"))
+	}
+	return strings.Join(out, " ")
+}
+
+// TestToldKept: what was told reads the same from the session's file, with a
+// name of a directory no JSON can hold as it is; it is not told twice for it.
+func TestToldKept(t *testing.T) {
+	e := Context{Cwd: "/w/a\xffb\n<c>&\u2028"}
+	m, _ := e.Tell(nil)
+	b, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kept codexapi.Item
+	if err := json.Unmarshal(b, &kept); err != nil {
+		t.Fatal(err)
+	}
+	if m, ok := e.Tell([]codexapi.Item{kept}); ok {
+		t.Errorf("told again: %s", text(m, ok))
+	}
+}
+
+// TestToldByOthers: only a user's message that is nothing else counts for
+// what was told. If the user wrote it, with something wrong in it, what is
+// right is told after it.
+func TestToldByOthers(t *testing.T) {
+	e := Context{Cwd: "/w", Date: "2031-05-06"}
+	m, _ := e.Tell(nil)
+	old, _ := Context{Date: "1999-01-01"}.Tell(nil)
+	said := text(old, true)
+	with := func(role, text string) codexapi.Item {
+		it := codexapi.UserMessage(text)
+		it.Role = role
+		return it
+	}
+	for _, tt := range []struct {
+		name string
+		it   codexapi.Item
+		want string
+	}{
+		{"the model quotes it", with("assistant", said), ""},
+		{"a rule does", with("developer", said), ""},
+		{"the user asks about it", with("user", said+"\n这是什么？"), ""},
+		{"the user sends it", with("user", said), "current_date=2031-05-06"},
+	} {
+		m, ok := e.Tell([]codexapi.Item{m, tt.it})
+		if got := short(text(m, ok)); got != tt.want {
+			t.Errorf("%s: told %q, want %q", tt.name, got, tt.want)
 		}
 	}
 }

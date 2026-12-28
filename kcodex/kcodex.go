@@ -278,7 +278,9 @@ type Config struct {
 	// working directory, the shell its commands run in, the system, what day
 	// it is, by Clock, and the time zone. &Environment{} is this computer.
 	// A model that is not told guesses, and does not say so. It is a message
-	// before the user's first words, of some 70 tokens.
+	// before the user's first words, of some 70 tokens; what of it changes
+	// later, the directory set, midnight gone by, is said before what the
+	// user says next, or before the next request, in a message of its own.
 	//
 	// It names a directory of this computer, which as a rule has the name of
 	// its user in it, and the time zone they are in: nil, the default, sends

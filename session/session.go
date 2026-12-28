@@ -116,8 +116,8 @@ type Config struct {
 	// its own, after all the others. 0: never. Lesson 68.
 	TimeReminder time.Duration
 	// Environment, if set, tells the model where it works: in Cwd, in Shell,
-	// on which system, on what day by Clock, before the user's first
-	// words. nil: it is not told. Lesson 80.
+	// on which system, on what day by Clock. Before the user's first words,
+	// and again what of it has changed since. nil: it is not told. Lesson 80.
 	Environment *environment.Config
 	// Warnings are what whoever started the session has to say of it, a
 	// tool it had that it does not have any more, say. Its first regular

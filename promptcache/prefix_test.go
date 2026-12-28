@@ -78,25 +78,26 @@ func (s *scene) while(ctx context.Context, words string, g *modeltest.Gate, do f
 	return <-ended
 }
 
-// ticking is a clock a minute on each time it is asked; it stops for good
-// after n times.
+// ticking is a clock a step on each time it is asked, a minute; it stops for
+// good after n times.
 type ticking struct {
-	at *time.Time
-	n  *int
+	at   *time.Time
+	n    *int
+	step time.Duration
 }
 
 func (c ticking) Now() (time.Time, error) {
 	if *c.n--; *c.n < 0 {
 		return time.Time{}, errors.New("the clock has stopped")
 	}
-	*c.at = c.at.Add(time.Minute)
+	*c.at = c.at.Add(c.step)
 	return *c.at, nil
 }
 func (c ticking) Sleep(context.Context, time.Duration) error { return nil }
 
 func clock(n int) ticking {
 	at := time.Date(2031, 5, 6, 7, 0, 0, 0, time.UTC)
-	return ticking{&at, &n}
+	return ticking{&at, &n, time.Minute}
 }
 
 // stock is a tool of the program's own, for one session.
@@ -125,6 +126,9 @@ func TestPrefix(t *testing.T) {
 	cut := modeltest.Reply{Events: []codexapi.Event{codexapi.Created{ResponseID: "resp_1"}}}
 	filtered := modeltest.Reply{End: &codexapi.StreamError{Event: "response.incomplete", Code: "content_filter", Message: "stopped"}}
 
+	days, later := clock(1000), clock(1000)
+	days.step = 24 * time.Hour
+
 	seen := map[fragment.Kind]bool{}
 	for _, tt := range []struct {
 		name    string
@@ -151,12 +155,54 @@ func TestPrefix(t *testing.T) {
 			want:    []string{"", "", ""},
 		},
 		{
-			// Lesson 80
-			name:    "the environment is told",
-			config:  func(c *kcodex.Config) { c.Environment = &kcodex.Environment{} },
+			// Lesson 80. The clock is set by the calls: each is told of the
+			// next day.
+			name: "midnight goes by, in a turn and between two; another directory; the clock stops",
+			config: func(c *kcodex.Config) {
+				c.Environment, c.Clock = &kcodex.Environment{Zone: time.UTC}, days
+			},
+			replies: append([]modeltest.Reply{modeltest.Calls(read("c1"))}, answers(4)...),
+			do: func(s *scene) {
+				s.say("一")
+				s.say("二")
+				s.set(kcodex.SettingsUpdate{Cwd: kcodex.Value("/w")})
+				s.say("三")
+				*days.n = 0
+				s.say("四")
+				last := s.api.Requests()[4].Body
+				for _, told := range []string{`current_date\u003e2031-05-0`, `cwd\u003e/w\u003c`, `current_date status=`} {
+					if !bytes.Contains(last, []byte(told)) {
+						s.t.Errorf("the last request does not have %q", told)
+					}
+				}
+			},
+			want: []string{"", "", "", ""},
+		},
+		{
+			// Resumed, it is told what is another by now, and no more.
+			name: "the session closed, and resumed days later",
+			config: func(c *kcodex.Config) {
+				c.Environment, c.Clock = &kcodex.Environment{Zone: time.UTC}, later
+			},
 			replies: answers(2),
-			do:      func(s *scene) { s.say("一"); s.say("二") },
-			want:    []string{""},
+			do: func(s *scene) {
+				s.say("一")
+				path := s.session.RolloutPath()
+				if err := s.session.Close(); err != nil {
+					s.t.Fatal(err)
+				}
+				*later.at = later.at.Add(5 * 24 * time.Hour)
+				saved, err := rollout.Open(path, s.dir)
+				if err != nil {
+					s.t.Fatal(err)
+				}
+				s.goOn(s.agent.Resume(s.t.Context(), saved))
+				s.say("二")
+				if last := s.api.Requests()[1].Body; !bytes.Contains(last, []byte(`current_date\u003e2031-05-11`)) {
+					s.t.Error("the day is not told")
+				}
+			},
+			want: []string{""},
 		},
 		{
 			name:    "the user stops a turn, and goes on",
