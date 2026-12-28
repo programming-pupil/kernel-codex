@@ -96,6 +96,7 @@
 | 74 | `course/74-code-mode-host` | code mode（五）：脚本搬进单独的进程，内存有上限，崩了不带倒 agent |
 | 75 | `course/75-plugin-process` | 插件进程：把不可信的脚本放进独立进程跑，通信有上限、超时就整组清理 |
 | 76 | `course/76-request-anatomy` | 一次请求的解剖：harness 想告诉模型的话放在哪 |
+| 77 | `course/77-prompt-cache` | prompt cache：每次重发全部历史，为什么还能又快又便宜 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -124,46 +125,55 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 76 课 一次请求的解剖
+## 本分支：第 77 课 prompt cache
 
 | | |
 |---|---|
-| 上一课 | `course/75-plugin-process` |
-| 下一课 | 第 77 课 prompt cache（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/75-plugin-process..course/76-request-anatomy` |
+| 上一课 | `course/76-request-anatomy` |
+| 下一课 | 第 78 课 系统提示词（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/76-request-anatomy..course/77-prompt-cache` |
 
-从这一课起讲往请求里放什么。先把一次请求摊开：每一块是谁写的，为什么放在那儿。
+每个请求都带着全部历史，服务器把认得的开头从缓存里读，只收一折。这一课把「认得多少」写成能算的规则，再让 kcodex 一直守着它。
 
-- kcodex 自己要对模型说的话搬到一处，`fragment/`：一种话一个 `Kind`，说清用谁的身份、包哪两个标签、写什么。什么时候说，还在原来的地方。后面各课往请求里加话，都加在这里。
-- 规矩用开发者消息，用户那边发生的事用用户消息加标签。标签只是给模型看的记号，用户也打得出来；kcodex 自己认一条话是谁写的，靠放进去时记的那一笔（`codexapi.Item.From`，不发出去）。
-- `kcodex debug prompt-input`：不发请求、不要钥匙、不留会话文件，把模型会读到的 `input` 印出来。它开一个真的会话跑一轮，只把模型换成 `model.Draft`，请求抄下来不发，所以印的就是要发的。
-- 顺带修了一处旧毛病：会话文件里 `<` 写成了 `\u003c`，会话搜索又按 `<` 去找，带 `<`、`>`、`&` 的词一直搜不到。
+- `promptcache/`：这一课的规则。`Compare` 比两个请求，说哪几个设置变了、`input` 从第几条开始不一样；`Trail` 记着一次会话发过的请求，下一个还没发，就说得出能从头读到哪一条；`Rates` 把用量折成普通输入的价钱。WebSocket 判断能不能只发新增的那几条，用的也是 `Compare`。
+- 请求多带两样：`prompt_cache_key`（默认是会话 id，`Config.CacheKey` 可以换成别的）和 `prompt_cache_options.ttl`（`Config.CacheTTL`，缓存至少留 30 分钟还是 12 小时）。用量里多读一样 `cache_write_tokens`，写进缓存的那份比普通输入贵。
+- `kcodex debug cache`：照 `exec` 的样子开一个会话，每个参数一轮，说每个请求读了多少、写了多少、折合多少，断了就说断在哪。`-dry` 不发请求。
+- `promptcache/prefix_test.go`：两次请求之间能发生的事，一件一行，在线上的字节里看有没有动过前面的。以后往请求里加东西，在这张表里加一行。
 
 ```console
-$ kcodex debug prompt-input -blocks -yolo '把 README 第一段改短一点'
-gpt-6-luna: 3 items in the input, 4,897 bytes
+$ kcodex debug cache -e low '从 README.md 看起，查一下：S17 店 5 月 5 日的日报为什么少了 6 单？'
+…
+request 6 · turn 1 · 19 items
+  request 5, and 4 items after it: the first 15 can be read
+  input 3,499 = read 1,579 + written 1,917 + neither 3, billed as 2,557
+  the model calls list_dir
 
-00  developer  kcodex: the tools                   4,509 bytes
-    | additional_tools: functions [read_file, list_dir, exec_command, write_stdin, apply_patch, view_image…
+request 7 · turn 1 · 21 items
+  request 6, and 2 items after it: the first 19 can be read
+  input 3,544 = read 3,496 + written 45 + neither 3, billed as 409
+  the model calls read_file
 
-01  developer  kcodex: instructions                  280 bytes
-    | developer: 你是 kcodex，一个编程助手，在用户的工作目录里回答问题。需要时用工具看目录和文件，调用工具之前，先用一句话告诉用户你要看什么。回答简短。
+$ kcodex debug cache -dry -m gpt-5.6-luna -e low '菜单上有什么？' '/effort high' '再说一遍'
+request 1 · turn 1 · 3 items
 
-02  user       you                                   108 bytes
-    | user: 把 README 第一段改短一点
+effort=high
 
-beside the input: reasoning.effort medium, reasoning.context all_turns, text.verbosity low, parallel_tool_calls false
+request 2 · turn 2 · 4 items
+  BREAKS: reasoning is not what it was
+    was: {"effort":"low","context":"all_turns"}
+    is:  {"effort":"high","context":"all_turns"}
+  nothing of it can be read
+
+2 requests, none sent
 ```
 
-- `fragment/`（说什么、用谁的身份）、`inputview/`（一个条目怎么印给人看，请求快照用的也是它）、`model/draft.go`（抄下请求、不发）、`cmd/kcodex/prompt_input.go`（命令）。
-- 和 Codex 不同：`codex debug prompt-input` 只印 JSON，拼提示词的是另写的一段代码（`core/src/prompt_debug.rs`）；`-blocks` 是 kcodex 自己加的。Codex 把「这条是谁写的」存进会话文件，也发给 OpenAI；kcodex 现在只记在内存里，恢复的会话还得看标签认，讲上下文片段时再补。
-- 旧测试只改了两处，都是以前就会偶发失败的，各一个提交：`session` 的测试等下一个事件，时限从 1 秒放宽到一分钟（缩一张很宽的图，机器忙的时候 1 秒不够）；`cmd/kcodex` 的 `TestPrintWaits` 写死了 0ms，改用假的钟量。旧测试用到的几个旧名字放在两个新的测试文件里（`session/names_test.go`、`ask/names_test.go`）。
+- 和 Codex 不同：Codex 没有 `debug cache`，也没有算「能读到哪」的代码，它的测试只比前后两个请求的开头。缓存留多久，Codex 由宿主每一轮给一次，kcodex 开 Agent 时给一次。单独问一句的临时分叉（`exec fork -ephemeral`）沿用原会话的缓存键，和 Codex 一样；存下来的分叉用自己的，第一句要付全价。
+- `promptcache` 里的单价和「不到 1,024 不存」照 2026 年 12 月 OpenAI 的文档写，以后会变。
 
 ```bash
 make test
-go test -race -v ./fragment ./model/modeltest
-go test -race -v -run 'PromptInput' ./cmd/kcodex
-go test -race -v -run 'Draft|ItemEscapes|SearchMarkup' ./model ./codexapi ./threadstore
+go test -race -v ./promptcache
+go test -race -v -run 'Cache' ./cmd/kcodex ./kcodex ./session ./codexapi
 ```
 
 ## 环境
