@@ -249,28 +249,44 @@ func TestInAProcessLimits(t *testing.T) {
 
 // TestLetGo: what a script has let go of does not count against it, however
 // late Go is in taking it back. Here it does not come to that by itself.
+//
+// The memory is that of all this process: a script of an earlier test that
+// ends just now takes with it what the limit was set by. So it is tried
+// again, with another limit, till nothing came between. Lesson 77.
 func TestLetGo(t *testing.T) {
 	defer debug.SetGCPercent(debug.SetGCPercent(-1))
-	runtime.GC()
-	var why error
-	w := &watch{alone: true, limits: Limits{Memory: memory() + stacks() + 32<<20}, stop: func(err error) { why = err }}
-	var kept [][]byte
-	take := func() {
-		kept = nil
-		for range 64 {
-			kept = append(kept, make([]byte, 1<<20))
+	try := func() string {
+		runtime.GC()
+		var why error
+		w := &watch{alone: true, limits: Limits{Memory: memory() + stacks() + 32<<20}, stop: func(err error) { why = err }}
+		var kept [][]byte
+		take := func() {
+			kept = nil
+			for range 64 {
+				kept = append(kept, make([]byte, 1<<20))
+			}
 		}
+		take()
+		kept = nil
+		if w.check(); why != nil {
+			return "it holds nothing any more, and was stopped: " + why.Error()
+		}
+		take()
+		if w.check(); why == nil {
+			return "it holds twice what it may, and was not stopped"
+		}
+		runtime.KeepAlive(kept)
+		return ""
 	}
-	take()
-	kept = nil
-	if w.check(); why != nil {
-		t.Errorf("it holds nothing any more, and was stopped: %v", why)
+	wrong := try()
+	for range 20 {
+		if wrong == "" {
+			return
+		}
+		time.Sleep(100 * time.Millisecond)
+		wrong = try()
 	}
-	take()
-	if w.check(); why == nil {
-		t.Error("it holds twice what it may, and was not stopped")
-	}
-	runtime.KeepAlive(kept)
+	t.Error(wrong)
 }
 
 // TestInAProcessGuard: a process that takes too much, and does not see it, is
