@@ -89,3 +89,47 @@ func TestCatalogOfOnesOwn(t *testing.T) {
 		t.Errorf("exit code %d, stderr: %s", code, stderr.String())
 	}
 }
+
+// TestModelInstructionsFile: the text of the file is all the model is told,
+// whatever the catalog has for it; a path in a config file is from that
+// file's folder. A file that is not there, or is empty, stops exec before it
+// asks anything.
+func TestModelInstructionsFile(t *testing.T) {
+	home := configHome(t, `model_instructions_file = "mine.md"`+"\n", "")
+	workDir(t)
+	file := filepath.Join(home, "mine.md")
+	write := func(text string) {
+		t.Helper()
+		if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("\n你是收银台。\n\n只收现金。\n")
+	m := modeltest.New(t, modeltest.Answer("好。"))
+	useModel(t, m)
+	execRun(t, "你好")
+	const want = "你是收银台。\n\n只收现金。"
+	if told := toldFirst(t, m.Prompts()[0].Input); told != want {
+		t.Errorf("the model is told %q, want %q", told, want)
+	}
+	items, _, _ := promptInput(t, "你好")
+	if told := toldFirst(t, items); told != want {
+		t.Errorf("prompt-input shows %q, want %q", told, want)
+	}
+	wrong := func(want string) {
+		t.Helper()
+		var stdout, stderr bytes.Buffer
+		for _, args := range [][]string{{"exec", "你好"}, {"debug", "prompt-input", "你好"}} {
+			stderr.Reset()
+			if code := run(args, &stdout, &stderr); code != 1 || !strings.Contains(stderr.String(), want) {
+				t.Errorf("%q: exit code %d, stderr %q, want 1, %q", args, code, stderr.String(), want)
+			}
+		}
+	}
+	write(" \n")
+	wrong("kcodex: model instructions file is empty: ")
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	wrong("kcodex: failed to read model instructions file ")
+}

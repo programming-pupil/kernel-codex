@@ -364,6 +364,14 @@ type Values struct {
 	// left. A relative path is relative to the folder of the file that
 	// sets it (paths.go).
 	ModelCatalogJSON string `toml:"model_catalog_json" path:"file"`
+	// ModelInstructionsFile, if not "", is a file whose text new sessions
+	// start with, in place of the system prompt kcodex or the catalog has
+	// for the model, all of it: no line of that is left, not even what it
+	// says of asking before something is deleted. To add to the prompt is
+	// for another key, and another lesson. A relative path is relative to
+	// the folder of the file that sets it. A project the user trusts may set
+	// it, as in Codex. Lesson 78.
+	ModelInstructionsFile string `toml:"model_instructions_file" path:"file"`
 	// ResponsesAPIMetadata is the user's own metadata: it goes with each
 	// request, in the turn's metadata, for whoever reads the requests on
 	// the way or at the server; the model never sees it. A project may

@@ -91,9 +91,9 @@ func runDebugPromptInput(args []string, stdout, stderr io.Writer) int {
 // not asked for its catalog either: the one in the cache will do.
 func firstRequest(c configFlags, in kc.Input, shell bool, stderr io.Writer) (codexapi.ResponsesRequest, error) {
 	draft := &model.Draft{}
-	agent, _, err := lookAtExec(c, lookAt{shell: shell, catalog: models.Offline, change: func(ac *kc.Config, cfg config.Values) {
+	agent, _, err := lookAtExec(c, lookAt{shell: shell, catalog: models.Offline, change: func(ac *kc.Config, cfg config.Values) error {
 		draft.As, ac.Model = ac.Model, draft
-		sayAsExec(ac, cfg)
+		return sayAsExec(ac, cfg)
 	}}, stderr)
 	if err != nil {
 		return codexapi.ResponsesRequest{}, err
@@ -107,12 +107,21 @@ func firstRequest(c configFlags, in kc.Input, shell bool, stderr io.Writer) (cod
 	return draft.Requests()[0], nil
 }
 
-// sayAsExec has a session say of itself what exec's does.
-func sayAsExec(ac *kc.Config, cfg config.Values) {
-	ac.ModelInstructions = true // Lesson 78
-	if features.All.Resolve(knownFeatures(cfg.Features)).Enabled(features.CurrentTimeReminder) {
-		ac.TimeReminder = kc.DefaultTimeReminder // Lesson 68
+// sayAsExec has a session say of itself what exec's does: it starts with the
+// text of model_instructions_file, or else the instructions for its model
+// (Lesson 78), and tells the time if the feature is on (Lesson 68).
+func sayAsExec(ac *kc.Config, cfg config.Values) error {
+	ac.ModelInstructions = true
+	if file := cfg.ModelInstructionsFile; file != "" {
+		var err error
+		if ac.Instructions, err = instructions.ReadFile(file); err != nil {
+			return err
+		}
 	}
+	if features.All.Resolve(knownFeatures(cfg.Features)).Enabled(features.CurrentTimeReminder) {
+		ac.TimeReminder = kc.DefaultTimeReminder
+	}
+	return nil
 }
 
 // How much of what an item says printBlocks shows.

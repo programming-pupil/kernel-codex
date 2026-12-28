@@ -599,8 +599,10 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	ac.Model, ac.Tools = m, execTools(root, *shell, cfg.Tools, cfg.Features)
-	// Lesson 78: kcodex's own instructions.
-	ac.ModelInstructions = true
+	if err := sayAsExec(&ac, cfg); err != nil {
+		fmt.Fprintln(stderr, "kcodex:", err)
+		return 1
+	}
 	if no := giveImageGen(&ac, cfg, providerID, prov, root, *shell); no != "" { // Lesson 69
 		fmt.Fprintln(stderr, "kcodex: warning:", no)
 	}
@@ -637,9 +639,6 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "kcodex: warning:", less)
 	}
 	ac.Searcher = searcher(m, prov) // Lesson 64
-	if features.All.Resolve(knownFeatures(cfg.Features)).Enabled(features.CurrentTimeReminder) {
-		ac.TimeReminder = kc.DefaultTimeReminder // Lesson 68
-	}
 
 	if *shell { // the model runs commands: run the startup files once (Lesson 54)
 		home, err := config.Home(os.Getenv("KCODEX_HOME"))

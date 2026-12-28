@@ -85,6 +85,9 @@
     "model_context_window": {
       "type": "integer"
     },
+    "model_instructions_file": {
+      "type": "string"
+    },
     "model_provider": {
       "type": "string"
     },

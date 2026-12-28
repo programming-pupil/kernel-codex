@@ -23,6 +23,8 @@ package instructions
 
 import (
 	_ "embed"
+	"fmt"
+	"os"
 	"slices"
 	"strings"
 
@@ -79,6 +81,24 @@ func Bundled(has func(tool string) bool) string {
 func holds(mark string, has func(string) bool) bool {
 	kind, names, _ := strings.Cut(strings.TrimSuffix(mark, " -->"), ": ")
 	return slices.ContainsFunc(strings.Fields(names), has) == (kind == "needs")
+}
+
+// ReadFile is the text of file, the one the config names
+// (model_instructions_file), without the space around it. A file that cannot
+// be read, or has nothing in it, is an error, and kcodex does not start: the
+// user would think the model had been told, and it would go by kcodex's
+// prompt, or by none. In Codex's words (try_read_non_empty_file,
+// core/src/config/mod.rs).
+func ReadFile(file string) (string, error) {
+	b, err := os.ReadFile(file)
+	if err != nil {
+		return "", fmt.Errorf("failed to read model instructions file %s: %w", file, err)
+	}
+	s := strings.TrimSpace(string(b))
+	if s == "" {
+		return "", fmt.Errorf("model instructions file is empty: %s", file)
+	}
+	return s, nil
 }
 
 // Section is a part of a prompt: what is under one of its headings. Title is
