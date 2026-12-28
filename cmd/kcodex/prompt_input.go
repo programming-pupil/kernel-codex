@@ -89,13 +89,10 @@ func runDebugPromptInput(args []string, stdout, stderr io.Writer) int {
 // not asked for its catalog either: the one in the cache will do.
 func firstRequest(c configFlags, in kc.Input, shell bool, stderr io.Writer) (codexapi.ResponsesRequest, error) {
 	draft := &model.Draft{}
-	agent, _, err := lookAtExec(c, "", shell, models.Offline, func(ac *kc.Config, cfg config.Values) {
+	agent, _, err := lookAtExec(c, lookAt{shell: shell, catalog: models.Offline, change: func(ac *kc.Config, cfg config.Values) {
 		draft.As, ac.Model = ac.Model, draft
-		ac.Instructions = execInstructions
-		if features.All.Resolve(knownFeatures(cfg.Features)).Enabled(features.CurrentTimeReminder) {
-			ac.TimeReminder = kc.DefaultTimeReminder // Lesson 68
-		}
-	}, stderr)
+		sayAsExec(ac, cfg)
+	}}, stderr)
 	if err != nil {
 		return codexapi.ResponsesRequest{}, err
 	}
@@ -106,6 +103,14 @@ func firstRequest(c configFlags, in kc.Input, shell bool, stderr io.Writer) (cod
 		return codexapi.ResponsesRequest{}, err
 	}
 	return draft.Requests()[0], nil
+}
+
+// sayAsExec has a session say of itself what exec's does.
+func sayAsExec(ac *kc.Config, cfg config.Values) {
+	ac.Instructions = execInstructions
+	if features.All.Resolve(knownFeatures(cfg.Features)).Enabled(features.CurrentTimeReminder) {
+		ac.TimeReminder = kc.DefaultTimeReminder // Lesson 68
+	}
 }
 
 // How much of what an item says printBlocks shows.

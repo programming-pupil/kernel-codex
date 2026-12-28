@@ -69,7 +69,7 @@ func runDebugTools(args []string, stdout, stderr io.Writer) int {
 
 // toolsFor makes the Agent exec would, and asks it what it gives name.
 func toolsFor(c configFlags, name string, shell bool, stderr io.Writer) (string, []codexapi.Tool, error) {
-	agent, cfg, err := lookAtExec(c, name, shell, models.OnlineIfUncached, nil, stderr)
+	agent, cfg, err := lookAtExec(c, lookAt{name: name, shell: shell, catalog: models.OnlineIfUncached}, stderr)
 	if err != nil {
 		return "", nil, err
 	}
@@ -80,12 +80,21 @@ func toolsFor(c configFlags, name string, shell bool, stderr io.Writer) (string,
 	return cfg.Model, ts, nil
 }
 
-// lookAtExec makes the Agent exec would, to look at: its Model has no key,
-// its tools no directory, and nothing of it is kept. name, if not "", is the
-// model instead of the config's; how says whether the provider's server may
-// be asked for its catalog. look, if not nil, may change the Config before
-// the Agent is made of it.
-func lookAtExec(c configFlags, name string, shell bool, how models.Strategy, look func(*kc.Config, config.Values), stderr io.Writer) (*kc.Agent, config.Values, error) {
+// lookAt says how to look at what exec would do (lookAtExec).
+type lookAt struct {
+	name    string          // the model, instead of the config's; "": the config's
+	shell   bool            // with the tools that run commands and change files
+	catalog models.Strategy // whether the provider's server may be asked for its catalog
+	root    *os.Root        // where the tools work; nil: they are described, not run
+	live    bool            // the Model has the key, and the requests go out
+	// change, if not nil, may change the Config before the Agent is made
+	// of it.
+	change func(*kc.Config, config.Values)
+}
+
+// lookAtExec makes the Agent exec would, to look at: unless l is live, its
+// Model has no key. Nothing of it is kept.
+func lookAtExec(c configFlags, l lookAt, stderr io.Writer) (*kc.Agent, config.Values, error) {
 	stack, cfg, err := loadConfig(c, stderr)
 	if err != nil {
 		return nil, cfg, err
@@ -94,7 +103,7 @@ func lookAtExec(c configFlags, name string, shell bool, how models.Strategy, loo
 	if err != nil {
 		return nil, cfg, err
 	}
-	cfg.Model = cmp.Or(name, cfg.Model)
+	cfg.Model = cmp.Or(l.name, cfg.Model)
 	id, prov, err := selectProvider(cfg, false, io.Discard)
 	if err != nil {
 		return nil, cfg, err
@@ -105,37 +114,37 @@ func lookAtExec(c configFlags, name string, shell bool, how models.Strategy, loo
 		fmt.Fprintln(stderr, "kcodex: warning:", less)
 	}
 	// The API decides too: one with no custom tools has apply_patch as a
-	// function. No request goes to it, so it needs no key.
+	// function. If no request goes to it, it needs no key.
 	if ac.Model, err = dial(prov, func(name string) (string, bool) {
-		if name == prov.KeySource() {
+		if !l.live && name == prov.KeySource() {
 			return "none", true
 		}
 		return os.LookupEnv(name)
 	}); err != nil {
 		return nil, cfg, err
 	}
-	if c, ok := ac.Model.(io.Closer); ok {
+	if c, ok := ac.Model.(io.Closer); ok && !l.live {
 		defer c.Close()
 	}
 	ac.Searcher = searcher(ac.Model, prov) // Lesson 64
-	if err := setCatalog(context.Background(), &ac, cfg, prov, how, stderr); err != nil {
-		if how != models.Offline || cfg.ModelCatalogJSON != "" {
+	if err := setCatalog(context.Background(), &ac, cfg, prov, l.catalog, stderr); err != nil {
+		if l.catalog != models.Offline || cfg.ModelCatalogJSON != "" {
 			return nil, cfg, err
 		}
 		// A provider's catalog is cached by the key it came for: without
 		// the key, nobody knows which one is meant (Lesson 76).
 		fmt.Fprintln(stderr, "kcodex: warning: model catalog:", err)
 	}
-	ac.Tools = execTools(nil, shell, cfg.Tools, cfg.Features)         // described, not run: no directory
-	if no := giveImageGen(&ac, cfg, id, prov, nil, shell); no != "" { // Lesson 69
+	ac.Tools = execTools(l.root, l.shell, cfg.Tools, cfg.Features)
+	if no := giveImageGen(&ac, cfg, id, prov, l.root, l.shell); no != "" { // Lesson 69
 		fmt.Fprintln(stderr, "kcodex: warning:", no)
 	}
-	giveCodeMode(&ac, cfg)                // Lesson 70
-	if canAsk(cfg.Tools, shell, stderr) { // as exec would, run here (Lesson 61)
+	giveCodeMode(&ac, cfg)                  // Lesson 70
+	if canAsk(cfg.Tools, l.shell, stderr) { // as exec would, run here (Lesson 61)
 		ac.Ask, ac.AskAsync = (&execAsker{}).ask, true // which of the two, the model decides (Lesson 62)
 	}
-	if look != nil {
-		look(&ac, cfg)
+	if l.change != nil {
+		l.change(&ac, cfg)
 	}
 	agent, err := kc.New(ac)
 	if err != nil {

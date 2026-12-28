@@ -110,6 +110,10 @@ const debugUsage = `Usage:
       what the model would read if kcodex exec ran here with PROMPT: the
       input of its first request, as JSON; -blocks: as a table, with who
       put each item there and its size; nothing is sent
+  kcodex debug cache [-dry] [-yolo] [-m model] [-e effort] [-p profile] [-c key=value]... PROMPT|/SETTING...
+      a session, a turn for each PROMPT: what the server reads of each
+      request from its prompt cache, what the input is billed as, and where
+      a request stops being what the one before it was; -dry: nothing is sent
   kcodex debug tool-search [-n limit] [-v] FILE [QUERY]...
       what the model finds with tool_search among the tools in FILE, for
       each QUERY; without one, what it is told of them; nothing is sent
@@ -162,6 +166,8 @@ func runDebug(args []string, stdout, stderr io.Writer) int {
 		return runDebugTools(args[1:], stdout, stderr)
 	case len(args) > 0 && args[0] == "prompt-input":
 		return runDebugPromptInput(args[1:], stdout, stderr)
+	case len(args) > 0 && args[0] == "cache":
+		return runDebugCache(args[1:], stdout, stderr)
 	case len(args) > 0 && args[0] == "tool-search":
 		return runDebugToolSearch(args[1:], stdout, stderr)
 	case len(args) > 0 && args[0] == "schema":
