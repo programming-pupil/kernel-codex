@@ -138,3 +138,14 @@ func Runs(a, b float64) int {
 	}
 	return 0
 }
+
+// Least is the smallest rate, in steps of a tenth, at which B is seen to be
+// better than an A that is good with likelihood a, 4 times in 5; 0: none is.
+func Least(runs int, a float64) float64 {
+	for tenth := 1; tenth <= 10; tenth++ {
+		if b := float64(tenth) / 10; b > a && Seen(runs, a, b) >= Enough {
+			return b
+		}
+	}
+	return 0
+}
