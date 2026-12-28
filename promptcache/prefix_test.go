@@ -1,0 +1,395 @@
+//go:build unix
+
+package promptcache_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/codexapi/apitest"
+	"github.com/programming-pupil/kernel-codex/engine"
+	"github.com/programming-pupil/kernel-codex/fragment"
+	"github.com/programming-pupil/kernel-codex/kcodex"
+	"github.com/programming-pupil/kernel-codex/model"
+	"github.com/programming-pupil/kernel-codex/model/modeltest"
+	"github.com/programming-pupil/kernel-codex/rollout"
+	"github.com/programming-pupil/kernel-codex/session"
+)
+
+// Lesson 77: a session only ever adds at the end of what it sent. The
+// lessons before it each held to that in a test of their own; this is all
+// that can happen between two requests, in one place, on the bytes that go
+// out. A lesson that adds to it adds a row. One that adds a thing for kcodex
+// to say (fragment.Kind) and no row fails TestPrefix.
+
+// scene is a session, and the server it talks to.
+type scene struct {
+	t       *testing.T
+	api     *apitest.Server
+	agent   *kcodex.Agent
+	session *kcodex.Session
+	dir     string // where its files are kept
+}
+
+func (s *scene) say(words string) {
+	s.t.Helper()
+	if _, err := s.session.Run(s.t.Context(), words, nil); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+func (s *scene) set(u kcodex.SettingsUpdate) {
+	s.t.Helper()
+	if _, err := s.session.UpdateSettings(s.t.Context(), u); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+func (s *scene) goOn(next *kcodex.Session, err error) {
+	s.t.Helper()
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	s.t.Cleanup(func() { _ = next.Close() }) // before its files are removed
+	s.session = next
+}
+
+// while runs a turn, and do once a reply of it is on its way.
+func (s *scene) while(ctx context.Context, words string, g *modeltest.Gate, do func()) error {
+	ended := make(chan error, 1)
+	go func() {
+		_, err := s.session.Run(ctx, words, nil)
+		ended <- err
+	}()
+	g.Wait(s.t)
+	do()
+	g.Open()
+	return <-ended
+}
+
+// ticking is a clock a minute on each time it is asked; it stops for good
+// after n times.
+type ticking struct {
+	at *time.Time
+	n  *int
+}
+
+func (c ticking) Now() (time.Time, error) {
+	if *c.n--; *c.n < 0 {
+		return time.Time{}, errors.New("the clock has stopped")
+	}
+	*c.at = c.at.Add(time.Minute)
+	return *c.at, nil
+}
+func (c ticking) Sleep(context.Context, time.Duration) error { return nil }
+
+func clock(n int) ticking {
+	at := time.Date(2031, 5, 6, 7, 0, 0, 0, time.UTC)
+	return ticking{&at, &n}
+}
+
+// stock is a tool of the program's own, for one session.
+func stock(says string) kcodex.DynamicTool {
+	return kcodex.DynamicFunction("stock", says, `{"type":"object","properties":{},"additionalProperties":false}`)
+}
+
+func read(id string) codexapi.Item {
+	return modeltest.Call(id, "read_file", `{"path":"menu.txt"}`)
+}
+
+func answers(n int) []modeltest.Reply {
+	var out []modeltest.Reply
+	for range n {
+		out = append(out, modeltest.Answer("好。"))
+	}
+	return out
+}
+
+// TestPrefix: what happens between two requests of a session, and where the
+// second stops being what the first was (apitest's Breaks). "" is what is
+// wanted; a row with another says why it is so.
+func TestPrefix(t *testing.T) {
+	g := modeltest.NewGate
+	stopped, steered := g(), g()
+	cut := modeltest.Reply{Events: []codexapi.Event{codexapi.Created{ResponseID: "resp_1"}}}
+	filtered := modeltest.Reply{End: &codexapi.StreamError{Event: "response.incomplete", Code: "content_filter", Message: "stopped"}}
+
+	seen := map[fragment.Kind]bool{}
+	for _, tt := range []struct {
+		name    string
+		config  func(*kcodex.Config)
+		start   kcodex.StartOptions
+		replies []modeltest.Reply
+		do      func(s *scene)
+		want    []string // of each request from the second on
+	}{
+		{
+			name: "tools run, several at once; the next turn",
+			replies: append([]modeltest.Reply{modeltest.Calls(read("c1"), read("c2"), read("c3")), modeltest.Calls(read("c4"))},
+				answers(2)...),
+			do:   func(s *scene) { s.say("菜单上有什么？"); s.say("再说一遍") },
+			want: []string{"", "", ""},
+		},
+		{
+			name: "the time is told each time, till the clock stops",
+			config: func(c *kcodex.Config) {
+				c.TimeReminder, c.Clock = time.Second, clock(2)
+			},
+			replies: append([]modeltest.Reply{modeltest.Calls(read("c1"))}, answers(3)...),
+			do:      func(s *scene) { s.say("一"); s.say("二"); s.say("三") },
+			want:    []string{"", "", ""},
+		},
+		{
+			name:    "the user stops a turn, and goes on",
+			replies: append([]modeltest.Reply{modeltest.Calls(read("c1")), modeltest.Answer("我想想").Hold(0, stopped)}, answers(1)...),
+			do: func(s *scene) {
+				ctx, stop := context.WithCancel(s.t.Context())
+				if err := s.while(ctx, "一", stopped, stop); err == nil {
+					s.t.Error("the turn was not stopped")
+				}
+				s.say("算了，换一个")
+			},
+			want: []string{"", ""},
+		},
+		{
+			name:   "the user says more while the model writes, an answer to a question of its",
+			config: func(c *kcodex.Config) { c.AskAsync = true },
+			replies: append([]modeltest.Reply{
+				modeltest.Calls(modeltest.Call("c1", "request_user_input_async", `{"questions":[{"title":"几位？","options":["2","4"]}]}`)),
+				modeltest.Answer("先排着").Hold(0, steered)}, answers(1)...),
+			do: func(s *scene) {
+				if err := s.while(s.t.Context(), "订位", steered, func() {
+					q := kcodex.PostedQuestion{ID: `["request_user_input_async","c1",0]`, Title: "几位？", Options: []string{"2", "4"}}
+					if err := s.session.Steer(s.t.Context(), kcodex.ReplyMessage(q.Reply("4"))); err != nil {
+						s.t.Error(err)
+					}
+				}); err != nil {
+					s.t.Error(err)
+				}
+			},
+			want: []string{"", ""},
+		},
+		{
+			name:    "a reply cut off, one stopped by a content filter: sent again",
+			replies: append([]modeltest.Reply{cut, filtered}, answers(1)...),
+			do:      func(s *scene) { s.say("一") },
+			want:    []string{"", ""},
+		},
+		{
+			name:    "a picture",
+			replies: answers(2),
+			do: func(s *scene) {
+				in := kcodex.Input{kcodex.InputImage(onePixel), kcodex.InputText("这是什么？")}
+				if _, err := s.session.RunInput(s.t.Context(), in, kcodex.SettingsUpdate{}, nil); err != nil {
+					s.t.Fatal(err)
+				}
+				s.say("再看看")
+			},
+			want: []string{""},
+		},
+		{
+			name:    "another effort, for a model that reads of it in the input",
+			replies: answers(3),
+			do: func(s *scene) {
+				s.say("一")
+				s.set(kcodex.SettingsUpdate{Effort: kcodex.Value("high")})
+				s.say("二")
+				s.say("三")
+			},
+			want: []string{"", ""},
+		},
+		{
+			name:    "the session closed and resumed; forked, under the same key",
+			replies: append([]modeltest.Reply{modeltest.Calls(read("c1"))}, answers(3)...),
+			do: func(s *scene) {
+				s.say("一")
+				path := s.session.RolloutPath()
+				if err := s.session.Close(); err != nil {
+					s.t.Fatal(err)
+				}
+				saved, err := rollout.Open(path, s.dir)
+				if err != nil {
+					s.t.Fatal(err)
+				}
+				s.goOn(s.agent.Resume(s.t.Context(), saved))
+				s.say("二")
+				s.goOn(s.agent.Fork(s.t.Context(), s.session.ID(), kcodex.ForkParams{SameCache: true}))
+				s.say("三")
+			},
+			want: []string{"", "", ""},
+		},
+
+		// What has to break it.
+		{
+			// Its history is the other's, and under another key the server
+			// does not find it.
+			name:    "a fork that is kept",
+			replies: answers(2),
+			do: func(s *scene) {
+				s.say("一")
+				s.goOn(s.agent.Fork(s.t.Context(), s.session.ID(), kcodex.ForkParams{}))
+				s.say("二")
+			},
+			want: []string{"prompt_cache_key"},
+		},
+		{
+			// Another model has a cache of its own; this one is given more
+			// tools besides, in the same words.
+			name:    "another model",
+			replies: answers(2),
+			do: func(s *scene) {
+				s.say("一")
+				s.set(kcodex.SettingsUpdate{Model: kcodex.Value("gpt-6.1-sol")})
+				s.say("二")
+			},
+			want: []string{"model"},
+		},
+		{
+			// It says how hard to think in words of its own, before
+			// everything else, and reads of no change later on.
+			name:    "another effort, for a model that does not read of it",
+			config:  func(c *kcodex.Config) { c.ModelName = "gpt-5.6-luna" },
+			replies: answers(2),
+			do: func(s *scene) {
+				s.say("一")
+				s.set(kcodex.SettingsUpdate{Effort: kcodex.Value("high")})
+				s.say("二")
+			},
+			want: []string{"reasoning"},
+		},
+		{
+			// The tools are the first thing the model reads. A program that
+			// changes them pays for the conversation once more (Lesson 67).
+			name: "the program's tools, replaced",
+			config: func(c *kcodex.Config) {
+				c.RunDynamicTool = func(context.Context, kcodex.DynamicToolCall) (kcodex.ToolResult, error) {
+					return kcodex.ToolResult{Text: "3"}, nil
+				}
+			},
+			start:   kcodex.StartOptions{DynamicTools: []kcodex.DynamicTool{stock("How much is left.")}},
+			replies: answers(3),
+			do: func(s *scene) {
+				s.say("一")
+				if err := s.session.ReplaceDynamicTools(s.t.Context(), []kcodex.DynamicTool{stock("How many are left.")}); err != nil {
+					s.t.Fatal(err)
+				}
+				s.say("二")
+				s.say("三")
+			},
+			want: []string{"input[0]", ""},
+		},
+		{
+			// What was said is taken back. What is left was sent before, and
+			// the server has it: the Trail finds it there.
+			name:    "a turn taken back",
+			replies: answers(3),
+			do: func(s *scene) {
+				s.say("一")
+				s.say("二")
+				s.goOn(s.agent.Rollback(s.t.Context(), s.session.ID(), kcodex.RollbackParams{Turns: 1}))
+				s.say("三")
+			},
+			want: []string{"", "input[5]"},
+		},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s := &scene{t: t, api: apitest.New(t, tt.replies...), dir: filepath.Join(t.TempDir(), "sessions")}
+			work := t.TempDir()
+			if err := os.WriteFile(filepath.Join(work, "menu.txt"), []byte("鱼\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			root, err := os.OpenRoot(work)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = root.Close() })
+			cfg := kcodex.Config{APIKey: "test", BaseURL: s.api.URL(), ModelName: "gpt-6.2-sol", Effort: "low",
+				Instructions: "你是跑堂。", Tools: []kcodex.Tool{kcodex.ReadFile(root)}, SessionsDir: s.dir}
+			if tt.config != nil {
+				tt.config(&cfg)
+			}
+			if s.agent, err = kcodex.New(cfg); err != nil {
+				t.Fatal(err)
+			}
+			s.goOn(s.agent.StartWith(t.Context(), tt.start))
+			tt.do(s)
+			if err := s.session.Close(); err != nil {
+				t.Error(err)
+			}
+			if got := s.api.Breaks(); !slices.Equal(got, tt.want) {
+				t.Errorf("the requests break at %q, want %q", got, tt.want)
+			}
+			note(seen, s.api)
+		})
+	}
+
+	// The commands the user types are the session's: the facade has none.
+	t.Run("a command of the user's", func(t *testing.T) {
+		api := apitest.New(t, answers(2)...)
+		s := session.Start(t.Context(), session.Config{Instructions: "你是跑堂。", Engine: engine.Config{ModelName: "gpt-6.2-sol",
+			Model: model.Streaming{Client: &codexapi.Client{BaseURL: api.URL(), APIKey: "test"}}}})
+		until := func(done func(session.Msg) bool) {
+			for {
+				ev, err := s.NextEvent(t.Context())
+				if err != nil {
+					t.Fatal(err)
+				}
+				if done(ev.Msg) {
+					return
+				}
+			}
+		}
+		over := func(m session.Msg) bool { _, ok := m.(session.TurnComplete); return ok }
+		for _, words := range []string{"一", "", "二"} {
+			var err error
+			if words == "" {
+				_, err = s.Submit(t.Context(), session.RunUserShellCommand{Command: "echo hi"})
+			} else {
+				_, err = s.StartTurn(t.Context(), words)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			until(over)
+		}
+		if err := s.ShutdownAndWait(t.Context()); err != nil {
+			t.Error(err)
+		}
+		if got := api.Breaks(); !slices.Equal(got, []string{""}) {
+			t.Errorf("the requests break at %q", got)
+		}
+		note(seen, api)
+	})
+
+	for _, k := range fragment.All() {
+		if !seen[k.Kind] {
+			t.Errorf("kcodex says %s, and no row above has it said between two requests: does the prefix hold when it is?", k.Kind)
+		}
+	}
+}
+
+// note adds to seen the kinds of what kcodex says that are in the requests
+// api got.
+func note(seen map[fragment.Kind]bool, api *apitest.Server) {
+	for _, r := range api.Requests() {
+		for _, k := range fragment.All() {
+			mark := k.Open
+			if k.Kind == fragment.Instructions { // it has no marks
+				mark = "你是跑堂。"
+			}
+			sent, _ := json.Marshal(mark) // as it is in the body: \u003c for <
+			seen[k.Kind] = seen[k.Kind] || bytes.Contains(r.Body, bytes.Trim(sent, `"`))
+		}
+	}
+}
+
+// onePixel is a PNG file, one grey pixel of it.
+var onePixel = []byte("\x89PNG\x0d\x0a\x1a\x0a\x00\x00\x00\x0dIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x00\x00\x00\x00:~\x9bU\x00\x00\x00\x0aIDATx\x9cch\x00\x00\x00\x82\x00\x81w\xcdr\xb6\x00\x00\x00\x00IEND\xaeB`\x82")

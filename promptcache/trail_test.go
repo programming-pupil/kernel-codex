@@ -1,7 +1,9 @@
 package promptcache
 
 import (
+	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
@@ -60,8 +62,7 @@ func TestTrailAsMeasured(t *testing.T) {
 
 	key := func(k string, input []codexapi.Item) codexapi.ResponsesRequest {
 		r := request(input...)
-		r.Tools = nil
-		r.ServiceTier = k // another setting, for a key: the field comes in a later commit
+		r.Tools, r.PromptCacheKey = nil, k
 		return r
 	}
 	for _, tt := range []struct {
@@ -161,6 +162,17 @@ func TestTrailBounds(t *testing.T) {
 		t.Errorf("%d messages on: %+v, want the opening only", lookBack+1, s)
 	}
 
+	// One output more, right after the last: the place between the two is
+	// no longer the end of a message, as when a word is added to one.
+	tr = Trail{}
+	run := append(slices.Clip(first), call("1"), call("2"), output("1", "a"))
+	tr.Replied(request(run...), usage(2000, 0, 1997))
+	if s := tr.Next(request(append(run, output("2", "b"))...)); s.Items != 1 || !s.Broke {
+		t.Errorf("an output added to a run of them: %+v, want the opening only", s)
+	}
+
+	tr = Trail{}
+	tr.Replied(request(first...), usage(2000, 0, 1997))
 	none := request(next...)
 	none.ToolChoice = &codexapi.ToolChoice{Mode: "none"}
 	if s := tr.Next(none); s.Items != 2 || s.Broke || len(s.Diff.Settings) != 1 {
@@ -170,6 +182,37 @@ func TestTrailBounds(t *testing.T) {
 	other.Reasoning = &codexapi.Reasoning{Effort: "high"}
 	if s := tr.Next(other); s.Items != 0 || !s.Broke {
 		t.Errorf("with another effort: %+v, want nothing", s)
+	}
+}
+
+// TestBreaks: what another value of each field of the request does to the
+// cache. A field a later lesson adds is not here: try it, and say.
+func TestBreaks(t *testing.T) {
+	breaks := map[string]bool{
+		"model": true, "tools": true, "parallel_tool_calls": true, "reasoning": true, "text": true,
+		"service_tier": true, "prompt_cache_key": true, "responses_lite": true,
+		"tool_choice": false, "prompt_cache_options": false, "stream": false, "store": false, "previous_response_id": false,
+	}
+	for _, name := range []string{"input", "client_metadata", "access_programs"} { // no setting: Compare leaves them out
+		if !slices.Contains(notCompared, name) {
+			t.Errorf("%s is compared", name)
+		}
+	}
+	typ := reflect.TypeFor[codexapi.ResponsesRequest]()
+	for i := range typ.NumField() {
+		name, _, _ := strings.Cut(typ.Field(i).Tag.Get("json"), ",")
+		if name == "-" || slices.Contains([]string{"input", "client_metadata", "access_programs"}, name) {
+			continue
+		}
+		if slices.Contains(notCompared, name) {
+			t.Errorf("%s is not compared", name)
+		}
+		want, ok := breaks[name]
+		if !ok {
+			t.Errorf("does another %s break the cache?", name)
+		} else if Breaks(name) != want {
+			t.Errorf("Breaks(%q) = %t", name, !want)
+		}
 	}
 }
 

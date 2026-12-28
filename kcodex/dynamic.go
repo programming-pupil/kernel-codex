@@ -24,8 +24,9 @@ import (
 type StartOptions struct {
 	// DynamicTools are tools of the program's own, for the model to call
 	// besides Config.Tools: plain data, which may come from anywhere. They
-	// come after Config.Tools in the requests, so that sessions with
-	// different ones still share the start of the server's cache.
+	// come after Config.Tools in the requests. The tools are the first
+	// thing a request says, and the server's cache keeps no part of them:
+	// sessions with different ones share nothing of it (Lesson 77).
 	// Session.ReplaceDynamicTools puts others in their place, later.
 	DynamicTools []DynamicTool
 }
