@@ -160,6 +160,7 @@ type (
 	tokenUsage struct {
 		Input     int `json:"input_tokens"`
 		Cached    int `json:"cached_input_tokens"`
+		Written   int `json:"cache_write_input_tokens"` // Lesson 77
 		Output    int `json:"output_tokens"`
 		Reasoning int `json:"reasoning_output_tokens"`
 		Total     int `json:"total_tokens"`
@@ -209,7 +210,7 @@ func persisted(ev Event) (rollout.Item, bool) {
 		}
 		u := r.Reply.Usage
 		p = tokenCount{"token_count", tokenInfo{tokenUsage{u.InputTokens, u.InputTokensDetails.CachedTokens,
-			u.OutputTokens, u.OutputTokensDetails.ReasoningTokens, u.TotalTokens}}}
+			u.InputTokensDetails.CacheWriteTokens, u.OutputTokens, u.OutputTokensDetails.ReasoningTokens, u.TotalTokens}}}
 	default:
 		return rollout.Item{}, false
 	}

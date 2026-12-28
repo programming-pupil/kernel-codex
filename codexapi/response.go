@@ -48,7 +48,7 @@ type IncompleteDetails struct {
 }
 
 // Usage counts the tokens of one request; it is what gets billed. Codex
-// reads the same five numbers (TokenUsage in codex-api/src/sse/responses.rs).
+// reads the same six numbers (TokenUsage in codex-api/src/sse/responses.rs).
 type Usage struct {
 	// InputTokens counts everything sent: the whole conversation.
 	InputTokens        int `json:"input_tokens"`
@@ -56,6 +56,11 @@ type Usage struct {
 		// CachedTokens is the part of the input the server had seen before
 		// and kept; it is billed at a lower price.
 		CachedTokens int `json:"cached_tokens"`
+		// CacheWriteTokens is the part of the input the server had not,
+		// and kept for the next request: it costs more than input that is
+		// not kept. The rest, InputTokens less these two, is neither.
+		// Lesson 77.
+		CacheWriteTokens int `json:"cache_write_tokens"`
 	} `json:"input_tokens_details"`
 	// OutputTokens counts everything the model wrote, thinking included.
 	OutputTokens        int `json:"output_tokens"`
