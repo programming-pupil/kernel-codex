@@ -240,3 +240,116 @@ func TestEnvironmentNotSaid(t *testing.T) {
 		t.Errorf("%d questions are open, want the one", len(qs))
 	}
 }
+
+// TestEnvironmentAfterwards: what the model was told is in its history, and
+// goes where that goes. A session resumed a week later is told the day, and
+// not the rest again; one forked, what is another in the fork; one taken back
+// to before it was told of a change, the change; and one with nothing left,
+// all of it.
+func TestEnvironmentAfterwards(t *testing.T) {
+	w := &wall{at: evening}
+	m := modeltest.NewFunc(t, func(int, model.Prompt) modeltest.Reply { return modeltest.Answer("好。") })
+	cfg := atShop(t, m, w)
+	cfg.Store = threadstore.NewMemory(nil)
+	agent := func(cwd string) *kcodex.Agent {
+		cfg.Cwd = cwd
+		a, err := kcodex.New(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	open := func(s *kcodex.Session, err error) *kcodex.Session {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = s.Close() })
+		return s
+	}
+	shut := func(s *kcodex.Session) {
+		t.Helper()
+		if err := s.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const (
+		week = "<current_date>2031-05-13</current_date>"
+		blog = "<cwd>/Users/lin/blog</cwd>"
+	)
+	shop := agent("/Users/lin/shop")
+	s := open(shop.Start(t.Context()), nil)
+	id := s.ID()
+	say(t, s, "一")
+	shut(s)
+
+	w.set(evening.Add(7 * 24 * time.Hour))
+	s = open(shop.ResumeID(t.Context(), id))
+	say(t, s, "二")
+	checkWhere(t, m, "resumed", shopThen, week)
+	shut(s)
+	s = open(shop.ResumeID(t.Context(), id))
+	say(t, s, "三")
+	checkWhere(t, m, "resumed again, the same day", shopThen, week)
+	shut(s)
+
+	other := agent("/Users/lin/blog")
+	f := open(other.Fork(t.Context(), id, kcodex.ForkParams{}))
+	say(t, f, "四")
+	checkWhere(t, m, "forked, elsewhere", shopThen, week, blog)
+
+	s = open(shop.Rollback(t.Context(), id, kcodex.RollbackParams{Turns: 1}))
+	say(t, s, "还是三")
+	checkWhere(t, m, "taken back to after the day was told", shopThen, week)
+	s = open(shop.Rollback(t.Context(), id, kcodex.RollbackParams{Turns: 2}))
+	say(t, s, "还是二")
+	checkWhere(t, m, "to before it was", shopThen, week)
+	s = open(shop.Rollback(t.Context(), id, kcodex.RollbackParams{Turns: 2}))
+	say(t, s, "从头来")
+	checkWhere(t, m, "to nothing", strings.Replace(shopThen, "2031-05-06", "2031-05-13", 1))
+}
+
+// TestEnvironmentSuspended: a turn suspended before midnight goes on after
+// it, in another process: it is told the new day, and nothing twice.
+func TestEnvironmentSuspended(t *testing.T) {
+	w := &wall{at: evening}
+	g := modeltest.NewGate()
+	m := modeltest.New(t, modeltest.Answer("读完了。").Hold(0, g), modeltest.Answer("读完了。"))
+	cfg := atShop(t, m, w)
+	cfg.Store = threadstore.NewMemory(nil)
+	a, err := kcodex.New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := a.Start(t.Context())
+	ended := make(chan error, 1)
+	go func() {
+		_, err := s.Run(t.Context(), "把 go.mod 读一遍", nil)
+		ended <- err
+	}()
+	g.Wait(t)
+	turn, err := s.Suspend(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := <-ended; !errors.Is(err, kcodex.ErrSuspended) {
+		t.Fatalf("Run: %v", err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	w.set(evening.Add(8 * time.Hour))
+	next, err := a.ResumeID(t.Context(), s.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer next.Close()
+	if _, err := next.Recover(t.Context(), turn, nil); err != nil {
+		t.Fatal(err)
+	}
+	checkWhere(t, m, "gone on with", shopThen, "<current_date>2031-05-07</current_date>")
+	in := m.Prompts()[1].Input
+	if said := in[2].Content[0].Text; len(in) != 4 || said != "把 go.mod 读一遍" {
+		t.Errorf("the request going on is %+v", in)
+	}
+}
