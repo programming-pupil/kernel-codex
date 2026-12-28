@@ -58,7 +58,7 @@ func TestReadCatalog(t *testing.T) {
 		}
 		return p
 	}
-	good := file("good.json", `{"models": [`+strings.Replace(entryJSON(`, "context_window": 32000`),
+	good := file("good.json", `{"models": [`+strings.Replace(entryJSON(`, "context_window": 32000, "base_instructions": "你是本机的编程助手。"`),
 		`"slug": "m"`, `"slug": "local"`, 1)+`]}`)
 	c, err := ReadCatalog(good)
 	if err != nil || len(c.Models) != 1 || c.Lookup("local", ExplicitConfig).Origin != ExplicitConfig {

@@ -17,7 +17,8 @@ import (
 const localCatalog = `{"models": [{"slug": "local-coder", "display_name": "Local Coder",
 	"visibility": "list", "priority": 1, "supported_in_api": true, "supported_reasoning_levels": [],
 	"support_verbosity": false, "shell_type": "shell_command",
-	"truncation_policy": {"mode": "bytes", "limit": 10000}, "context_window": 32000}]}`
+	"truncation_policy": {"mode": "bytes", "limit": 10000}, "context_window": 32000,
+	"model_messages": {"instructions_template": "你是本机的编程助手。"}}]}`
 
 // TestDebugModels: the catalog in force, one model a line; the entry a
 // name finds, with the config's overrides; the same as JSON.

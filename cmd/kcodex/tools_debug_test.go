@@ -17,7 +17,9 @@ import (
 func catalogWith(t *testing.T, prefixes map[string]string) string {
 	t.Helper()
 	c := models.BundledCatalog()
+	prompt := "你是 kcodex。" // an entry in a file has to have one (Lesson 78)
 	for i := range c.Models {
+		c.Models[i].ModelMessages.InstructionsTemplate = &prompt
 		if c.Models[i].Slug == "gpt-6-luna" {
 			c.Models[i].ModelMessages.Tools.Prefixes = prefixes
 		}

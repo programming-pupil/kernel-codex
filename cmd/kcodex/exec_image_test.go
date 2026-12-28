@@ -55,8 +55,9 @@ func TestExecImage(t *testing.T) {
 // user, before anything is sent or written down.
 func TestExecImageRefused(t *testing.T) {
 	c := models.BundledCatalog()
+	prompt := "你是 kcodex。" // an entry in a file has to have one (Lesson 78)
 	for i := range c.Models {
-		c.Models[i].InputModalities = []string{"text"}
+		c.Models[i].InputModalities, c.Models[i].ModelMessages.InstructionsTemplate = []string{"text"}, &prompt
 	}
 	b, err := json.Marshal(c)
 	if err != nil {
