@@ -171,6 +171,10 @@ func cloneChoice(c *ToolChoice) *ToolChoice {
 // (rollout.SessionMeta): Config.SessionMeta. Lesson 38.
 type SessionMeta = rollout.SessionMeta
 
+// BaseInstructions are what a session tells the model of its work, and who
+// wrote them (Session.Instructions). Lesson 78.
+type BaseInstructions = rollout.BaseInstructions
+
 // Functions cannot be aliased, so these call through. A generic one could
 // not even be put in a variable: tools.New has no value until A is known.
 

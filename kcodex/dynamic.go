@@ -55,9 +55,10 @@ func (a *Agent) StartWith(ctx context.Context, o StartOptions) (*Session, error)
 	}
 	cfg.HostTools = ts.Host
 	cfg.Engine.SetToolset(ts.All)
-	a.instruct(&cfg)
-	cfg.Rollout = a.thread(&cfg, ts.Host)
+	told := a.instruct(&cfg)
+	cfg.Rollout = a.thread(&cfg, told, ts.Host)
 	s := a.start(ctx, cfg)
+	s.told = told
 	a.add(s)
 	return s, nil
 }
@@ -155,7 +156,9 @@ func (a *Agent) goOn(ctx context.Context, cfg session.Config, saved *rollout.Sav
 		}
 		cfg.Engine.SetToolset(toolset(reg))
 	}
-	return a.start(ctx, cfg)
+	s := a.start(ctx, cfg)
+	s.told = saved.Meta.BaseInstructions // Lesson 78
+	return s
 }
 
 // nobodyRuns is the warning of a session whose host is gone.

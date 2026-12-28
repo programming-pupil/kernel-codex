@@ -38,6 +38,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/instructions"
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/models"
+	"github.com/programming-pupil/kernel-codex/rollout"
 	"github.com/programming-pupil/kernel-codex/session"
 	"github.com/programming-pupil/kernel-codex/state"
 	"github.com/programming-pupil/kernel-codex/threadstore"
@@ -906,6 +907,8 @@ type Session struct {
 	// rec writes the session down, if the Agent has a store (Lessons 38,
 	// 43).
 	rec threadstore.Thread
+	// told is what it tells the model of its work (Instructions, Lesson 78).
+	told *BaseInstructions
 
 	// reader holds a token while a Run reads the session's events: one
 	// reader at a time, or two would take each other's events.
@@ -938,23 +941,42 @@ type Session struct {
 // it, under its id, while it lasts (Session). Lesson 41.
 func (a *Agent) Start(ctx context.Context) *Session {
 	cfg := a.cfg
-	a.instruct(&cfg)
-	cfg.Rollout = a.thread(&cfg, nil)
+	told := a.instruct(&cfg)
+	cfg.Rollout = a.thread(&cfg, told, nil)
 	s := a.start(ctx, cfg)
+	s.told = told
 	a.add(s)
 	return s
 }
 
 // instruct settles what the session about to start with cfg tells the model
 // of its work: the instructions of Config, or else, with ModelInstructions,
-// those for the model it starts on. A session that goes on from another's history does not come
-// here: its instructions are the first message there. Lesson 78.
-func (a *Agent) instruct(cfg *session.Config) {
-	if cfg.Instructions != "" || !a.modelInstructions {
-		return
+// those for the model it starts on. nil: nothing. A session that goes on from
+// another's history does not come here: its instructions are the first
+// message there. Lesson 78.
+func (a *Agent) instruct(cfg *session.Config) *BaseInstructions {
+	switch {
+	case cfg.Instructions != "":
+		return &BaseInstructions{Text: cfg.Instructions, Provenance: rollout.Provenance{Type: rollout.ProvenanceCustom}}
+	case !a.modelInstructions:
+		return nil
 	}
 	m := cfg.Lookup(cfg.Engine.ModelName)
 	cfg.Instructions = instructions.For(m, cfg.Offers(m))
+	return &BaseInstructions{Text: cfg.Instructions,
+		Provenance: rollout.Provenance{Type: rollout.ProvenanceModel, Model: cfg.Engine.ModelName}}
+}
+
+// Instructions are what the session tells the model of its work: what it
+// started with, whatever model it is on by now, and whatever the Agent it was
+// resumed or forked on would have started it with. nil: nothing; or it was
+// started by a kcodex that did not write them down. Lesson 78.
+func (s *Session) Instructions() *BaseInstructions {
+	if s.told == nil {
+		return nil
+	}
+	told := *s.told
+	return &told
 }
 
 // start starts a session with cfg, the Agent's, its file set: Start's,
@@ -973,14 +995,16 @@ func (a *Agent) start(ctx context.Context, cfg session.Config) *Session {
 	return s
 }
 
-// thread is the writer of a session about to start with cfg, which gets
-// its id here, and with ts, its DynamicTools: nil without a store. Lesson 38; the store's since Lesson
-// 43, which Create asks for it.
-func (a *Agent) thread(cfg *session.Config, ts []DynamicTool) threadstore.Thread {
+// thread is the writer of a session about to start with cfg, which gets its
+// id here, with what it tells the model (instruct) and with ts, its
+// DynamicTools: nil without a store. Lesson 38; the store's since Lesson 43,
+// which Create asks for it.
+func (a *Agent) thread(cfg *session.Config, told *BaseInstructions, ts []DynamicTool) threadstore.Thread {
 	if a.store == nil {
 		return nil
 	}
 	meta := a.newMeta(cfg)
+	meta.BaseInstructions = told
 	if len(ts) > 0 { // Lesson 66
 		meta.DynamicTools = &ts
 	}
@@ -999,7 +1023,7 @@ func (a *Agent) thread(cfg *session.Config, ts []DynamicTool) threadstore.Thread
 func (a *Agent) newMeta(cfg *session.Config) SessionMeta {
 	cfg.ID = ids.NewV7()
 	meta := a.meta
-	meta.ID, meta.SessionID, meta.Timestamp, meta.DynamicTools = cfg.ID, "", "", nil
+	meta.ID, meta.SessionID, meta.Timestamp, meta.DynamicTools, meta.BaseInstructions = cfg.ID, "", "", nil, nil
 	meta.Cwd = cfg.Cwd
 	if meta.Cwd == "" {
 		meta.Cwd, _ = os.Getwd() // where the session's commands run

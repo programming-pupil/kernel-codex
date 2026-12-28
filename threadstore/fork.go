@@ -155,6 +155,7 @@ func (l *Local) Fork(p ForkParams) (*rollout.Saved, Thread, error) {
 	meta := p.Meta
 	meta.ForkedFromID, meta.HistoryBase = p.ID, nil
 	meta.SetDynamicTools(src.HostTools())
+	meta.BaseInstructions = src.Meta.BaseInstructions // Lesson 78
 	if !p.Copy && n > 0 {
 		base := rollout.After(taken[n-1])
 		meta.HistoryBase = &base
@@ -232,6 +233,7 @@ func (m *Memory) Fork(p ForkParams) (*rollout.Saved, Thread, error) {
 	meta := p.Meta
 	meta.ForkedFromID, meta.HistoryBase = p.ID, nil
 	meta.SetDynamicTools(src.HostTools())
+	meta.BaseInstructions = src.Meta.BaseInstructions // Lesson 78
 	th, err := m.Create(meta)
 	if err != nil {
 		return nil, nil, err

@@ -133,3 +133,51 @@ func TestModelInstructionsFile(t *testing.T) {
 	}
 	wrong("kcodex: failed to read model instructions file ")
 }
+
+// TestInstructionsAreForNewSessions: a session resumed, or forked, goes on
+// with the instructions it started with, and the user hears that the file
+// is not for it; unless it says the same, or there is none.
+func TestInstructionsAreForNewSessions(t *testing.T) {
+	home := configHome(t, "", "")
+	workDir(t)
+	file := filepath.Join(home, "mine.md")
+	if err := os.WriteFile(file, []byte("你是收银台。"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	flag := "model_instructions_file=" + file
+	m := modeltest.New(t, modeltest.Answer("一。"), modeltest.Answer("二。"), modeltest.Answer("三。"), modeltest.Answer("四。"),
+		modeltest.Answer("五。"), modeltest.Answer("六。"))
+	useModel(t, m)
+	const warning = "kcodex: warning: model_instructions_file is for new sessions"
+	warned := func(stderr string, want bool) {
+		t.Helper()
+		if strings.Contains(stderr, warning) != want {
+			t.Errorf("warned: %v, want %v; stderr:\n%s", !want, want, stderr)
+		}
+	}
+	exec := func(args ...string) (id, out string) {
+		t.Helper()
+		var stdout, stderr bytes.Buffer
+		if code := run(append([]string{"exec"}, args...), &stdout, &stderr); code != 0 {
+			t.Fatalf("exec %q: exit code %d, stderr: %s", args, code, stderr.String())
+		}
+		return sessionID.FindStringSubmatch(stderr.String())[1], stderr.String()
+	}
+	id, out := exec("一")
+	warned(out, false)
+	_, out = exec("resume", "-c", flag, id, "二")
+	warned(out, true)
+	_, out = exec("fork", "-c", flag, id, "三")
+	warned(out, true)
+	id2, out := exec("-c", flag, "四")
+	warned(out, false)
+	_, out = exec("resume", "-c", flag, id2, "五")
+	warned(out, false)
+	_, out = exec("resume", id2, "六")
+	warned(out, false)
+	for i, p := range m.Prompts() {
+		if told := toldFirst(t, p.Input); strings.HasPrefix(told, "你是 kcodex") != (i < 3) || (told == "你是收银台。") != (i >= 3) {
+			t.Errorf("request %d starts with %q", i+1, told)
+		}
+	}
+}

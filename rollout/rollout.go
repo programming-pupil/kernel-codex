@@ -78,6 +78,11 @@ type SessionMeta struct {
 	Source string `json:"source"`
 	// ModelProvider is the id of the provider it asks: "openai", ...
 	ModelProvider string `json:"model_provider,omitempty"`
+	// BaseInstructions are what the session told the model of its work as
+	// it started (Lesson 78); a session forked has those of the session it
+	// was forked from. nil: it told it nothing, or the file is from before
+	// kcodex wrote them down. Codex's base_instructions.
+	BaseInstructions *BaseInstructions `json:"base_instructions,omitempty"`
 	// HistoryBase, if set, is where this file's history starts: the
 	// beginning of another session's file, up to there, comes before its
 	// own lines (Lesson 45). Codex's history_base.

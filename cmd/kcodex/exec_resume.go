@@ -123,6 +123,23 @@ func openSession(home string, index *state.Index, id string, last, all bool, pro
 	return rollout.OpenHistory(path, rollout.LockDir(dir), dir)
 }
 
+// keepsInstructions tells the user that mine, the text of this run's
+// model_instructions_file, is not what the session goes on with: one resumed
+// or forked keeps the instructions it started with. They are the first
+// message of its history, and others in their place would have the server
+// read all of it anew (Lesson 77); and the model did what it did so far by
+// the old ones. Codex goes by the config, where that has any, and only else
+// by the file (Session's base_instructions, core/src/session/mod.rs): its
+// history does not hold them. Lesson 78.
+func keepsInstructions(sess *kc.Session, mine string, stderr io.Writer) {
+	if mine == "" {
+		return
+	}
+	if told := sess.Instructions(); told == nil || told.Text != mine {
+		fmt.Fprintln(stderr, "kcodex: warning: model_instructions_file is for new sessions: this one goes on with the instructions it started with")
+	}
+}
+
 // openIndex opens the index of the sessions in dir, the sessions folder
 // (state.Open): exec resume finds the session by it, and the session
 // keeps it up to date (kcodex.Config.Index). One it cannot read is moved
