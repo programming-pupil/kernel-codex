@@ -4,7 +4,7 @@
 // things. So both versions of the words are tried on the same tasks, many
 // times, taking turns; a program, not a person's impression, says of each
 // reply whether it is good; and the two counts are held against what luck
-// alone would give (Chance).
+// alone would give (Luck).
 //
 // What is tried is one request, and what is judged one reply, the next thing
 // the model does: nothing it calls is run. Whether whole tasks get done is
