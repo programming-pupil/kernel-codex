@@ -60,6 +60,7 @@ func gen(codex, out string) error {
 				if err := json.Unmarshal(v, &msgs); err != nil {
 					return fmt.Errorf("%s: %w", k, err)
 				}
+				msgs.InstructionsTemplate = nil // Codex's own words: kcodex has its own (Lesson 78)
 				if v, err = json.Marshal(msgs); err != nil {
 					return err
 				}

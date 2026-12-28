@@ -12,7 +12,15 @@ import "maps"
 // has more: how it is to be told of approvals, of modes, of plugins. Only
 // what kcodex reads is here.
 type ModelMessages struct {
-	Tools ToolMessages `json:"tools,omitzero"`
+	// InstructionsTemplate, if not nil, is the system prompt for the model:
+	// what a session on it starts with, whole and as it is, even if it is
+	// "": the entry wants none then. nil: the entry has none, and kcodex's
+	// own is used (package instructions). An older catalog has it beside
+	// model_messages, as base_instructions; read, it is here
+	// (Info.UnmarshalJSON). It was once a template, with a gap for the
+	// personality, and has kept the name. Lesson 78.
+	InstructionsTemplate *string      `json:"instructions_template,omitempty"`
+	Tools                ToolMessages `json:"tools,omitzero"`
 }
 
 // ToolMessages are those about tools.

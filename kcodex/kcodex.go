@@ -159,11 +159,12 @@ type Config struct {
 	// Instructions, if not "", is a developer message each session starts
 	// with.
 	Instructions string
-	// ModelInstructions has each session start with kcodex's own
-	// instructions, a coding agent's, if Instructions is "" (package
-	// instructions): what kcodex exec tells the model of its work. They
-	// speak of the tools the session has, and no others. They are fixed as
-	// the session starts, and stay as they are while it lasts. Lesson 78.
+	// ModelInstructions has each session start with a coding agent's
+	// instructions, if Instructions is "": those the catalog has for the
+	// model it starts on, else kcodex's own, which speak of the tools the
+	// session has and no others (instructions.For). It is what kcodex exec
+	// tells the model of its work. They are fixed as the session starts: a
+	// change of model later does not change them. Lesson 78.
 	ModelInstructions bool
 	// CacheKey says under which key the server is to keep the requests of
 	// a session, by its id, in its prompt cache. A request finds there only
@@ -946,13 +947,14 @@ func (a *Agent) Start(ctx context.Context) *Session {
 
 // instruct settles what the session about to start with cfg tells the model
 // of its work: the instructions of Config, or else, with ModelInstructions,
-// kcodex's own. A session that goes on from another's history does not come
+// those for the model it starts on. A session that goes on from another's history does not come
 // here: its instructions are the first message there. Lesson 78.
 func (a *Agent) instruct(cfg *session.Config) {
 	if cfg.Instructions != "" || !a.modelInstructions {
 		return
 	}
-	cfg.Instructions = instructions.Bundled(cfg.Offers(cfg.Lookup(cfg.Engine.ModelName)))
+	m := cfg.Lookup(cfg.Engine.ModelName)
+	cfg.Instructions = instructions.For(m, cfg.Offers(m))
 }
 
 // start starts a session with cfg, the Agent's, its file set: Start's,

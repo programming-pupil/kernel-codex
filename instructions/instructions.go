@@ -25,10 +25,32 @@ import (
 	_ "embed"
 	"slices"
 	"strings"
+
+	"github.com/programming-pupil/kernel-codex/models"
 )
 
 //go:embed prompt.md
 var prompt string
+
+// For is the prompt of a session that starts on the model m, with the tools
+// has says yes to: the one m's catalog entry has for it, as it is; else
+// kcodex's own (Bundled).
+//
+// Why by the model? A prompt puts right what a model gets wrong, and they do
+// not get the same things wrong. gpt-6-luna and gpt-6-sol have the same one
+// in Codex but for four places, two of which say when to run tests. Given to
+// gpt-6-luna with a bug just fixed, its own had it stop, two times of two;
+// gpt-6-sol's had it check once of two.
+//
+// The entry's is not looked through for tools the session has not got: who
+// wrote it knows no kcodex. Codex takes out what is said of update_plan
+// where that is off (get_prompt_base_instructions, core/src/session/mod.rs).
+func For(m models.Info, has func(tool string) bool) string {
+	if t := m.ModelMessages.InstructionsTemplate; t != nil {
+		return *t
+	}
+	return Bundled(has)
+}
 
 // Bundled is kcodex's prompt for a session that has the tools has says yes
 // to. A line of prompt.md may end in a mark that says which tools it is

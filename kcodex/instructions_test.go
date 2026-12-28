@@ -35,9 +35,9 @@ func firstWords(ps []model.Prompt) []string {
 	return out
 }
 
-// TestModelInstructions: kcodex's own instructions if they are asked for,
-// and speak of the tools the model of the session gets; the program's, if
-// it has any; none if it asks for none.
+// TestModelInstructions: if they are asked for, the instructions the catalog
+// has for the model, or kcodex's own, which speak of the tools the model of
+// the session gets; the program's, if it has any; none if it asks for none.
 func TestModelInstructions(t *testing.T) {
 	has := func(names ...string) string {
 		return instructions.Bundled(func(name string) bool { return slices.Contains(names, name) })
@@ -45,6 +45,15 @@ func TestModelInstructions(t *testing.T) {
 	noShell := models.BundledCatalog()
 	for i := range noShell.Models {
 		noShell.Models[i].ShellType = models.ShellDisabled
+	}
+	its := func(prompt string) *models.Catalog {
+		c := models.BundledCatalog()
+		for i := range c.Models {
+			if c.Models[i].Slug == "gpt-6-luna" {
+				c.Models[i].ModelMessages.InstructionsTemplate = &prompt
+			}
+		}
+		return &c
 	}
 	both := []kcodex.Tool{kcodex.ExecCommand(), kcodex.ApplyPatch()}
 	looks := []kcodex.Tool{kcodex.UpdatePlan()}
@@ -56,6 +65,10 @@ func TestModelInstructions(t *testing.T) {
 		{"runs commands", kcodex.Config{ModelInstructions: true, Tools: both}, has("exec_command", "apply_patch")},
 		{"looks only", kcodex.Config{ModelInstructions: true, Tools: looks}, has()},
 		{"a model without a shell", kcodex.Config{ModelInstructions: true, Tools: both, Catalog: &noShell}, has("apply_patch")},
+		{"the model's own", kcodex.Config{ModelInstructions: true, Tools: both, Catalog: its("You are Luna.")}, "You are Luna."},
+		{"the model wants none", kcodex.Config{ModelInstructions: true, Tools: both, Catalog: its("")}, ""},
+		{"the program's before the model's", kcodex.Config{ModelInstructions: true, Instructions: "你是收银台。", Catalog: its("You are Luna.")}, "你是收银台。"},
+		{"the model's, not asked for", kcodex.Config{Tools: both, Catalog: its("You are Luna.")}, ""},
 		{"the program's own", kcodex.Config{ModelInstructions: true, Instructions: "你是收银台。", Tools: both}, "你是收银台。"},
 		{"none", kcodex.Config{Tools: both}, ""},
 	}
@@ -90,5 +103,46 @@ func TestInstructionsOfAHost(t *testing.T) {
 	}
 	if got := told(h); len(got) != 1 || !strings.Contains(got[0], "你跑不了命令") {
 		t.Errorf("the model was told %q", got)
+	}
+}
+
+// TestInstructionsStay: a session keeps the instructions it started with,
+// though it goes to a model that has others; a new session on that model
+// starts with those.
+func TestInstructionsStay(t *testing.T) {
+	c := models.BundledCatalog()
+	for i := range c.Models {
+		own := "You are " + c.Models[i].Slug + "."
+		c.Models[i].ModelMessages.InstructionsTemplate = &own
+	}
+	m := modeltest.New(t, modeltest.Answer("一。"), modeltest.Answer("二。"), modeltest.Answer("三。"))
+	start := func(on string) *kcodex.Session {
+		a, err := kcodex.New(kcodex.Config{Model: m, ModelName: on, Catalog: &c, ModelInstructions: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := a.Start(t.Context())
+		t.Cleanup(func() { _ = s.Close() })
+		return s
+	}
+	s := start("gpt-6-luna")
+	if _, err := s.Run(t.Context(), "一", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.UpdateSettings(t.Context(), kcodex.SettingsUpdate{Model: kcodex.Value("gpt-6-sol")}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Run(t.Context(), "二", nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := start("gpt-6-sol").Run(t.Context(), "三", nil); err != nil {
+		t.Fatal(err)
+	}
+	ps := m.Prompts()
+	if ps[1].Model != "gpt-6-sol" {
+		t.Fatalf("the second request asks %s", ps[1].Model)
+	}
+	if got, want := firstWords(ps), []string{"You are gpt-6-luna.", "You are gpt-6-luna.", "You are gpt-6-sol."}; !slices.Equal(got, want) {
+		t.Errorf("the model was told %q, want %q", got, want)
 	}
 }

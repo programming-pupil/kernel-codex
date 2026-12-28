@@ -120,8 +120,10 @@ type Info struct {
 	// kcodex never says: it is the same for every account.
 	AvailableAccessPrograms *AccessPrograms `json:"available_access_programs,omitempty"`
 	// ModelMessages are words for this model (messages.go). The catalog
-	// built into kcodex has none about tools: they come from a server, or
-	// from a catalog the user writes (model_catalog_json). Lessons 58, 62.
+	// built into kcodex has none: they come from a server, or from a
+	// catalog the user writes (model_catalog_json). Codex's has a system
+	// prompt for each model, 8 between 14; kcodex, whose prompt is its own,
+	// leaves them out (gen.go). Lessons 58, 62, 78.
 	ModelMessages ModelMessages `json:"model_messages,omitzero"`
 
 	// Origin is where this entry came from. The catalog does not say it;
@@ -233,6 +235,15 @@ func (m *Info) UnmarshalJSON(b []byte) error {
 	case ToolModeDirect, ToolModeCodeMode, ToolModeCodeModeOnly:
 	default:
 		p.ToolMode = ""
+	}
+	if p.ModelMessages.InstructionsTemplate == nil { // Lesson 78: where it was before
+		var old struct {
+			BaseInstructions *string `json:"base_instructions"`
+		}
+		if err := json.Unmarshal(b, &old); err != nil {
+			return err
+		}
+		p.ModelMessages.InstructionsTemplate = old.BaseInstructions
 	}
 	*m = Info(p)
 	return nil

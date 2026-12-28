@@ -5,6 +5,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/programming-pupil/kernel-codex/models"
 )
 
 func with(names ...string) func(string) bool {
@@ -47,6 +49,22 @@ func TestBundled(t *testing.T) {
 				t.Errorf("a mark is left in it:\n%s", got)
 			}
 		})
+	}
+}
+
+// TestFor: a model whose catalog entry has a prompt gets that one, as it is,
+// "" too; one whose entry has none gets kcodex's.
+func TestFor(t *testing.T) {
+	own, none := "You are gpt-x. <!-- needs: exec_command -->\n", ""
+	for _, tt := range []struct {
+		template *string
+		want     string
+	}{{&own, own}, {&none, ""}, {nil, Bundled(with())}} {
+		var m models.Info
+		m.ModelMessages.InstructionsTemplate = tt.template
+		if got := For(m, with()); got != tt.want {
+			t.Errorf("got %q, want %q", got, tt.want)
+		}
 	}
 }
 
