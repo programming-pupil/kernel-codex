@@ -17,6 +17,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/plan"
+	"github.com/programming-pupil/kernel-codex/promptcache"
 	"github.com/programming-pupil/kernel-codex/rollout"
 	"github.com/programming-pupil/kernel-codex/session"
 	"github.com/programming-pupil/kernel-codex/shellenv"
@@ -140,6 +141,13 @@ const (
 	WebSearchCached   = websearch.Cached
 	WebSearchIndexed  = websearch.Indexed
 	WebSearchLive     = websearch.Live
+)
+
+// How long the server keeps what it adds to its cache, at least
+// (Config.CacheTTL). Lesson 77.
+const (
+	CacheTTL30m = promptcache.TTL30m
+	CacheTTL12h = promptcache.TTL12h
 )
 
 // The modes of a ToolChoice (codexapi.ToolChoiceAuto and the rest).

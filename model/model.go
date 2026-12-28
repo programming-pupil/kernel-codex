@@ -53,6 +53,10 @@ type Prompt struct {
 	// Chat API's requests go without: not every server that speaks it knows
 	// the field. Lesson 77.
 	CacheKey string
+	// CacheTTL, if not "", is how long the server is to keep what the
+	// request adds to the cache: promptcache.TTL30m, TTL12h. Left out over
+	// the Chat API, as CacheKey is. Lesson 77.
+	CacheTTL string
 	// Meta, if not nil, says who asks: which session, which turn. It
 	// goes with the request, for the server; the model never sees it. A
 	// fake model may ignore it. Lesson 30.

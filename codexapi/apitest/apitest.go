@@ -356,6 +356,9 @@ func prompt(req codexapi.ResponsesRequest, lite bool) model.Prompt {
 	if a := req.AccessPrograms; a != nil { // Lesson 37
 		p.AccessProgram = a.Cyber
 	}
+	if o := req.PromptCacheOptions; o != nil { // Lesson 77
+		p.CacheTTL = o.TTL
+	}
 	if !lite || len(p.Input) == 0 || p.Input[0].Type != "additional_tools" {
 		return p
 	}

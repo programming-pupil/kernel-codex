@@ -39,6 +39,9 @@ type Config struct {
 	// its first to its last: what the server keeps them under in its
 	// prompt cache (model.Prompt.CacheKey). Lesson 77.
 	CacheKey string
+	// CacheTTL goes with each request too (model.Prompt.CacheTTL). Lesson
+	// 77.
+	CacheTTL string
 
 	// Tools are the descriptions the model sees. RunTool runs one call
 	// the model makes and returns its result. It must always return one,
@@ -514,6 +517,7 @@ func (cfg Config) prompt(input []codexapi.Item) model.Prompt {
 		ResponsesLite: cfg.ResponsesLite,
 		AccessProgram: cfg.AccessProgram,
 		CacheKey:      cfg.CacheKey, // Lesson 77
+		CacheTTL:      cfg.CacheTTL,
 		Meta:          cfg.Meta,
 		TurnState:     cfg.turnState,
 

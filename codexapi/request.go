@@ -64,6 +64,9 @@ type ResponsesRequest struct {
 	// left out, under none. Codex sends the session's id, to every
 	// provider (Lesson 77).
 	PromptCacheKey string `json:"prompt_cache_key,omitempty"`
+	// PromptCacheOptions says how long the server is to keep it. Nil: 30
+	// minutes from when it was last used, at least (Lesson 77).
+	PromptCacheOptions *PromptCacheOptions `json:"prompt_cache_options,omitempty"`
 	// Text says how the model writes its answer: Verbosity, how much of
 	// it. Nil leaves it to the model. Codex also puts the JSON Schema of
 	// --output-schema in it, as text.format. Lesson 24.
@@ -124,6 +127,17 @@ type AccessPrograms struct {
 	// Cyber is the program for cybersecurity: one of Programs. The API
 	// refuses null here too, and kcodex never sends it empty.
 	Cyber string `json:"cyber"`
+}
+
+// PromptCacheOptions is the "prompt_cache_options" request field, as much
+// of it as Codex sends (codex-api/src/common.rs). The API takes more there:
+// breakpoints of one's own, a request that only fills the cache, another to
+// be compared with.
+type PromptCacheOptions struct {
+	// TTL is "30m" or "12h": how long what this request adds to the cache
+	// is kept, at least. Keeping it for 12 hours costs twice what 30
+	// minutes do; reading it costs the same.
+	TTL string `json:"ttl"`
 }
 
 // TextControls is the "text" request field. Codex's TextControls

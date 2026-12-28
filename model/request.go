@@ -20,6 +20,9 @@ func request(p Prompt) (codexapi.ResponsesRequest, error) {
 		// Lesson 49: nil, left out; Lite's false comes below
 		ParallelToolCalls: p.ParallelToolCalls,
 	}
+	if p.CacheTTL != "" { // Lesson 77
+		req.PromptCacheOptions = &codexapi.PromptCacheOptions{TTL: p.CacheTTL}
+	}
 	if p.AccessProgram != "" { // Lesson 37: none, not null
 		req.AccessPrograms = &codexapi.AccessPrograms{Cyber: p.AccessProgram}
 	}

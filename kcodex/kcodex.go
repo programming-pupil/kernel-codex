@@ -176,6 +176,14 @@ type Config struct {
 	// (SessionDerived, Custom, Omit), which "hosts must reapply on cold
 	// resume". Lesson 77.
 	CacheKey func(sessionID string) string
+	// CacheTTL is how long the server is to keep, at least, what the
+	// requests add to its cache: CacheTTL30m or CacheTTL12h. "": it is not
+	// told, and keeps it 30 minutes from when it was last used. 12 hours
+	// cost twice as much to keep, and as much to read: set it for sessions
+	// that wait for a person longer than half an hour between turns, not
+	// for those that go on by themselves. Codex's prompt_cache_ttl, which
+	// its host gives with each turn. Lesson 77.
+	CacheTTL string
 	// Tools are what the model may call, in every session of the Agent.
 	// They are shared: two sessions may call one tool at the same time,
 	// even a tool that is not Parallel, for the gate that runs such a call
@@ -590,6 +598,9 @@ func New(cfg Config) (*Agent, error) {
 	if err := model.CheckExtra(cfg.Metadata); err != nil {
 		return nil, fmt.Errorf("kcodex: Config.Metadata: %w", err)
 	}
+	if ttl := cfg.CacheTTL; ttl != "" && ttl != CacheTTL30m && ttl != CacheTTL12h {
+		return nil, fmt.Errorf("kcodex: Config.CacheTTL is %q: want %s or %s", ttl, CacheTTL30m, CacheTTL12h)
+	}
 	if p := cfg.AccessProgram; p != "" && !slices.Contains(codexapi.Programs, p) {
 		return nil, fmt.Errorf("kcodex: Config.AccessProgram is %q: want one of %s", p, strings.Join(codexapi.Programs, ", "))
 	}
@@ -727,6 +738,7 @@ func New(cfg Config) (*Agent, error) {
 				ModelName:   cfg.ModelName,
 				Reasoning:   reasoning,
 				ServiceTier: cfg.ServiceTier,
+				CacheTTL:    cfg.CacheTTL, // Lesson 77
 				Process:     process,
 				ToolChoice:  cloneChoice(cfg.ToolChoice), // Lesson 49
 			},
