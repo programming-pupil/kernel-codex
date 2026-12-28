@@ -109,7 +109,7 @@ func firstRequest(c configFlags, in kc.Input, shell bool, stderr io.Writer) (cod
 
 // sayAsExec has a session say of itself what exec's does.
 func sayAsExec(ac *kc.Config, cfg config.Values) {
-	ac.Instructions = execInstructions
+	ac.ModelInstructions = true // Lesson 78
 	if features.All.Resolve(knownFeatures(cfg.Features)).Enabled(features.CurrentTimeReminder) {
 		ac.TimeReminder = kc.DefaultTimeReminder // Lesson 68
 	}

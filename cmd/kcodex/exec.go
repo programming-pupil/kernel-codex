@@ -337,11 +337,6 @@ failed or was interrupted (Ctrl+C); 2 the command line or prompt was
 wrong; 75 the turn was suspended (SIGTERM), for exec resume to go on with.
 `
 
-// execInstructions asks the model to say what it is about to do: those
-// notes are what lets the person watching follow along.
-const execInstructions = "你是 kcodex，一个编程助手，在用户的工作目录里回答问题。需要时用工具看目录和文件，" +
-	"调用工具之前，先用一句话告诉用户你要看什么。回答简短。"
-
 // runExec runs "kcodex exec".
 func runExec(args []string, stdout, stderr io.Writer) int {
 	resume := len(args) > 0 && args[0] == "resume" // Lesson 39: exec_resume.go
@@ -603,7 +598,9 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "kcodex:", err)
 		return 1
 	}
-	ac.Model, ac.Instructions, ac.Tools = m, execInstructions, execTools(root, *shell, cfg.Tools, cfg.Features)
+	ac.Model, ac.Tools = m, execTools(root, *shell, cfg.Tools, cfg.Features)
+	// Lesson 78: kcodex's own instructions.
+	ac.ModelInstructions = true
 	if no := giveImageGen(&ac, cfg, providerID, prov, root, *shell); no != "" { // Lesson 69
 		fmt.Fprintln(stderr, "kcodex: warning:", no)
 	}
