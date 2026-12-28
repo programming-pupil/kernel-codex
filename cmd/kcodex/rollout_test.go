@@ -151,7 +151,8 @@ func TestExecProcessKilled(t *testing.T) {
 
 // kcodexAt is the test binary set up to run as kcodex with args, in a
 // fresh working directory, with a kcodex home of its own whose config
-// sends requests to baseURL; and that home.
+// sends requests to baseURL, and has no word said of where it works; and
+// that home.
 func kcodexAt(t *testing.T, baseURL string, args ...string) (*exec.Cmd, string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -159,7 +160,7 @@ func kcodexAt(t *testing.T, baseURL string, args ...string) (*exec.Cmd, string) 
 		t.Fatal(err)
 	}
 	home := t.TempDir()
-	if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte("openai_base_url = \""+baseURL+"\"\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte("include_environment_context = false\nopenai_base_url = \""+baseURL+"\"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	cmd := exec.Command(os.Args[0], args...)

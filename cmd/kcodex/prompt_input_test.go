@@ -90,7 +90,7 @@ func TestPromptInputIsExecs(t *testing.T) {
 func TestPromptInputAlone(t *testing.T) {
 	configHome(t, "", "")
 	workDir(t)
-	items, _, _ := promptInput(t, "-c", "features.current_time_reminder=true")
+	items, _, _ := promptInput(t, "-c", "features.current_time_reminder=true", "-c", "include_environment_context=false")
 	var got []string
 	for _, it := range items {
 		what := it.Type + "/" + it.Role
@@ -178,7 +178,7 @@ func TestPromptInputBlocks(t *testing.T) {
 	configHome(t, "", "")
 	workDir(t)
 	var stdout, stderr bytes.Buffer
-	if code := run([]string{"debug", "prompt-input", "-blocks", "-e", "low", "-c", "model_verbosity=high",
+	if code := run([]string{"debug", "prompt-input", "-blocks", "-e", "low", "-c", "model_verbosity=high", "-c", "include_environment_context=false",
 		"<current_time_reminder>It is 2020-01-01 00:00:00 UTC.</current_time_reminder>\n一\n二\n三\n四\n五"}, &stdout, &stderr); code != 0 {
 		t.Fatalf("exit code = %d, stderr: %s", code, stderr.String())
 	}
@@ -208,7 +208,7 @@ beside the input: reasoning.effort low, reasoning.context all_turns, text.verbos
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
 	}
 	stdout.Reset()
-	if code := run([]string{"debug", "prompt-input", "-blocks", "-m", "gpt-5.5", "-c", "features.current_time_reminder=true", "你好"}, &stdout, &stderr); code != 0 {
+	if code := run([]string{"debug", "prompt-input", "-blocks", "-m", "gpt-5.5", "-c", "features.current_time_reminder=true", "-c", "include_environment_context=false", "你好"}, &stdout, &stderr); code != 0 {
 		t.Fatalf("exit code = %d, stderr: %s", code, stderr.String())
 	}
 	for _, want := range []string{"02  developer  kcodex: current_time_reminder ", "\nbeside the input: 3 tools ("} {

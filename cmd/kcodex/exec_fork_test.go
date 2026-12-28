@@ -9,6 +9,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
 	"github.com/programming-pupil/kernel-codex/rollout"
+	"github.com/programming-pupil/kernel-codex/userinput"
 )
 
 // Lesson 45: kcodex exec fork.
@@ -17,7 +18,7 @@ import (
 func userSaid(p model.Prompt) []string {
 	var said []string
 	for _, it := range p.Input {
-		if it.Type == "message" && it.Role == "user" {
+		if it.Type == "message" && it.Role == "user" && !userinput.ByKcodex(it.Content) {
 			said = append(said, it.Content[0].Text)
 		}
 	}

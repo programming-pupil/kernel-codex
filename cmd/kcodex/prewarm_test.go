@@ -33,7 +33,9 @@ func TestExecTypedPrewarm(t *testing.T) {
 
 	var stdout, stderr bytes.Buffer
 	exit := make(chan int, 1)
-	go func() { exit <- run([]string{"exec", "-color", "never", "-"}, &stdout, &stderr) }()
+	go func() {
+		exit <- run([]string{"exec", "-color", "never", "-c", "include_environment_context=false", "-"}, &stdout, &stderr)
+	}()
 	// The user has not pressed Ctrl+D yet: the warmup goes ahead.
 	deadline := time.Now().Add(5 * time.Second)
 	for !warmed(api.Requests()) {

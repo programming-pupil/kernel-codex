@@ -43,7 +43,7 @@ func TestDebugCache(t *testing.T) {
 		billed(modeltest.Answer("1.26。"), 2100, 1997, 100, 5),
 		billed(modeltest.Answer("好。"), 2150, 0, 2147, 1200),
 		billed(modeltest.Answer("谢谢。"), 2200, 0, 2197, 4))
-	configHome(t, "model = \"gpt-6-luna\"\nmodel_reasoning_effort = \"low\"\nopenai_base_url = \""+srv.URL()+"\"\n", "")
+	configHome(t, "include_environment_context = false\nmodel = \"gpt-6-luna\"\nmodel_reasoning_effort = \"low\"\nopenai_base_url = \""+srv.URL()+"\"\n", "")
 	t.Setenv("OPENAI_API_KEY", "test")
 	workDir(t)
 	got := debugCache(t, "go 是哪一版？", "再想想", "/model gpt-6.2-sol", "谢谢")
@@ -89,7 +89,7 @@ request 4 · turn 3 · 12 items
 func TestDebugCacheStopped(t *testing.T) {
 	srv := apitest.New(t, billed(modeltest.Answer("好。"), 900, 0, 0, 5),
 		modeltest.Fail(&codexapi.APIError{StatusCode: 400, Type: "invalid_request_error", Message: "no more"}))
-	configHome(t, "openai_base_url = \""+srv.URL()+"\"\n", "")
+	configHome(t, "include_environment_context = false\nopenai_base_url = \""+srv.URL()+"\"\n", "")
 	t.Setenv("OPENAI_API_KEY", "test")
 	workDir(t)
 	var stdout, stderr bytes.Buffer
@@ -110,7 +110,7 @@ request 2 · turn 2 · 5 items
 // request off is said all the same.
 func TestDebugCacheDry(t *testing.T) {
 	srv := apitest.New(t)
-	home := configHome(t, "model = \"gpt-5.6-luna\"\nopenai_base_url = \""+srv.URL()+"\"\n", "")
+	home := configHome(t, "include_environment_context = false\nmodel = \"gpt-5.6-luna\"\nopenai_base_url = \""+srv.URL()+"\"\n", "")
 	t.Setenv("OPENAI_API_KEY", "")
 	workDir(t)
 	got := debugCache(t, "-dry", "-e", "low", "一", "二", "/effort high", "三")

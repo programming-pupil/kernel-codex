@@ -15,6 +15,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
 	"github.com/programming-pupil/kernel-codex/rollout"
 	"github.com/programming-pupil/kernel-codex/state"
+	"github.com/programming-pupil/kernel-codex/userinput"
 )
 
 // execRun runs kcodex exec in this process with args, and returns the
@@ -71,7 +72,7 @@ func TestExecResume(t *testing.T) {
 	}
 	var said []string
 	for _, it := range m.Prompts()[1].Input {
-		if it.Type == "message" && it.Role != "developer" {
+		if it.Type == "message" && it.Role != "developer" && !userinput.ByKcodex(it.Content) {
 			said = append(said, it.Role+" "+it.Content[0].Text)
 		}
 	}
