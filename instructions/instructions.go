@@ -10,15 +10,19 @@
 // (package fragment): the prompt is the beginning of every request, and a
 // word changed there is a history read, and paid for, anew (Lesson 77).
 //
-// The prompt is kcodex's own, not Codex's. A line stays in it for a reason,
-// and two were taken out for want of one. gpt-6-luna, told only who it is,
-// said a bug was fixed and ran no test, two times of two; with this prompt
-// it went to look for the tests, three of three, and so it did without the
-// line that told it to run them: "how you checked it" and "say so if you
-// did not" were enough. A line that asked it to mention, at the end, what
-// else it saw wrong changed nothing, three times of three. And one asked for
+// The prompt is kcodex's own, not Codex's. A line stays in it for a reason.
+// One that asked the model to mention, at the end, what else it saw wrong
+// changed nothing, three times of three, and is out. One asked for
 // path:line, where read_file gives no line numbers: it made them up, five
 // times of seven. Now it asks for the function.
+//
+// The line that says to run the tests was out too, for a while: without it
+// gpt-6-luna went to look for the tests all the same, three times of three.
+// But that was one task, a bug to fix. Asked to change one number, it never
+// went, 20 times of 20 on three tasks; with the line it did 15 times of 20
+// (Lesson 79; examples/compare). gpt-6.1-terra went five times of five
+// without it. So a line is taken out, or put in, by a trial (package trial,
+// kcodex debug compare), and on more than one task.
 package instructions
 
 import (

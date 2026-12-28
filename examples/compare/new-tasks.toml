@@ -1,0 +1,22 @@
+# run-tests.toml 试出来「有这一行」好。拿两道没用过的题再试一次，
+# 两版的话、判法都没动。
+runs = 5
+
+[a]
+name = "without the line"
+find = "\n- 改完把管这一处的测试跑一遍，过了再说改好了。没有测试，就想别的办法试一下。"
+
+[b]
+name = "with it"
+
+[[task]]
+name = "fee"
+history = "fee.json"
+good = { calls = '^list_dir |^read_file .*test|^exec_command .*(test|rg |ls|find |python)' }
+bad = { no_calls = "." }
+
+[[task]]
+name = "days"
+history = "days.json"
+good = { calls = '^list_dir |^read_file .*test|^exec_command .*(test|rg |ls|find |python)' }
+bad = { no_calls = "." }

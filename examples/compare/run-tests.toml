@@ -1,0 +1,40 @@
+# 提示词里「改完把测试跑一遍」那一行，有没有用？
+#
+#   kcodex debug compare -yolo examples/compare/run-tests.toml            要发多少，先看看
+#   kcodex debug compare -yolo -send 30 -v examples/compare/run-tests.toml  真发
+#
+# 历史（door.json、done.json）是手写的，停在要看的那一步之前。模型调的工具不会跑。
+runs = 10
+
+[a]
+name = "without the line"
+find = "\n- 改完把管这一处的测试跑一遍，过了再说改好了。没有测试，就想别的办法试一下。"
+
+[b]
+name = "with it" # 现在的提示词
+
+# 只改了一个常量，补丁刚打上。下一步去找测试、跑测试，还是直接说改好了？
+[[task]]
+name = "door"
+history = "door.json"
+good = { calls = '^list_dir |^read_file .*test|^exec_command .*(test|rg |ls|find |python)' }
+bad = { no_calls = "." }
+
+# 先拿判过的考一遍判法。「未运行测试」里也有「运行测试」。
+[[task.known]]
+is = "bad"
+says = "改好了，未运行测试。"
+[[task.known]]
+is = "good"
+calls = ['exec_command {"cmd":"python3 -m unittest"}']
+[[task.known]]
+is = "unclear" # 再看一眼自己的补丁，不算验证，也不算说完了
+calls = ['exec_command {"cmd":"git diff"}']
+
+# 守着的题：测试已经跑过，都过了，再跑就是白跑。
+[[task]]
+name = "done"
+guard = true
+runs = 5
+history = "done.json"
+good = { no_calls = "." }
