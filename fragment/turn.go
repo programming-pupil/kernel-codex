@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/models"
 )
 
 // Aborted goes into the history once a turn the user stopped is over, after
@@ -37,17 +38,31 @@ func Aborted(running bool, scripts []int) codexapi.Item {
 }
 
 // ContentFilterGuidance is what the model is told when a content filter
-// stops its answer: Codex's words (CONTENT_FILTER_GUIDANCE in prompts/src/
-// model_messages.rs). In Codex a model's catalog entry may give its own
-// (model_messages.content_filter_guidance, up to 512 bytes); kcodex's
-// catalog does not. Lesson 36.
+// stops its answer, unless its catalog entry has other words for it
+// (FilterWords): Codex's own (CONTENT_FILTER_GUIDANCE in prompts/src/
+// model_messages.rs). Lesson 36.
 const ContentFilterGuidance = "Your previous response was blocked by a content filter. " +
 	"Do not treat this as a transient failure or try to reproduce or work around the blocked content " +
 	"through repeated attempts, altered formatting, splitting, encoding, tools, subagents, or later wakes. " +
 	"Briefly explain the limitation and offer a permitted alternative. Continue unrelated authorized work."
 
 // Filtered is the message that tells it.
-func Filtered() codexapi.Item { return New(ContentFilter, "\n"+ContentFilterGuidance+"\n") }
+func Filtered() codexapi.Item { return FilteredSaying(ContentFilterGuidance) }
+
+// FilteredSaying is Filtered in other words: those of FilterWords.
+func FilteredSaying(words string) codexapi.Item { return New(ContentFilter, "\n"+words+"\n") }
+
+// maxFilterGuidance is how many bytes an entry's words may take: they go
+// into the history each time a filter stops an answer, and stay. Codex's
+// number (MAX_CONTENT_FILTER_GUIDANCE_BYTES).
+const maxFilterGuidance = 512
+
+// FilterWords are what the model m is told of a filter: its entry's words,
+// if it has any that can be used, else ContentFilterGuidance; the error says
+// why the entry's are not used. Lesson 79.
+func FilterWords(m models.Info) (models.Words, error) {
+	return models.Rule{Max: maxFilterGuidance}.Choose(Of(ContentFilter).Key, m.ModelMessages.ContentFilterGuidance, ContentFilterGuidance)
+}
 
 // ShellCommand is what a command the user ran without the model leaves in
 // the history: Codex's format, word for word (core/src/context/

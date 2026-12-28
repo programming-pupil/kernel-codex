@@ -10,7 +10,8 @@ import "maps"
 
 // ModelMessages are the words a model's catalog entry has for it. Codex's
 // has more: how it is to be told of approvals, of modes, of plugins. Only
-// what kcodex reads is here.
+// what kcodex reads is here; whether a text in it is used, its Rule says
+// (Lesson 79).
 type ModelMessages struct {
 	// InstructionsTemplate, if not nil, is the system prompt for the model:
 	// what a session on it starts with, whole and as it is, even if it is
@@ -19,8 +20,13 @@ type ModelMessages struct {
 	// model_messages, as base_instructions; read, it is here
 	// (Info.UnmarshalJSON). It was once a template, with a gap for the
 	// personality, and has kept the name. Lesson 78.
-	InstructionsTemplate *string      `json:"instructions_template,omitempty"`
-	Tools                ToolMessages `json:"tools,omitzero"`
+	InstructionsTemplate *string `json:"instructions_template,omitempty"`
+	// ContentFilterGuidance, if not nil, is what the model is told when a
+	// content filter stops its answer. Missing, blank, or more than 512
+	// bytes: kcodex's own words (fragment.FilterWords). None of the models
+	// in Codex's list has it. Lesson 79.
+	ContentFilterGuidance *string      `json:"content_filter_guidance,omitempty"`
+	Tools                 ToolMessages `json:"tools,omitzero"`
 }
 
 // ToolMessages are those about tools.

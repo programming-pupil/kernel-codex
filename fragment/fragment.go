@@ -71,14 +71,20 @@ type Spec struct {
 	// Open and Close are the marks before and after the body, "" for
 	// none. Codex's, letter for letter.
 	Open, Close string
+	// Key is where a model's catalog entry may have other words for it,
+	// in model_messages; "": it may not. The keys are Codex's, which has
+	// none for the rest of these: they state facts, for the most part, the
+	// time, an exit code. The marks and the role are never the entry's.
+	// Lesson 79.
+	Key string
 }
 
 var specs = []Spec{
 	// The instructions are the first message, and have no marks: nothing
 	// comes before them that they could be taken for.
-	{Kind: Instructions, Role: Developer},
+	{Kind: Instructions, Role: Developer, Key: "instructions_template"},
 	marked(TurnAborted, User),
-	marked(ContentFilter, Developer),
+	marked(ContentFilter, Developer).by("content_filter_guidance"),
 	marked(UserShell, User),
 	marked(QuestionReply, User),
 	marked(CurrentTime, Developer),
@@ -87,6 +93,12 @@ var specs = []Spec{
 
 func marked(k Kind, role string) Spec {
 	return Spec{Kind: k, Role: role, Open: "<" + string(k) + ">", Close: "</" + string(k) + ">"}
+}
+
+// by is s with words the catalog may change, under key.
+func (s Spec) by(key string) Spec {
+	s.Key = key
+	return s
 }
 
 // All are the Specs there are, one for each Kind.
