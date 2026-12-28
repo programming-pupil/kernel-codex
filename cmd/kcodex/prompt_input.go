@@ -31,6 +31,9 @@ What the model would read if kcodex exec ran here with PROMPT: the input of
 the first request, as JSON, item by item. Without PROMPT, what kcodex says
 before you say anything. It is made by a real session, whose request is
 printed and not sent: no key is needed, and the session is kept nowhere.
+Some of it is of this computer: the directory you are in, your shell, the day,
+your time zone. include_environment_context = false in config.toml keeps it
+from the model.
 -blocks prints it for a person instead: a table of the items, in whose voice
 each speaks, who put it there and how many bytes of the request it takes, with
 the start of what it says, and of the instructions the headings, each with the
@@ -174,7 +177,8 @@ func printWords(w io.Writer, name string, words []catalogWords) {
 
 // sayAsExec has a session say of itself what exec's does: it starts with the
 // text of model_instructions_file, or else the instructions for its model
-// (Lesson 78), and tells the time if the feature is on (Lesson 68).
+// (Lesson 78), tells the time if the feature is on (Lesson 68), and where
+// the model works unless the config says not to (Lesson 80).
 func sayAsExec(ac *kc.Config, cfg config.Values) error {
 	ac.ModelInstructions = true
 	if file := cfg.ModelInstructionsFile; file != "" {
@@ -185,6 +189,10 @@ func sayAsExec(ac *kc.Config, cfg config.Values) error {
 	}
 	if features.All.Resolve(knownFeatures(cfg.Features)).Enabled(features.CurrentTimeReminder) {
 		ac.TimeReminder = kc.DefaultTimeReminder
+	}
+	if no := cfg.IncludeEnvironmentContext; no == nil || *no {
+		time := cfg.IncludeEnvironmentContextTime
+		ac.Environment = &kc.Environment{NoTime: time != nil && !*time}
 	}
 	return nil
 }
@@ -217,10 +225,14 @@ func printBlocks(w io.Writer, req codexapi.ResponsesRequest) error {
 			text, rest = outline(it.Role+":", strings.TrimPrefix(text, it.Role+": "))
 		}
 		lines := strings.Split(text, "\n")
-		for _, l := range lines[:min(blockLines, len(lines))] {
-			fmt.Fprintf(w, "    | %s\n", inputview.Clip(l, blockWidth))
+		shown, width := min(blockLines, len(lines)), blockWidth
+		if it.From == string(fragment.EnvironmentContext) { // Lesson 80: all of it is worth a look
+			shown, width = len(lines), len(text)
 		}
-		if more := len(lines) - blockLines; more > 0 {
+		for _, l := range lines[:shown] {
+			fmt.Fprintf(w, "    | %s\n", inputview.Clip(l, width))
+		}
+		if more := len(lines) - shown; more > 0 {
 			fmt.Fprintf(w, "    | … and %s\n", plural(more, "line"))
 		}
 		for _, s := range rest {
