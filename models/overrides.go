@@ -50,8 +50,14 @@ func (o Overrides) Apply(m Info) Info {
 
 // ReadCatalog reads the catalog in file, the one the config names
 // (model_catalog_json): it takes the place of the built-in one, so it must
-// hold one model at least. Codex reads it once, when it starts, and does
-// not start if it cannot (load_catalog_json).
+// hold one model at least, and each must have a system prompt, "" if it is
+// to have none: a model with none by mistake would run, and work badly, and
+// nobody would know why. Codex reads it once, when it starts, and does not
+// start if it cannot (load_catalog_json).
+//
+// A catalog a server lists is let through without (ParseCatalog), where
+// Codex reads none of it: kcodex has a prompt of its own to give those
+// models (package instructions). Lesson 78.
 func ReadCatalog(file string) (Catalog, error) {
 	b, err := os.ReadFile(file)
 	if err != nil {
@@ -63,6 +69,12 @@ func ReadCatalog(file string) (Catalog, error) {
 	}
 	if len(c.Models) == 0 {
 		return Catalog{}, fmt.Errorf("model_catalog_json %s: %w", file, errNoModels)
+	}
+	for _, m := range c.Models {
+		if m.ModelMessages.InstructionsTemplate == nil {
+			return Catalog{}, fmt.Errorf("model_catalog_json %s: model `%s` is missing both `base_instructions` and "+
+				"`model_messages.instructions_template`", file, m.Slug)
+		}
 	}
 	return c, nil
 }

@@ -73,6 +73,8 @@ func TestReadCatalog(t *testing.T) {
 		{file("empty.json", `{"models": []}`), "one model at least"},
 		{file("bad.json", `{"models": [`), "unexpected end of JSON"},
 		{file("old.json", `[{"slug": "m"}]`), "cannot unmarshal array"},
+		{file("mute.json", `{"models": [`+entryJSON(`, "base_instructions": ""`)+`, `+strings.Replace(entryJSON(""), `"m"`, `"n"`, 1)+`]}`),
+			"model `n` is missing both `base_instructions` and `model_messages.instructions_template`"}, // Lesson 78
 	} {
 		if _, err := ReadCatalog(tc.file); err == nil || !strings.Contains(err.Error(), tc.want) ||
 			!strings.HasPrefix(err.Error(), "model_catalog_json") {

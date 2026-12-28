@@ -1,6 +1,9 @@
 package main
 
 import (
+	"bytes"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -43,5 +46,46 @@ func TestExecInstructions(t *testing.T) {
 	items, _, _ = promptInput(t, "-yolo", "你好")
 	if told := toldFirst(t, items); strings.Contains(told, "你跑不了命令") || !strings.Contains(told, "`rg`") {
 		t.Errorf("with one, exec says\n%s", told)
+	}
+}
+
+// TestCatalogOfOnesOwn: what debug models -json prints can be edited and
+// named by model_catalog_json: the model then has the prompt written there.
+// Without one the file is not read, and exec does not start.
+func TestCatalogOfOnesOwn(t *testing.T) {
+	home := configHome(t, "", "")
+	workDir(t)
+	catalog := func(args ...string) string {
+		t.Helper()
+		var stdout, stderr bytes.Buffer
+		if code := run(append([]string{"debug", "models", "-json"}, args...), &stdout, &stderr); code != 0 {
+			t.Fatalf("exit code %d: %s", code, stderr.String())
+		}
+		return stdout.String()
+	}
+	const mark = "你是 kcodex，"
+	file := catalog("-bundled")
+	if n := strings.Count(file, mark); n != 14 {
+		t.Fatalf("%d of the 14 entries have kcodex's prompt", n)
+	}
+	path := filepath.Join(home, "models.json")
+	flag := "model_catalog_json=" + path
+	if err := os.WriteFile(path, []byte(strings.ReplaceAll(file, mark, "你是小卡，")), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	items, _, _ := promptInput(t, "-c", flag, "你好")
+	if told := toldFirst(t, items); !strings.HasPrefix(told, "你是小卡，") {
+		t.Errorf("the model is told\n%s", told)
+	}
+	if one := catalog("-c", flag, "gpt-6-luna"); !strings.Contains(one, "你是小卡，") {
+		t.Errorf("the entry is\n%s", one)
+	}
+	if err := os.WriteFile(path, []byte(strings.ReplaceAll(file, `"instructions_template"`, `"instructions"`)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	useModel(t, modeltest.New(t))
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"exec", "-c", flag, "你好"}, &stdout, &stderr); code != 1 || !strings.Contains(stderr.String(), "is missing both `base_instructions`") {
+		t.Errorf("exit code %d, stderr: %s", code, stderr.String())
 	}
 }

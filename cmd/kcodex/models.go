@@ -14,6 +14,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/config"
 	"github.com/programming-pupil/kernel-codex/httpclient"
+	"github.com/programming-pupil/kernel-codex/instructions"
 	kc "github.com/programming-pupil/kernel-codex/kcodex"
 	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/provider"
@@ -28,7 +29,9 @@ cache in the kcodex home while it is fresh, and where it came from. With
 MODEL, the entry MODEL finds there, the config's model_context_window,
 model_auto_compact_token_limit and tool_output_token_limit applied, and
 what follows from it; a model no entry fits gets the fallback entry.
--json prints the catalog, or the entry, as JSON: the catalog's own form.
+-json prints the catalog, or the entry, as JSON: the catalog's own form. An
+entry with no system prompt of its own has kcodex's put in, as a session that
+runs commands gets it: in a file for model_catalog_json each must have one.
 -bundled shows the built-in catalog, and asks no server. -refresh asks
 the server, whatever the cache holds.
 `
@@ -110,6 +113,14 @@ func runDebugModels(args []string, stdout, stderr io.Writer) int {
 		printCatalog(stdout, catalog, from, status)
 		return 0
 	}
+	switch t := v.(type) { // Lesson 78
+	case models.Info:
+		v = withInstructions(t)
+	case models.Catalog:
+		for i, m := range t.Models {
+			t.Models[i] = withInstructions(m)
+		}
+	}
 	b, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
 		fmt.Fprintln(stderr, "kcodex:", err)
@@ -117,6 +128,14 @@ func runDebugModels(args []string, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintf(stdout, "%s\n", b)
 	return 0
+}
+
+// withInstructions is m with the system prompt a session on it starts with,
+// one that has every tool.
+func withInstructions(m models.Info) models.Info {
+	p := instructions.For(m, func(string) bool { return true })
+	m.ModelMessages.InstructionsTemplate = &p
+	return m
 }
 
 // catalogManager is the Manager of p's own catalog, at its
