@@ -98,6 +98,7 @@
 | 76 | `course/76-request-anatomy` | 一次请求的解剖：harness 想告诉模型的话放在哪 |
 | 77 | `course/77-prompt-cache` | prompt cache：每次重发全部历史，为什么还能又快又便宜 |
 | 78 | `course/78-system-prompt` | 系统提示词：写什么，为什么按模型区分、会话内不变 |
+| 79 | `course/79-tune-prompt` | 提示词怎么改：一句一句按模型换，改了怎么量出变好了 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -126,42 +127,53 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 78 课 系统提示词
+## 本分支：第 79 课 提示词怎么改
 
 | | |
 |---|---|
-| 上一课 | `course/77-prompt-cache` |
-| 下一课 | 第 79 课 提示词怎么改（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/77-prompt-cache..course/78-system-prompt` |
+| 上一课 | `course/78-system-prompt` |
+| 下一课 | 第 80 课 环境信息（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/78-system-prompt..course/79-tune-prompt` |
 
-系统提示词是会话的第一条消息：模型在这里干活，要守哪些规矩。kcodex 原来只有一句话，这一课换成一份自己写的，再把它从哪来、什么时候定、存在哪接好。
+提示词里换一句话，模型真的变好了，还是这几次碰巧？这一课做两件事：一句话能按模型换；换了有没有用，拿数说话。
 
-- `instructions/prompt.md`：提示词本身，分四节：跟用户说话、什么时候动手什么时候先问、改代码、查清楚再说。行尾的 `<!-- needs: … -->`、`<!-- unless: … -->` 说这一句要有（没有）哪个工具才说，模型看不到。每个工具怎么用不写在这里，写在工具自己的说明里。
-- 从哪来，按先后：配置里的 `model_instructions_file`（库里是 `Config.Instructions`），整个换掉；模型目录里这个模型的 `instructions_template`；都没有就用 `prompt.md`。自己写的 `model_catalog_json`，每个条目都要有提示词，空串也行。
-- 会话开始时定下，中途换模型不换。全文和来历写进会话文件第一行（`base_instructions`），续聊、分叉、回滚都沿用。这时配置里换了 `model_instructions_file`，只对新会话有用，会提醒一句。
-- `kcodex debug prompt-input -blocks` 按小标题列出提示词，每节多少字节。
+- 一句话有两个来源（`models/words.go`）：模型目录里这个模型的，没有就用 kcodex 自带的。目录里多读一个键 `content_filter_guidance`，回答被安全检查拦住时说的那句；空白的、超过 512 字节的不用，会提醒。`kcodex debug prompt-input -blocks` 列出哪几句是目录给的、哪句没采用、为什么。
+- `trial/`：两版说法、几道题，各跑很多次。`Judge` 按写好的规则判每条回信，先拿人判过的回信考它一遍；`Luck` 算「两版其实一样好，光凭运气也能差这么多」的机会；`Seen` 算跑这么多次，真有好处能不能看出来。
+- `kcodex debug compare`：上面这些合成一条命令。默认只说要发几个请求；`-send N` 才发，最多 N 个。回信一到就存下，中断了接着发剩下的，没到齐不说谁领先；换判法重判不花钱。
+- 提示词里加回一行「改完把管这一处的测试跑一遍」。上一课凭一道题把它删了，这次在三道题上量：没有它，gpt-6-luna 20 次一次也没去找测试；有它，去了 15 次。
 
 ```console
-$ kcodex debug prompt-input -blocks -yolo '修一下 total'
-gpt-6-luna: 3 items in the input, 6,814 bytes
-…
-01  developer  kcodex: instructions                2,214 bytes
-    | developer: 你是 kcodex，一个编程助手，和用户在同一个工作目录里干活。用给你的工具把用户交代的事办完，再把结果告诉他。
-    |   785 bytes  # 跟用户说话
-    |   548 bytes  # 什么时候动手，什么时候先问
-    |   353 bytes  # 改代码
-    |   261 bytes  # 查清楚再说
+$ kcodex debug compare -yolo examples/compare/run-tests.toml
+a  without the line: 0 bytes put in the place of 114
+b  with it: as it is
 
-$ kcodex exec -c model_instructions_file=empty.md '在吗'
-kcodex: model instructions file is empty: /work/empty.md
+   runs of each   tokens each
+             10        ~2,154  door
+              5        ~2,375  done (guard)
+
+30 requests to gpt-6-luna, about 66,830 tokens of input. None is sent: -send 30 sends them.
+10 runs of each show, 4 times in 5, a gain from 0% good to 50%, from 20% good to 80%, from 50% good to 100%. A smaller one is mostly missed.
+
+$ kcodex debug compare -yolo -send 30 examples/compare/run-tests.toml
+   runs of each   a good   b good
+             10        0        5  door
+              5        5        5  done (guard)
+
+a  without the line: 0 bytes put in the place of 114
+b  with it: as it is
+
+b is better. Were the two the same, luck would give b such a lead 1 time in 61.
+The guards: no sign that b does worse. 5 runs of each show a drop from always to half the time 19 times in 100.
+30 replies: 56,465 tokens of input, 1,514 of output.
 ```
 
-- 和 Codex 不同：Codex 的目录里 14 个模型带着 8 份提示词，kcodex 一份也不带，用自己的。续聊时 Codex 先看配置，再看会话文件；kcodex 反过来，因为它的提示词是历史的第一条，换了后面的缓存全白存。服务器给的目录里缺提示词，Codex 整份不读，kcodex 用自己的补上。人格（`personality`）没做：Codex 自己也撤了，只剩一个「不要」。
+- 和 Codex 不同：目录里的话不合规矩，Codex 不出声就用自带的，kcodex 提醒一句。Codex 的目录里能换的话有几十种，kcodex 只读自己用得上的。量措辞的工具 Codex 仓库里没有。
+- 只看模型的下一步，不跑工具；一整件事办没办成，要另外搭一个能跑的地方，后面讲评测的课再说。
 
 ```bash
 make test
-go test -race -v ./instructions
-go test -race -v -run 'Instructions|CatalogOfOnesOwn|PromptInput' ./cmd/kcodex ./kcodex ./models ./config
+go test -race -v ./trial ./models ./fragment
+go test -race -v -run 'Compare|PromptInputWords|GuidanceFollows' ./cmd/kcodex ./session
 ```
 
 ## 环境
