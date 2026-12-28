@@ -1,15 +1,15 @@
 package model
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"sync"
 	"sync/atomic"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/promptcache"
 )
 
 // Lesson 32: a turn's requests over one WebSocket. Over HTTP each request
@@ -180,50 +180,18 @@ func (m *WebSocket) Close() error {
 // input, though the API takes them from each request as it comes); and
 // the input must start with the last input and the reply's items, each
 // the same. The turn's metadata and sticky routing may differ: they say
-// who asks, not what.
+// who asks, not what. The server's prompt cache asks for the same: package
+// promptcache compares (Lesson 77).
 func (c *wsConn) carryOn(req codexapi.ResponsesRequest) ([]codexapi.Item, bool) {
-	if c.reply == "" || !sameSettings(c.last, req) {
+	if c.reply == "" {
 		return nil, false
 	}
-	n := len(c.last.Input) + len(c.added)
-	if len(req.Input) < n {
-		return nil, false // the input got shorter: compacted, say
+	had := c.last // what the server has: the last request, and its reply
+	had.Input = append(slices.Clip(had.Input), c.added...)
+	if !promptcache.Compare(had, req).OnlyAdds() {
+		return nil, false
 	}
-	for i, prev := range append(c.last.Input[:len(c.last.Input):len(c.last.Input)], c.added...) {
-		if !sameItem(prev, req.Input[i]) {
-			return nil, false
-		}
-	}
-	return req.Input[n:], true
-}
-
-// sameSettings reports whether a and b are the same request but for
-// their input, who asks, and the access program. Compared as JSON: a
-// field added to ResponsesRequest is compared too.
-//
-// The access program is not (Lesson 37): the server checks it for each
-// reply, the one that carries on from another included, and it has
-// nothing to do with what the input was. Codex leaves it out of the same
-// check, for that reason ("Access programs are authorized per response,
-// including continuations, without replaying input",
-// responses_request_properties_mismatch in core/src/client.rs).
-func sameSettings(a, b codexapi.ResponsesRequest) bool {
-	if a.ResponsesLite != b.ResponsesLite {
-		return false
-	}
-	a.Input, b.Input = nil, nil
-	a.ClientMetadata, b.ClientMetadata = nil, nil
-	a.AccessPrograms, b.AccessPrograms = nil, nil
-	ja, erra := json.Marshal(a)
-	jb, errb := json.Marshal(b)
-	return erra == nil && errb == nil && bytes.Equal(ja, jb)
-}
-
-// sameItem reports whether a and b are the same item, as JSON.
-func sameItem(a, b codexapi.Item) bool {
-	ja, erra := json.Marshal(a)
-	jb, errb := json.Marshal(b)
-	return erra == nil && errb == nil && bytes.Equal(ja, jb)
+	return req.Input[len(had.Input):], true
 }
 
 // wsStream is one reply over c. It notes the reply's items as they come;
