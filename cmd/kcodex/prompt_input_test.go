@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/fragment"
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
 )
@@ -210,5 +211,43 @@ beside the input: reasoning.effort low, reasoning.context all_turns, text.verbos
 		if !strings.Contains(stdout.String(), want) {
 			t.Errorf("no %q in\n%s", want, stdout.String())
 		}
+	}
+}
+
+// TestPrintBlocksOutline: the instructions are shown by their headings, and
+// nothing else is: a heading in what the user says is theirs. Lesson 78.
+func TestPrintBlocksOutline(t *testing.T) {
+	const page = "# 一\n甲\n# 二\n乙乙\n"
+	req := codexapi.ResponsesRequest{Model: "m", Input: []codexapi.Item{
+		fragment.New(fragment.Instructions, "你是 kcodex。\n\n"+page),
+		fragment.New(fragment.Instructions, page),
+		codexapi.UserMessage(page),
+	}}
+	var out strings.Builder
+	if err := printBlocks(&out, req); err != nil {
+		t.Fatal(err)
+	}
+	got := regexp.MustCompile(` +[\d,]+ bytes(\n\n?)`).ReplaceAllString(out.String(), "$1")
+	const want = `m: 3 items in the input,
+
+00  developer  kcodex: instructions
+    | developer: 你是 kcodex。
+    |    10 bytes  # 一
+    |    13 bytes  # 二
+
+01  developer  kcodex: instructions
+    | developer:
+    |    10 bytes  # 一
+    |    13 bytes  # 二
+
+02  user       you
+    | user: # 一
+    | 甲
+    | # 二
+    | 乙乙
+    | … and 1 line
+`
+	if !strings.HasPrefix(got, want) {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
 	}
 }

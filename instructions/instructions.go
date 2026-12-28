@@ -58,3 +58,28 @@ func holds(mark string, has func(string) bool) bool {
 	kind, names, _ := strings.Cut(strings.TrimSuffix(mark, " -->"), ": ")
 	return slices.ContainsFunc(strings.Fields(names), has) == (kind == "needs")
 }
+
+// Section is a part of a prompt: what is under one of its headings. Title is
+// the heading's line, "" for what comes before the first.
+type Section struct{ Title, Text string }
+
+// Sections are the parts of p, a prompt in Markdown, by its headings of the
+// first level, "# …". Put together again they are p. A line that starts with
+// # in a block of code is no heading.
+func Sections(p string) []Section {
+	all := []Section{{}}
+	code := false
+	for l := range strings.Lines(p) {
+		if strings.HasPrefix(strings.TrimSpace(l), "```") {
+			code = !code
+		}
+		if !code && strings.HasPrefix(l, "# ") {
+			all = append(all, Section{Title: strings.TrimSpace(l)})
+		}
+		all[len(all)-1].Text += l
+	}
+	if all[0].Text == "" {
+		return all[1:]
+	}
+	return all
+}

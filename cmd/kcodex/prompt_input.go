@@ -14,6 +14,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/fragment"
 	"github.com/programming-pupil/kernel-codex/images"
 	"github.com/programming-pupil/kernel-codex/inputview"
+	"github.com/programming-pupil/kernel-codex/instructions"
 	kc "github.com/programming-pupil/kernel-codex/kcodex"
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/models"
@@ -29,7 +30,8 @@ before you say anything. It is made by a real session, whose request is
 printed and not sent: no key is needed, and the session is kept nowhere.
 -blocks prints it for a person instead: a table of the items, in whose voice
 each speaks, who put it there and how many bytes of the request it takes, with
-the start of what it says; then what goes beside the input.
+the start of what it says, and of the instructions the headings, each with the
+bytes under it; then what goes beside the input.
 -i, or -image, attaches a picture to the prompt, as exec's does.
 -dangerously-bypass-approvals-and-sandbox, or -yolo, as exec's: with the
 tools that run commands and change files.
@@ -135,16 +137,34 @@ func printBlocks(w io.Writer, req codexapi.ResponsesRequest) error {
 	calls := map[string]int{}
 	for i, it := range req.Input {
 		fmt.Fprintf(w, "\n%02d  %-10s %-32s %8s bytes\n", i, it.Role, writtenBy(it), thousands(sizes[i]))
-		lines := strings.Split(inputview.Item(it, calls), "\n")
+		text := inputview.Item(it, calls)
+		var rest []instructions.Section
+		if it.From == string(fragment.Instructions) { // Lesson 78: by its headings
+			text, rest = outline(it.Role+":", strings.TrimPrefix(text, it.Role+": "))
+		}
+		lines := strings.Split(text, "\n")
 		for _, l := range lines[:min(blockLines, len(lines))] {
 			fmt.Fprintf(w, "    | %s\n", inputview.Clip(l, blockWidth))
 		}
 		if more := len(lines) - blockLines; more > 0 {
 			fmt.Fprintf(w, "    | … and %s\n", plural(more, "line"))
 		}
+		for _, s := range rest {
+			fmt.Fprintf(w, "    | %5s bytes  %s\n", thousands(len(s.Text)), inputview.Clip(s.Title, blockWidth))
+		}
 	}
 	fmt.Fprintf(w, "\nbeside the input: %s\n", strings.Join(beside(req), ", "))
 	return nil
+}
+
+// outline is what p, the instructions, says before its first heading, after
+// who, and the parts under its headings.
+func outline(who, p string) (string, []instructions.Section) {
+	parts := instructions.Sections(p)
+	if len(parts) > 0 && parts[0].Title == "" {
+		return who + " " + strings.TrimSpace(parts[0].Text), parts[1:]
+	}
+	return who, parts
 }
 
 // writtenBy says who put it in the input of a first request. It goes by the

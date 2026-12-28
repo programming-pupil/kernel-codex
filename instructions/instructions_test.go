@@ -68,3 +68,21 @@ func TestMarks(t *testing.T) {
 		t.Errorf("found %d marks of %d", n, strings.Count(prompt, "<!--"))
 	}
 }
+
+func TestSections(t *testing.T) {
+	const p = "你是 kcodex。\n\n# 一\n\n甲\n## 一之一\n乙\n```sh\n# 注释\n```\n# 二\n丙"
+	for _, tt := range []struct {
+		in   string
+		want []Section
+	}{
+		{p, []Section{{"", "你是 kcodex。\n\n"}, {"# 一", "# 一\n\n甲\n## 一之一\n乙\n```sh\n# 注释\n```\n"}, {"# 二", "# 二\n丙"}}},
+		{"# 一\n甲\n", []Section{{"# 一", "# 一\n甲\n"}}},
+		{"#一\n", []Section{{"", "#一\n"}}},
+		{"", nil},
+	} {
+		got := Sections(tt.in)
+		if !slices.Equal(got, tt.want) {
+			t.Errorf("Sections(%q) = %q, want %q", tt.in, got, tt.want)
+		}
+	}
+}
