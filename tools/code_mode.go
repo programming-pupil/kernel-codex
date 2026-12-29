@@ -13,6 +13,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/ask"
 	"github.com/programming-pupil/kernel-codex/codemode"
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/manual"
 	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/tools/unifiedexec"
 )
@@ -23,7 +24,7 @@ import (
 // CodeModeName is the name of the tool that runs scripts. Codex's
 // (PUBLIC_TOOL_NAME, code-mode-protocol/src/lib.rs): its models were
 // trained to write a script when they see it.
-const CodeModeName = "exec"
+const CodeModeName = manual.Exec
 
 // CodeMode is exec: it runs a script of the model's, in JavaScript, whose
 // calls of the turn's other tools go through the engine (Turn.Nested), as

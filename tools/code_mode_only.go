@@ -6,6 +6,7 @@ import (
 
 	"github.com/programming-pupil/kernel-codex/codemode"
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/manual"
 )
 
 // Lesson 71: a model that is given exec and no other tool. All it can do
@@ -68,8 +69,7 @@ const codeModeOnlyDescription = `Runs a script you write, in JavaScript. It is h
 ` + howScripts + `
 - ALL_TOOLS is an array of { name, description } of every tool there is. Look there for one that is not below, or is cut short there. What is below needs no second look: call it.
 
-Your tools. Each gives a promise of what comes after the colon:
-`
+` + manual.Mark
 
 // OnlyScripts is what a request has of ts, all the tools of a turn, for a
 // model that calls them in scripts alone: exec, which tells of the others,
@@ -93,25 +93,13 @@ func OnlyScripts(ts, later []codexapi.Tool, stays func(name string) bool) []code
 	if slices.ContainsFunc(ts, isWait) { // Lesson 72
 		intro = strings.Replace(intro, howScripts, howScripts+"\n"+howYields, 1)
 	}
-	var b strings.Builder
-	about := ""
-	for _, f := range fns {
-		if f.later {
-			continue
-		}
-		b.WriteString("\n")
-		if f.namespace != about {
-			if about = f.namespace; about != "" {
-				b.WriteString(heading(f.namespace, f.about) + "\n")
-			}
-		}
-		b.WriteString(f.doc(maxListed) + "\n")
-	}
+	parts := pieces(fns)
 	var out []codexapi.Tool
 	for _, t := range ts {
 		switch {
 		case isCodeMode(t):
-			t.Description = strings.Replace(t.Description, codeModeDescription, intro+strings.TrimSuffix(b.String(), "\n"), 1)
+			m := &manual.Manual{Fixed: strings.Replace(t.Description, codeModeDescription, intro, 1), Parts: parts}
+			t.Description, t.Manual = m.String(), m
 		case t.Type == codexapi.ToolSearchTool:
 			continue
 		case t.Type == "namespace":
@@ -123,6 +111,23 @@ func OnlyScripts(ts, later []codexapi.Tool, stays func(name string) bool) []code
 			continue
 		}
 		out = append(out, t)
+	}
+	return out
+}
+
+// pieces is what exec tells of fns, tool by tool, and of each namespace before
+// the first of its tools. Those the model has to look for are among them, marked:
+// it may have been told of them before. Lesson 86.
+func pieces(fns []scriptFn) []manual.Part {
+	var out []manual.Part
+	about := ""
+	for _, f := range fns {
+		if f.namespace != about {
+			if about = f.namespace; about != "" {
+				out = append(out, manual.Part{Space: about, Text: heading(about, f.about), Later: f.later})
+			}
+		}
+		out = append(out, manual.Part{Tool: f.name, Space: about, Text: f.doc(maxListed), Later: f.later})
 	}
 	return out
 }

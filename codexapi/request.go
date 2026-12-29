@@ -9,6 +9,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"slices"
+
+	"github.com/programming-pupil/kernel-codex/manual"
 )
 
 // ResponsesRequest is the JSON body of POST /responses. The fields keep the
@@ -525,6 +527,10 @@ type Tool struct {
 	// namespace: each function in it says. Lesson 71.
 	DirectOnly bool            `json:"-"`
 	Parameters json.RawMessage `json:"parameters"`
+	// Manual is Description in pieces, when it is exec's and tells of all the
+	// other tools (tools.OnlyScripts): what one of them says can then be told
+	// alone. It is not sent. Lesson 86.
+	Manual *manual.Manual `json:"-"`
 	// FullParameters is the whole schema of the arguments, when
 	// Parameters is a copy of it cut down to fit (Lesson 48): a call's
 	// arguments are checked against it. It is not sent.
