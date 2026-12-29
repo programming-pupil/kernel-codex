@@ -337,6 +337,15 @@ type Values struct {
 	// ProjectRootMarkers are the names whose presence in a folder marks
 	// it as a project's root.
 	ProjectRootMarkers []string `toml:"project_root_markers"`
+	// ProjectDocMaxBytes is how much of a project's AGENTS.md files the model
+	// is told, all of them together, in bytes: not set, 32 KiB
+	// (agentsmd.DefaultMaxBytes); 0, none is read. The user's own, in the
+	// kcodex home, is read all the same. Lesson 81.
+	ProjectDocMaxBytes *int `toml:"project_doc_max_bytes"`
+	// ProjectDocFallbackFilenames are the names a folder's rules may have if
+	// it has no AGENTS.md, in the order to try them: ["CLAUDE.md"], say.
+	// Lesson 81.
+	ProjectDocFallbackFilenames []string `toml:"project_doc_fallback_filenames"`
 	// Projects say, per project folder, whether the user trusts it.
 	Projects map[string]ProjectConfig `toml:"projects"`
 	// Features turn features on and off, by key (package features): what
@@ -481,6 +490,10 @@ func (s *Stack) Values() (Values, error) {
 	}
 	if err := s.checkWebSearch(v); err != nil {
 		return v, err
+	}
+	if n := v.ProjectDocMaxBytes; n != nil && *n < 0 {
+		const key = "project_doc_max_bytes"
+		return v, fmt.Errorf("config: %s = %d%s: want 0 or more", key, *n, s.from(key))
 	}
 	return v, s.resolveAuthDirs(v.ModelProviders)
 }

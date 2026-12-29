@@ -27,6 +27,11 @@ type ProjectInfo struct {
 	Marker string
 	// Trust is what the user said of the working directory.
 	Trust Trust
+
+	// What the config says without the project's own files: they say neither
+	// what marks a root nor whom to trust.
+	markers  []string
+	projects map[string]ProjectConfig
 }
 
 // Trust is what the user's config says of a folder.
@@ -79,7 +84,7 @@ func loadProject(cwd, home, userFile string, v Values, origins map[string]*Layer
 	if err != nil {
 		return ProjectInfo{}, nil, nil, err
 	}
-	var p ProjectInfo
+	p := ProjectInfo{markers: v.ProjectRootMarkers, projects: v.Projects}
 	p.Root, p.Marker = projectroot.Find(cwd, v.ProjectRootMarkers)
 	if p.Root == "" {
 		p.Root = cwd

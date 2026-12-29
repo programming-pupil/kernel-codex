@@ -235,6 +235,15 @@
       ],
       "type": "string"
     },
+    "project_doc_fallback_filenames": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "project_doc_max_bytes": {
+      "type": "integer"
+    },
     "project_root_markers": {
       "items": {
         "type": "string"
