@@ -3,6 +3,7 @@ package kcodex_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -254,5 +255,105 @@ func TestAgentsMDNotSaid(t *testing.T) {
 		if hits, err := a.Search(threadstore.SearchParams{Term: term}); err != nil || len(hits.Items) != want {
 			t.Errorf("%q is in %d sessions, want %d (%v)", term, len(hits.Items), want, err)
 		}
+	}
+}
+
+// TestAgentsMDAfterwards: what the model was told of the rules is in its
+// history, and goes where that goes. A session resumed is told of nothing that
+// is as it was, and once of what is not; so is one resumed where the project
+// is not trusted any more, one forked into another directory, and one taken
+// back to before it was told.
+func TestAgentsMDAfterwards(t *testing.T) {
+	top := twoProjects(t)
+	m := modeltest.NewFunc(t, func(int, model.Prompt) modeltest.Reply { return modeltest.Answer("好。") })
+	store := threadstore.NewMemory(nil)
+	agent := func(dir string, untrusted bool) *kcodex.Agent {
+		cfg := withRules(m, top, dir)
+		cfg.Store = store
+		cfg.AgentsMD.Untrusted = func(string) bool { return untrusted }
+		a, err := kcodex.New(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	turn := func(s *kcodex.Session, err error) string {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+		say(t, s, "接着干")
+		if err := s.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return s.ID()
+	}
+	shop := agent("shop", false)
+	id := turn(shop.Start(t.Context()), nil)
+	turn(shop.ResumeID(t.Context(), id))
+	checkRules(t, m, top, "resumed", shopRules)
+
+	write(t, top, map[string]string{"shop/AGENTS.md": "测试跑 make test。"})
+	const changed = "for /shop " + replaced + "用中文回答。 --- project-doc --- 测试跑 make test。"
+	for _, when := range []string{"resumed, the file is another", "and again"} {
+		turn(shop.ResumeID(t.Context(), id))
+		checkRules(t, m, top, when, shopRules, changed)
+	}
+
+	turn(agent("shop/api", false).Fork(t.Context(), id, kcodex.ForkParams{}))
+	checkRules(t, m, top, "forked, further down", shopRules, changed,
+		"for /shop/api "+replaced+"用中文回答。 --- project-doc --- 测试跑 make test。 gen/ 是生成的。")
+	turn(agent("shop", true).Fork(t.Context(), id, kcodex.ForkParams{}))
+	checkRules(t, m, top, "forked, not trusted", shopRules, changed, replaced+"用中文回答。")
+
+	turn(shop.Rollback(t.Context(), id, kcodex.RollbackParams{Turns: 1}))
+	checkRules(t, m, top, "taken back to after the change", shopRules, changed)
+	turn(shop.Rollback(t.Context(), id, kcodex.RollbackParams{Turns: 2}))
+	checkRules(t, m, top, "to before it", shopRules, changed)
+	turn(shop.Rollback(t.Context(), id, kcodex.RollbackParams{Turns: 3}))
+	checkRules(t, m, top, "to nothing", strings.Replace(changed, replaced, "", 1))
+}
+
+// TestAgentsMDSuspended: a turn suspended goes on, in another process, after
+// the project's file has changed: it is told once, last in its next request.
+func TestAgentsMDSuspended(t *testing.T) {
+	top := twoProjects(t)
+	g := modeltest.NewGate()
+	m := modeltest.New(t, modeltest.Answer("读完了。").Hold(0, g), modeltest.Answer("读完了。"))
+	cfg := withRules(m, top, "shop")
+	cfg.Store = threadstore.NewMemory(nil)
+	a, err := kcodex.New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := a.Start(t.Context())
+	ended := make(chan error, 1)
+	go func() {
+		_, err := s.Run(t.Context(), "把 go.mod 读一遍", nil)
+		ended <- err
+	}()
+	g.Wait(t)
+	turn, err := s.Suspend(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := <-ended; !errors.Is(err, kcodex.ErrSuspended) {
+		t.Fatalf("Run: %v", err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	write(t, top, map[string]string{"shop/AGENTS.md": "测试跑 make test。"})
+	next, err := a.ResumeID(t.Context(), s.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer next.Close()
+	if _, err := next.Recover(t.Context(), turn, nil); err != nil {
+		t.Fatal(err)
+	}
+	checkRules(t, m, top, "gone on with", shopRules, "for /shop "+replaced+"用中文回答。 --- project-doc --- 测试跑 make test。")
+	if in := m.Prompts()[1].Input; len(in) != 4 || in[2].Content[0].Text != "把 go.mod 读一遍" {
+		t.Errorf("the request going on is %+v", in)
 	}
 }
