@@ -99,6 +99,9 @@ type turnContext struct {
 	inForce func() *Config
 	host    *hostGate
 	given   []codexapi.Tool
+	// prompt are the instructions the turn's model goes by, once they were
+	// asked for (Config.InstructionsNow). Lesson 84.
+	prompt *string
 }
 
 // regularTask answers user input: one turn of the engine, whose events go

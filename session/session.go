@@ -45,6 +45,11 @@ type Config struct {
 	// Instructions, if not "", is a developer message recorded once,
 	// before the first turn.
 	Instructions string
+	// InstructionsNow, if not nil, are the instructions the session would
+	// start with now, with the config c on the model m: once they are others
+	// than the model was told last, it is told these. nil: it goes on with
+	// those it has, whatever they are. Lesson 84.
+	InstructionsNow func(c *Config, m models.Info) string
 	// DeveloperInstructions, if not "", are the user's own, which add to
 	// Instructions: a developer message after them, before the rest of what
 	// the model is told of where it works. A session that goes on from another

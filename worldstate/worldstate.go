@@ -95,3 +95,27 @@ type standing struct {
 }
 
 func (s standing) Kind() fragment.Kind { return s.kind }
+
+// Instructions are what the model goes by, w, after items: those of the model
+// the session is on now, say. Lesson 84.
+//
+// Which model the session was on before is not in the history, and the message
+// that brings other instructions does not say it either. It is not what counts.
+// What counts is which instructions the model has in front of it, and those are
+// there: the last that came to take the place of others, or else the first
+// message, which has no marks, and is not told here.
+func Instructions(items []codexapi.Item, w fragment.Words) Section {
+	return instructions{standing{fragment.ModelInstructions, w}, fragment.Began(items)}
+}
+
+type instructions struct {
+	standing
+	began string
+}
+
+func (s instructions) Say(told []string) string {
+	if s.began != "" {
+		told = append([]string{fragment.ForModel(s.began).First}, told...)
+	}
+	return s.standing.Say(told)
+}

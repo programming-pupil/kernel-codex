@@ -29,6 +29,22 @@ func ForUser(text string) Words {
 		"The previously provided developer instructions no longer apply.")
 }
 
+// ForModel are the Words of text, the instructions a session starts with, for
+// when others take their place: the user has gone on to another model, which
+// has a prompt of its own. "": it has none. Lesson 84.
+//
+// The words are Codex's for a session that keeps its instructions in the
+// history, as kcodex does (context/model_instructions.rs), but for one line:
+// "The current model is …". Said once, it would have to be kept right, for
+// each change to a model whose prompt is the same. Where Codex keeps the
+// instructions beside the history it says <model_switch>, "Please continue the
+// conversation according to the following instructions": it does not say what
+// becomes of those before.
+func ForModel(text string) Words {
+	return standing(text, "The following instructions replace the previous base instructions:",
+		"The previous base instructions no longer apply. No replacement base instructions are active.")
+}
+
 // ManagedLimit is how much of the model's context the instructions of an
 // administrator may take, in tokens, Codex's MANAGED_DEVELOPER_INSTRUCTIONS_
 // MAX_TOKENS: about 40 KB of text. They are in every request.

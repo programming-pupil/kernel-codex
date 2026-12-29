@@ -65,6 +65,8 @@ const (
 	ContextGone           Kind = "additional_context" // what a program brought does not hold any more
 
 	CommandSessions Kind = "command_sessions" // Lesson 83
+
+	ModelInstructions Kind = "model_instructions" // Lesson 84: others in the place of Instructions
 )
 
 // The roles a Spec may have: the two above.
@@ -110,6 +112,7 @@ var specs = []Spec{
 	marked(ManagedInstructions, Developer),
 	marked(ContextGone, Developer),
 	marked(CommandSessions, Developer), // which numbers there are, and nothing of what the commands say
+	marked(ModelInstructions, Developer),
 }
 
 func marked(k Kind, role string) Spec {
@@ -160,6 +163,30 @@ func Body(k Kind, text string) (string, bool) {
 	body, open := strings.CutPrefix(text, s.Open)
 	body, closed := strings.CutSuffix(body, s.Close)
 	return body, open && closed
+}
+
+// Last is where in items k was said last; -1: it was not.
+func Last(items []codexapi.Item, k Kind) int {
+	for i := len(items) - 1; i >= 0; i-- {
+		for range Said(items[i:i+1], k) {
+			return i
+		}
+	}
+	return -1
+}
+
+// Began are the instructions items begin with, those a session starts with:
+// the first message, a developer's, without marks. "": there are none, or the
+// start was cut off. Lesson 84.
+func Began(items []codexapi.Item) string {
+	if len(items) == 0 || items[0].Type != "message" || items[0].Role != Developer || len(items[0].Content) != 1 {
+		return ""
+	}
+	text := items[0].Content[0].Text
+	if name, _, ok := strings.Cut(text, ">"); ok && strings.HasPrefix(name, "<") && strings.HasSuffix(text, "</"+name[1:]+">") {
+		return "" // between marks: something else
+	}
+	return text
 }
 
 // Said are the bodies of what items say as k, in order. It goes by the role

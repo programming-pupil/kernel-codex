@@ -106,9 +106,9 @@ func TestInstructionsOfAHost(t *testing.T) {
 	}
 }
 
-// TestInstructionsStay: a session keeps the instructions it started with,
-// though it goes to a model that has others; a new session on that model
-// starts with those.
+// TestInstructionsStay: a session's requests go on starting with the
+// instructions it started with, though it goes to a model that has others; a
+// new session on that model starts with those.
 func TestInstructionsStay(t *testing.T) {
 	c := models.BundledCatalog()
 	for i := range c.Models {

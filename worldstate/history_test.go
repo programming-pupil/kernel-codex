@@ -15,14 +15,16 @@ import (
 	"github.com/programming-pupil/kernel-codex/worldstate"
 )
 
-// place is the world of these tests: all there was to tell before Lesson 83.
+// place is the world of these tests: all there was to tell before Lesson 83,
+// and the instructions, which may be others by now (Lesson 84).
 type place struct {
-	User, Rules, Admin string
-	Env                environment.Context
+	Prompt, User, Rules, Admin string
+	Env                        environment.Context
 }
 
-func (p place) sections() []worldstate.Section {
+func (p place) sections(items []codexapi.Item) []worldstate.Section {
 	return []worldstate.Section{
+		worldstate.Instructions(items, fragment.ForModel(p.Prompt)),
 		worldstate.Standing(fragment.DeveloperInstructions, fragment.ForUser(p.User)),
 		agentsmd.Rules{Dir: p.Env.Cwd, Text: p.Rules},
 		p.Env,
@@ -36,8 +38,11 @@ func (p place) sections() []worldstate.Section {
 func believed(items []codexapi.Item) place {
 	var p place
 	env := map[string]string{}
-	for _, it := range items {
+	for i, it := range items {
 		text := it.Content[0].Text
+		if i == 0 && it.Role == "developer" && !strings.HasPrefix(text, "<") {
+			p.Prompt = text // the first message, without marks
+		}
 		body := func(open, end string) (string, bool) {
 			s, ok := strings.CutPrefix(text, open)
 			return strings.TrimSpace(strings.TrimSuffix(s, end)), ok && it.Role != "assistant"
@@ -47,12 +52,14 @@ func believed(items []codexapi.Item) place {
 			switch {
 			case strings.Contains(first, "no longer apply"):
 				return ""
-			case more && strings.Contains(first, "replace all previously"):
+			case more && (strings.Contains(first, "replace all previously") || strings.Contains(first, "replace the previous")):
 				return rest
 			}
 			return s
 		}
-		if s, ok := body("<developer_instructions>", "</developer_instructions>"); ok {
+		if s, ok := body("<model_instructions>", "</model_instructions>"); ok {
+			p.Prompt = newest(s)
+		} else if s, ok := body("<developer_instructions>", "</developer_instructions>"); ok {
 			p.User = newest(s)
 		} else if s, ok := body("<managed_developer_instructions>", "</managed_developer_instructions>"); ok {
 			p.Admin = newest(s)
@@ -79,7 +86,7 @@ func pick(r *rand.Rand, of ...string) string { return of[r.IntN(len(of))] }
 // change is p with some of it as it was not, or was before.
 func (p place) change(r *rand.Rand) place {
 	for range r.IntN(4) {
-		switch r.IntN(6) {
+		switch r.IntN(7) {
 		case 0:
 			p.User = pick(r, "", "写短一点", "写长一点")
 		case 1:
@@ -92,6 +99,8 @@ func (p place) change(r *rand.Rand) place {
 			p.Env.Date = pick(r, "2031-05-06", "2031-05-07", "")
 		case 5:
 			p.Env.Timezone = pick(r, "Asia/Tokyo", "UTC", "")
+		case 6:
+			p.Prompt = pick(r, "", "你是白班。\n\n先问再改", "你是夜班。")
 		}
 	}
 	return p
@@ -102,8 +111,8 @@ func (p place) change(r *rand.Rand) place {
 func TestWorldWalk(t *testing.T) {
 	for seed := range uint64(300) {
 		r := rand.New(rand.NewPCG(seed, 83))
-		world := place{Rules: "用 make 跑测试", Env: environment.Context{Cwd: "/work/shop", Shell: "zsh", OS: "macOS", Date: "2031-05-06"}}
-		var items []codexapi.Item
+		world := place{Prompt: "你是白班。\n\n先问再改", Rules: "用 make 跑测试", Env: environment.Context{Cwd: "/work/shop", Shell: "zsh", OS: "macOS", Date: "2031-05-06"}}
+		items := []codexapi.Item{fragment.New(fragment.Instructions, world.Prompt)}
 		var did []string
 		for step := range 30 {
 			switch before := world; r.IntN(8) {
@@ -117,15 +126,15 @@ func TestWorldWalk(t *testing.T) {
 			default:
 				world = world.change(r)
 				did = append(did, fmt.Sprintf("%+v", world))
-				if now := worldstate.Tell(items, world.sections()...); step > 0 && world == before && len(now) > 0 {
+				if now := worldstate.Tell(items, world.sections(items)...); step > 0 && world == before && len(now) > 0 {
 					t.Fatalf("seed %d, step %d: nothing changed, and is told %q\n%s", seed, step, texts(now), strings.Join(did, "\n"))
 				}
 			}
-			items = append(items, worldstate.Tell(items, world.sections()...)...)
+			items = append(items, worldstate.Tell(items, world.sections(items)...)...)
 			if got := believed(items); !reflect.DeepEqual(got, world) {
 				t.Fatalf("seed %d, step %d: who reads the history takes the world for\n%+v\nit is\n%+v\n%s", seed, step, got, world, strings.Join(did, "\n"))
 			}
-			if again := worldstate.Tell(items, world.sections()...); len(again) > 0 {
+			if again := worldstate.Tell(items, world.sections(items)...); len(again) > 0 {
 				t.Fatalf("seed %d, step %d: told again %q", seed, step, texts(again))
 			}
 			items = append(items, codexapi.UserMessage("接着来"))
@@ -143,12 +152,13 @@ func TestWorldPasts(t *testing.T) {
 		fragment.AgentsMD:              " @ /work/shop\n\n<INSTRUCTIONS>\nv0：用 make 跑测试\n",
 		fragment.EnvironmentContext:    "\n  <where>/work/shop</where>\n",
 		fragment.ManagedInstructions:   "v0：不连生产库",
+		fragment.ModelInstructions:     "v0：你是夜班。",
 	}
-	now := place{User: "写短一点", Rules: "用 make 跑测试", Admin: "不连生产库", Env: environment.Context{Cwd: "/work/shop"}}
+	now := place{Prompt: "你是夜班。", User: "写短一点", Rules: "用 make 跑测试", Admin: "不连生产库", Env: environment.Context{Cwd: "/work/shop"}}
 	none := place{}
-	for i, s := range now.sections() {
+	for i, s := range now.sections(nil) {
 		k := s.Kind()
-		gone := none.sections()[i]
+		gone := none.sections(nil)[i]
 		items := func(told ...string) (out []codexapi.Item) {
 			for _, body := range told {
 				out = append(out, fragment.New(k, body))
@@ -173,7 +183,7 @@ func TestWorldPasts(t *testing.T) {
 			t.Fatalf("%s: told %q after something that cannot be made out", k, texts(out))
 		}
 		body, _ := fragment.Body(k, out[0].Content[0].Text)
-		if k != fragment.EnvironmentContext && !strings.Contains(body, "replace all previously provided") {
+		if k != fragment.EnvironmentContext && !strings.Contains(body, "replace all previously provided") && !strings.Contains(body, "replace the previous") {
 			t.Errorf("%s: told %q, which does not say that it takes the place of what was told before", k, body)
 		}
 		if again := worldstate.Tell(items(odd[k], body), s); len(again) > 0 {

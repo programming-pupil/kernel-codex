@@ -513,6 +513,35 @@ func TestPrefix(t *testing.T) {
 			want: []string{"model"},
 		},
 		{
+			// Lesson 84. The instructions the session began with are the start
+			// of all it sent, to either model, and stay: its own come at the end.
+			name: "another model, which has instructions of its own, and back",
+			config: func(c *kcodex.Config) {
+				all := models.BundledCatalog()
+				for i := range all.Models {
+					own := "你是 " + all.Models[i].Slug + "。"
+					all.Models[i].ModelMessages.InstructionsTemplate = &own
+				}
+				c.Instructions, c.ModelInstructions, c.Catalog = "", true, &all
+			},
+			replies: answers(4),
+			do: func(s *scene) {
+				s.say("一")
+				s.set(kcodex.SettingsUpdate{Model: kcodex.Value("gpt-6.1-sol")})
+				s.say("二")
+				s.set(kcodex.SettingsUpdate{Model: kcodex.Value("gpt-6.2-sol")})
+				s.say("三")
+				s.say("四")
+				last := s.api.Requests()[3].Body
+				for told, times := range map[string]int{`"你是 gpt-6.2-sol。"`: 1, `:\n\n你是 gpt-6.1-sol。`: 1, `:\n\n你是 gpt-6.2-sol。`: 1} {
+					if n := bytes.Count(last, []byte(told)); n != times {
+						s.t.Errorf("the last request has %q %d times", told, n)
+					}
+				}
+			},
+			want: []string{"model", "model", ""},
+		},
+		{
 			// It says how hard to think in words of its own, before
 			// everything else, and reads of no change later on.
 			name:    "another effort, for a model that does not read of it",

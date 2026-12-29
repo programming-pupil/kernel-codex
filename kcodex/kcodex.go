@@ -183,8 +183,9 @@ type Config struct {
 	// instructions, if Instructions is "": those the catalog has for the
 	// model it starts on, else kcodex's own, which speak of the tools the
 	// session has and no others (instructions.For). It is what kcodex exec
-	// tells the model of its work. They are fixed as the session starts: a
-	// change of model later does not change them. Lesson 78.
+	// tells the model of its work. Once the session goes on to a model that
+	// has others, that one is told them, and that they take the place of the
+	// first; Instructions are for whatever model it is. Lessons 78 and 84.
 	ModelInstructions bool
 	// CacheKey says under which key the server is to keep the requests of
 	// a session, by its id, in its prompt cache. A request finds there only
@@ -1008,8 +1009,7 @@ func (a *Agent) Start(ctx context.Context) *Session {
 	cfg := a.cfg
 	told := a.instruct(&cfg)
 	cfg.Rollout = a.thread(&cfg, told, nil)
-	s := a.start(ctx, cfg)
-	s.told = told
+	s := a.start(ctx, cfg, told)
 	a.add(s)
 	return s
 }
@@ -1026,13 +1026,37 @@ func (a *Agent) instruct(cfg *session.Config) *BaseInstructions {
 	case !a.modelInstructions:
 		return nil
 	}
-	m := cfg.Lookup(cfg.Engine.ModelName)
-	offers := cfg.Offers(m)
-	cfg.Instructions = instructions.For(m, func(name string) bool {
-		return offers(name) || name == string(fragment.AgentsMD) && cfg.TellsProject() // Lesson 81
-	})
+	cfg.Instructions = modelInstructions(cfg, cfg.Lookup(cfg.Engine.ModelName))
 	return &BaseInstructions{Text: cfg.Instructions,
 		Provenance: rollout.Provenance{Type: rollout.ProvenanceModel, Model: cfg.Engine.ModelName}}
+}
+
+// modelInstructions are the instructions for the model m in a session with
+// the config cfg.
+func modelInstructions(cfg *session.Config, m models.Info) string {
+	offers := cfg.Offers(m)
+	return instructions.For(m, func(name string) bool {
+		return offers(name) || name == string(fragment.AgentsMD) && cfg.TellsProject() // Lesson 81
+	})
+}
+
+// instructionsNow are the instructions of a session that began with told, as
+// it goes on (session.Config.InstructionsNow): a model's go with the model.
+// Those that somebody wrote do not: they wrote them for whichever model it is.
+//
+// The model reads the instructions it began with in the history, but not who
+// wrote them: that is in the first line of the file, and does not change. If
+// it is not, in a file of a kcodex before Lesson 78, they are left as they are:
+// to take a user's own for a model's, and put others in their place, would be
+// worse than to go on with a prompt that does not fit so well.
+func (a *Agent) instructionsNow(told *BaseInstructions) func(*session.Config, models.Info) string {
+	switch {
+	case told == nil:
+		return nil
+	case told.Provenance.Type == rollout.ProvenanceModel:
+		return modelInstructions
+	}
+	return func(*session.Config, models.Info) string { return told.Text }
 }
 
 // Instructions are what the session tells the model of its work: what it
@@ -1048,15 +1072,16 @@ func (s *Session) Instructions() *BaseInstructions {
 }
 
 // start starts a session with cfg, the Agent's, its file set: Start's,
-// or Resume's.
-func (a *Agent) start(ctx context.Context, cfg session.Config) *Session {
+// or Resume's. told is what it began by telling the model of its work.
+func (a *Agent) start(ctx context.Context, cfg session.Config, told *BaseInstructions) *Session {
+	cfg.InstructionsNow = a.instructionsNow(told) // Lesson 84
 	var closer io.Closer
 	if a.newModel != nil {
 		m := a.newModel()
 		cfg.Engine.Model = m
 		closer, _ = m.(io.Closer)
 	}
-	s := &Session{s: session.Start(ctx, cfg), a: a, reader: make(chan struct{}, 1), model: closer, rec: cfg.Rollout}
+	s := &Session{s: session.Start(ctx, cfg), a: a, reader: make(chan struct{}, 1), model: closer, rec: cfg.Rollout, told: told}
 	if a.prewarm {
 		_ = s.Prewarm(ctx) // the session has just started: it takes it
 	}

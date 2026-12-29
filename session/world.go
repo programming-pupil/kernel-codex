@@ -12,11 +12,11 @@ import (
 // Lesson 83: all that the model has to know as it is now, in one place
 // (package worldstate).
 
-// world is all of it, for a model that was sent items, in the order it is told: the user's own
-// instructions (Lesson 82), right after kcodex's; the rules of the directory
-// (Lesson 81); where that is (Lesson 80); the commands it left running; and
-// the administrator's (Lesson 82), last: of two that disagree, the model goes
-// by the later one.
+// world is all of it, for a model that was sent items, in the order it is told:
+// the instructions, if they are others than it has (Lesson 84); the user's own
+// (Lesson 82), right after them; the rules of the directory (Lesson 81); where
+// that is (Lesson 80); the commands it left running; and the administrator's
+// (Lesson 82), last: of two that disagree, the model goes by the later one.
 //
 // Two things the model is told as well are not here. What the program brings
 // comes with the user's words, each time or not at all (Lesson 82): that it is
@@ -25,6 +25,7 @@ import (
 func (tc *turnContext) world(items []codexapi.Item) []worldstate.Section {
 	c := &tc.cfg
 	return []worldstate.Section{
+		tc.instructions(items),
 		worldstate.Standing(fragment.DeveloperInstructions, fragment.ForUser(c.DeveloperInstructions)),
 		tc.agentsMD(),
 		c.environment(),
@@ -38,6 +39,20 @@ func (tc *turnContext) world(items []codexapi.Item) []worldstate.Section {
 // what changes while it runs.
 func (tc *turnContext) catchUp(items []codexapi.Item) []codexapi.Item {
 	return worldstate.Tell(items, tc.world(items)...)
+}
+
+// instructions are what the model goes by, on the turn's model. nil: what it
+// was told, whatever that was. Lesson 84.
+func (tc *turnContext) instructions(items []codexapi.Item) worldstate.Section {
+	c := &tc.cfg
+	if c.InstructionsNow == nil {
+		return nil
+	}
+	if tc.prompt == nil { // the turn keeps its model, and its config, to its end
+		now := c.InstructionsNow(c, c.model())
+		tc.prompt = &now
+	}
+	return worldstate.Instructions(items, fragment.ForModel(*tc.prompt))
 }
 
 // commands are the commands the model left running, in this session: one that
