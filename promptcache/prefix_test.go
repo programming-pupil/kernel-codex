@@ -653,6 +653,44 @@ func TestPrefix(t *testing.T) {
 			want: []string{"", "", ""},
 		},
 		{
+			// Lesson 86: the model has them in exec, whose description stays as it
+			// was sent. What a tool of the program's says now is told; resumed and
+			// forked too.
+			name: "the program's tools in exec: another now",
+			config: func(c *kcodex.Config) {
+				c.Tools = append(c.Tools, kcodex.CodeMode())
+				c.Features = map[string]bool{"incremental_exec_tools": true}
+				c.RunDynamicTool = func(context.Context, kcodex.DynamicToolCall) (kcodex.ToolResult, error) {
+					return kcodex.ToolResult{Text: "3"}, nil
+				}
+			},
+			start:   kcodex.StartOptions{DynamicTools: []kcodex.DynamicTool{stock("How much is left.")}},
+			replies: answers(5),
+			do: func(s *scene) {
+				replace := func(ts ...kcodex.DynamicTool) {
+					if err := s.session.ReplaceDynamicTools(s.t.Context(), ts); err != nil {
+						s.t.Fatal(err)
+					}
+				}
+				s.say("一")
+				replace(stock("How many are left."))
+				s.say("二")
+				s.reopen(func(*kcodex.Config) {})
+				s.say("三")
+				s.goOn(s.agent.Fork(s.t.Context(), s.session.ID(), kcodex.ForkParams{SameCache: true}))
+				replace(stock("How much is left."))
+				s.say("四")
+				s.say("五")
+				last := s.api.Requests()[4].Body
+				for told, times := range map[string]int{`"name":"exec"`: 1, `\n// How much is left.\ntools.stock(`: 2, `\n// How many are left.\ntools.stock(`: 1, `ntools.read_file(`: 1} {
+					if n := bytes.Count(last, []byte(told)); n != times {
+						s.t.Errorf("the last request has %q %d times", told, n)
+					}
+				}
+			},
+			want: []string{"", "", "", ""},
+		},
+		{
 			// Of tools the model has to look for, the head has tool_search alone;
 			// where they come from is told in the conversation (Lesson 84). When
 			// there are none left, that goes too, and comes back with them.

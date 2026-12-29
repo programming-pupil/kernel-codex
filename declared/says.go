@@ -101,7 +101,8 @@ func Without(items []codexapi.Item) []codexapi.Item {
 	})
 }
 
-var kinds = []fragment.Kind{fragment.RemovedTools, fragment.RemovedNamespaces, fragment.NamespaceSays}
+var kinds = []fragment.Kind{fragment.RemovedTools, fragment.RemovedNamespaces, fragment.NamespaceSays,
+	fragment.ExecTools} // Lesson 86
 
 // Given are the names of all the tools that items gave the model, also of those
 // that are gone (codexapi.QualifiedName).
@@ -139,6 +140,7 @@ func (k *known) hear(items []codexapi.Item) {
 			}
 		}
 	}
+	k.hearExec(items)
 }
 
 // listed are the names in what list says.

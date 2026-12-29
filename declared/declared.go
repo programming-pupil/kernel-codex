@@ -25,6 +25,7 @@ import (
 	"slices"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/manual"
 )
 
 const itemType = "additional_tools"
@@ -54,15 +55,38 @@ func Any(items []codexapi.Item) bool {
 // then needed one it had: it called it, three times of three. Codex says so
 // each time ("Previously declared tools remain available…"). Nine tries without
 // that sentence went right, and so did five with it: it is left out.
+//
+// Of the tools that exec tells of only the pieces are told that changed (exec.go,
+// Lesson 86).
 func Update(items []codexapi.Item, now, later []codexapi.Tool) []codexapi.Item {
+	return update(items, now, later, true)
+}
+
+// UpdateWhole is Update for a model that is to have exec anew, all it says, once
+// a piece of it is another.
+func UpdateWhole(items []codexapi.Item, now, later []codexapi.Tool) []codexapi.Item {
+	return update(items, now, later, false)
+}
+
+func update(items []codexapi.Item, now, later []codexapi.Tool, pieces bool) []codexapi.Item {
 	had := after(items)
 	want := &known{}
 	want.add(slices.DeleteFunc(slices.Clone(now), codexapi.Tool.Hosted), false)
 	want.add(later, true)
 	searches := want.find("", codexapi.ToolSearchTool) != nil
 	var news []tool
+	var inExec []codexapi.Item
 	for _, t := range want.tools {
 		was := had.find(t.space, t.Name)
+		if was != nil && t.Manual != nil { // Lesson 86
+			said, ok := had.pieces(*was, t)
+			if !ok || len(said) > 0 && !pieces {
+				news = append(news, t)
+				continue
+			}
+			inExec = said
+			continue
+		}
 		switch {
 		case was == nil && t.search: // it has to look for it
 		case was == nil, !was.same(t):
@@ -77,7 +101,7 @@ func Update(items []codexapi.Item, now, later []codexapi.Tool) []codexapi.Item {
 	if len(news) > 0 || !Any(items) {
 		out = append(out, give(news))
 	}
-	return append(append(out, says(had, want, news)...), gone(had, want)...)
+	return slices.Concat(out, inExec, says(had, want, news), gone(had, want))
 }
 
 // tool is one tool, and where it is.
@@ -152,6 +176,9 @@ func given(it codexapi.Item) []codexapi.Tool {
 type known struct {
 	tools  []tool
 	spaces []space // those with a tool among them
+	// manual is what exec said of its tools, and what was told of them since; nil
+	// if there was no exec, or it is not one that tells of them all. Lesson 86.
+	manual *manual.Manual
 }
 
 // space is a namespace, and what it says of itself.
@@ -179,6 +206,11 @@ func (k *known) add(ts []codexapi.Tool, search bool) {
 		t.search = search
 		if t.space != "" {
 			k.describe(t.space, t.about)
+		}
+		if t.space == "" && t.Name == manual.Exec {
+			if k.manual = t.Manual; k.manual == nil { // it is from the history
+				k.manual, _ = manual.Read(inMarks(t.Description))
+			}
 		}
 		if had := k.find(t.space, t.Name); had != nil {
 			t.search = search && had.search // it was given, and is found besides

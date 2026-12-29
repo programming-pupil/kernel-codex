@@ -25,6 +25,9 @@ const Exec = "exec"
 // Mark ends what stays the same, and the pieces come after it.
 const Mark = "Your tools. Each gives a promise of what comes after the colon:\n"
 
+// between is what is between two pieces, and in none.
+const between = "\n\n"
+
 // Manual is a description of exec.
 type Manual struct {
 	// Fixed is all up to the first piece, Mark at its end: how to write a
@@ -56,14 +59,14 @@ type Part struct {
 func (m *Manual) String() string {
 	var b strings.Builder
 	b.WriteString(m.Fixed)
-	between := "\n"
+	sep := "\n"
 	for _, p := range m.Parts {
 		if p.Later {
 			continue
 		}
-		b.WriteString(between + p.Text)
-		if between = "\n\n"; p.Tool == "" {
-			between = "\n"
+		b.WriteString(sep + p.Text)
+		if sep = between; p.Tool == "" {
+			sep = "\n"
 		}
 	}
 	return b.String()
@@ -85,7 +88,7 @@ func Read(description string) (m *Manual, ok bool) {
 	if list = strings.TrimPrefix(list, "\n"); list == "" {
 		return m, true
 	}
-	for text := range strings.SplitSeq(list, "\n\n") {
+	for text := range strings.SplitSeq(list, between) {
 		p, ok := piece(text)
 		if !ok || p.Tool == "" {
 			return nil, false

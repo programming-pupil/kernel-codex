@@ -32,13 +32,16 @@ func (tc *turnContext) tools(items []codexapi.Item) *requestTools {
 		return tc.req
 	}
 	cfg, b, _ := tc.cfg.requests(tc.cfg.model())
-	return &requestTools{now: cfg.Tools, later: b.later, declared: tc.cfg.declares(items, cfg.ResponsesLite)}
+	return &requestTools{now: cfg.Tools, later: b.later, declared: tc.cfg.declares(items, cfg.ResponsesLite), whole: !tc.cfg.IncrementalExecTools}
 }
 
 // changed is what to tell the model of the tools of r, after items.
 func (r *requestTools) changed(items []codexapi.Item) []codexapi.Item {
 	if !r.declared {
 		return nil
+	}
+	if r.whole {
+		return declared.UpdateWhole(items, r.now, r.later)
 	}
 	return declared.Update(items, r.now, r.later)
 }

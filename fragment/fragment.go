@@ -72,6 +72,8 @@ const (
 	RemovedTools      Kind = "removed_tools"          // Lesson 85: the model has them no more
 	RemovedNamespaces Kind = "removed_namespaces"     // nor any tool of these
 	NamespaceSays     Kind = "namespace_instructions" // what a namespace says of itself now
+
+	ExecTools Kind = "exec_tools" // Lesson 86: what exec says of some of its tools now
 )
 
 // The roles a Spec may have: the two above.
@@ -122,6 +124,7 @@ var specs = []Spec{
 	marked(RemovedTools, Developer),
 	marked(RemovedNamespaces, Developer),
 	marked(NamespaceSays, Developer), // the program's words, as its tools are
+	marked(ExecTools, Developer),
 }
 
 func marked(k Kind, role string) Spec {

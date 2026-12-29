@@ -240,6 +240,8 @@ type requestTools struct {
 	now, later []codexapi.Tool
 	// declared: the history has them, and is told when they change. Lesson 85.
 	declared bool
+	// whole: exec is given anew when one of the tools in it changes. Lesson 86.
+	whole bool
 }
 
 // forTools is the history as a request with the tools of req reads it:

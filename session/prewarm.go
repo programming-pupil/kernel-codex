@@ -78,7 +78,7 @@ func (s *Session) prewarm(ctx context.Context) {
 	// it, pictures left out if the model takes none (Lesson 60).
 	items := s.history.ForPrompt()
 	ecfg.Declared = cfg.declares(items, ecfg.ResponsesLite) // Lesson 85
-	req := &requestTools{now: ecfg.Tools, later: cfg.DeferredFor(m), declared: ecfg.Declared}
+	req := &requestTools{now: ecfg.Tools, later: cfg.DeferredFor(m), declared: ecfg.Declared, whole: !cfg.IncrementalExecTools}
 	// Of all the turn will say before the user's words, the warmup says what
 	// comes first, the tools (catchUp): so the turn's request goes on from it.
 	h := cfg.pictures(snapshot(append(items, req.changed(items)...)), m)
