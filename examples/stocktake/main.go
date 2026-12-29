@@ -79,16 +79,24 @@ func run(ctx context.Context, cfg kcodex.Config, out io.Writer, wait bool, shelf
 	defer s.Close()
 	d := &diary{w: out, start: time.Now()}
 	d.say("you: %s", question)
+	stop := func() {}
 	if words != "" {
+		said := make(chan struct{})
 		t := time.AfterFunc(after, func() {
+			defer close(said)
 			d.say("you: %s", words)
 			if err := s.Steer(ctx, words); err != nil {
 				d.say("too late: %v", err)
 			}
 		})
-		defer t.Stop()
+		stop = func() { // not said yet, it never is; else what comes of it is in the diary
+			if !t.Stop() {
+				<-said
+			}
+		}
 	}
 	res, err := s.Run(ctx, question, d.event)
+	stop()
 	if err != nil {
 		return err
 	}

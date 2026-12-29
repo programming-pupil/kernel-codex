@@ -90,7 +90,7 @@ func runDebugPreempt(args []string, stdout, stderr io.Writer) int {
 	// The steer goes in from a goroutine of its own, as a user types while
 	// the turn runs; its answer says which turn it went into.
 	steered := make(chan session.TurnStart, 1)
-	timer := time.AfterFunc(*after, func() {
+	stop := afterwards(*after, func() {
 		r, err := sess.StartOrSteer(ctx, steer)
 		if err != nil {
 			r = session.TurnStart{NotStarted: session.Reason(err.Error())}
@@ -98,7 +98,7 @@ func runDebugPreempt(args []string, stdout, stderr io.Writer) int {
 		p.steer(steer, r)
 		steered <- r
 	})
-	defer timer.Stop()
+	defer stop()
 	turns := map[string]bool{first.TurnID: true} // the turns to wait for
 	for len(turns) > 0 {
 		ev, err := sess.NextEvent(ctx)
@@ -125,6 +125,22 @@ func runDebugPreempt(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	return 0
+}
+
+// afterwards calls f in a goroutine of its own, when d is over. stop keeps f
+// from being called; if it has been, stop waits for it to return. So a command
+// that calls stop before it is over leaves nobody behind that still prints.
+func afterwards(d time.Duration, f func()) (stop func()) {
+	done := make(chan struct{})
+	timer := time.AfterFunc(d, func() {
+		defer close(done)
+		f()
+	})
+	return sync.OnceFunc(func() {
+		if !timer.Stop() {
+			<-done
+		}
+	})
 }
 
 // processMode reads -mode.

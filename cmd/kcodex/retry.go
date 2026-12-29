@@ -117,16 +117,17 @@ func runDebugRetry(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "kcodex:", err)
 		return 1
 	}
+	stop := func() {}
 	if fs.NArg() == 2 {
 		steer := fs.Arg(1)
-		timer := time.AfterFunc(*after, func() {
+		stop = afterwards(*after, func() {
 			r, err := sess.StartOrSteer(ctx, steer)
 			if err != nil {
 				r = session.TurnStart{NotStarted: session.Reason(err.Error())}
 			}
 			p.steer(steer, r)
 		})
-		defer timer.Stop()
+		defer stop()
 	}
 	code := 0
 	for {
@@ -144,6 +145,7 @@ func runDebugRetry(args []string, stdout, stderr io.Writer) int {
 		}
 		p.event(ev)
 	}
+	stop()
 	sent, reached := spoiler.count()
 	fmt.Fprintf(stdout, "%s requests: %d sent, %d reached the server\n", p.stamp(), sent, reached)
 	return code
