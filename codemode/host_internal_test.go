@@ -147,8 +147,17 @@ func TestInAProcess(t *testing.T) {
 	var said []string
 	var store Store
 	_ = store.put("n", "[1,2]")
-	echo := Tool{Name: "echo", Doc: func() string { return "says it again" }, Call: func(_ context.Context, in string) func() Reply {
-		return func() Reply { return Reply{Data: []byte("{\n\"was\": " + in + "}")} }
+	looked := make(chan struct{}) // the late call is answered then: the script says no more until the first Take
+	echo := Tool{Name: "echo", Doc: func() string { return "says it again" }, Call: func(ctx context.Context, in string) func() Reply {
+		return func() Reply {
+			if strings.Contains(in, "late") {
+				select {
+				case <-looked:
+				case <-ctx.Done():
+				}
+			}
+			return Reply{Data: []byte("{\n\"was\": " + in + "}")}
+		}
 	}}
 	c := Start(t.Context(), Script{Host: processes(), Store: &store, Tools: []Tool{echo}, Notify: func(s string) { said = append(said, s) }, Source: `
 		text(ALL_TOOLS);
@@ -157,14 +166,15 @@ func TestInAProcess(t *testing.T) {
 		text([load("n"), load("none")]);
 		store("m", {"<é>": "\u2028"});
 		image("data:image/png;base64,AA==");
-		tools.echo({late: true});
+		const late = tools.echo({late: true});
 		yield_control();
-		await new Promise(r => setTimeout(r, 50));
+		await late; await new Promise(r => setTimeout(r, 1));
 		notify("half way");
 		(async () => { throw new Error("nobody looks") })();
 		null.x`})
 	c.Wait(t.Context(), time.Minute, nil) // until yield_control
 	first, _ := c.Take()
+	close(looked)
 	<-c.Gone()
 	<-c.Over()
 	last, _ := c.Take()
