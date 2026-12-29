@@ -103,6 +103,7 @@
 | 81 | `course/81-agents-md` | AGENTS.md：项目规则怎么发现、注入、替换、撤销 |
 | 82 | `course/82-added-words` | 别人要加的话：用户、公司、宿主程序各从哪条路进请求，算谁说的 |
 | 83 | `course/83-world-state` | world state：只告诉模型变了的部分 |
+| 84 | `course/84-model-switch` | 换了模型、换了工具来源：历史里翻不到上次，怎么告诉模型 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -131,49 +132,50 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 83 课 world state：只告诉模型变了的部分
+## 本分支：第 84 课 换了模型、换了工具来源：历史里翻不到上次，怎么告诉模型
 
 | | |
 |---|---|
-| 上一课 | `course/82-added-words` |
-| 下一课 | 第 84 课 换了模型、换了工具来源（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/82-added-words..course/83-world-state` |
+| 上一课 | `course/83-world-state` |
+| 下一课 | 第 85 课 增量工具表（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/83-world-state..course/84-model-switch` |
 
-模型只知道历史里写着的。规矩换了、过了一夜、它起的服务器退了，没人说，它就当还是老样子。前三课各写了一份「变了才说」，这一课收成一处，再接上一样新的：它留在后台的命令。
+上一课的办法是：上次说了什么，去历史里翻。有两样翻不到：上次是哪个模型，工具上次从哪来。一样是问法不对，一样是没说全。改了以后，还是翻历史，不另外记。
 
-- `worldstate`：一样东西交代两件事，`Kind`（叫什么，算谁说的、用什么标签跟着名字走）和 `Say`（照上次说的，现在该说哪句，空的就是不用说）。什么时候说、按什么次序、放进哪种消息，都由 `worldstate.Tell` 管。有哪几样、什么次序，看 `session/world.go`。
-- 上次说了什么，从历史里翻，不另外记。续聊、分叉、退回去、开头被剪掉，历史怎么变，它跟着变。`worldstate/history_test.go` 编了 300 场会话，随便改、随便退、随便剪，从头读一遍历史，读出来的必须和现在一样。
-- 后台命令：正在跑的、跑完没收的，按会话号列一张表，变了就整张重说。没了，说 `None.`；没有 `write_stdin`，写明收不了；第一次调用还在等的不列。只写会话号和状态，不写命令原文。开关是 `command_sessions_world_state`，默认开。
-- `kcodex debug prompt-input -resume 会话`：现在接着这个会话说，会补上哪几句。不发请求，不写会话文件。
+- **换了模型**：不问「上次是哪个模型」，问「它眼前的是哪份提示词」。历史里最后一条 `<model_instructions>` 就是，没有的话就是第一条消息。和新模型该有的那份一比，不一样才补，补整份。换过去又换回来、换了没说话、两个模型用同一份，都不会多说一句。用户自己写的提示词不跟着模型换。
+- **用户和公司加的话跟着再说一遍**：两条 developer 消息冲突，模型听后面那条。新提示词补在后面，就盖过了开头那句 `developer_instructions`，所以在它后面再说一遍（`worldstate.Over`）。
+- **续上会话，配置里的提示词换了**：现在也补一条，听新的。以前是照旧，提醒用户一句。
+- **工具来源**：从 `tool_search` 的说明搬进对话里的 `<tools>` 消息，每次说全，最后一条算数。说明从此一个字不变，来源变了，请求开头不动。开关是 `deferred_tool_world_state`，默认开。从一家没有到有，`tool_search` 自己进工具表，开头还是会变，下一课讲。
+- 换到小窗口的模型、对话装不下：一个请求都没发，它那份提示词也不留在历史里。
 
 ```console
-$ kcodex debug prompt-input -blocks -resume 会话号 '把首页标题改成「夏日特卖」，我等下刷新看。'
-gpt-6-luna: 13 items in the input, 9,421 bytes
+$ kcodex debug prompt-input -blocks -yolo -m gpt-6-sol -resume 会话号 '运费从 8 元涨到 10 元。'
+gpt-6-sol: 13 items in the input, 11,786 bytes
 
-00–09  the session so far                            8,809 bytes
+00–10  the session so far                            9,063 bytes
 
-10  user       kcodex: environment_context           204 bytes
-    | user: <environment_context>
-    |   <current_date>2031-05-07</current_date>
-    | </environment_context>
+11  developer  kcodex: model_instructions          2,616 bytes
+    | developer: <model_instructions>
+    | The following instructions replace the previous base instructions:
+    | 
+    | 你是 kcodex，一个编程助手，和用户在同一个工作目录里干活。用给你的工具把用户交代的事办完，再把结果告诉他。
+    |   785 bytes  # 跟用户说话
+    |   548 bytes  # 什么时候动手，什么时候先问
+    |   504 bytes  # 改代码
+    |   397 bytes  # 查清楚再说
 
-11  developer  kcodex: command_sessions              269 bytes
-    | developer: <command_sessions>
-    | Current command sessions for this thread (supersedes earlier snapshots). Exited sessions retain resu…
-    | None.
-    | </command_sessions>
-
-12  user       you                                   139 bytes
-    | user: 把首页标题改成「夏日特卖」，我等下刷新看。
+12  user       you                                   107 bytes
+    | user: 运费从 8 元涨到 10 元。
 ```
 
-- 说了有没有用，拿 gpt-6-luna 试过：昨天起的开发服务器其实没了，不说，10 次都让你「刷新就能看到」；说了 `None.`，手写的历史里 5 次都去查或者重新起，kcodex 自己发出来的请求里 5 次有 2 次。比不说强，不保证。
-- 和 Codex 不同：Codex 另外记一份快照（WorldStateSnapshot），写进会话文件，历史变一次就要照着改一次；这一块 v0.172 里默认关，后来的版本默认开；Codex 的列表还写「正有人在用」，kcodex 不写，两个调用碰上会排队。
+- 说了有没有用，拿 gpt-6-luna 试过（新旧模型都由它扮）：新提示词里有一条「改完把测试跑一遍」，旧的没有。不说，5 次都没跑；把开头整份换成新的，5 次也没跑，前一轮「改完就说好了」带着它走；把新的那份补在后面，5 次都去找测试。kcodex 自己发出来的请求，3 次都去了。
+- 来源写在说明里，中途多一家，下一个请求认出 0 个 token；写进对话，1,510 个里认出 1,327 个。
+- 和 Codex 不同：Codex 还会说一句现在是哪个模型，kcodex 不说；Codex 的来源头一回说全、以后只说加了谁、减了谁，上次的那份另外记在快照里；Codex 换模型以后不再说一遍用户的 `developer_instructions`。
 
 ```bash
 make test
-go test -race -v ./worldstate
-go test -race -v -run 'World|Commands|PromptInput' ./kcodex ./cmd/kcodex
+go test -race -v ./worldstate ./toolsearch
+go test -race -v -run 'Switch|Instructions|Sources' ./kcodex ./cmd/kcodex
 ```
 
 ## 环境
