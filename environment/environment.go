@@ -156,14 +156,7 @@ func (e Context) Tell(items []codexapi.Item) (codexapi.Item, bool) {
 // letter for letter.
 func told(items []codexapi.Item) map[string]string {
 	last := map[string]string{}
-	for _, it := range items {
-		if it.Type != "message" || it.Role != fragment.User || len(it.Content) != 1 {
-			continue
-		}
-		body, ok := fragment.Body(fragment.EnvironmentContext, it.Content[0].Text)
-		if !ok {
-			continue
-		}
+	for body := range fragment.Said(items, fragment.EnvironmentContext) {
 		for line := range strings.Lines(body) {
 			line = strings.TrimSuffix(line, "\n")
 			for _, thing := range things {

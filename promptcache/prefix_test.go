@@ -129,6 +129,14 @@ func TestPrefix(t *testing.T) {
 	days, later := clock(1000), clock(1000)
 	days.step = 24 * time.Hour
 
+	shop := t.TempDir() // a project with rules
+	rule := func(text string) {
+		if err := os.WriteFile(filepath.Join(shop, "AGENTS.md"), []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rule("只收现金。")
+
 	seen := map[fragment.Kind]bool{}
 	for _, tt := range []struct {
 		name    string
@@ -177,6 +185,16 @@ func TestPrefix(t *testing.T) {
 				}
 			},
 			want: []string{"", "", "", ""},
+		},
+		{
+			// Lesson 81.
+			name: "the project has rules",
+			config: func(c *kcodex.Config) {
+				c.AgentsMD, c.Cwd = &kcodex.AgentsMD{RootMarkers: []string{}}, shop
+			},
+			replies: answers(2),
+			do:      func(s *scene) { s.say("一"); s.say("二") },
+			want:    []string{""},
 		},
 		{
 			// Resumed, it is told what is another by now, and no more.

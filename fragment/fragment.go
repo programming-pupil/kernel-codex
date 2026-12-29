@@ -37,6 +37,7 @@
 package fragment
 
 import (
+	"iter"
 	"slices"
 	"strings"
 
@@ -57,6 +58,7 @@ const (
 	TimeUnavailable Kind = "current_time_unavailable"         // Lesson 68
 
 	EnvironmentContext Kind = "environment_context" // Lesson 80
+	AgentsMD           Kind = "agents_md"           // Lesson 81
 )
 
 // The roles a Spec may have: the two above.
@@ -92,6 +94,10 @@ var specs = []Spec{
 	marked(CurrentTime, Developer),
 	marked(TimeUnavailable, Developer),
 	marked(EnvironmentContext, User), // a fact about the user: where they work
+	// Written by the user, or by whoever works on the project with them:
+	// worth what their words are worth. Between Codex's marks, a heading and
+	// a tag; the name of the directory comes between the two.
+	{Kind: AgentsMD, Role: User, Open: "# AGENTS.md instructions", Close: "</INSTRUCTIONS>"},
 }
 
 func marked(k Kind, role string) Spec {
@@ -142,4 +148,20 @@ func Body(k Kind, text string) (string, bool) {
 	body, open := strings.CutPrefix(text, s.Open)
 	body, closed := strings.CutSuffix(body, s.Close)
 	return body, open && closed
+}
+
+// Said are the bodies of what items say as k, in order. It goes by the role
+// and the marks, not by Item.From, which a session read back from its file
+// does not have.
+func Said(items []codexapi.Item, k Kind) iter.Seq[string] {
+	return func(yield func(string) bool) {
+		for _, it := range items {
+			if it.Type != "message" || it.Role != Of(k).Role || len(it.Content) != 1 {
+				continue
+			}
+			if body, ok := Body(k, it.Content[0].Text); ok && !yield(body) {
+				return
+			}
+		}
+	}
 }

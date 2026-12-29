@@ -35,10 +35,6 @@ func (c *Config) environment(items []codexapi.Item) []codexapi.Item {
 	if c.Environment == nil {
 		return nil
 	}
-	cwd := c.Cwd
-	if cwd == "" {
-		cwd, _ = os.Getwd() // where the commands run then; "" if it is gone
-	}
 	var now time.Time
 	if !c.Environment.NoTime { // a clock that is not needed is not asked
 		if at, err := c.clock().Now(); err == nil {
@@ -46,8 +42,17 @@ func (c *Config) environment(items []codexapi.Item) []codexapi.Item {
 		}
 	}
 	shell := cmp.Or(c.Shell.Kind, usershell.Sh) // the zero Shell is /bin/sh
-	if it, ok := c.Environment.At(cwd, string(shell), now).Tell(items); ok {
+	if it, ok := c.Environment.At(c.where(), string(shell), now).Tell(items); ok {
 		return []codexapi.Item{it}
 	}
 	return nil
+}
+
+// where is the directory the session works in.
+func (c *Config) where() string {
+	if c.Cwd != "" {
+		return c.Cwd
+	}
+	cwd, _ := os.Getwd() // where the commands run then; "" if it is gone
+	return cwd
 }

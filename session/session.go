@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/programming-pupil/kernel-codex/agentsmd"
 	"github.com/programming-pupil/kernel-codex/clock"
 	"github.com/programming-pupil/kernel-codex/codemode"
 	"github.com/programming-pupil/kernel-codex/codexapi"
@@ -119,6 +120,10 @@ type Config struct {
 	// on which system, on what day by Clock. Before the user's first words,
 	// and again what of it has changed since. nil: it is not told. Lesson 80.
 	Environment *environment.Config
+	// AgentsMD, if set, tells the model the rules that hold in Cwd, the user's
+	// and the project's: before the environment, and the user's first words.
+	// nil: no file is looked for. Lesson 81.
+	AgentsMD *agentsmd.Config
 	// Warnings are what whoever started the session has to say of it, a
 	// tool it had that it does not have any more, say. Its first regular
 	// turn starts with them, a Warning event each: that is where a client

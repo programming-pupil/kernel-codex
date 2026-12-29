@@ -286,6 +286,17 @@ type Config struct {
 	// its user in it, and the time zone they are in: nil, the default, sends
 	// none of it. kcodex exec does send it, as Codex does. Lesson 80.
 	Environment *Environment
+	// AgentsMD, if not nil, tells the model the rules that hold where the
+	// session works, as the user and the project have written them down in
+	// files called AGENTS.md: a message before the environment, and the user's
+	// first words. &AgentsMD{} is the project's, from its root down to the
+	// session's directory, up to 32 KiB; with Home, the user's own too.
+	//
+	// nil, the default: no file is looked for. The rules of a project are
+	// written by whoever works on it, and the model does as they say: a
+	// program that serves many has to know whose files those are. kcodex exec
+	// tells them, as Codex does. Lesson 81.
+	AgentsMD *AgentsMD
 	// ToolChoice, if not nil, says which of Tools the model may call:
 	// each turn sends it until a reply has calls in it, then drops one
 	// that makes the model call (engine.Config.ToolChoice). nil: the
@@ -794,6 +805,7 @@ func New(cfg Config) (*Agent, error) {
 			Clock:              cfg.Clock,              // Lesson 68
 			TimeReminder:       cfg.TimeReminder,
 			Environment:        cloneEnvironment(cfg.Environment), // Lesson 80
+			AgentsMD:           cloneAgentsMD(cfg.AgentsMD),       // Lesson 81
 		},
 		specs:            slices.DeleteFunc(reg.Specs(), isToolSearch),
 		maxRetries:       cfg.MaxRetries,

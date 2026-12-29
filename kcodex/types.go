@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/programming-pupil/kernel-codex/agentsmd"
 	"github.com/programming-pupil/kernel-codex/ask"
 	"github.com/programming-pupil/kernel-codex/clock"
 	"github.com/programming-pupil/kernel-codex/codexapi"
@@ -402,5 +403,18 @@ func cloneEnvironment(e *Environment) *Environment {
 		return nil
 	}
 	c := *e
+	return &c
+}
+
+// AgentsMD says which rules the model is told, and where they are
+// (Config.AgentsMD). Lesson 81.
+type AgentsMD = agentsmd.Config
+
+func cloneAgentsMD(a *AgentsMD) *AgentsMD {
+	if a == nil {
+		return nil
+	}
+	c := *a
+	c.Fallbacks, c.RootMarkers = slices.Clone(a.Fallbacks), slices.Clone(a.RootMarkers)
 	return &c
 }

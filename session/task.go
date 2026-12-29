@@ -234,13 +234,16 @@ func (regularTask) run(ctx context.Context, tc *turnContext, _ string) (engine.R
 }
 
 // recordInput records what the user said to start the turn, if anything, and
-// before it what the model has to be told of where it works (Lesson 80): in
-// one go, so that a turn stopped has both in the history or neither.
+// before it what the model has to be told of the rules that hold there (Lesson
+// 81) and of where it works (Lesson 80): in one go, so that a turn stopped has
+// all of it in the history or none.
 func (tc *turnContext) recordInput() {
 	if len(tc.said.Content) == 0 {
 		return
 	}
-	tc.history.Record(append(tc.cfg.environment(tc.history.ForPrompt()), tc.said)...)
+	items := tc.history.ForPrompt()
+	told := append(tc.agentsMD(items), tc.cfg.environment(items)...)
+	tc.history.Record(append(told, tc.said)...)
 }
 
 // metadata is what each request of the turn says of who asks: this
