@@ -47,7 +47,8 @@ func warmedUp(t *testing.T, reqs []apitest.Request, warm, next int) {
 
 // TestPrewarmOnStart: with Config.Prewarm, a session warms its model up
 // as it starts, and its first turn carries on from the warmup: the
-// developer message went ahead, the turn sends the user's alone.
+// developer message went ahead, and the tools (Lesson 85); the turn sends the
+// user's alone.
 func TestPrewarmOnStart(t *testing.T) {
 	api := apitest.New(t, modeltest.Answer("好。"))
 	a, _ := wsAgent(t, api, true)
@@ -58,7 +59,7 @@ func TestPrewarmOnStart(t *testing.T) {
 	if err != nil || res.LastMessage != "好。" {
 		t.Fatalf("Run: %q, %v", res.LastMessage, err)
 	}
-	warmedUp(t, api.Requests(), 1, 1)
+	warmedUp(t, api.Requests(), 2, 1)
 }
 
 // TestNoPrewarmByDefault: without Config.Prewarm, nothing goes ahead.
@@ -108,8 +109,8 @@ func TestPrewarmIdle(t *testing.T) {
 	if len(reqs) != 5 {
 		t.Fatalf("requests %+v: want 5", reqs)
 	}
-	// rules, 说好, 好。 ahead; 再说一次 after.
-	warmedUp(t, reqs[2:], 3, 1)
+	// rules, tools, 说好, 好。 ahead; 再说一次 after.
+	warmedUp(t, reqs[2:], 4, 1)
 }
 
 // TestPrewarmClosed: a closed session takes no warmup.

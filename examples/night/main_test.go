@@ -37,7 +37,7 @@ func TestNight(t *testing.T) {
 	in := m.Prompts()[7].Input
 	told := 0
 	for _, it := range in {
-		if it.Role == "developer" && strings.HasPrefix(it.Content[0].Text, "<current_time_reminder>") {
+		if it.Role == "developer" && len(it.Content) > 0 && strings.HasPrefix(it.Content[0].Text, "<current_time_reminder>") {
 			told++
 		}
 	}

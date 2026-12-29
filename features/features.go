@@ -209,7 +209,7 @@ var All = Registry{
 		Doc: "tell the model in the conversation, not in tool_search, where the tools it can look for come from",
 	},
 	{
-		Key: IncrementalTools, Stage: Stable, Default: false,
+		Key: IncrementalTools, Stage: Stable, Default: true,
 		Doc: "tell the model of its tools in the conversation, and then only what changes",
 	},
 	{

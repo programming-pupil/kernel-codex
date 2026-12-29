@@ -47,7 +47,7 @@
           "type": "boolean"
         },
         "incremental_tools": {
-          "description": "Tell the model of its tools in the conversation, and then only what changes. Stable; off by default.",
+          "description": "Tell the model of its tools in the conversation, and then only what changes. Stable; on by default.",
           "type": "boolean"
         },
         "instant_interrupt": {

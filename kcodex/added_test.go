@@ -48,7 +48,7 @@ func TestAddedInOrder(t *testing.T) {
 	top := twoProjects(t)
 	m := modeltest.New(t, modeltest.Answer("在。"), modeltest.Answer("在。"))
 	cfg := withRules(m, top, "shop")
-	cfg.Environment = &kcodex.Environment{NoTime: true}
+	cfg.Environment, cfg.Features = &kcodex.Environment{NoTime: true}, nil // the tools among them (Lesson 85)
 	cfg.DeveloperInstructions, cfg.ManagedInstructions = "  注释用英文写。\n", "不动数据库。"
 	a, err := kcodex.New(cfg)
 	if err != nil {
@@ -61,10 +61,14 @@ func TestAddedInOrder(t *testing.T) {
 	for i, p := range m.Prompts() {
 		var got []string
 		for _, it := range p.Input {
+			if it.Type == "additional_tools" { // Lesson 85
+				got = append(got, it.Role+" the tools")
+				continue
+			}
 			line, _, _ := strings.Cut(strings.TrimSpace(it.Content[0].Text), "\n")
 			got = append(got, it.Role+" "+strings.ReplaceAll(line, top, ""))
 		}
-		want := []string{"developer 你是木匠。", "developer <developer_instructions>", "user # AGENTS.md instructions for /shop",
+		want := []string{"developer 你是木匠。", "developer the tools", "developer <developer_instructions>", "user # AGENTS.md instructions for /shop",
 			"user <environment_context>", "developer <managed_developer_instructions>", "user 在吗"}
 		if i == 1 {
 			want = append(want, "assistant 在。", "user 还在吗") // and none of it again

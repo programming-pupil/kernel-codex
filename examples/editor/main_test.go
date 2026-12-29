@@ -33,7 +33,7 @@ func TestEditor(t *testing.T) {
 	}
 	ps := m.Prompts()
 	var got []string
-	for _, it := range ps[len(ps)-1].Input[1:] {
+	for _, it := range ps[len(ps)-1].Input[2:] { // after the instructions, and that there are no tools
 		got = append(got, brief(it))
 	}
 	gone := func(key string) string {

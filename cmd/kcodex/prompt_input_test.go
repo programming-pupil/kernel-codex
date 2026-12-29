@@ -99,7 +99,7 @@ func TestPromptInputAlone(t *testing.T) {
 		}
 		got = append(got, what)
 	}
-	if s := strings.Join(got, " "); s != "additional_tools/developer message/developer the time" {
+	if s := strings.Join(got, " "); s != "message/developer additional_tools/developer the time" {
 		t.Errorf("without a prompt: %s", s)
 	}
 	if _, out, _ := promptInput(t, "看 <title> & <h1>"); !strings.Contains(out, "看 <title> & <h1>") {
@@ -185,15 +185,15 @@ func TestPromptInputBlocks(t *testing.T) {
 	got := regexp.MustCompile(` +[\d,]+ bytes`).ReplaceAllString(stdout.String(), " N bytes")
 	want := `gpt-6-luna: 3 items in the input, N bytes
 
-00  developer  kcodex: the tools N bytes
-    | additional_tools: functions [read_file, list_dir, view_image] clock [curr_time]
-
-01  developer  kcodex: instructions N bytes
+00  developer  kcodex: instructions N bytes
     | developer: 你是 kcodex，一个编程助手，和用户在同一个工作目录里干活。用给你的工具把用户交代的事办完，再把结果告诉他。
     | N bytes  # 跟用户说话
     | N bytes  # 什么时候动手，什么时候先问
     | N bytes  # 改代码
     | N bytes  # 查清楚再说
+
+01  developer  kcodex: the tools N bytes
+    | additional_tools: functions [read_file, list_dir, view_image] clock [curr_time]
 
 02  user       you N bytes
     | user: <current_time_reminder>It is 2020-01-01 00:00:00 UTC.</current_time_reminder>

@@ -139,6 +139,7 @@ func TestExecProcessKilled(t *testing.T) {
 		"response_item message developer",
 		"event_msg task_started",
 		"turn_context",
+		"response_item additional_tools developer", // Lesson 85
 		"response_item message user",
 		"response_item message assistant",
 		"response_item function_call  call_1",

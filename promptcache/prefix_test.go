@@ -564,9 +564,11 @@ func TestPrefix(t *testing.T) {
 		},
 		{
 			// The tools are the first thing the model reads. A program that
-			// changes them pays for the conversation once more (Lesson 67).
-			name: "the program's tools, replaced",
+			// changes them pays for the conversation once more (Lesson 67),
+			// with the feature off, or where the model takes them no other way.
+			name: "the program's tools, replaced, and at the head of each request",
 			config: func(c *kcodex.Config) {
+				c.Features = map[string]bool{"incremental_tools": false}
 				c.RunDynamicTool = func(context.Context, kcodex.DynamicToolCall) (kcodex.ToolResult, error) {
 					return kcodex.ToolResult{Text: "3"}, nil
 				}
@@ -588,7 +590,6 @@ func TestPrefix(t *testing.T) {
 			// the session that was running, resumed, and forked.
 			name: "the program's tools, replaced, and told of in the conversation",
 			config: func(c *kcodex.Config) {
-				c.Features = map[string]bool{"incremental_tools": true}
 				c.RunDynamicTool = func(context.Context, kcodex.DynamicToolCall) (kcodex.ToolResult, error) {
 					return kcodex.ToolResult{Text: "3"}, nil
 				}
@@ -624,7 +625,6 @@ func TestPrefix(t *testing.T) {
 			// says of itself now.
 			name: "a tool gone, a namespace that says something else, and that gone too; and all back",
 			config: func(c *kcodex.Config) {
-				c.Features = map[string]bool{"incremental_tools": true}
 				c.RunDynamicTool = func(context.Context, kcodex.DynamicToolCall) (kcodex.ToolResult, error) {
 					return kcodex.ToolResult{Text: "3"}, nil
 				}
@@ -681,7 +681,7 @@ func TestPrefix(t *testing.T) {
 			// found stays as it was found (Lesson 85).
 			name: "the program's tools to look for, all told in the conversation: one is found, and is another; none; and back",
 			config: func(c *kcodex.Config) {
-				c.ToolSearchFrom, c.Features = 1, map[string]bool{"incremental_tools": true}
+				c.ToolSearchFrom = 1
 				c.RunDynamicTool = func(context.Context, kcodex.DynamicToolCall) (kcodex.ToolResult, error) {
 					return kcodex.ToolResult{Text: "3"}, nil
 				}

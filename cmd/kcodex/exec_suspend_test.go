@@ -137,7 +137,7 @@ func TestExecSuspend(t *testing.T) {
 		}
 		got = append(got, s)
 	}
-	want := []string{"message", "message 要求哪个 Go 版本？", "message", "function_call", "function_call_output module example"}
+	want := []string{"message", "additional_tools", "message 要求哪个 Go 版本？", "message", "function_call", "function_call_output module example"}
 	if len(got) < len(want) || !slices.Equal(got[len(got)-len(want):], want) {
 		t.Errorf("the request going on: %q; want it to end with %q", got, want)
 	}
