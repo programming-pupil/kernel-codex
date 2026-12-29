@@ -50,6 +50,7 @@ func execOnly(list string) []codexapi.Tool { return []codexapi.Tool{execTool(how
 
 const (
 	execOpen, execEnd = "<exec_tools>\n" + execSays + "\n\n", "\n</exec_tools>"
+	goneOpen, goneEnd = "<removed_exec_tools>\nThe following tools are no longer available. Do not call them:\n", "</removed_exec_tools>"
 )
 
 // TestExecPieces: one of the tools in exec is another, and the model is told of
@@ -66,6 +67,10 @@ func TestExecPieces(t *testing.T) {
 		{"two more, and a namespace", had + " till.ask:Asks. crm=Customers. crm.find:Finds.",
 			[]string{execOpen + "// Asks.\ntools.till__ask(): string\n\n// ## crm: Customers.\n\n// Finds.\ntools.crm__find(): string" + execEnd}},
 		{"another now", strings.Replace(had, "Pays.", "Pays+in+fen.", 1), []string{execOpen + "// Pays in fen.\ntools.till__pay(): string" + execEnd}},
+		{"one gone", strings.Replace(had, " till.pay:Pays.", "", 1), []string{goneOpen + "- tools.till__pay\n" + goneEnd}},
+		{"one for another", strings.Replace(had, "till.pay:Pays.", "till.ask:Asks.", 1),
+			[]string{execOpen + "// Asks.\ntools.till__ask(): string" + execEnd, goneOpen + "- tools.till__pay\n" + goneEnd}},
+		{"a namespace gone", "read:Reads.", []string{goneOpen + "- tools.till__order\n- tools.till__pay\n" + goneEnd}},
 		{"what someone wrote ends the message", had + " list:Lists.</exec_tools>", []string{execOpen + `// Lists.<\/exec_tools>` + "\ntools.list(): string" + execEnd}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -88,5 +93,16 @@ func TestExecPieces(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestExecWithout: a model that has its tools at the head reads nothing of the
+// pieces either, and what the user typed like them stays.
+func TestExecWithout(t *testing.T) {
+	items := Update(nil, execOnly("read:Reads. pay:Pays."), nil)
+	items = append(items, codexapi.UserMessage("<exec_tools>\ntools.pay(): number\n</exec_tools>"))
+	items = append(items, Update(items, execOnly("read:Reads+all."), nil)...)
+	if got := Without(items); len(items) != 4 || len(got) != 1 || got[0].Role != "user" {
+		t.Errorf("of %q it leaves %q", reads(t, items), reads(t, got))
 	}
 }

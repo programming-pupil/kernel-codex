@@ -51,7 +51,7 @@ func TestChanges(t *testing.T) {
 		{"the namespace says something else", with("", "till", "// ## till: Closed."), "// ## till: Closed.\n\n" + first},
 		{"it says a line less", with("", "till", "// ## till: The till."), "// ## till: The till.\n\n" + first},
 		{"its first tool does", with("till__order", "", strings.TrimPrefix(first, "// Shows an order.\n")), space + "\n\n" + strings.TrimPrefix(first, "// Shows an order.\n")},
-		{"it says nothing any more", with("", "till", "// ## till"), "// ## till\n\n" + first},
+		{"it says nothing any more", with("", "till", "// ## till"), "// ## till: its earlier instructions no longer apply, and it has none now\n\n" + first},
 		{"the first of a namespace is gone", with("till__order", "", ""), space + " no till__order"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

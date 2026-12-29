@@ -34,7 +34,11 @@ func (m *Manual) Changes(now *Manual) (news []Part, gone []string) {
 		switch {
 		case had == nil && (p.Later || p.empty()):
 		case p.Later && p.Tool == "":
-		case had == nil, !had.same(p, now):
+		case had != nil && (had.same(p, now) || p.empty() && had.Text == p.Text+noMore):
+		default:
+			if p.empty() {
+				p.Text += noMore
+			}
 			news = append(news, p)
 		}
 	}
@@ -56,6 +60,13 @@ func (p *Part) same(q Part, now *Manual) bool {
 	space, tool := now.find(Part{Space: q.Space}), now.find(Part{Tool: p.after})
 	return space != nil && tool != nil && p.Text == space.Text+"\n"+tool.Text
 }
+
+// noMore is what a namespace is told to say that said something, and says nothing
+// now. In the description there is its name, and that is all. As a piece that was
+// not enough: a till's order numbers began with S-, and then it said nothing of
+// that; told "// ## till", gpt-6-luna went on writing S-, two times of two. Whether
+// it does with these words was not tried.
+const noMore = ": its earlier instructions no longer apply, and it has none now"
 
 // empty says whether p is a namespace that says nothing of itself.
 func (p *Part) empty() bool { return p.Tool == "" && p.Text == "// ## "+p.Space }

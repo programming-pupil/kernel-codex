@@ -102,7 +102,7 @@ func Without(items []codexapi.Item) []codexapi.Item {
 }
 
 var kinds = []fragment.Kind{fragment.RemovedTools, fragment.RemovedNamespaces, fragment.NamespaceSays,
-	fragment.ExecTools} // Lesson 86
+	fragment.ExecTools, fragment.RemovedExecTools} // Lesson 86
 
 // Given are the names of all the tools that items gave the model, also of those
 // that are gone (codexapi.QualifiedName).

@@ -49,14 +49,20 @@ func (k *known) pieces(was, t tool) (said []codexapi.Item, ok bool) {
 		now.Parts[i].Text = inMarks(p.Text)
 	}
 	news, gone := k.manual.Changes(now)
-	if len(gone) > 0 {
-		return nil, false // that has to be told in other words
-	}
 	if len(news) > 0 {
 		said = append(said, fragment.New(fragment.ExecTools, "\n"+execSays+"\n\n"+manual.Text(news)+"\n"))
 	}
+	if len(gone) > 0 {
+		for i, name := range gone {
+			gone[i] = inScripts + name
+		}
+		said = append(said, list(fragment.RemovedExecTools, goneTools, gone))
+	}
 	return said, true
 }
+
+// inScripts is before the name of a tool where it is called in a script.
+const inScripts = "tools."
 
 // inMarks is text as it stands in a message that tells pieces: so what exec said
 // and what a message did can be compared.
@@ -69,5 +75,9 @@ func (k *known) hearExec(items []codexapi.Item) {
 	}
 	for body := range fragment.Said(items, fragment.ExecTools) {
 		k.manual.Take(strings.TrimPrefix(strings.TrimSuffix(body, "\n"), "\n"))
+	}
+	for body := range fragment.Said(items, fragment.RemovedExecTools) {
+		names := listed(body)
+		k.manual.Drop(func(tool string) bool { return slices.Contains(names, inScripts+tool) })
 	}
 }

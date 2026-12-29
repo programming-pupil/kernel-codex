@@ -654,9 +654,9 @@ func TestPrefix(t *testing.T) {
 		},
 		{
 			// Lesson 86: the model has them in exec, whose description stays as it
-			// was sent. What a tool of the program's says now is told; resumed and
-			// forked too.
-			name: "the program's tools in exec: another now",
+			// was sent. What another tool of the program's says now is told, that
+			// one is gone, and that it is back; resumed and forked too.
+			name: "the program's tools in exec: another, one gone, and back",
 			config: func(c *kcodex.Config) {
 				c.Tools = append(c.Tools, kcodex.CodeMode())
 				c.Features = map[string]bool{"incremental_exec_tools": true}
@@ -676,13 +676,15 @@ func TestPrefix(t *testing.T) {
 				replace(stock("How many are left."))
 				s.say("二")
 				s.reopen(func(*kcodex.Config) {})
+				replace()
 				s.say("三")
 				s.goOn(s.agent.Fork(s.t.Context(), s.session.ID(), kcodex.ForkParams{SameCache: true}))
 				replace(stock("How much is left."))
 				s.say("四")
 				s.say("五")
 				last := s.api.Requests()[4].Body
-				for told, times := range map[string]int{`"name":"exec"`: 1, `\n// How much is left.\ntools.stock(`: 2, `\n// How many are left.\ntools.stock(`: 1, `ntools.read_file(`: 1} {
+				for told, times := range map[string]int{`"name":"exec"`: 1, `\n// How much is left.\ntools.stock(`: 2, `\n// How many are left.\ntools.stock(`: 1,
+					`\n- tools.stock\n`: 1, `ntools.read_file(`: 1} {
 					if n := bytes.Count(last, []byte(told)); n != times {
 						s.t.Errorf("the last request has %q %d times", told, n)
 					}
