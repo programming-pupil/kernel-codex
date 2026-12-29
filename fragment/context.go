@@ -47,6 +47,18 @@ func HostContextGone(key string) codexapi.Item {
 	return New(ContextGone, "\nThe previously provided \""+key+"\" context no longer applies.\n")
 }
 
+// HostKey is the key of what a program brought, if it is that by its From.
+func HostKey(it codexapi.Item) (string, bool) {
+	if it.From != FromHost {
+		return "", false
+	}
+	if it.IsContextOutput() {
+		return it.Name, true
+	}
+	name, _, _ := strings.Cut(it.Content[0].Text, ">")
+	return strings.TrimPrefix(name[1:], externalPrefix), true
+}
+
 // Reserved says whether key would make marks that kcodex uses for something
 // else.
 func Reserved(key string) bool {

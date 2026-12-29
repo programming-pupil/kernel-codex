@@ -26,7 +26,7 @@ import (
 
 // Lesson 76: what the model is given to read, before a request is paid for.
 
-const debugPromptInputUsage = `Usage: kcodex debug prompt-input [-blocks] [-i file]... [-m model] [-e effort] [-dangerously-bypass-approvals-and-sandbox] [-p profile] [-c key=value]... [PROMPT]
+const debugPromptInputUsage = `Usage: kcodex debug prompt-input [-blocks] [-context key=text]... [-trusted key=text]... [-i file]... [-m model] [-e effort] [-dangerously-bypass-approvals-and-sandbox] [-p profile] [-c key=value]... [PROMPT]
 
 What the model would read if kcodex exec ran here with PROMPT: the input of
 the first request, as JSON, item by item. Without PROMPT, what kcodex says
@@ -44,8 +44,13 @@ additional_developer_instructions in requirements.toml, comes last.
 -blocks prints it for a person instead: a table of the items, in whose voice
 each speaks, who put it there and how many bytes of the request it takes, with
 the start of what it says; of the instructions the headings, each with the
-bytes under it, and of AGENTS.md the files it is made of; then what goes beside the input, and which words are not
-kcodex's own, but the model's catalog entry's.
+bytes under it, and of AGENTS.md the files it is made of; of instructions of
+yours or an administrator's the key, and the file it is in; then what goes
+beside the input, and which words are not kcodex's own, but the model's catalog
+entry's.
+-context brings something with PROMPT, as a program does that has kcodex in it
+(an editor the open file); -trusted something the program says itself, and
+stands for. exec brings nothing.
 -i, or -image, attaches a picture to the prompt, as exec's does.
 -dangerously-bypass-approvals-and-sandbox, or -yolo, as exec's: with the
 tools that run commands and change files.
@@ -63,6 +68,9 @@ func runDebugPromptInput(args []string, stdout, stderr io.Writer) int {
 	var pictures imageFlags
 	fs.Var(&pictures, "i", "attach a picture to the prompt: a PNG, JPEG or GIF file")
 	fs.Var(&pictures, "image", "same as -i")
+	var brought contextFlags
+	fs.Func("context", "bring `key=text` with the prompt, as from elsewhere", brought.add(false))
+	fs.Func("trusted", "bring `key=text` with the prompt, as the program's own words", brought.add(true))
 	var c configFlags
 	c.add(fs)
 	if err := fs.Parse(args); err != nil {
@@ -77,13 +85,14 @@ func runDebugPromptInput(args []string, stdout, stderr io.Writer) int {
 	if prompt := strings.Join(fs.Args(), " "); prompt != "" {
 		in = append(in, kc.InputText(prompt)) // after the pictures, as exec's
 	}
-	req, files, words, err := firstRequest(c, in, *shell, stderr)
+	in = append(in, brought...)
+	req, from, words, err := firstRequest(c, in, *shell, stderr)
 	if err != nil {
 		fmt.Fprintln(stderr, "kcodex:", err)
 		return 1
 	}
 	if *asBlocks {
-		if err := printBlocks(stdout, req, files...); err != nil {
+		if err := printBlocks(stdout, req, from...); err != nil {
 			fmt.Fprintln(stderr, "kcodex:", err)
 			return 1
 		}
@@ -101,14 +110,17 @@ func runDebugPromptInput(args []string, stdout, stderr io.Writer) int {
 }
 
 // firstRequest is the request a session that exec starts sends first, with
-// in for what the user says; the files its rules are from; and what of
-// kcodex's words the model's catalog entry changes. A session makes it, and a turn, the same as any; only the
-// Model is a Draft, which sends nothing. The provider's server is not asked
-// for its catalog either: the one in the cache will do.
-func firstRequest(c configFlags, in kc.Input, shell bool, stderr io.Writer) (codexapi.ResponsesRequest, []kc.RuleFile, []catalogWords, error) {
+// in for what the user says; where the blocks of it are from; and what of
+// kcodex's words the model's catalog entry changes. A session makes it, and a
+// turn, the same as any; only the Model is a Draft, which sends nothing. The
+// provider's server is not asked for its catalog either: the one in the cache
+// will do.
+func firstRequest(c configFlags, in kc.Input, shell bool, stderr io.Writer) (codexapi.ResponsesRequest, []origin, []catalogWords, error) {
 	draft := &model.Draft{}
+	var from []origin
 	agent, cfg, err := lookAtExec(c, lookAt{shell: shell, catalog: models.Offline, change: func(ac *kc.Config, stack *config.Stack, cfg config.Values) error {
 		draft.As, ac.Model = ac.Model, draft
+		from = keysOf(stack, cfg)
 		return sayAsExec(ac, stack, cfg)
 	}}, stderr)
 	if err != nil {
@@ -120,7 +132,60 @@ func firstRequest(c configFlags, in kc.Input, shell bool, stderr io.Writer) (cod
 	if _, err := s.RunInput(ctx, in, kc.SettingsUpdate{}, nil); err != nil {
 		return codexapi.ResponsesRequest{}, nil, nil, err
 	}
-	return draft.Requests()[0], s.AgentsMD(), wordsOf(agent.Model(), promptKey(cfg)), nil
+	return draft.Requests()[0], append(from, filesOf(s.AgentsMD())...), wordsOf(agent.Model(), promptKey(cfg)), nil
+}
+
+// contextFlags are what -context and -trusted bring.
+type contextFlags kc.Input
+
+func (f *contextFlags) add(trusted bool) func(string) error {
+	return func(s string) error {
+		key, text, ok := strings.Cut(s, "=")
+		if !ok {
+			return fmt.Errorf("%q: want key=text", s)
+		}
+		*f = append(*f, kc.InputContext(kc.Context{Key: key, Text: text, Trusted: trusted}))
+		return nil
+	}
+}
+
+// origin is where a block of the input is from, or some of it.
+type origin struct {
+	kind  fragment.Kind
+	where string
+}
+
+// keysOf are the keys the instructions somebody wrote are under, and where
+// those are set. Lesson 82.
+func keysOf(stack *config.Stack, cfg config.Values) []origin {
+	var out []origin
+	set := func(k fragment.Kind, key, by string) {
+		if by != "" {
+			out = append(out, origin{k, key + ", " + by})
+		}
+	}
+	for k, key := range map[fragment.Kind]string{fragment.Instructions: promptKey(cfg), fragment.DeveloperInstructions: "developer_instructions"} {
+		if l := stack.Origins()[key]; l != nil {
+			set(k, key, l.Name())
+		}
+	}
+	const added = "additional_developer_instructions"
+	set(fragment.ManagedInstructions, added, stack.Requirements.Source(added))
+	return out
+}
+
+// filesOf are the files the rules of AGENTS.md are from, and how much of each.
+// Lesson 81.
+func filesOf(files []kc.RuleFile) []origin {
+	var out []origin
+	for _, f := range files {
+		where := fmt.Sprintf("%5s bytes  %s", thousands(f.Kept), f.Path)
+		if f.Kept < f.Size {
+			where += fmt.Sprintf("  (cut: the file has %s)", thousands(f.Size))
+		}
+		out = append(out, origin{fragment.AgentsMD, where})
+	}
+	return out
 }
 
 // catalogWords is one text of a model's catalog entry that takes the place
@@ -237,9 +302,9 @@ const (
 	blockWidth = 100
 )
 
-// printBlocks prints req as a table, for a person. files are those its rules
-// are from.
-func printBlocks(w io.Writer, req codexapi.ResponsesRequest, files ...kc.RuleFile) error {
+// printBlocks prints req as a table, for a person. from is where its blocks are
+// from, those that are of a file.
+func printBlocks(w io.Writer, req codexapi.ResponsesRequest, from ...origin) error {
 	all := 0
 	sizes := make([]int, len(req.Input))
 	for i, it := range req.Input {
@@ -253,7 +318,12 @@ func printBlocks(w io.Writer, req codexapi.ResponsesRequest, files ...kc.RuleFil
 	fmt.Fprintf(w, "%s: %s in the input, %s bytes\n", req.Model, plural(len(req.Input), "item"), thousands(all))
 	calls := map[string]int{}
 	for i, it := range req.Input {
-		fmt.Fprintf(w, "\n%02d  %-10s %-32s %8s bytes\n", i, it.Role, writtenBy(it), thousands(sizes[i]))
+		voice := it.Role
+		if it.IsContextOutput() { // Lesson 82
+			voice = "tool"
+		}
+		by, size := writtenBy(it), thousands(sizes[i])
+		fmt.Fprintf(w, "\n%02d  %-10s %s%*s bytes\n", i, voice, by, max(41-len(by), len(size)+1), size)
 		text := inputview.Item(it, calls)
 		var rest []instructions.Section
 		if it.From == string(fragment.Instructions) { // Lesson 78: by its headings
@@ -276,13 +346,9 @@ func printBlocks(w io.Writer, req codexapi.ResponsesRequest, files ...kc.RuleFil
 		for _, s := range rest {
 			fmt.Fprintf(w, "    | %5s bytes  %s\n", thousands(len(s.Text)), inputview.Clip(s.Title, blockWidth))
 		}
-		if it.From == string(fragment.AgentsMD) { // Lesson 81: by its files
-			for _, f := range files {
-				cut := ""
-				if f.Kept < f.Size {
-					cut = fmt.Sprintf("  (cut: the file has %s)", thousands(f.Size))
-				}
-				fmt.Fprintf(w, "    | %5s bytes  %s%s\n", thousands(f.Kept), f.Path, cut)
+		for _, f := range from {
+			if it.From == string(f.kind) {
+				fmt.Fprintf(w, "    | %s\n", f.where)
 			}
 		}
 	}
@@ -304,6 +370,9 @@ func outline(who, p string) (string, []instructions.Section) {
 // note kcodex made as it did so, not by the marks in the text: the user may
 // type them too.
 func writtenBy(it codexapi.Item) string {
+	if key, ok := fragment.HostKey(it); ok { // Lesson 82
+		return "the program: " + key
+	}
 	switch {
 	case it.From != "":
 		return "kcodex: " + it.From

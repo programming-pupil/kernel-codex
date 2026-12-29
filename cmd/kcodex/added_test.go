@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -113,5 +114,63 @@ func TestExecManagedInstructions(t *testing.T) {
 		if code := run(args, &stdout, &stderr); code != 1 || !strings.Contains(stderr.String(), want) {
 			t.Errorf("%q: exit code %d, stderr %.300s, want 1, %s", args, code, stderr.String(), want)
 		}
+	}
+}
+
+// TestPromptInputWhose: -blocks says of each block whose it is: which key, in
+// which file; what a program brought, under its key.
+func TestPromptInputWhose(t *testing.T) {
+	home, _ := rulesHere(t, "instructions = \"你是店员。\"\ndeveloper_instructions = \"注释用英文写。\"\n")
+	req := requirements(t, "additional_developer_instructions = \"不改生产库。\"\n")
+	shown := func(args ...string) string {
+		t.Helper()
+		var stdout, stderr bytes.Buffer
+		if code := run(append([]string{"debug", "prompt-input", "-blocks"}, args...), &stdout, &stderr); code != 0 {
+			t.Fatalf("exit code %d, stderr: %s", code, stderr.String())
+		}
+		return stdout.String()
+	}
+	out := shown("-context", "open_file=a.go", "-trusted", "style=写短句。", "-c", "developer_instructions=\"注释用中文写。\"", "你好")
+	q := regexp.QuoteMeta
+	const size = ` +\d+ bytes\n`
+	want := regexp.MustCompile(`(?s)\n01  developer  kcodex: instructions` + size + `.*?    \| instructions, user ` + q(filepath.Join(home, "config.toml")) + `\n` +
+		`\n02  developer  kcodex: developer_instructions` + size + `.*?    \| developer_instructions, flags\n` +
+		`\n03  user       kcodex: agents_md` + size + `.*?` +
+		`\n04  user       kcodex: environment_context` + size + `.*?` +
+		`\n05  developer  kcodex: managed_developer_instructions` + size + `.*?    \| additional_developer_instructions, system ` + q(req) + `\n` +
+		`\n06  tool       the program: open_file` + size + `    \| function_call_output agent\.open_file, no call: a\.go\n` +
+		`\n07  developer  the program: style` + size + `    \| developer: <style>写短句。</style>\n` +
+		`\n08  user       you` + size)
+	if !want.MatchString(out) {
+		t.Errorf("it prints\n%s", out)
+	}
+	if out := shown("-context", "open_file=a.go", "-disable", "untrusted_as_tool_output", "你好"); !strings.Contains(out, "\n06  user       the program: open_file ") {
+		t.Errorf("the feature off, it prints\n%s", out)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"debug", "prompt-input", "-context", "open_file"}, &stdout, &stderr); code != 2 || !strings.Contains(stderr.String(), "want key=text") {
+		t.Errorf("no text: exit code %d, stderr %s", code, stderr.String())
+	}
+}
+
+// TestDebugCompareAdded: a trial has nothing in it of what this user adds, and
+// what the administrator does.
+func TestDebugCompareAdded(t *testing.T) {
+	configHome(t, "developer_instructions = \"注释用英文写。\"\n", "")
+	requirements(t, "additional_developer_instructions = \"不改生产库。\"\n")
+	workDir(t)
+	if err := os.WriteFile("hi.toml", []byte(compareTOML), 0o666); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"debug", "compare", "-requests", "hi.toml"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("exit code = %d, stderr: %s", code, stderr.String())
+	}
+	b, err := os.ReadFile("hi.replies/hi-b.request.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(b, []byte("注释用英文写。")) || !bytes.Contains(b, []byte("不改生产库。")) {
+		t.Errorf("the request is\n%s", b)
 	}
 }
