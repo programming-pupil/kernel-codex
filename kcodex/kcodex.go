@@ -44,6 +44,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/state"
 	"github.com/programming-pupil/kernel-codex/threadstore"
 	"github.com/programming-pupil/kernel-codex/tools"
+	"github.com/programming-pupil/kernel-codex/toolsearch"
 )
 
 // DefaultMaxRetries is how many times a failed request goes out again when
@@ -603,6 +604,7 @@ func (a *Agent) setFeatures(c *session.Config, on features.Set) {
 	c.Access.Auto = on.Enabled(features.CliDaybreak)
 	c.UntrustedAsMessages = !on.Enabled(features.UntrustedAsToolOutput) // Lesson 82
 	c.TellCommands = on.Enabled(features.CommandSessions)               // Lesson 83
+	c.TellSources = on.Enabled(features.DeferredToolWorldState)         // Lesson 84
 	switch {
 	case a.noAccessPrograms:
 		c.Access.Provider = session.ProgramsUnsupported
@@ -960,6 +962,17 @@ func (a *Agent) ToolsFor(name string) ([]ToolSpec, error) {
 // among ToolsFor's. nil: it is given them all. Lesson 65.
 func (a *Agent) DeferredFor(name string) []ToolSpec {
 	return a.cfg.DeferredFor(a.cfg.Lookup(name))
+}
+
+// ToolSources is what such a model is told in the conversation, before its first
+// request: where the tools of DeferredFor come from. "": there are none to look
+// for, or the feature deferred_tool_world_state is off, and tool_search says it.
+// Lesson 84.
+func (a *Agent) ToolSources(name string) string {
+	if later := toolsearch.Sources(a.DeferredFor(name)); a.cfg.TellSources && len(later) > 0 {
+		return fragment.Text(fragment.Tools, later.Say(nil))
+	}
+	return ""
 }
 
 func isToolSearch(t ToolSpec) bool { return t.Type == codexapi.ToolSearchTool }

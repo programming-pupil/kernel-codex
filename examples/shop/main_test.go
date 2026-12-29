@@ -89,6 +89,17 @@ func TestScripts(t *testing.T) {
 		}
 	}
 
+	for feature, want := range map[bool]string{true: "\n<tools>\nMore tools, ", false: "\nSources:\n"} { // Lesson 84
+		out.Reset()
+		cfg := kcodex.Config{Model: m, ModelName: "gpt-6-luna", Features: map[string]bool{"deferred_tool_world_state": feature}}
+		if err := run(t.Context(), cfg, &out, ""); err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(out.String(), want) || strings.Count(out.String(), "- billing: ") != 1 {
+			t.Errorf("deferred_tool_world_state = %t: no %q in\n%s", feature, want, out.String())
+		}
+	}
+
 	out.Reset()
 	if err := run(t.Context(), kcodex.Config{Model: m, ModelName: "gpt-6-luna", ToolMode: kcodex.ToolModeCodeModeOnly, ToolSearchFrom: -1}, &out, ""); err != nil {
 		t.Fatal(err)

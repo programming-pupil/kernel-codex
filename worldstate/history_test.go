@@ -12,13 +12,16 @@ import (
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/environment"
 	"github.com/programming-pupil/kernel-codex/fragment"
+	"github.com/programming-pupil/kernel-codex/toolsearch"
 	"github.com/programming-pupil/kernel-codex/worldstate"
 )
 
 // place is the world of these tests: all there was to tell before Lesson 83,
-// and the instructions, which may be others by now (Lesson 84).
+// and the instructions, which may be others by now, and where there are tools
+// to look for (Lesson 84).
 type place struct {
 	Prompt, User, Rules, Admin string
+	Tools                      string // the names of the sources, sorted
 	Env                        environment.Context
 }
 
@@ -26,10 +29,18 @@ func (p place) sections(items []codexapi.Item) []worldstate.Section {
 	return []worldstate.Section{
 		worldstate.Instructions(items, fragment.ForModel(p.Prompt)),
 		worldstate.Over(fragment.ModelInstructions, fragment.DeveloperInstructions, fragment.ForUser(p.User)),
+		from(p.Tools),
 		agentsmd.Rules{Dir: p.Env.Cwd, Text: p.Rules},
 		p.Env,
 		worldstate.Over(fragment.ModelInstructions, fragment.ManagedInstructions, fragment.ForAdmin(p.Admin)),
 	}
+}
+
+func from(names string) (s toolsearch.Sources) {
+	for name := range strings.FieldsSeq(names) {
+		s = append(s, codexapi.NamespaceTool(name, "About "+name+"."))
+	}
+	return s
 }
 
 // believed is the world as somebody has it who reads items from the first to
@@ -62,6 +73,14 @@ func believed(items []codexapi.Item) place {
 			p.Prompt, p.User, p.Admin = newest(s), "", ""
 		} else if s, ok := body("<developer_instructions>", "</developer_instructions>"); ok {
 			p.User = newest(s)
+		} else if s, ok := body("<tools>", "</tools>"); ok {
+			p.Tools = "" // a list is all there is
+			for line := range strings.Lines(s) {
+				if name, ok := strings.CutPrefix(line, "- "); ok {
+					name, _, _ = strings.Cut(name, ":")
+					p.Tools = strings.TrimSpace(p.Tools + " " + name)
+				}
+			}
 		} else if s, ok := body("<managed_developer_instructions>", "</managed_developer_instructions>"); ok {
 			p.Admin = newest(s)
 		} else if s, ok := body("# AGENTS.md instructions", "</INSTRUCTIONS>"); ok {
@@ -87,7 +106,7 @@ func pick(r *rand.Rand, of ...string) string { return of[r.IntN(len(of))] }
 // change is p with some of it as it was not, or was before.
 func (p place) change(r *rand.Rand) place {
 	for range r.IntN(4) {
-		switch r.IntN(7) {
+		switch r.IntN(8) {
 		case 0:
 			p.User = pick(r, "", "写短一点", "写长一点")
 		case 1:
@@ -102,6 +121,8 @@ func (p place) change(r *rand.Rand) place {
 			p.Env.Timezone = pick(r, "Asia/Tokyo", "UTC", "")
 		case 6:
 			p.Prompt = pick(r, "", "你是白班。\n\n先问再改", "你是夜班。")
+		case 7:
+			p.Tools = pick(r, "", "billing", "billing parcels", "parcels")
 		}
 	}
 	return p
@@ -154,8 +175,9 @@ func TestWorldPasts(t *testing.T) {
 		fragment.EnvironmentContext:    "\n  <where>/work/shop</where>\n",
 		fragment.ManagedInstructions:   "v0：不连生产库",
 		fragment.ModelInstructions:     "v0：你是夜班。",
+		fragment.Tools:                 "\nTools: billing\n",
 	}
-	now := place{Prompt: "你是夜班。", User: "写短一点", Rules: "用 make 跑测试", Admin: "不连生产库", Env: environment.Context{Cwd: "/work/shop"}}
+	now := place{Prompt: "你是夜班。", User: "写短一点", Tools: "billing", Rules: "用 make 跑测试", Admin: "不连生产库", Env: environment.Context{Cwd: "/work/shop"}}
 	none := place{}
 	for i, s := range now.sections(nil) {
 		k := s.Kind()
@@ -175,7 +197,7 @@ func TestWorldPasts(t *testing.T) {
 			t.Errorf("%s: known, and is told again %q", k, texts(out))
 		}
 		out := worldstate.Tell(items(first), gone)
-		if len(out) != 1 || !strings.Contains(out[0].Content[0].Text, "no longer appl") && !strings.Contains(out[0].Content[0].Text, "unavailable") {
+		if len(out) != 1 || !strings.Contains(out[0].Content[0].Text, "no longer appl") && !strings.Contains(out[0].Content[0].Text, "unavailable") && !strings.Contains(out[0].Content[0].Text, "\nNone.\n") {
 			t.Errorf("%s: there was one, there is none any more: told %q", k, texts(out))
 		}
 
@@ -184,7 +206,7 @@ func TestWorldPasts(t *testing.T) {
 			t.Fatalf("%s: told %q after something that cannot be made out", k, texts(out))
 		}
 		body, _ := fragment.Body(k, out[0].Content[0].Text)
-		if k != fragment.EnvironmentContext && !strings.Contains(body, "replace all previously provided") && !strings.Contains(body, "replace the previous") {
+		if k != fragment.EnvironmentContext && !strings.Contains(body, "replace all previously provided") && !strings.Contains(body, "replace the previous") && !strings.Contains(body, "supersedes earlier") {
 			t.Errorf("%s: told %q, which does not say that it takes the place of what was told before", k, body)
 		}
 		if again := worldstate.Tell(items(odd[k], body), s); len(again) > 0 {

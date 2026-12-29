@@ -78,15 +78,17 @@ func (a *Agent) StartWith(ctx context.Context, o StartOptions) (*Session, error)
 // RunDynamicTool, and the result then goes to the model as ever.
 //
 // The session keeps them: resumed or forked, and rolled back, it has what
-// it was given last. It says nothing to the model: a program that wants it
-// to know tells it, with the user's next message, or Steer.
+// it was given last. It says nothing to the model, but for the names of other
+// sources to look in (below): a program that wants it to know tells it, with
+// the user's next message, or Steer.
 //
 // It costs: the tools are at the head of every request, and nothing after
 // them comes from the server's cache the first time. Tools left for the
-// model to look for (Config.ToolSearchFrom) are not at the head: one that
-// takes the place of another costs nothing, if the sources stay as they
-// are, and the number of tools; or, if the model had found the old one,
-// what comes after that.
+// model to look for (Config.ToolSearchFrom) are not at the head: one more, or
+// one less, costs nothing, or, if the model had found it, what comes after
+// that. Where they come from is told in the conversation: another source is one
+// message more (Lesson 84). Only the first of them all, and the last to go,
+// bring tool_search itself, and take it away: that is the head again.
 //
 // Codex has CodexThread::replace_dynamic_tools, which does not check them,
 // and refuses for a thread that is written to a file, unless

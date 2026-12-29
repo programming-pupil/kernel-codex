@@ -83,6 +83,14 @@ func External(key, text string) string { return keyed(externalPrefix+key, text) 
 // the letter: it is still for the model to see through the page. Codex leaves
 // text as it is ("Values are not escaped", openai/codex#24154).
 func keyed(name, text string) string {
-	end := "</" + name + ">"
-	return "<" + name + ">" + strings.ReplaceAll(text, end, "<\\/"+name+">") + end
+	return "<" + name + ">" + noEnd(name, text) + "</" + name + ">"
 }
+
+func noEnd(name, text string) string {
+	return strings.ReplaceAll(text, "</"+name+">", "<\\/"+name+">")
+}
+
+// Theirs is text, someone else's words, for New to put between the marks of k,
+// which has some: a closing mark in it is spelled another way, as for what a
+// program brings. Lesson 84.
+func Theirs(k Kind, text string) string { return noEnd(string(k), text) }

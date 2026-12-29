@@ -59,7 +59,7 @@ func TestCodeModeOnly(t *testing.T) {
 				}
 				exec := execOf(t, h.Prompts()[0].Tools, h.Prompts()[0].Input)
 				for _, want := range []string{"\n// Write something down.\ntools.note(args?: { order_id?: string }): string\n",
-					"There are 4 more tools, from the sources below. ", "\n// - billing: Invoices and refunds.\n", "\ntools.tool_search(args: { limit?: "} {
+					"\n// Finds tools that are not in your list. The last <tools> message ", "\ntools.tool_search(args: { limit?: "} {
 					if !strings.Contains(exec.Description, want) {
 						t.Errorf("exec does not say %q:\n%s", want, exec.Description)
 					}

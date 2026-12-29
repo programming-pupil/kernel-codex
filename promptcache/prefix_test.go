@@ -120,6 +120,13 @@ func clock(n int) ticking {
 	return ticking{&at, &n, time.Minute}
 }
 
+// toLookFor is a namespace of the program's own, of one tool to look for.
+func toLookFor(name string) kcodex.DynamicTool {
+	f := stock("How much is left.")
+	f.DeferLoading = true
+	return kcodex.DynamicNamespace(name, "The "+name+".", f)
+}
+
 // stock is a tool of the program's own, for one session.
 func stock(says string) kcodex.DynamicTool {
 	return kcodex.DynamicFunction("stock", says, `{"type":"object","properties":{},"additionalProperties":false}`)
@@ -575,6 +582,52 @@ func TestPrefix(t *testing.T) {
 				s.say("三")
 			},
 			want: []string{"input[0]", ""},
+		},
+		{
+			// Of tools the model has to look for, the head has tool_search alone;
+			// where they come from is told in the conversation (Lesson 84). When
+			// there are none left, that goes too, and comes back with them.
+			name: "the program's tools to look for, from another source; from none; and back",
+			config: func(c *kcodex.Config) {
+				c.ToolSearchFrom, c.ModelName = 1, "gpt-5.5"
+				c.RunDynamicTool = func(context.Context, kcodex.DynamicToolCall) (kcodex.ToolResult, error) {
+					return kcodex.ToolResult{Text: "3"}, nil
+				}
+			},
+			start:   kcodex.StartOptions{DynamicTools: []kcodex.DynamicTool{toLookFor("kitchen")}},
+			replies: answers(4),
+			do: func(s *scene) {
+				s.say("一")
+				for _, ts := range [][]kcodex.DynamicTool{{toLookFor("cellar"), toLookFor("kitchen")}, {}, {toLookFor("kitchen")}} {
+					if err := s.session.ReplaceDynamicTools(s.t.Context(), ts); err != nil {
+						s.t.Fatal(err)
+					}
+					s.say("接着来")
+				}
+			},
+			want: []string{"", "tools", "tools"},
+		},
+		{
+			// The feature off, tool_search says it, at the head: as kcodex did
+			// from Lesson 65 on.
+			name: "the same, told by tool_search",
+			config: func(c *kcodex.Config) {
+				c.Features = map[string]bool{"deferred_tool_world_state": false}
+				c.ToolSearchFrom, c.ModelName = 1, "gpt-5.5"
+				c.RunDynamicTool = func(context.Context, kcodex.DynamicToolCall) (kcodex.ToolResult, error) {
+					return kcodex.ToolResult{Text: "3"}, nil
+				}
+			},
+			start:   kcodex.StartOptions{DynamicTools: []kcodex.DynamicTool{toLookFor("kitchen")}},
+			replies: answers(2),
+			do: func(s *scene) {
+				s.say("一")
+				if err := s.session.ReplaceDynamicTools(s.t.Context(), []kcodex.DynamicTool{toLookFor("cellar"), toLookFor("kitchen")}); err != nil {
+					s.t.Fatal(err)
+				}
+				s.say("二")
+			},
+			want: []string{"tools"},
 		},
 		{
 			// What was said is taken back. What is left was sent before, and

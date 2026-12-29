@@ -118,6 +118,10 @@ const (
 	// commands it started run on, and which exited, if that has changed
 	// (Lesson 83).
 	CommandSessions = "command_sessions_world_state"
+	// DeferredToolWorldState: where the tools come from that the model has to
+	// look for is told in the conversation, and again when it is another, not
+	// in the description of tool_search (Lesson 84).
+	DeferredToolWorldState = "deferred_tool_world_state"
 	// ImageGeneration: kcodex exec gives the model image_gen.imagegen, which
 	// has another model make a picture, or change one (Lesson 69). Codex's
 	// is on by default, and is only for who has signed in with ChatGPT,
@@ -196,6 +200,10 @@ var All = Registry{
 	{
 		Key: CommandSessions, Stage: UnderDevelopment, Default: true,
 		Doc: "tell the model when a command it left running has exited, or is gone",
+	},
+	{
+		Key: DeferredToolWorldState, Stage: Stable, Default: true,
+		Doc: "tell the model in the conversation, not in tool_search, where the tools it can look for come from",
 	},
 	{
 		Key: ImageGeneration, Stage: Stable, Default: false,

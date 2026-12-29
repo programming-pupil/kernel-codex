@@ -38,6 +38,10 @@
           "description": "Tell the model the time, once a minute at most. Under development; off by default.",
           "type": "boolean"
         },
+        "deferred_tool_world_state": {
+          "description": "Tell the model in the conversation, not in tool_search, where the tools it can look for come from. Stable; on by default.",
+          "type": "boolean"
+        },
         "image_generation": {
           "description": "Let the model have pictures made, each of them paid with the provider's key. Stable; off by default.",
           "type": "boolean"

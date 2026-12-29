@@ -162,11 +162,15 @@ func describe(out io.Writer, agent *kcodex.Agent, name string) error {
 	return nil
 }
 
-// tell prints the descriptions the model gets.
+// tell prints the descriptions the model gets, and what the conversation says
+// of the tools it does not get.
 func tell(out io.Writer, agent *kcodex.Agent, name string) error {
 	given, err := agent.ToolsFor(name)
 	for _, t := range given {
 		fmt.Fprintf(out, "\n%s\n\n%s\n", t.Name, t.Description)
+	}
+	if s := agent.ToolSources(name); s != "" {
+		fmt.Fprintf(out, "\n%s\n", s)
 	}
 	return err
 }

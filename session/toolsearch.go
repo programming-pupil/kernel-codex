@@ -41,7 +41,8 @@ const DefaultToolSearchFrom = 10_000
 // withToolSearch splits ts, the caller's own, into the tools a request of a
 // turn with the model m has, now, and those the model has to look for,
 // later. If there are any, tool_search, last, is among the first, and tells
-// of the others. There are none, and every tool is in now, if
+// of the others, or the conversation does (TellSources). There are none, and
+// every tool is in now, if
 //
 //   - none of ts says it may wait (tools.Deferred), or nothing here could
 //     find it (tools.ToolSearch is not among ts);
@@ -79,6 +80,9 @@ func (c *Config) withToolSearch(ts []codexapi.Tool, m models.Info, only bool) (n
 	now, later = toolsearch.Split(ts)
 	if !finds || !m.SupportsSearchTool && !only || len(later) == 0 || from < 0 || toolsearch.Size(later) < from {
 		return toolsearch.All(ts), nil
+	}
+	if c.TellSources { // Lesson 84
+		return append(now, toolsearch.Finder()), later
 	}
 	return append(now, toolsearch.Tool(later)), later
 }

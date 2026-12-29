@@ -102,6 +102,9 @@ type turnContext struct {
 	// prompt are the instructions the turn's model goes by, once they were
 	// asked for (Config.InstructionsNow). Lesson 84.
 	prompt *string
+	// req are the tools of the request the turn is at; nil: it has come to
+	// none.
+	req *requestTools
 }
 
 // regularTask answers user input: one turn of the engine, whose events go
@@ -158,6 +161,7 @@ func (regularTask) run(ctx context.Context, tc *turnContext, _ string) (engine.R
 	}
 	warn(err)
 	cfg.AccessProgram = program
+	tc.req = &requestTools{now: cfg.Tools, later: b.later}
 	h := tc.history
 	// The user's message starts what the turn records; a change of effort
 	// (configuration_update) goes after it.
@@ -184,9 +188,8 @@ func (regularTask) run(ctx context.Context, tc *turnContext, _ string) (engine.R
 		}
 		h = updatesView{History: h, reads: m.SupportsReasoningEffortUpdates}
 	}
-	req := &requestTools{now: cfg.Tools, later: b.later}
-	h = forTools{History: h, req: req} // Lessons 63 and 65
-	cfg.Retool = tc.retool(req, warn)  // Lesson 67
+	h = forTools{History: h, req: tc.req} // Lessons 63 and 65
+	cfg.Retool = tc.retool(tc.req, warn)  // Lesson 67
 	cfg.Meta = tc.metadata()
 	// The model this turn asks, and the usage of its replies: what the
 	// next turn checks the history against (Lesson 35).

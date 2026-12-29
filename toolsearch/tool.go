@@ -8,6 +8,7 @@ import (
 	"unicode"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/fragment"
 )
 
 // How many tools a search gives: DefaultLimit unless the model says, never
@@ -93,14 +94,9 @@ var parameters = json.RawMessage(fmt.Sprintf(`{"type":"object","properties":{`+
 // tells it that there is something to look for. The same tools make the
 // same description, byte for byte: it is at the head of every request.
 //
-// Codex's list was there too. Since October it is a message in the
-// history, <tools>, and the description never changes: an MCP server that
-// comes or goes while the session runs then adds a line at the end, and
-// leaves the head, and the cache, alone (deferred_tool_world_state,
-// core/src/context/world_state/tools.rs). In kcodex the
-// host alone may change the tools of a session as it runs (Lesson 67): if
-// that changes the sources, or how many tools there are, the head changes,
-// and the next request is read anew.
+// If the sources change, or how many tools there are, so does it, and the
+// next request is read anew. That is why it is Finder that kcodex gives the
+// model, since Lesson 84, unless the feature deferred_tool_world_state is off.
 func Tool(later []codexapi.Tool) codexapi.Tool {
 	n := New(later).Len()
 	more := fmt.Sprintf("There are %d more tools", n)
@@ -108,8 +104,17 @@ func Tool(later []codexapi.Tool) codexapi.Tool {
 		more = "There is 1 more tool"
 	}
 	return codexapi.ToolSearch("Finds tools that are not in your list. "+more+", from the sources below. "+
-		"Search before you say that something cannot be done. The tools found are yours to call from then on. "+
-		"If none fits, try other words; if none does then, there is no such tool.\n\nSources:\n"+sources(later), parameters)
+		howToLook+"\n\nSources:\n"+sources(later), parameters)
+}
+
+const howToLook = "Search before you say that something cannot be done. The tools found are yours to call from then on. " +
+	"If none fits, try other words; if none does then, there is no such tool."
+
+// Finder is tool_search for a model that is told in the conversation where the
+// tools come from (Sources): whatever they are, it is the same. Lesson 84.
+func Finder() codexapi.Tool {
+	return codexapi.ToolSearch("Finds tools that are not in your list. The last "+fragment.Of(fragment.Tools).Open+
+		" message of the conversation says where they come from. "+howToLook, parameters)
 }
 
 // The sources take no more than these: maxAbout characters for what one

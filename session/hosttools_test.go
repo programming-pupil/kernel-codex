@@ -719,9 +719,15 @@ func TestReplaceSearched(t *testing.T) {
 // search found is as the tools are now, too: the next request goes on from
 // the warmup only if it begins the same.
 func TestReplaceSearchedWarm(t *testing.T) {
+	for _, tells := range []bool{false, true} { // told where they come from (Lesson 84)
+		t.Run(fmt.Sprint(tells), func(t *testing.T) { testReplaceSearchedWarm(t, tells) })
+	}
+}
+
+func testReplaceSearchedWarm(t *testing.T, tells bool) {
 	m := &warming{Model: modeltest.New(t, searchCall("s1", "refund list"), modeltest.Answer("找到了。"), modeltest.Answer("好。"))}
 	cfg := lookingFor(m.Model, hostTools(t, atTill("+refund:refund pays", "+list:list lists"), tools.ToolSearch()))
-	cfg.Engine.Model = m
+	cfg.Engine.Model, cfg.TellSources = m, tells
 	s := Start(t.Context(), cfg)
 	if done := turn(t, s, "能退款吗"); done.Err != nil {
 		t.Fatal(done.Err)
@@ -740,6 +746,41 @@ func TestReplaceSearchedWarm(t *testing.T) {
 	}
 	if !slices.ContainsFunc(warm, func(it codexapi.Item) bool { return told(it.LoadedTools()) == "till.list:list lists" }) {
 		t.Errorf("the search is not in the warmup, or found other tools: %+v", warm)
+	}
+}
+
+// TestSourcesStopped: the turn is stopped while it waits for the warmup, and
+// has come to no request. What the user said is in the history, and before it
+// where the tools come from; the next turn does not say that again. Lesson 84.
+func TestSourcesStopped(t *testing.T) {
+	m := &warming{Model: modeltest.New(t, modeltest.Answer("好。")), gate: modeltest.NewGate()}
+	cfg := lookingFor(m.Model, hostTools(t, atTill("+refund:refund pays"), tools.ToolSearch()))
+	cfg.Engine.Model, cfg.TellSources = m, true
+	s := Start(t.Context(), cfg)
+	next(t, s)
+	submit(t, s, Prewarm{})
+	m.gate.Wait(t)
+	r, err := s.StartTurn(t.Context(), "你好")
+	if err != nil {
+		t.Fatal(err)
+	}
+	next(t, s) // TurnStarted
+	submit(t, s, Interrupt{})
+	aborted(t, s, r.TurnID)
+	startTurn(t, s, "在吗")
+	var got []string
+	for _, it := range m.Prompts()[0].Input {
+		_, text, _ := strings.Cut(it.Content[0].Text, "\n") // the marks stand on a line of their own
+		if text == "" {
+			text = it.Content[0].Text
+		}
+		first, _, _ := strings.Cut(text, "\n")
+		got = append(got, first)
+	}
+	if len(got) < 3 || !slices.Equal(got[len(got)-1:], []string{"在吗"}) ||
+		slices.Index(got, "你好") != slices.IndexFunc(got, func(s string) bool { return strings.HasPrefix(s, "More tools, ") })+1 ||
+		strings.Count(strings.Join(got, "\n"), "More tools, ") != 1 {
+		t.Errorf("the next turn sent %q", got)
 	}
 }
 

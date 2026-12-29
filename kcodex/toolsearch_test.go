@@ -145,8 +145,8 @@ func TestToolSearch(t *testing.T) {
 	}
 }
 
-// TestToolSearchTells: the description of tool_search says where the tools
-// come from; ToolsFor and DeferredFor are the two halves of what a model
+// TestToolSearchTells: the description of tool_search says that there are more
+// tools, whichever they are (Lesson 84); ToolsFor and DeferredFor are the two halves of what a model
 // gets, and ToolSpecs the program's own tools.
 func TestToolSearchTells(t *testing.T) {
 	a, err := kcodex.New(kcodex.Config{Model: modeltest.New(t), ModelName: "gpt-6-luna", Tools: (&shop{}).tools(), ToolSearchFrom: 1})
@@ -154,7 +154,7 @@ func TestToolSearchTells(t *testing.T) {
 		t.Fatal(err)
 	}
 	ts, err := a.ToolsFor("gpt-6-luna")
-	if err != nil || len(ts) != 2 || !strings.HasSuffix(ts[1].Description, "\n- billing: Invoices and refunds.\n- parcels: Parcels.") {
+	if err != nil || len(ts) != 2 || !strings.Contains(ts[1].Description, "The last <tools> message of the conversation") {
 		t.Errorf("ToolsFor: %+v, %v", ts, err)
 	}
 	names := func(ts []kcodex.ToolSpec) (names []string) {
@@ -342,7 +342,9 @@ func TestToolSearchModel(t *testing.T) {
 		}
 		return strings.Join(ks, " ")
 	}
-	if got, want := kinds(ps[3]), "message function_call function_call_output message message"; got != want {
+	// The first message is where the tools come from, and the last but one that
+	// there are none to look for (Lesson 84).
+	if got, want := kinds(ps[3]), "message message function_call function_call_output message message message"; got != want {
 		t.Errorf("the other model gets\n%s\nwant\n%s", got, want)
 	}
 	if got := given(t, ps[3]); !slices.Equal(got, allOfShop) {
@@ -378,7 +380,7 @@ func TestToolSearchWebSocket(t *testing.T) {
 		}
 		carried = append(carried, fmt.Sprintf("%v %s", r.PreviousResponseID != "", strings.Join(ks, " ")))
 	}
-	if want := []string{"false additional_tools message", "true tool_search_output", "true function_call_output"}; !slices.Equal(carried, want) {
+	if want := []string{"false additional_tools message message", "true tool_search_output", "true function_call_output"}; !slices.Equal(carried, want) {
 		t.Errorf("carried on, and with what:\n%q\nwant\n%q", carried, want)
 	}
 }

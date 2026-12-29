@@ -400,8 +400,7 @@ func TestReplaceDynamicToolsDeferred(t *testing.T) {
 		}
 		return ns
 	}
-	after := closed()
-	after.Description = till().Description // the source is as it was
+	after := closed() // the source says something else of itself: told in the conversation (Lesson 84)
 	h := kcodextest.NewWith(t, atTill(ranIt, func(o *kcodextest.Options) {
 		o.Config.ModelName, o.Config.ToolSearchFrom, o.Start.DynamicTools = "gpt-6-luna", 1, []kcodex.DynamicTool{wait(till())}
 	}), modeltest.Calls(lookForRefund("c1")), modeltest.Answer("找到了。"),

@@ -67,6 +67,7 @@ const (
 	CommandSessions Kind = "command_sessions" // Lesson 83
 
 	ModelInstructions Kind = "model_instructions" // Lesson 84: others in the place of Instructions
+	Tools             Kind = "tools"              // where there are tools to look for
 )
 
 // The roles a Spec may have: the two above.
@@ -113,6 +114,7 @@ var specs = []Spec{
 	marked(ContextGone, Developer),
 	marked(CommandSessions, Developer), // which numbers there are, and nothing of what the commands say
 	marked(ModelInstructions, Developer),
+	marked(Tools, Developer),
 }
 
 func marked(k Kind, role string) Spec {

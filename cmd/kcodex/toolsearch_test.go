@@ -17,7 +17,8 @@ func TestDebugToolSearch(t *testing.T) {
 		want []string
 	}{
 		{"what the model is told", nil, []string{
-			"tool_search: 1,308 bytes in every request, for the 37,898 bytes of 120 tools\n",
+			"bytes in every request, for the 37,898 bytes of 120 tools\n\nFinds tools that are not in your list. ",
+			"\n\nin the conversation, and again when it is another: ", " bytes\n\n<tools>\nMore tools, for tool_search to find, ",
 			"\n- billing: Invoices, payments and refunds for customer orders.\n"}},
 		{"by what it does", []string{"give a customer their money back"}, []string{
 			"\"give a customer their money back\": 8 of 120 tools, ", "  billing.create_refund\n"}},

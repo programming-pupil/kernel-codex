@@ -147,6 +147,10 @@ type Config struct {
 	// on, and which exited, once that is not as it was last told
 	// (worldstate.Commands). Lesson 83.
 	TellCommands bool
+	// TellSources tells the model in the conversation where the tools come
+	// from that it has to look for (toolsearch.Sources), and not in the
+	// description of tool_search, at the head of every request. Lesson 84.
+	TellSources bool
 	// Warnings are what whoever started the session has to say of it, a
 	// tool it had that it does not have any more, say. Its first regular
 	// turn starts with them, a Warning event each: that is where a client

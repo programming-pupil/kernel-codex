@@ -6,6 +6,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/fragment"
 	"github.com/programming-pupil/kernel-codex/tools/unifiedexec"
+	"github.com/programming-pupil/kernel-codex/toolsearch"
 	"github.com/programming-pupil/kernel-codex/worldstate"
 )
 
@@ -14,11 +15,12 @@ import (
 
 // world is all of it, for a model that was sent items, in the order it is told:
 // the instructions, if they are others than it has (Lesson 84); the user's own
-// (Lesson 82), right after them; the rules of the directory (Lesson 81); where
-// that is (Lesson 80); the commands it left running; and the administrator's
-// (Lesson 82), last: of two that disagree, the model goes by the later one. So
-// new instructions, which come long after what was added to the old ones, have
-// that said again after them (worldstate.Over).
+// (Lesson 82), right after them; where there are tools to look for (Lesson 84);
+// the rules of the directory (Lesson 81); where that is (Lesson 80); the
+// commands it left running; and the administrator's (Lesson 82), last: of two
+// that disagree, the model goes by the later one. So new instructions, which
+// come long after what was added to the old ones, have that said again after
+// them (worldstate.Over).
 //
 // Two things the model is told as well are not here. What the program brings
 // comes with the user's words, each time or not at all (Lesson 82): that it is
@@ -29,6 +31,7 @@ func (tc *turnContext) world(items []codexapi.Item) []worldstate.Section {
 	return []worldstate.Section{
 		tc.instructions(items),
 		worldstate.Over(fragment.ModelInstructions, fragment.DeveloperInstructions, fragment.ForUser(c.DeveloperInstructions)),
+		tc.sources(),
 		tc.agentsMD(),
 		c.environment(),
 		tc.commands(items),
@@ -55,6 +58,19 @@ func (tc *turnContext) instructions(items []codexapi.Item) worldstate.Section {
 		tc.prompt = &now
 	}
 	return worldstate.Instructions(items, fragment.ForModel(*tc.prompt))
+}
+
+// sources are where the tools come from that the model has to look for, as of
+// the request the turn is at. nil: the description of tool_search says it.
+// Lesson 84.
+func (tc *turnContext) sources() worldstate.Section {
+	if !tc.cfg.TellSources {
+		return nil
+	}
+	if tc.req == nil { // it is stopped before it comes to a request
+		return toolsearch.Sources(tc.cfg.DeferredFor(tc.cfg.model()))
+	}
+	return toolsearch.Sources(tc.req.later)
 }
 
 // commands are the commands the model left running, in this session: one that
