@@ -21,6 +21,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/ask"
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/fragment"
+	"github.com/programming-pupil/kernel-codex/hostcontext"
 	"github.com/programming-pupil/kernel-codex/images"
 )
 
@@ -36,7 +37,9 @@ var ErrTooLong = errors.New("too long")
 type Input []Part
 
 // Part is one of: words (Text), a picture in a file (Path), a picture the
-// client has in memory (Image). Make one with Text, File or Image. Codex's
+// client has in memory (Image); or it is not what the user says, but what the
+// program brings with it (Context). Make one with Text, File, Image or Context.
+// Codex's
 // UserInput has the same three, and more: a picture by its URL, sound, a
 // skill, a mention.
 type Part struct {
@@ -46,6 +49,10 @@ type Part struct {
 	// Image is what the file holds: PNG, JPEG or GIF. With Path, it is nil
 	// till Load has read it.
 	Image []byte
+	// Context, if set, is what the program brings. It is no part of the
+	// message (Message leaves it out): it goes before it, by itself, wherever
+	// in the Input it stands. Lesson 82.
+	Context *hostcontext.Context
 }
 
 // Text is words.
@@ -61,6 +68,21 @@ func Image(file []byte) Part {
 		file = []byte{} // still a picture, which Load refuses: not an empty text
 	}
 	return Part{Image: file}
+}
+
+// Context is what the program brings with what the user says.
+func Context(c hostcontext.Context) Part { return Part{Context: &c} }
+
+// Contexts are what the program brings, in order; an error if it cannot be
+// told as it is (hostcontext.Check).
+func (in Input) Contexts() ([]hostcontext.Context, error) {
+	var cs []hostcontext.Context
+	for _, p := range in {
+		if p.Context != nil {
+			cs = append(cs, *p.Context)
+		}
+	}
+	return cs, hostcontext.Check(cs)
 }
 
 func (p Part) isPicture() bool { return p.Path != "" || p.Image != nil }
@@ -245,13 +267,15 @@ func Said(content []codexapi.ContentPart) (words []string, pictures int) {
 
 // ByKcodex says whether the content of a user's message is what kcodex wrote
 // in their place: that they stopped a turn, that a command of theirs ran,
-// where they work, which rules hold there. They said none of it. With the first thing they did say
-// a session has its title.
+// where they work, which rules hold there; or what the program brought with
+// their words (Lesson 82). They said none of it. With the first thing they did
+// say a session has its title.
 func ByKcodex(content []codexapi.ContentPart) bool {
 	if len(content) != 1 || content[0].Type != "input_text" {
 		return false
 	}
-	return slices.ContainsFunc([]fragment.Kind{fragment.TurnAborted, fragment.UserShell, fragment.EnvironmentContext, fragment.AgentsMD}, func(k fragment.Kind) bool {
+	by := []fragment.Kind{fragment.TurnAborted, fragment.UserShell, fragment.EnvironmentContext, fragment.AgentsMD}
+	return fragment.IsExternal(content[0].Text) || slices.ContainsFunc(by, func(k fragment.Kind) bool {
 		_, ok := fragment.Body(k, content[0].Text)
 		return ok
 	})

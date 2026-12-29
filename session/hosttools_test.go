@@ -536,7 +536,7 @@ func TestRetoolRunAgain(t *testing.T) {
 		if i > 0 {
 			replace(t, s, hostTools(t, host))
 		}
-		tc.said = codexapi.UserMessage("在吗")
+		tc.said = utterance{Item: codexapi.UserMessage("在吗")}
 		if _, err := (regularTask{}).run(t.Context(), tc, ""); err != nil {
 			t.Fatal(err)
 		}

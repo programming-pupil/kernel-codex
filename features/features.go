@@ -109,6 +109,11 @@ const (
 	// once a minute at most (Lesson 68). Off by default, as in Codex: a
 	// message each time, most of them for nothing.
 	CurrentTimeReminder = "current_time_reminder"
+	// UntrustedAsToolOutput: what a program brings with a turn and does not
+	// vouch for (package hostcontext) is told as the output of a tool, not as
+	// a message of the user's between marks. Codex's of the same key. Lesson
+	// 82.
+	UntrustedAsToolOutput = "untrusted_as_tool_output"
 	// ImageGeneration: kcodex exec gives the model image_gen.imagegen, which
 	// has another model make a picture, or change one (Lesson 69). Codex's
 	// is on by default, and is only for who has signed in with ChatGPT,
@@ -178,6 +183,10 @@ var All = Registry{
 	{
 		Key: CurrentTimeReminder, Stage: UnderDevelopment, Default: false,
 		Doc: "tell the model the time, once a minute at most",
+	},
+	{
+		Key: UntrustedAsToolOutput, Stage: Stable, Default: true,
+		Doc: "tell what the program brings from elsewhere as a tool's output, not as the user's words",
 	},
 	{
 		Key: ImageGeneration, Stage: Stable, Default: false,

@@ -1,15 +1,69 @@
 package fragment
 
-import "strings"
+import (
+	"slices"
+	"strings"
 
-// Lesson 82: what a program brings with a turn, under a name of its own, the
-// key: the file that is open, the ticket the user looks at. The marks are made
-// of the key; so there is no Kind for each.
+	"github.com/programming-pupil/kernel-codex/codexapi"
+)
+
+// Lesson 82: what a program brings with a turn (package hostcontext), under a
+// name of its own, the key: the file that is open, the ticket the user looks
+// at. The marks are made of the key; so there is no Kind for each.
+
+// FromHost is codexapi.Item.From of what a program brought.
+const FromHost = "host"
+
+// externalPrefix starts the name of the marks of what is from outside.
+const externalPrefix = "external_"
+
+// HostContext is the message that tells of text, under key: a developer's if
+// it is trusted, the program's own words; else the user's, External.
+func HostContext(key, text string, trusted bool) codexapi.Item {
+	it := codexapi.UserMessage(External(key, text))
+	if trusted {
+		it = codexapi.DeveloperMessage(keyed(key, text))
+	}
+	it.From = FromHost
+	return it
+}
+
+// IsHostContext says whether it is a HostContext of key. It goes by the role
+// and the marks, as Said does.
+func IsHostContext(it codexapi.Item, key string, trusted bool) bool {
+	role, name := User, externalPrefix+key
+	if trusted {
+		role, name = Developer, key
+	}
+	return it.Type == "message" && it.Role == role && len(it.Content) == 1 &&
+		strings.HasPrefix(it.Content[0].Text, "<"+name+">") && strings.HasSuffix(it.Content[0].Text, "</"+name+">")
+}
+
+// HostContextGone is the message that says what was told under key does not
+// hold any more. Codex says nothing of it: the file the user has closed is
+// still the open one for the model. (gpt-6-luna, asked which file is open,
+// named the closed one, 2 of 2; told this, it said none was, 2 of 2.)
+func HostContextGone(key string) codexapi.Item {
+	return New(ContextGone, "\nThe previously provided \""+key+"\" context no longer applies.\n")
+}
+
+// Reserved says whether key would make marks that kcodex uses for something
+// else.
+func Reserved(key string) bool {
+	return strings.HasPrefix(key, externalPrefix) ||
+		slices.ContainsFunc(specs, func(s Spec) bool { return s.Open == "<"+key+">" })
+}
+
+// IsExternal says whether text is External's, of any key.
+func IsExternal(text string) bool {
+	name, _, ok := strings.Cut(text, ">")
+	return ok && strings.HasPrefix(name, "<"+externalPrefix) && strings.HasSuffix(text, "</"+name[1:]+">")
+}
 
 // External is text between the marks of something from outside, in a message of
 // the user's, for a model or an API that takes no tool output without a call.
 // Codex's ContextualUserFragment (context-fragments/src/additional_context.rs).
-func External(key, text string) string { return keyed("external_"+key, text) }
+func External(key, text string) string { return keyed(externalPrefix+key, text) }
 
 // keyed is text between the marks of name. A closing mark in text is spelled
 // another way: whoever wrote the page could end the frame there, and go on in

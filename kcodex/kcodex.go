@@ -594,6 +594,7 @@ func (a *Agent) setFeatures(c *session.Config, on features.Set) {
 		c.SnapshotDir = a.snapshotDir
 	}
 	c.Access.Auto = on.Enabled(features.CliDaybreak)
+	c.UntrustedAsMessages = !on.Enabled(features.UntrustedAsToolOutput) // Lesson 82
 	switch {
 	case a.noAccessPrograms:
 		c.Access.Provider = session.ProgramsUnsupported

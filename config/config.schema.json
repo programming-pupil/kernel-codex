@@ -66,6 +66,10 @@
           "description": "Let the model ask for a terminal for a command it runs. Stable; on by default.",
           "type": "boolean"
         },
+        "untrusted_as_tool_output": {
+          "description": "Tell what the program brings from elsewhere as a tool's output, not as the user's words. Stable; on by default.",
+          "type": "boolean"
+        },
         "view_image": {
           "description": "Let the model look at an image file. Stable; on by default.",
           "type": "boolean"

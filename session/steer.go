@@ -26,10 +26,14 @@ import (
 //
 // Lesson 14: the buffer also says when input comes in, on arrived, for a
 // turn that stops waiting for its reply then (engine.Config.Preempt).
+//
+// Lesson 82: what the program brings waits with what the user says, and told
+// makes items of the two, as they are taken; nil: only what was said is there.
 type pendingInput struct {
 	mu     sync.Mutex
-	items  []codexapi.Item
+	items  []utterance
 	closed bool
+	told   func([]utterance) []codexapi.Item // set before the first put
 
 	// arrived holds a value while items wait that came in after the last
 	// take, but for those put in quietly (Lesson 73). put sends it, take takes it back, both under mu: a value never
@@ -49,13 +53,16 @@ func newPendingInput() *pendingInput {
 	return &pendingInput{arrived: make(chan struct{}, 1), waiting: make(chan struct{})}
 }
 
-// put adds it at the end, and says whether it could: not once the buffer
+// put adds it at the end, with nothing brought (putAll).
+func (p *pendingInput) put(it codexapi.Item) bool { return p.putAll(utterance{Item: it}) }
+
+// putAll adds u at the end, and says whether it could: not once the buffer
 // is closed. It sends on arrived, unless a value waits there already: one
 // says all there is to say.
-func (p *pendingInput) put(it codexapi.Item) bool {
+func (p *pendingInput) putAll(u utterance) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if !p.add(it) {
+	if !p.add(u) {
 		return false
 	}
 	select {
@@ -73,15 +80,15 @@ func (p *pendingInput) put(it codexapi.Item) bool {
 func (p *pendingInput) putQuietly(it codexapi.Item) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return p.add(it)
+	return p.add(utterance{Item: it})
 }
 
 // add is what the two have in common. mu is held.
-func (p *pendingInput) add(it codexapi.Item) bool {
+func (p *pendingInput) add(u utterance) bool {
 	if p.closed {
 		return false
 	}
-	p.items = append(p.items, it)
+	p.items = append(p.items, u)
 	if len(p.items) == 1 {
 		close(p.waiting)
 	}
@@ -91,6 +98,14 @@ func (p *pendingInput) add(it codexapi.Item) bool {
 // take returns every item, oldest first, and leaves the buffer empty, the
 // value on arrived taken back too. It is the turn's Config.Pending.
 func (p *pendingInput) take() []codexapi.Item {
+	came := p.takeAll()
+	if p.told != nil && len(came) > 0 { // it looks at the history: not under mu
+		return p.told(came)
+	}
+	return allAfter(came, nil, false, func(string) {})
+}
+
+func (p *pendingInput) takeAll() []utterance {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	select {
@@ -165,7 +180,9 @@ const (
 	// TurnStart.Running says which.
 	ExpectedTurnMismatch Reason = "expected turn mismatch"
 	// EmptyInput: there is nothing to steer in. An empty message would
-	// cost a request and tell the model nothing.
+	// cost a request and tell the model nothing; nor is what a program
+	// brings by itself, a file the user has opened meanwhile, worth one
+	// (Lesson 82): it can come with their next words.
 	EmptyInput Reason = "empty input"
 )
 
@@ -256,7 +273,7 @@ func (s *Session) steer(ctx context.Context, id string, in *turnInput, st *Setti
 	if len(in.said.Content) == 0 {
 		return TurnStart{NotStarted: EmptyInput, Running: a.id}
 	}
-	if !a.pending.put(in.said) {
+	if !a.pending.putAll(in.said) {
 		// The turn took its last look since settle did: it is over, but
 		// for its report. Wait for that, then this input comes to an idle
 		// session.

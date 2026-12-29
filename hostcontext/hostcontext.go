@@ -1,0 +1,153 @@
+// Package hostcontext is what the program a session runs in brings with what
+// the user says: the file that is open in the editor, the ticket the user
+// looks at, what the page says. Lesson 82.
+//
+// Only the program knows whose words these are. A ticket's text and a line of
+// the program's own look the same from here, so it has to say; what it does
+// not say is taken to be from outside (Context.Trusted). Codex asks the same
+// (AdditionalContextKind), without a default.
+package hostcontext
+
+import (
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/fragment"
+	"github.com/programming-pupil/kernel-codex/models"
+	"github.com/programming-pupil/kernel-codex/tools/unifiedexec"
+)
+
+// Limit is how much of a Context's Text the model is told, in tokens, at 4
+// bytes each: what is over is cut out of the middle. Codex's
+// MAX_ADDITIONAL_CONTEXT_VALUE_TOKENS.
+const Limit = 1000
+
+// Context is one thing the program brings.
+type Context struct {
+	// Key names it, for the model and for the next time: small letters,
+	// digits and _, a letter first. Another Text under the same Key takes the
+	// place of the last one.
+	Key string
+	// Text is what the model is told of it. "": it is gone, the file closed.
+	// The model is told that too, if it was told of it before. A Key that a
+	// turn does not bring stays as it was.
+	Text string
+	// Trusted says that the words are the program's own, to be followed as an
+	// instruction: they go in a developer message, which is above what the
+	// user says, and later than the administrator's, which it may win over
+	// (fragment.ForAdmin). Never for what someone else may have written into.
+	// false, the zero value: it is a thing to know of, not to obey. That is
+	// said to the model, and is up to the model: gpt-6-luna did as such a text
+	// told it, 4 of 4, also where AGENTS.md said otherwise.
+	Trusted bool
+}
+
+var key = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
+
+// Check is an error if cs cannot be told as they are: a Key that is no name;
+// one kcodex says something under itself, so that a program that takes it from
+// elsewhere, a plugin say, cannot be made to speak as the administrator; or
+// the same one twice.
+func Check(cs []Context) error {
+	for i, c := range cs {
+		switch {
+		case !key.MatchString(c.Key):
+			return fmt.Errorf("context %q: the key must match %s", c.Key, key)
+		case fragment.Reserved(c.Key):
+			return fmt.Errorf("context %q: the key is one kcodex uses itself", c.Key)
+		case slices.ContainsFunc(cs[:i], func(o Context) bool { return o.Key == c.Key }):
+			return fmt.Errorf("context %q is given twice", c.Key)
+		}
+	}
+	return nil
+}
+
+// Tell is what to tell the model of cs after items, which it was sent before:
+// what it does not know yet. What it was told last of each is looked for in
+// items, so it is right for a session resumed, forked or taken back. cut are
+// the keys of those told that were too long.
+//
+// What is not Trusted is the output of a tool nobody called
+// (codexapi.ContextOutput), or, asMessages, a message of the user's between
+// marks: for a server that does not take the first.
+func Tell(items []codexapi.Item, cs []Context, asMessages bool) (told []codexapi.Item, cut []string) {
+	for _, c := range cs {
+		last, how := lastOf(items, c.Key)
+		if c.Text == "" {
+			if how != never && how != gone {
+				told = append(told, fragment.HostContextGone(c.Key))
+			}
+			continue
+		}
+		text := strings.ToValidUTF8(c.Text, "\uFFFD")
+		short := unifiedexec.Truncate(text, models.TruncationPolicy{Mode: models.Tokens, Limit: Limit})
+		as := output
+		switch {
+		case c.Trusted:
+			as = trusted
+		case asMessages:
+			as = external
+		}
+		// Told already? As it was told then: it may go another way now.
+		if c.Trusted == (how == trusted) && how != never && how != gone && says(last, how.item(c.Key, short)) {
+			continue
+		}
+		told = append(told, as.item(c.Key, short))
+		if short != text {
+			cut = append(cut, c.Key)
+		}
+	}
+	return told, cut
+}
+
+// form is how something was told.
+type form int
+
+const (
+	never form = iota
+	output
+	external
+	trusted
+	gone
+)
+
+func (f form) item(key, text string) codexapi.Item {
+	switch f {
+	case external:
+		return fragment.HostContext(key, text, false)
+	case trusted:
+		return fragment.HostContext(key, text, true)
+	}
+	it := codexapi.ContextOutput(key, text)
+	it.From = fragment.FromHost
+	return it
+}
+
+// lastOf is the last item that tells of key, and how it does.
+func lastOf(items []codexapi.Item, key string) (codexapi.Item, form) {
+	forGone := fragment.HostContextGone(key)
+	for _, it := range slices.Backward(items) {
+		switch {
+		case it.IsContextOutput():
+			if it.Namespace == codexapi.ContextNamespace && it.Name == key {
+				return it, output
+			}
+		case says(it, forGone):
+			return it, gone
+		case fragment.IsHostContext(it, key, false):
+			return it, external
+		case fragment.IsHostContext(it, key, true):
+			return it, trusted
+		}
+	}
+	return codexapi.Item{}, never
+}
+
+// says is whether a and b say the same, in the same voice.
+func says(a, b codexapi.Item) bool {
+	return a.Type == b.Type && a.Role == b.Role && a.Output == b.Output &&
+		slices.EqualFunc(a.Content, b.Content, func(p, q codexapi.ContentPart) bool { return p.Type == q.Type && p.Text == q.Text })
+}

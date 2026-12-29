@@ -130,9 +130,11 @@ func (s *Session) suspend(id string) (SuspendOutcome, bool, error) {
 		s.finishTurn(r)
 		return SuspendOutcome{NotSuspended: NotActive}, false, nil
 	}
-	a.permit.revoke() // stopped or left behind, it writes nothing more
-	if len(a.input.Content) > 0 && !a.permit.wrote {
-		s.record(a.input)
+	a.permit.revoke()    // stopped or left behind, it writes nothing more
+	if !a.permit.wrote { // Lesson 82: what the program brought as well; that it was cut, nobody is there to hear
+		for _, it := range a.input.after(s.history.ForPrompt(), s.cfg.Load().UntrustedAsMessages, func(string) {}) {
+			s.record(it)
+		}
 	}
 	s.notices.detach(a.pending) // steered in, never sent: dropped; what a script said is not (closeDown)
 	s.active = nil

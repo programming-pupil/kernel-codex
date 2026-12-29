@@ -14,6 +14,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/dynamic"
 	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/environment"
+	"github.com/programming-pupil/kernel-codex/hostcontext"
 	"github.com/programming-pupil/kernel-codex/imagegen"
 	"github.com/programming-pupil/kernel-codex/images"
 	"github.com/programming-pupil/kernel-codex/model"
@@ -224,6 +225,22 @@ func InputFile(path string) userinput.Part { return userinput.File(path) }
 // InputImage is a picture the program has in memory, one the user pasted
 // say: the bytes of a PNG, JPEG or GIF file.
 func InputImage(file []byte) userinput.Part { return userinput.Image(file) }
+
+// Context is something the program brings with what the user says: the file
+// open in the editor, what a page says. The model is told of it before the
+// user's words, and again only once it is another; see its fields for what
+// the program has to say of it. Lesson 82.
+type Context = hostcontext.Context
+
+// ContextLimit is how much of a Context's Text the model is told, in tokens:
+// of a longer one the start and the end, and a Warning says so.
+const ContextLimit = hostcontext.Limit
+
+// InputContext puts c in an Input. It is not in the user's message, but before
+// it, and in none of its words: not in the session's title, nor found by a
+// search. A turn may be started with nothing else; to steer into one, there
+// has to be something said.
+func InputContext(c Context) userinput.Part { return userinput.Context(c) }
 
 // NewFreeform makes a Tool of a custom tool's description (CustomTool) and
 // a function that gets the text the model wrote, as it wrote it

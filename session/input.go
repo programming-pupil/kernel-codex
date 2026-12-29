@@ -41,6 +41,10 @@ func (s *Session) submitInput(ctx context.Context, in userinput.Input, t *turnIn
 	if err != nil {
 		return TurnStart{}, err
 	}
-	t.said = in.Message()
+	brought, err := in.Contexts() // Lesson 82
+	if err != nil {
+		return TurnStart{}, err
+	}
+	t.said = utterance{in.Message(), brought}
 	return s.submitInputAs(ctx, s.nextID(), t)
 }

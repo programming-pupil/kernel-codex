@@ -149,7 +149,7 @@ func answers(n int) []modeltest.Reply {
 // wanted; a row with another says why it is so.
 func TestPrefix(t *testing.T) {
 	g := modeltest.NewGate
-	stopped, steered := g(), g()
+	stopped, steered, opened := g(), g(), g()
 	cut := modeltest.Reply{Events: []codexapi.Event{codexapi.Created{ResponseID: "resp_1"}}}
 	filtered := modeltest.Reply{End: &codexapi.StreamError{Event: "response.incomplete", Code: "content_filter", Message: "stopped"}}
 
@@ -262,6 +262,40 @@ func TestPrefix(t *testing.T) {
 				last := s.api.Requests()[3].Body
 				for _, told := range []string{`\n只收现金。\n`, "instructions.\\n\\n也收支票。", `\n不赊账。\n`, `\n熟客可以赊。\n`,
 					"provided developer instructions no longer", "provided managed developer instructions no longer"} {
+					if n := bytes.Count(last, []byte(told)); n != 1 {
+						s.t.Errorf("the last request has %q %d times", told, n)
+					}
+				}
+			},
+			want: []string{"", "", ""},
+		},
+		{
+			// Lesson 82.
+			name:    "the program brings the file that is open: the same, another while the model writes, none",
+			replies: []modeltest.Reply{modeltest.Answer("好。"), modeltest.Answer("我想想").Hold(0, opened), modeltest.Answer("好。"), modeltest.Answer("好。")},
+			do: func(s *scene) {
+				with := func(file, words string) kcodex.Input {
+					return kcodex.Input{kcodex.InputContext(kcodex.Context{Key: "open_file", Text: file}), kcodex.InputText(words)}
+				}
+				turn := func(file, words string) error {
+					_, err := s.session.RunInput(s.t.Context(), with(file, words), kcodex.SettingsUpdate{}, nil)
+					return err
+				}
+				if err := turn("menu.txt", "一"); err != nil {
+					s.t.Fatal(err)
+				}
+				ended := make(chan error, 1)
+				go func() { ended <- turn("menu.txt", "二") }()
+				opened.Wait(s.t)
+				if err := s.session.SteerInput(s.t.Context(), with("wine.txt", "这张呢")); err != nil {
+					s.t.Error(err)
+				}
+				opened.Open()
+				if err := errors.Join(<-ended, turn("", "三")); err != nil {
+					s.t.Error(err)
+				}
+				last := s.api.Requests()[3].Body
+				for _, told := range []string{`"output":"menu.txt"`, `"output":"wine.txt"`, "context no longer applies."} {
 					if n := bytes.Count(last, []byte(told)); n != 1 {
 						s.t.Errorf("the last request has %q %d times", told, n)
 					}

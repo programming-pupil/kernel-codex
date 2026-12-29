@@ -134,6 +134,10 @@ type Config struct {
 	// and the project's: before the environment, and the user's first words;
 	// and again once they are others. nil: no file is looked for. Lesson 81.
 	AgentsMD *agentsmd.Config
+	// UntrustedAsMessages: what the program brings and does not vouch for goes
+	// in messages of the user's, between marks, not as the output of a tool
+	// (package hostcontext). Lesson 82.
+	UntrustedAsMessages bool
 	// Warnings are what whoever started the session has to say of it, a
 	// tool it had that it does not have any more, say. Its first regular
 	// turn starts with them, a Warning event each: that is where a client
@@ -451,8 +455,8 @@ type turnInput struct {
 	turnID string    // with steerOnly: the turn to steer into
 	task   task      // what to run: user input is a regularTask
 	// said is the user's message, its files read, its pictures checked
-	// (Lesson 60); with no Content, the user said nothing.
-	said     codexapi.Item
+	// (Lesson 60), and what the program brought with it (Lesson 82).
+	said     utterance
 	settings SettingsUpdate   // made if the input is taken (Lesson 23)
 	reply    chan inputAnswer // room for the one answer: the loop never waits on it
 }
@@ -497,7 +501,7 @@ type activeTurn struct {
 	pending *pendingInput
 	// input is what the user said to start the turn, which its task
 	// records: Suspend records it if the task never did (Lesson 40).
-	input codexapi.Item
+	input utterance
 	// cwd is the turn's working directory, where a command the user types
 	// while it runs runs too, policy how much its model keeps of what that
 	// command writes (Lesson 52), and env where that command's environment
@@ -886,7 +890,7 @@ func (s *Session) handle(ctx context.Context, sub submission) (exit bool) {
 func (s *Session) runUserShellCommand(ctx context.Context, id string, t userShellTask) {
 	s.settle()
 	if s.active == nil {
-		s.startTask(ctx, id, t, codexapi.Item{}, nil)
+		s.startTask(ctx, id, t, utterance{}, nil)
 		return
 	}
 	s.runBeside(ctx, id, t)
@@ -904,7 +908,7 @@ func (s *Session) runUserShellCommand(ctx context.Context, id string, t userShel
 // do the turns after it. If the turn does not start, they are not put in
 // force. Codex's apply_started makes them the same way, before it builds
 // the turn's context (core/src/session/turn_input.rs).
-func (s *Session) startTask(ctx context.Context, id string, t task, input codexapi.Item, st *Settings) TurnStart {
+func (s *Session) startTask(ctx context.Context, id string, t task, input utterance, st *Settings) TurnStart {
 	return s.startTaskWith(ctx, id, t, input, st, startOptions{})
 }
 
@@ -919,7 +923,7 @@ type startOptions struct {
 }
 
 // startTaskWith is startTask, the turn started with o.
-func (s *Session) startTaskWith(ctx context.Context, id string, t task, input codexapi.Item, st *Settings, o startOptions) TurnStart {
+func (s *Session) startTaskWith(ctx context.Context, id string, t task, input utterance, st *Settings, o startOptions) TurnStart {
 	if s.active != nil {
 		return TurnStart{NotStarted: NotIdle, Running: s.active.id}
 	}
@@ -940,6 +944,7 @@ func (s *Session) startTaskWith(ctx context.Context, id string, t task, input co
 	s.recordNotices(id, s.notices.attach(pending)) // Lesson 73: before the turn writes
 	tc := s.turnContext(id, p)
 	tc.said, tc.pending = input, pending
+	pending.told = tc.told // Lesson 82: before anybody can put
 	tc.program = o.program // Lesson 40
 	// A command the user types while the turn runs runs where it does, for
 	// the model it asks (Lesson 52).
@@ -1003,7 +1008,7 @@ func (s *Session) admitAndRun(ctx context.Context, tc *turnContext, t task) (eng
 		if err != nil || t.kind() != kindRegular || tc.pending.finish() {
 			return res, err
 		}
-		tc.said = codexapi.Item{} // something came in after the engine's last look: go on
+		tc.said = utterance{} // something came in after the engine's last look: go on
 	}
 }
 

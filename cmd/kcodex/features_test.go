@@ -30,6 +30,7 @@ sleep_tool                      stable             true
 ui_plugins                      experimental       false
 unbounded_connection_retries    stable             true
 unified_exec_tty                stable             true
+untrusted_as_tool_output        stable             true
 view_image                      stable             true
 `},
 		{"files", "[features]\nunbounded_connection_retries = false\n", "features.instant_interrupt = false\n",
@@ -46,6 +47,7 @@ sleep_tool                      stable             true
 ui_plugins                      experimental       false
 unbounded_connection_retries    stable             false
 unified_exec_tty                stable             true
+untrusted_as_tool_output        stable             true
 view_image                      stable             true
 `},
 		{"flags", "[features]\ninstant_interrupt = false\n", "",
@@ -63,6 +65,7 @@ sleep_tool                      stable             true
 ui_plugins                      experimental       false
 unbounded_connection_retries    stable             false
 unified_exec_tty                stable             true
+untrusted_as_tool_output        stable             true
 view_image                      stable             true
 `},
 		{"last wins", "", "", []string{"-disable", "instant_interrupt", "-enable", "instant_interrupt"}, `api_key_cyber_access_programs   stable             true
@@ -78,6 +81,7 @@ sleep_tool                      stable             true
 ui_plugins                      experimental       false
 unbounded_connection_retries    stable             true
 unified_exec_tty                stable             true
+untrusted_as_tool_output        stable             true
 view_image                      stable             true
 `},
 	} {
