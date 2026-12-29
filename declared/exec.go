@@ -32,7 +32,8 @@ const execSays = "Use these definitions and namespace instructions with `functio
 //   - what exec says of anything but its tools is another: how to write a script,
 //     what there is in one;
 //   - what the model has of it cannot be taken apart: it had exec beside its
-//     tools till now, or something was cut out of the description.
+//     tools till now, or something was cut out of the description;
+//   - the pieces are longer than all of it: few tools are left of many.
 //
 // Codex, as of v0.172, tells the pieces and no more in the first case, and keeps
 // the rest for when the history is summed up; pull request 63046 changed that.
@@ -58,7 +59,11 @@ func (k *known) pieces(was, t tool) (said []codexapi.Item, ok bool) {
 		}
 		said = append(said, list(fragment.RemovedExecTools, goneTools, gone))
 	}
-	return said, true
+	size := 0
+	for _, it := range said {
+		size += len(it.Content[0].Text)
+	}
+	return said, size < len(now.String())
 }
 
 // inScripts is before the name of a tool where it is called in a script.
