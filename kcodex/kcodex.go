@@ -606,6 +606,7 @@ func (a *Agent) setFeatures(c *session.Config, on features.Set) {
 	c.TellCommands = on.Enabled(features.CommandSessions)               // Lesson 83
 	c.TellSources = on.Enabled(features.DeferredToolWorldState)         // Lesson 84
 	c.IncrementalTools = on.Enabled(features.IncrementalTools)          // Lesson 85
+	c.IncrementalExecTools = on.Enabled(features.IncrementalExecTools)  // Lesson 86
 	switch {
 	case a.noAccessPrograms:
 		c.Access.Provider = session.ProgramsUnsupported

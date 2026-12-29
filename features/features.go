@@ -125,6 +125,10 @@ const (
 	// IncrementalTools: a new session has its tools in the conversation, and
 	// says there what changes, if its model takes it (Lesson 85).
 	IncrementalTools = "incremental_tools"
+	// IncrementalExecTools: where the model has exec alone, and is told of its
+	// tools in the conversation, it is told which of those in exec changed; off:
+	// it is given exec anew, and with it all of them (Lesson 86).
+	IncrementalExecTools = "incremental_exec_tools"
 	// ImageGeneration: kcodex exec gives the model image_gen.imagegen, which
 	// has another model make a picture, or change one (Lesson 69). Codex's
 	// is on by default, and is only for who has signed in with ChatGPT,
@@ -211,6 +215,10 @@ var All = Registry{
 	{
 		Key: IncrementalTools, Stage: Stable, Default: true,
 		Doc: "tell the model of its tools in the conversation, and then only what changes",
+	},
+	{
+		Key: IncrementalExecTools, Stage: UnderDevelopment, Default: false,
+		Doc: "of the tools in exec, tell the model only what changes, not all of exec again",
 	},
 	{
 		Key: ImageGeneration, Stage: Stable, Default: false,

@@ -158,6 +158,10 @@ type Config struct {
 	// requests keeps them there, and one that has them in its history does,
 	// whatever this says. Lesson 85.
 	IncrementalTools bool
+	// IncrementalExecTools: in a session that tells of its tools in the
+	// conversation, a model that has exec alone is told of the pieces of exec's
+	// description that changed, not given exec anew. Lesson 86.
+	IncrementalExecTools bool
 	// Warnings are what whoever started the session has to say of it, a
 	// tool it had that it does not have any more, say. Its first regular
 	// turn starts with them, a Warning event each: that is where a client

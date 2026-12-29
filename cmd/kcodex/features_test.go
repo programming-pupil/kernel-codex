@@ -25,6 +25,7 @@ command_sessions_world_state    under development  true
 current_time_reminder           under development  false
 deferred_tool_world_state       stable             true
 image_generation                stable             false
+incremental_exec_tools          under development  false
 incremental_tools               stable             true
 instant_interrupt               under development  true
 local_thread_store_compression  under development  false
@@ -45,6 +46,7 @@ command_sessions_world_state    under development  true
 current_time_reminder           under development  false
 deferred_tool_world_state       stable             true
 image_generation                stable             false
+incremental_exec_tools          under development  false
 incremental_tools               stable             true
 instant_interrupt               under development  false
 local_thread_store_compression  under development  false
@@ -66,6 +68,7 @@ command_sessions_world_state    under development  true
 current_time_reminder           under development  false
 deferred_tool_world_state       stable             true
 image_generation                stable             false
+incremental_exec_tools          under development  false
 incremental_tools               stable             true
 instant_interrupt               under development  true
 local_thread_store_compression  under development  false
@@ -85,6 +88,7 @@ command_sessions_world_state    under development  true
 current_time_reminder           under development  false
 deferred_tool_world_state       stable             true
 image_generation                stable             false
+incremental_exec_tools          under development  false
 incremental_tools               stable             true
 instant_interrupt               under development  true
 local_thread_store_compression  under development  false

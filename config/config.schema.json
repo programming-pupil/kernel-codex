@@ -46,6 +46,10 @@
           "description": "Let the model have pictures made, each of them paid with the provider's key. Stable; off by default.",
           "type": "boolean"
         },
+        "incremental_exec_tools": {
+          "description": "Of the tools in exec, tell the model only what changes, not all of exec again. Under development; off by default.",
+          "type": "boolean"
+        },
         "incremental_tools": {
           "description": "Tell the model of its tools in the conversation, and then only what changes. Stable; on by default.",
           "type": "boolean"
