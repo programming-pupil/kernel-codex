@@ -74,9 +74,9 @@ func (p *Part) same(q Part, now *Manual) bool {
 
 // noMore is what a namespace is told to say that said something, and says nothing
 // now. In the description there is its name, and that is all. As a piece that was
-// not enough: a till's order numbers began with S-, and then it said nothing of
-// that; told "// ## till", gpt-6-luna went on writing S-, two times of two. Whether
-// it does with these words was not tried.
+// not enough: its one rule, to list an order's refunds too, was taken back, and
+// told "// ## till" gpt-6-luna kept to it, three times of three. Nor do these words
+// do much: two of three. What makes it do otherwise is another rule, not none.
 const noMore = ": its earlier instructions no longer apply, and it has none now"
 
 // empty says whether p is a namespace that says nothing of itself.

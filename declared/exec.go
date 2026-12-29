@@ -13,7 +13,7 @@ import (
 // says of itself, and one that changes makes exec another tool, to be given anew:
 // with 20 tools and a till, 2,409 tokens. But nothing about exec is another, what
 // it takes and how it is called: only a piece of its description. So the piece is
-// told, in a message: 91 tokens for a tool in the place of another.
+// told, in a message: 123 tokens for a tool in the place of another.
 //
 // The model takes the message for what it is: of a tool that it had read of only
 // there, or that takes other arguments now, gpt-6-luna wrote the right call, each
