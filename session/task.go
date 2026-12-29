@@ -103,7 +103,7 @@ type turnContext struct {
 	// asked for (Config.InstructionsNow). Lesson 84.
 	prompt *string
 	// req are the tools of the request the turn is at; nil: it has come to
-	// none.
+	// none (tools).
 	req *requestTools
 }
 
@@ -161,7 +161,8 @@ func (regularTask) run(ctx context.Context, tc *turnContext, _ string) (engine.R
 	}
 	warn(err)
 	cfg.AccessProgram = program
-	tc.req = &requestTools{now: cfg.Tools, later: b.later}
+	cfg.Declared = tc.cfg.declares(tc.history.ForPrompt(), cfg.ResponsesLite) // Lesson 85
+	tc.req = &requestTools{now: cfg.Tools, later: b.later, declared: cfg.Declared}
 	h := tc.history
 	// The user's message starts what the turn records; a change of effort
 	// (configuration_update) goes after it.

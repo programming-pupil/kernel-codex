@@ -122,6 +122,9 @@ const (
 	// look for is told in the conversation, and again when it is another, not
 	// in the description of tool_search (Lesson 84).
 	DeferredToolWorldState = "deferred_tool_world_state"
+	// IncrementalTools: a new session has its tools in the conversation, and
+	// says there what changes, if its model takes it (Lesson 85).
+	IncrementalTools = "incremental_tools"
 	// ImageGeneration: kcodex exec gives the model image_gen.imagegen, which
 	// has another model make a picture, or change one (Lesson 69). Codex's
 	// is on by default, and is only for who has signed in with ChatGPT,
@@ -204,6 +207,10 @@ var All = Registry{
 	{
 		Key: DeferredToolWorldState, Stage: Stable, Default: true,
 		Doc: "tell the model in the conversation, not in tool_search, where the tools it can look for come from",
+	},
+	{
+		Key: IncrementalTools, Stage: Stable, Default: false,
+		Doc: "tell the model of its tools in the conversation, and then only what changes",
 	},
 	{
 		Key: ImageGeneration, Stage: Stable, Default: false,

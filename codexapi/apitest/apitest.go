@@ -342,10 +342,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 }
 
 // prompt is the Prompt that made req. A Responses Lite request has its
-// tools in the additional_tools item at the head of the input: they go
-// back into Tools, the item out of the input, so that the prompt reads as
-// the engine wrote it. Reasoning stays as it was sent, Lite's context
-// all_turns included. Lesson 25.
+// tools in an additional_tools item of the input: they go back into Tools,
+// the item out of the input, so that the prompt reads as the engine wrote
+// it. Reasoning stays as it was sent, Lite's context all_turns included.
+// Lesson 25.
+//
+// The item may be at the head, or in the history (Lesson 85). A second one
+// says what has changed since: then all of them are left where they came, for
+// where they are is what a test of those is about.
 func prompt(req codexapi.ResponsesRequest, lite bool) model.Prompt {
 	p := model.Prompt{Model: req.Model, Input: req.Input, Tools: req.Tools, Reasoning: req.Reasoning,
 		ServiceTier: req.ServiceTier, Text: req.Text, ResponsesLite: lite,
@@ -359,14 +363,19 @@ func prompt(req codexapi.ResponsesRequest, lite bool) model.Prompt {
 	if o := req.PromptCacheOptions; o != nil { // Lesson 77
 		p.CacheTTL = o.TTL
 	}
-	if !lite || len(p.Input) == 0 || p.Input[0].Type != "additional_tools" {
+	gives := func(it codexapi.Item) bool { return it.Type == "additional_tools" }
+	at := slices.IndexFunc(p.Input, gives)
+	if !lite || at < 0 || slices.ContainsFunc(p.Input[at+1:], gives) {
 		return p
 	}
-	ns, err := p.Input[0].Namespaces()
-	if err != nil || len(ns) != 1 || ns[0].Name != codexapi.FunctionsNamespace {
-		return p // not one kcodex writes: left as it came
+	ns, err := p.Input[at].Namespaces()
+	if err != nil || len(ns) > 1 || len(ns) == 1 && ns[0].Name != codexapi.FunctionsNamespace {
+		return p // they are more than plain functions: left as it came
 	}
-	p.Tools, p.Input = append(ns[0].Tools, req.Tools...), p.Input[1:] // req.Tools: left where Lite takes none (Lesson 63)
+	p.Tools, p.Input = req.Tools, slices.Delete(slices.Clone(p.Input), at, at+1)
+	if len(ns) == 1 {
+		p.Tools = append(ns[0].Tools, req.Tools...) // req.Tools: left where Lite takes none (Lesson 63)
+	}
 	return p
 }
 

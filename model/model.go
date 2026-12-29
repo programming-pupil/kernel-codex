@@ -43,6 +43,10 @@ type Prompt struct {
 	// over Tools all the same: how they travel is the Model's business
 	// (Lesson 25).
 	ResponsesLite bool
+	// Declared: Input tells the model of Tools itself, in additional_tools
+	// items (package declared), and the Model does not. Tools is all of them
+	// all the same: ToolChoice is about those. Lesson 85.
+	Declared bool
 	// AccessProgram, if not "", is the access program the request asks
 	// to run under (codexapi.AccessPrograms); "" leaves it to the server.
 	// The engine passes on what the session picked for the turn. Lesson

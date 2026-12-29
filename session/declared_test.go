@@ -1,0 +1,218 @@
+package session
+
+import (
+	"context"
+	"encoding/json"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/model"
+	"github.com/programming-pupil/kernel-codex/model/modeltest"
+	"github.com/programming-pupil/kernel-codex/models"
+	"github.com/programming-pupil/kernel-codex/tools"
+)
+
+// Lesson 85: the tools are told of in the conversation.
+
+// declaring is tillConfig for a session that tells of its tools in the
+// conversation, on the models that take it: those of GPT-6.
+func declaring(m *modeltest.Model, ts HostTools) Config {
+	cfg := tillConfig(m, ts)
+	cfg.IncrementalTools = true
+	cfg.Lookup = func(slug string) models.Info {
+		return models.Info{Slug: slug, UseResponsesLite: strings.HasPrefix(slug, "gpt-6")}
+	}
+	return cfg
+}
+
+// ownTool is a tool of the session's own.
+func ownTool(name, about string) tools.Tool {
+	return tools.New(codexapi.Tool{Type: "function", Name: name, Description: about, Parameters: []byte(`{"type":"object","properties":{}}`)},
+		func(context.Context, struct{}) (string, error) { return "read", nil })
+}
+
+// story is what p's input says, item by item: "give till.refund:Pays" for one
+// that gives the model tools.
+func story(p model.Prompt) []string {
+	var out []string
+	for _, it := range p.Input {
+		switch {
+		case it.Type == "additional_tools":
+			var ts []codexapi.Tool
+			if err := json.Unmarshal(it.Tools, &ts); err != nil {
+				out = append(out, err.Error())
+				continue
+			}
+			out = append(out, strings.TrimSpace("give "+strings.ReplaceAll(told(ts), "functions.", "")))
+		case len(it.Content) > 0:
+			out = append(out, it.Role+" "+strings.ReplaceAll(it.Content[0].Text, "\n", " "))
+		case it.IsToolOutput():
+			out = append(out, "result "+it.Output)
+		default:
+			out = append(out, it.Type+" "+it.QualifiedName())
+		}
+	}
+	return out
+}
+
+// lastStory is that of the last request, and fails the test if one of the
+// requests does not begin with all that the one before it was.
+func lastStory(t *testing.T, m *modeltest.Model) []string {
+	t.Helper()
+	ps := m.Prompts()
+	for i := 1; i < len(ps); i++ {
+		if a, b := ps[i-1].Input, ps[i].Input; len(a) > len(b) || !reflect.DeepEqual(a, b[:len(a)]) {
+			t.Errorf("request %d does not begin with request %d:\n%q\n%q", i+1, i, story(ps[i-1]), story(ps[i]))
+		}
+	}
+	return story(ps[len(ps)-1])
+}
+
+func wantStory(t *testing.T, got, want []string) {
+	t.Helper()
+	if !slices.Equal(got, want) {
+		t.Errorf("the request says\n  %s\nwant\n  %s", strings.Join(got, "\n  "), strings.Join(want, "\n  "))
+	}
+}
+
+// TestDeclared: all the tools there are, once, before the user's first words;
+// then what is new, where it came. No request says anything else than the one
+// before it, up to its end.
+func TestDeclared(t *testing.T) {
+	m := modeltest.New(t, modeltest.Answer("一。"), modeltest.Answer("二。"), modeltest.Answer("三。"), modeltest.Answer("四。"))
+	s := Start(t.Context(), declaring(m, hostTools(t, atTill("order:Shows"), ownTool("read", "Reads"))))
+	turn(t, s, "早")
+	turn(t, s, "在吗")
+	replace(t, s, hostTools(t, atTill("order:Shows", "refund:Pays"), ownTool("read", "Reads")))
+	turn(t, s, "退 35 元")
+	replace(t, s, hostTools(t, atTill("refund:Pays in fen", "order:Shows"), ownTool("read", "Reads")))
+	turn(t, s, "再退 10 元")
+	wantStory(t, lastStory(t, m), []string{
+		"developer 回答只用一句话。", "give read:Reads till.order:Shows", "user 早", "assistant 一。",
+		"user 在吗", "assistant 二。",
+		"give till.refund:Pays", "user 退 35 元", "assistant 三。",
+		"give till.refund:Pays in fen", "user 再退 10 元",
+	})
+	for i, p := range m.Prompts() {
+		if !p.Declared || len(p.Tools) != 2 {
+			t.Errorf("request %d: Declared %v, %d tools: want all there are, and that the input tells of them", i+1, p.Declared, len(p.Tools))
+		}
+	}
+}
+
+// TestDeclaredMidTurn: the tools are replaced while one of them runs. The next
+// request of the turn says so, after what it returned.
+func TestDeclaredMidTurn(t *testing.T) {
+	m := modeltest.New(t, modeltest.Calls(tillCall("c1", "order")), modeltest.Answer("好了。"))
+	s := Start(t.Context(), declaring(m, hostTools(t, atTill("order:Shows"))))
+	begin(t, s, "退 35 元")
+	id, _ := hostCall(t, s)
+	replace(t, s, hostTools(t, atTill("order:Shows", "refund:Pays")))
+	respond(t, s, hostSays(id, "c1", "128 元"))
+	complete(t, s, id)
+	wantStory(t, lastStory(t, m), []string{"developer 回答只用一句话。", "give till.order:Shows", "user 退 35 元",
+		"function_call till.order", "result 128 元", "give till.refund:Pays"})
+}
+
+// TestDeclaredNone: a session without a tool says that it has none, and so that
+// this is where it tells of them.
+func TestDeclaredNone(t *testing.T) {
+	m := modeltest.New(t, modeltest.Answer("一。"), modeltest.Answer("二。"))
+	s := Start(t.Context(), declaring(m, hostTools(t, nil)))
+	turn(t, s, "早")
+	replace(t, s, hostTools(t, atTill("order:Shows")))
+	turn(t, s, "查一下")
+	wantStory(t, lastStory(t, m), []string{"developer 回答只用一句话。", "give", "user 早", "assistant 一。", "give till.order:Shows", "user 查一下"})
+}
+
+// TestDeclaredKept: where the tools of a session are is settled once the model
+// has answered, and the setting is not asked again: the start of its requests
+// stays what it was.
+func TestDeclaredKept(t *testing.T) {
+	for _, first := range []bool{true, false} {
+		m := modeltest.New(t, modeltest.Answer("一。"), modeltest.Answer("二。"))
+		cfg := declaring(m, hostTools(t, atTill("order:Shows")))
+		cfg.IncrementalTools = first
+		s := Start(t.Context(), cfg)
+		turn(t, s, "早")
+		shutdownNow(t, s)
+		cfg = declaring(m, hostTools(t, atTill("order:Shows", "refund:Pays")))
+		cfg.IncrementalTools = !first
+		cfg.Restored = &Restored{id: s.ID(), items: s.history.ForPrompt()}
+		s = Start(t.Context(), cfg)
+		turn(t, s, "退 35 元")
+		want := []string{"developer 回答只用一句话。", "user 早", "assistant 一。", "user 退 35 元"}
+		if first {
+			want = []string{"developer 回答只用一句话。", "give till.order:Shows", "user 早", "assistant 一。", "give till.refund:Pays", "user 退 35 元"}
+		}
+		wantStory(t, lastStory(t, m), want)
+		for i, p := range m.Prompts() {
+			if p.Declared != first {
+				t.Errorf("IncrementalTools %v at first: request %d says Declared %v", first, i+1, p.Declared)
+			}
+		}
+	}
+}
+
+// TestDeclaredUnanswered: the user said something, and the model never did. The
+// next turn may still put the tools in the history.
+func TestDeclaredUnanswered(t *testing.T) {
+	m := modeltest.New(t, modeltest.Answer("在。"))
+	cfg := declaring(m, hostTools(t, atTill("order:Shows")))
+	cfg.Restored = &Restored{id: "s1", items: []codexapi.Item{codexapi.DeveloperMessage("你是店员。"), codexapi.UserMessage("在吗")}}
+	s := Start(t.Context(), cfg)
+	turn(t, s, "在不在")
+	wantStory(t, lastStory(t, m), []string{"developer 你是店员。", "user 在吗", "give till.order:Shows", "user 在不在"})
+}
+
+// TestDeclaredPrewarmed: a warmup has the tools too, as the turn after it puts
+// them in the history: the first ones, and what changed since. The turn goes on
+// from it.
+func TestDeclaredPrewarmed(t *testing.T) {
+	m := &warming{Model: modeltest.New(t, modeltest.Answer("一。"), modeltest.Answer("二。"))}
+	cfg := declaring(m.Model, hostTools(t, atTill("order:Shows")))
+	cfg.Engine.Model = m
+	s := Start(t.Context(), cfg)
+	submit(t, s, Prewarm{})
+	turn(t, s, "早")
+	replace(t, s, hostTools(t, atTill("order:Shows", "refund:Pays")))
+	submit(t, s, Prewarm{})
+	turn(t, s, "退 35 元")
+	lastStory(t, m.Model)
+	warm, asked := m.warmed(), m.Prompts()
+	// Replacing the tools had it get ready again, and then it was asked to.
+	if len(warm) < 2 {
+		t.Fatalf("%d warmups", len(warm))
+	}
+	for i, w := range []model.Prompt{warm[0], warm[len(warm)-1]} {
+		if a := asked[i]; !w.Declared || len(w.Input) != len(a.Input)-1 || !reflect.DeepEqual(w.Input, a.Input[:len(w.Input)]) {
+			t.Errorf("warmup %d says\n%q\nand the request after it\n%q", i+1, story(w), story(a))
+		}
+	}
+	wantStory(t, story(warm[len(warm)-1]), []string{"developer 回答只用一句话。", "give till.order:Shows", "user 早", "assistant 一。", "give till.refund:Pays"})
+}
+
+// TestDeclaredStopped: a turn that is stopped before it comes to a request has
+// put the tools in the history with what the user said; the next does not again.
+func TestDeclaredStopped(t *testing.T) {
+	m := &warming{Model: modeltest.New(t, modeltest.Answer("在。")), gate: modeltest.NewGate()}
+	cfg := declaring(m.Model, hostTools(t, atTill("order:Shows")))
+	cfg.Engine.Model = m
+	s := Start(t.Context(), cfg)
+	submit(t, s, Prewarm{})
+	m.gate.Wait(t)
+	r, err := s.StartTurn(t.Context(), "你好")
+	if err != nil {
+		t.Fatal(err)
+	}
+	submit(t, s, Interrupt{})
+	aborted(t, s, r.TurnID)
+	turn(t, s, "在吗")
+	got := story(m.Prompts()[0])
+	if len(got) != 5 || got[1] != "give till.order:Shows" || got[2] != "user 你好" || got[4] != "user 在吗" {
+		t.Errorf("the next turn says %q", got)
+	}
+}

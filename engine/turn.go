@@ -30,6 +30,9 @@ type Config struct {
 	// the model's catalog entry says (Lesson 25). The Model does the
 	// rest; Tools stay as they are.
 	ResponsesLite bool
+	// Declared: the history tells the model of Tools, those the server runs
+	// left out (model.Prompt.Declared). Lesson 85.
+	Declared bool
 	// AccessProgram, if not "", goes with each request of the turn, the
 	// retries included: the access program to run under
 	// (model.Prompt.AccessProgram). The session picks it as the turn
@@ -523,6 +526,7 @@ func (cfg Config) prompt(input []codexapi.Item) model.Prompt {
 		ServiceTier:   cfg.ServiceTier,
 		Text:          cfg.Text,
 		ResponsesLite: cfg.ResponsesLite,
+		Declared:      cfg.Declared, // Lesson 85
 		AccessProgram: cfg.AccessProgram,
 		CacheKey:      cfg.CacheKey, // Lesson 77
 		CacheTTL:      cfg.CacheTTL,

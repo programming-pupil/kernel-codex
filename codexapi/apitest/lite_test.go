@@ -98,6 +98,35 @@ func TestLitePrompt(t *testing.T) {
 	}
 }
 
+// TestDeclaredPrompt: the tools are in the history, after the instructions. The
+// server reads them back all the same, and none out of a list of none. Of two
+// items it moves neither. Lesson 85.
+func TestDeclaredPrompt(t *testing.T) {
+	s := apitest.New(t, modeltest.Answer("一。"), modeltest.Answer("二。"), modeltest.Answer("三。"))
+	give := func(ts ...codexapi.Tool) codexapi.Item {
+		it, err := codexapi.AdditionalTools(ts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return it
+	}
+	rules, asks := codexapi.DeveloperMessage("你是店员。"), codexapi.UserMessage("在吗")
+	for _, in := range [][]codexapi.Item{{rules, give(readFile), asks}, {rules, give(), asks}, {rules, give(), asks, give(readFile)}} {
+		st, err := client(s).Stream(t.Context(), model.Prompt{Model: "gpt-6-luna", Input: in, ResponsesLite: true, Declared: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := model.Collect(st); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i, want := range [][2]int{{2, 1}, {2, 0}, {4, 0}} {
+		if p := s.Prompts()[i]; len(p.Input) != want[0] || len(p.Tools) != want[1] {
+			t.Errorf("prompt %d: %d items, %d tools, want %v", i, len(p.Input), len(p.Tools), want)
+		}
+	}
+}
+
 // TestLiteHostedTool: a tool the server runs, in the tools of a Responses
 // Lite request, is refused, in the words the API was seen to use; a
 // function there is not, and without the header neither is.

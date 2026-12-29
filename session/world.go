@@ -31,7 +31,7 @@ func (tc *turnContext) world(items []codexapi.Item) []worldstate.Section {
 	return []worldstate.Section{
 		tc.instructions(items),
 		worldstate.Over(fragment.ModelInstructions, fragment.DeveloperInstructions, fragment.ForUser(c.DeveloperInstructions)),
-		tc.sources(),
+		tc.sources(items),
 		tc.agentsMD(),
 		c.environment(),
 		tc.commands(items),
@@ -41,9 +41,9 @@ func (tc *turnContext) world(items []codexapi.Item) []worldstate.Section {
 
 // catchUp is what to tell the model, after items, for it to know the world as
 // it is: before the user's words as a turn starts, and before each request, for
-// what changes while it runs.
+// what changes while it runs. The tools it has are first (Lesson 85).
 func (tc *turnContext) catchUp(items []codexapi.Item) []codexapi.Item {
-	return worldstate.Tell(items, tc.world(items)...)
+	return append(tc.tools(items).changed(items), worldstate.Tell(items, tc.world(items)...)...)
 }
 
 // instructions are what the model goes by, on the turn's model. nil: what it
@@ -63,14 +63,11 @@ func (tc *turnContext) instructions(items []codexapi.Item) worldstate.Section {
 // sources are where the tools come from that the model has to look for, as of
 // the request the turn is at. nil: the description of tool_search says it.
 // Lesson 84.
-func (tc *turnContext) sources() worldstate.Section {
+func (tc *turnContext) sources(items []codexapi.Item) worldstate.Section {
 	if !tc.cfg.TellSources {
 		return nil
 	}
-	if tc.req == nil { // it is stopped before it comes to a request
-		return toolsearch.Sources(tc.cfg.DeferredFor(tc.cfg.model()))
-	}
-	return toolsearch.Sources(tc.req.later)
+	return toolsearch.Sources(tc.tools(items).later)
 }
 
 // commands are the commands the model left running, in this session: one that

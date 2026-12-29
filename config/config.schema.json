@@ -46,6 +46,10 @@
           "description": "Let the model have pictures made, each of them paid with the provider's key. Stable; off by default.",
           "type": "boolean"
         },
+        "incremental_tools": {
+          "description": "Tell the model of its tools in the conversation, and then only what changes. Stable; off by default.",
+          "type": "boolean"
+        },
         "instant_interrupt": {
           "description": "Input steered into a turn stops the reply on its way. Under development; on by default.",
           "type": "boolean"

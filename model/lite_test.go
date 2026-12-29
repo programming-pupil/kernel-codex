@@ -123,3 +123,29 @@ func TestLiteHostedTools(t *testing.T) {
 		}
 	}
 }
+
+// TestDeclared: the input tells of the tools. They are not told of again, and
+// one the server runs stays in the tools field. Lesson 85.
+func TestDeclared(t *testing.T) {
+	client, got := recorder(t)
+	file := codexapi.FunctionTool("read_file", "读一个文件。", json.RawMessage(`{"type":"object","properties":{},"required":[],"additionalProperties":false}`))
+	given, err := codexapi.AdditionalTools([]codexapi.Tool{file})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tools := []codexapi.Tool{file, codexapi.HostedWebSearch(codexapi.WebSearch{})}
+	for _, lite := range []bool{true, false} {
+		_, _ = model.Streaming{Client: client}.Stream(t.Context(), model.Prompt{Model: "gpt-6-luna",
+			Input: []codexapi.Item{given, codexapi.UserMessage("hi")}, Tools: tools, ResponsesLite: lite, Declared: true})
+		body := (*got)[len(*got)-1].body
+		if in := body["input"].([]any); len(in) != 2 {
+			t.Errorf("Lite %v: the input is %v", lite, in)
+		}
+		if left, _ := body["tools"].([]any); len(left) != 1 || left[0].(map[string]any)["type"] != "web_search" {
+			t.Errorf("Lite %v: tools %v, want web_search alone", lite, body["tools"])
+		}
+	}
+	if tools[0].Name != "read_file" || len(tools) != 2 {
+		t.Errorf("the prompt's tools changed: %+v", tools)
+	}
+}

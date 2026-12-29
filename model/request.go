@@ -1,6 +1,10 @@
 package model
 
-import "github.com/programming-pupil/kernel-codex/codexapi"
+import (
+	"slices"
+
+	"github.com/programming-pupil/kernel-codex/codexapi"
+)
 
 // request is the body p makes: what the engine wants said, written the
 // way the model takes it. It changes nothing p points to. Codex's
@@ -31,6 +35,9 @@ func request(p Prompt) (codexapi.ResponsesRequest, error) {
 		req.Header = p.Meta.Header()
 	}
 	req.TurnState = p.TurnState
+	if p.Declared { // Lesson 85: the input tells of the rest
+		req.Tools = slices.DeleteFunc(slices.Clone(p.Tools), func(t codexapi.Tool) bool { return !t.Hosted() })
+	}
 	if !p.ResponsesLite {
 		return req, nil
 	}
@@ -44,7 +51,8 @@ func request(p Prompt) (codexapi.ResponsesRequest, error) {
 //     input, and the tools field is left out; one the server runs stays
 //     there, for it is no function to describe, and the server refuses
 //     the request: a session with web search does not ask in Lite's way
-//     (Lesson 63);
+//     (Lesson 63). A session that has its tools in the input has done so
+//     itself (Prompt.Declared, Lesson 85);
 //   - parallel_tool_calls is false, sent: left out, the server takes true;
 //     false whatever the prompt said, as in Codex (prompt.parallel_tool_calls
 //     && !use_responses_lite);

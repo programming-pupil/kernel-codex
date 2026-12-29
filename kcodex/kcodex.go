@@ -605,6 +605,7 @@ func (a *Agent) setFeatures(c *session.Config, on features.Set) {
 	c.UntrustedAsMessages = !on.Enabled(features.UntrustedAsToolOutput) // Lesson 82
 	c.TellCommands = on.Enabled(features.CommandSessions)               // Lesson 83
 	c.TellSources = on.Enabled(features.DeferredToolWorldState)         // Lesson 84
+	c.IncrementalTools = on.Enabled(features.IncrementalTools)          // Lesson 85
 	switch {
 	case a.noAccessPrograms:
 		c.Access.Provider = session.ProgramsUnsupported

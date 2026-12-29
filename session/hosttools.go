@@ -93,7 +93,8 @@ func (s *Session) replaceHostTools(ctx context.Context, t HostTools) error {
 	if s.active == nil && s.warm != nil {
 		// Whoever had the model get ready for the next turn had it get
 		// ready with the old tools, at the head of the request: none of it
-		// would serve. Again, then (Lesson 33).
+		// would serve. Again, then (Lesson 33). Told of in the conversation
+		// (Lesson 85), all of it would, and this is for the new ones.
 		s.warm.stop()
 		s.prewarm(ctx)
 	}
@@ -224,7 +225,11 @@ func sameTool(a, b codexapi.Tool) bool {
 // requestTools are the tools of the request a turn is at: what the views
 // of the history go by. Only the turn's goroutine touches them, and no call
 // runs while it changes them.
-type requestTools struct{ now, later []codexapi.Tool }
+type requestTools struct {
+	now, later []codexapi.Tool
+	// declared: the history has them, and is told when they change. Lesson 85.
+	declared bool
+}
 
 // forTools is the history as a request with the tools of req reads it:
 // searchesView, then loadsView. The tools may change from one request of a

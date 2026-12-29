@@ -584,6 +584,42 @@ func TestPrefix(t *testing.T) {
 			want: []string{"input[0]", ""},
 		},
 		{
+			// Told in the conversation, they cost what they are (Lesson 85): in
+			// the session that was running, resumed, and forked.
+			name: "the program's tools, replaced, and told of in the conversation",
+			config: func(c *kcodex.Config) {
+				c.Features = map[string]bool{"incremental_tools": true}
+				c.RunDynamicTool = func(context.Context, kcodex.DynamicToolCall) (kcodex.ToolResult, error) {
+					return kcodex.ToolResult{Text: "3"}, nil
+				}
+			},
+			start:   kcodex.StartOptions{DynamicTools: []kcodex.DynamicTool{stock("How much is left.")}},
+			replies: answers(5),
+			do: func(s *scene) {
+				replace := func(says string) {
+					if err := s.session.ReplaceDynamicTools(s.t.Context(), []kcodex.DynamicTool{stock(says)}); err != nil {
+						s.t.Fatal(err)
+					}
+				}
+				s.say("一")
+				replace("How many are left.")
+				s.say("二")
+				s.reopen(func(*kcodex.Config) {})
+				s.say("三")
+				replace("How many are left, in boxes.")
+				s.say("四")
+				s.goOn(s.agent.Fork(s.t.Context(), s.session.ID(), kcodex.ForkParams{SameCache: true}))
+				s.say("五")
+				last := s.api.Requests()[4].Body
+				for told, times := range map[string]int{`"How much is left."`: 1, `"How many are left."`: 1, `"How many are left, in boxes."`: 1, `"name":"read_file"`: 1} {
+					if n := bytes.Count(last, []byte(told)); n != times {
+						s.t.Errorf("the last request has %q %d times", told, n)
+					}
+				}
+			},
+			want: []string{"", "", "", ""},
+		},
+		{
 			// Of tools the model has to look for, the head has tool_search alone;
 			// where they come from is told in the conversation (Lesson 84). When
 			// there are none left, that goes too, and comes back with them.

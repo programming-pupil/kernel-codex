@@ -151,6 +151,13 @@ type Config struct {
 	// from that it has to look for (toolsearch.Sources), and not in the
 	// description of tool_search, at the head of every request. Lesson 84.
 	TellSources bool
+	// IncrementalTools has a session whose model takes it (Responses Lite)
+	// tell the model of its tools in the conversation: all of them as it
+	// starts, then what changes (package declared). It is for sessions the
+	// model has not answered in yet; one that has its tools at the head of its
+	// requests keeps them there, and one that has them in its history does,
+	// whatever this says. Lesson 85.
+	IncrementalTools bool
 	// Warnings are what whoever started the session has to say of it, a
 	// tool it had that it does not have any more, say. Its first regular
 	// turn starts with them, a Warning event each: that is where a client

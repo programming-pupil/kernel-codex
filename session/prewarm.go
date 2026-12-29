@@ -76,14 +76,19 @@ func (s *Session) prewarm(ctx context.Context) {
 	ecfg.AccessProgram = ""
 	// The loop's to read now: no turn runs. As the turn after it will send
 	// it, pictures left out if the model takes none (Lesson 60).
-	h := cfg.pictures(snapshot(s.history.ForPrompt()), m)
+	items := s.history.ForPrompt()
+	ecfg.Declared = cfg.declares(items, ecfg.ResponsesLite) // Lesson 85
+	req := &requestTools{now: ecfg.Tools, later: cfg.DeferredFor(m), declared: ecfg.Declared}
+	// Of all the turn will say before the user's words, the warmup says what
+	// comes first, the tools (catchUp): so the turn's request goes on from it.
+	h := cfg.pictures(snapshot(append(items, req.changed(items)...)), m)
 	if cfg.Lookup != nil {
 		if r := ecfg.Reasoning; r != nil {
 			r.Effort = s.pin.forWarmup(m, r.Effort) // forRequests made it: the warmup's own
 		}
 		h = updatesView{History: h, reads: m.SupportsReasoningEffortUpdates}
 	}
-	h = forTools{History: h, req: &requestTools{now: ecfg.Tools, later: cfg.DeferredFor(m)}} // Lessons 63 and 65
+	h = forTools{History: h, req: req} // Lessons 63 and 65
 	ecfg.Meta = &model.Metadata{InstallationID: cfg.InstallationID, SessionID: s.id, ThreadID: s.id,
 		Kind: model.KindPrewarm, Extra: cfg.Metadata}
 	wctx, cancel := context.WithCancel(ctx)
