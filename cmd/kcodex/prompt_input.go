@@ -435,8 +435,14 @@ func printBlocks(w io.Writer, req codexapi.ResponsesRequest, old int, from ...or
 		shown, width := min(blockLines, len(lines)), blockWidth
 		switch fragment.Kind(it.From) {
 		case fragment.EnvironmentContext, fragment.Tools, // Lesson 80: all of it is worth a look
-			fragment.RemovedTools, fragment.RemovedNamespaces: // Lesson 85
+			fragment.RemovedTools, fragment.RemovedNamespaces, // Lesson 85
+			fragment.RemovedExecTools:
 			shown, width = len(lines), len(text)
+		case fragment.ExecTools: // Lesson 86: which they are, and how each is called
+			lines = append(lines[:1], slices.DeleteFunc(lines[1:], func(l string) bool {
+				return !strings.HasPrefix(l, "tools.") && !strings.HasPrefix(l, "// ## ")
+			})...)
+			shown = len(lines)
 		}
 		if it.From == string(fragment.AgentsMD) { // Lesson 81: the heading says which directory
 			width = max(width, len(lines[0]))

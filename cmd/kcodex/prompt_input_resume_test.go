@@ -181,3 +181,33 @@ developer  kcodex: tools new or changed N bytes
 		}
 	}
 }
+
+// TestPromptInputExec: the same, for a model that has its tools in exec alone:
+// which of those there are now, and which there are no more. Lesson 86.
+func TestPromptInputExec(t *testing.T) {
+	configHome(t, "include_environment_context = false\n[features]\ncode_mode = true\nincremental_exec_tools = true\n", "")
+	m := modeltest.New(t, modeltest.Answer("好。"))
+	useModel(t, m)
+	workDir(t)
+	id, _ := execRun(t, "-ask-wait", "0s", "在吗")
+	var stdout, stderr bytes.Buffer
+	args := []string{"debug", "prompt-input", "-blocks", "-resume", id, "-c", "tools.update_plan.enabled=true", "-c", "features.view_image=false", "接着来"}
+	if code := run(args, &stdout, &stderr); code != 0 {
+		t.Fatalf("exit code = %d, stderr: %s", code, stderr.String())
+	}
+	got := regexp.MustCompile(` +[\d,]+ bytes`).ReplaceAllString(stdout.String(), " N bytes")
+	for _, want := range []string{`
+developer  kcodex: exec_tools N bytes
+    | developer: <exec_tools>
+    | tools.update_plan(args: { `, `
+developer  kcodex: removed_exec_tools N bytes
+    | developer: <removed_exec_tools>
+    | The following tools are no longer available. Do not call them:
+    | - tools.view_image
+    | </removed_exec_tools>
+`} {
+		if !strings.Contains(regexp.MustCompile(`(?m)^\d\d  `).ReplaceAllString(got, ""), want) {
+			t.Errorf("it shows\n%s\nwant in it\n%s", stdout.String(), want)
+		}
+	}
+}
