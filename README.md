@@ -105,6 +105,7 @@
 | 83 | `course/83-world-state` | world state：只告诉模型变了的部分 |
 | 84 | `course/84-model-switch` | 换了模型、换了工具来源：历史里翻不到上次，怎么告诉模型 |
 | 85 | `course/85-incremental-tools` | 增量工具表：工具说明书记进历史，加工具、删工具只追加一条变化，缓存不断 |
+| 86 | `course/86-exec-definitions` | exec 的说明书拆开记：模型只剩 exec 时，加一个工具只补一条 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -133,43 +134,43 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 85 课 增量工具表：工具说明书记进历史，加工具、删工具只追加一条变化，缓存不断
+## 本分支：第 86 课 exec 的说明书拆开记：模型只剩 exec 时，加一个工具只补一条
 
 | | |
 |---|---|
-| 上一课 | `course/84-model-switch` |
-| 下一课 | 第 86 课 exec 的说明书拆开记（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/84-model-switch..course/85-incremental-tools` |
+| 上一课 | `course/85-incremental-tools` |
+| 下一课 | 第 87 课 上下文片段（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/85-incremental-tools..course/86-exec-definitions` |
 
-工具的说明书一直排在请求最前面。加一个、删一个，开头就变了，后面整段对话跟着重算。这一课把它也写进历史：头一轮全说一遍，以后变了，只在末尾补一条。
+模型手上只剩 `exec` 时，别的工具全写在 `exec` 的说明里。上一课按「一个工具一条」来比，里头改一行，比出来是整个 `exec` 变了，整条重发。这一课把那份说明拆成一条条，变了哪条补哪条。
 
-- `declared`：模型手上有哪些工具，从历史里从头叠一遍就知道，不另外记。`Update` 拿它和现在该有的比，只说不一样的；一样就什么都不加。60 组随便编的变化，叠出来都和真的一样。
-- **加了、改了**：一条 `additional_tools`，只带变了的那几个。一组里加一个，不用把整组再说一遍。
-- **没有了**：`additional_tools` 只能加，不能删。用一句话说：`<removed_tools>`，逐个报名字；整组没了只报组名。它还是叫了，照旧不跑，告诉它没有这个工具了。
-- **组的说明变了**：说一句话，不捎带工具。
-- **要搜的工具**：搜到过的变了，也追加；以前是回头改搜索结果。
-- **换到不认的模型**（gpt-5.5、Chat 接口）：请求里去掉这些话，工具放回开头；历史不动，换回来再补差的。
-- 会话里的工具放哪儿，看历史，不看开关。老会话接着用老办法，不搬。开关是 `incremental_tools`，默认开。联网搜索由服务器跑，只能放在 `tools` 里，照旧。
+- `manual`：`exec` 的说明 = 帮手函数那一段 + 每个工具一条、每组一条，各带名字。拼回去一个字不差；从历史里读到的，也能拆回来。
+- **变了、新加的**：`exec` 那条声明不动，末尾补一段话 `<exec_tools>`，只带变了的那几条，开头说清「每条整个换掉以前的，没提到的照旧」。
+- **没有了的**：`<removed_exec_tools>`，逐个报名字。组的说明清空了，只说一句这组没有说明了：工具还在。
+- **什么时候整条重发**：帮手函数那段变了；历史里那份拆不开（说明被截过）；补的比整份还长；`exec` 收走了又放回来。
+- **上次说到哪**：还是从历史里叠，先读 `exec` 的声明，再叠后面补的。退回、分叉、续聊、挂起接回、中途改开关、直接给和只剩 `exec` 来回换，都有测试；另外随便编 80 组变化，叠出来都和真的一样。
+- **说明和脚本环境一步换**：叫不叫得到看脚本环境，不看说明。两样都从同一份工具表来，发请求之前一起换。
+- 开关是 `incremental_exec_tools`，默认开（Codex v0.172 里默认关，后来的版本改成默认开）。
 
 ```console
 $ kcodex debug prompt-input -blocks -yolo -resume 会话号 '改成 10 元。'
-gpt-6-luna: 10 items in the input, 10,900 bytes
-
-00–06  the session so far                            4,900 bytes
-
-07  developer  kcodex: tools new or changed        3,292 bytes
-    | additional_tools: functions [exec_command, write_stdin, apply_patch] clock [sleep]
+gpt-6-luna: 11 items in the input, 14,197 bytes
 …
+08  developer  kcodex: exec_tools                  2,838 bytes
+    | developer: <exec_tools>
+    | tools.exec_command(args: { cmd: string /* Shell command to execute. */; login?: boolean /* Request l…
+    | tools.write_stdin(args: { chars?: string /* Bytes to write to stdin. Defaults to empty, which polls …
+    | tools.apply_patch(input: string): string
 ```
 
-- 拿 gpt-6-luna 量过 kcodex 自己发的请求：中途把 `till.refund` 换成 `till.request_refund`，下一个请求 2,408 个 token 里认出 2,087 个；关掉开关，2,236 个里认出 0 个。
-- 说一声「没有了」有没有用：不说，3 次都还去叫没了的那个；说了，6 次都不叫。
-- 和 Codex 不同：Codex 另外记一份每个工具的哈希，kcodex 从历史里叠；Codex 每次追加前先说一句「以前给的还能用」，量了没差别，kcodex 不说。只剩 `exec` 时把它的说明拆开追加，下一课讲；现在变了是整条重发。
+- 换一个工具要多发多少（gpt-6-luna 的数 token 接口）：20 个工具，补一段 123 个 token，整条重发 2,409 个；120 个工具，补一段还是 123 个，整条重发 11,040 个。
+- 照不照新的写：补一段话，和整条重发，量到的几样差不多。同一个工具改过两回时，前面那句「每条整个换掉以前的」不能省：不说，5 次都照最早的写；说了，5 次都照最后的写。
+- 和 Codex 不同：Codex 另外记一份每条的哈希，kcodex 从历史里叠；帮手函数那段变了，Codex v0.172 不重发，kcodex 整条重发；补的比整份还长，kcodex 整条重发。
 
 ```bash
 make test
-go test -race -v ./declared
-go test -race -v -run 'Declared|Prefix' ./session ./kcodex ./promptcache
+go test -race -v ./manual ./declared
+go test -race -v -run 'Exec|Prefix|OnlyScripts' ./session ./kcodex ./promptcache ./tools
 ```
 
 ## 环境
