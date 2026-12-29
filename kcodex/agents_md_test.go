@@ -357,3 +357,31 @@ func TestAgentsMDSuspended(t *testing.T) {
 		t.Errorf("the request going on is %+v", in)
 	}
 }
+
+// TestAgentsMDBelow: the instructions say that a folder below may have rules
+// of its own, for they are not told; but not to a session that is to have
+// none of the project's, for it would go and read them.
+func TestAgentsMDBelow(t *testing.T) {
+	for name, tt := range map[string]struct {
+		rules *kcodex.AgentsMD
+		want  bool
+	}{
+		"told":                  {&kcodex.AgentsMD{}, true},
+		"not asked for":         {nil, false},
+		"none of the project's": {&kcodex.AgentsMD{NoProject: true}, false},
+		"not trusted":           {&kcodex.AgentsMD{Untrusted: func(dir string) bool { return dir == "/w/shop" }}, false},
+		"another not trusted":   {&kcodex.AgentsMD{Untrusted: func(dir string) bool { return dir != "/w/shop" }}, true},
+	} {
+		a, err := kcodex.New(kcodex.Config{Model: modeltest.New(t), ModelName: "gpt-6-luna", ModelInstructions: true, Cwd: "/w/shop", AgentsMD: tt.rules})
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := a.Start(t.Context())
+		if got := strings.Contains(s.Instructions().Text, "子目录里也可能有 AGENTS.md"); got != tt.want {
+			t.Errorf("%s: it says so: %t", name, got)
+		}
+		if err := s.Close(); err != nil {
+			t.Error(err)
+		}
+	}
+}

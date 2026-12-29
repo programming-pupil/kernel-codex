@@ -21,7 +21,14 @@
 // But that was one task, a bug to fix. Asked to change one number, it never
 // went, 20 times of 20 on three tasks; with the line it did 15 times of 20
 // (Lesson 79; examples/compare). gpt-6.1-terra went five times of five
-// without it. So a line is taken out, or put in, by a trial (package trial,
+// without it.
+//
+// The line on the AGENTS.md of a folder below is there because nothing else
+// says so: kcodex tells the rules from the project's root down to the working
+// directory (Lesson 81), and does not look below. Asked to change a file in a
+// folder with rules of its own, gpt-6-luna looked for them no time of three
+// without the line, and three of three with it. The prompts Codex had for its
+// earlier models said as much; those for GPT-6 do not. So a line is taken out, or put in, by a trial (package trial,
 // kcodex debug compare), and on more than one task.
 package instructions
 
@@ -64,6 +71,9 @@ func For(m models.Info, has func(tool string) bool) string {
 //
 //	<!-- needs: exec_command -->              only with one of these
 //	<!-- unless: apply_patch exec_command --> only with none of them
+//
+// agents_md is no tool: has says yes to it if the session is told the
+// project's rules (Lesson 81).
 //
 // for a prompt that speaks of a tool the session has not got sends the
 // model after it. Codex had to put that right twice within a week, in 2026:

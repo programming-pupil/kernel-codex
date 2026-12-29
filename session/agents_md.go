@@ -25,6 +25,14 @@ func (tc *turnContext) agentsMD(items []codexapi.Item) []codexapi.Item {
 	return nil
 }
 
+// TellsProject says whether a session that starts with c is told the rules of
+// the project it works in, if there are any: not where they are not wanted,
+// or the user said not to trust it.
+func (c *Config) TellsProject() bool {
+	a := c.AgentsMD
+	return a != nil && !a.NoProject && (a.Untrusted == nil || !a.Untrusted(c.where()))
+}
+
 // AgentsMD are the files the model was last told the rules of, in the order
 // they are told in. nil: none.
 func (s *Session) AgentsMD() []agentsmd.Source {

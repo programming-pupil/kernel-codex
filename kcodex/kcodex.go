@@ -34,6 +34,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/features"
+	"github.com/programming-pupil/kernel-codex/fragment"
 	"github.com/programming-pupil/kernel-codex/ids"
 	"github.com/programming-pupil/kernel-codex/instructions"
 	"github.com/programming-pupil/kernel-codex/model"
@@ -990,7 +991,10 @@ func (a *Agent) instruct(cfg *session.Config) *BaseInstructions {
 		return nil
 	}
 	m := cfg.Lookup(cfg.Engine.ModelName)
-	cfg.Instructions = instructions.For(m, cfg.Offers(m))
+	offers := cfg.Offers(m)
+	cfg.Instructions = instructions.For(m, func(name string) bool {
+		return offers(name) || name == string(fragment.AgentsMD) && cfg.TellsProject() // Lesson 81
+	})
 	return &BaseInstructions{Text: cfg.Instructions,
 		Provenance: rollout.Provenance{Type: rollout.ProvenanceModel, Model: cfg.Engine.ModelName}}
 }
