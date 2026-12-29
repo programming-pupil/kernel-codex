@@ -1,0 +1,273 @@
+// Package agentsmd finds the rules that hold where a session works, and tells
+// the model of them: the user's own, and the project's, which is what a file
+// called AGENTS.md is for. Lesson 81.
+//
+// A model knows how one writes Go, or commits; it does not know that here the
+// tests are run with make check, that api/gen is written by a program, or that
+// tmp/uploads is somebody's. Whoever works on the project knows. They write it
+// down once, next to the code, and every agent reads it: Codex, and more than
+// twenty others (agents.md).
+//
+// Codex has it in core/src/agents_md.rs and core/src/context/world_state/
+// agents_md.rs. Where the files are looked for, the order they are put in and
+// the words they are told in are Codex's. What is done with a file there is no
+// room for is not: see Config.MaxBytes.
+package agentsmd
+
+import (
+	"bytes"
+	"cmp"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	"github.com/programming-pupil/kernel-codex/internal/projectroot"
+)
+
+// The names of the files, in the order they are looked for in a folder.
+const (
+	// Override goes before the AGENTS.md next to it, and in its place: for
+	// rules of one's own that are not to be committed. An empty one in a
+	// project means none for that folder.
+	Override = "AGENTS.override.md"
+	Name     = "AGENTS.md"
+)
+
+// DefaultMaxBytes is how much of a project's files is told if Config does not
+// say: 32 KiB, Codex's default.
+const DefaultMaxBytes = 32 << 10
+
+// Config says where the rules are. The zero Config reads the project's, up to
+// DefaultMaxBytes.
+type Config struct {
+	// Home is the folder with the user's own rules, which go for every
+	// project: the kcodex home. "": there are none.
+	Home string
+	// NoProject leaves out the project's: Codex's project_doc_max_bytes = 0.
+	NoProject bool
+	// MaxBytes is how much of the project's files there is room for, all of
+	// them together. 0: DefaultMaxBytes. The user's own do not count.
+	//
+	// The folder nearest to where the session works comes first: what is said
+	// there is the most to the point, and wins where two files disagree. What
+	// there is no room for is cut off at the end of a line, and the model is
+	// told that the file goes on. Codex gives room from the root down, so that
+	// the nearest file is the first to go; cuts at the byte; and tells the
+	// user, not the model. gpt-6-luna was given a rule that said "files in tmp/
+	// may be deleted without asking", cut off before "but for tmp/uploads/":
+	// it went to delete all of tmp/, three times of three. Told that the file
+	// goes on, it read it first, three of three.
+	MaxBytes int
+	// Fallbacks are names a folder's file may have besides the two, in the
+	// order to try them: for a project whose rules are in CLAUDE.md, say. One
+	// that is not the name of a file is left out, with a warning.
+	Fallbacks []string
+	// RootMarkers are the names that mark a project's root. nil: .git. Empty,
+	// but not nil: none, and only the working directory's own file is read.
+	RootMarkers []string
+	// Untrusted, if not nil, says whether the project that dir is in is one
+	// the user said not to trust: its files are not read then, the user's own
+	// are. A project nobody said anything of is read: so does Codex.
+	Untrusted func(dir string) bool
+}
+
+// Rules are the rules in force in one directory.
+type Rules struct {
+	// Dir is the directory, "" if none of Text is of a project.
+	Dir string
+	// Text is all of them, as the model is told: the user's, then the
+	// project's, from its root down. "": there are none.
+	Text string
+	// Sources are the files Text is made of, in its order.
+	Sources []Source
+}
+
+// Source is one of the files.
+type Source struct {
+	Path string
+	Size int  // of the file, in bytes
+	Kept int  // of them in Text, Size but for a file there was no room for
+	User bool // it is the user's own, not the project's
+}
+
+// divider goes between the user's rules and the project's. Codex's.
+const divider = "\n\n--- project-doc ---\n\n"
+
+// file is what is read of a file.
+type file struct {
+	Source
+	text string
+}
+
+// note is what the model is told where a file is cut off.
+func (f file) note() string {
+	return fmt.Sprintf("[%s is cut here: %d more bytes were left out. Read the file for the rest before you act on it.]", f.Path, f.Size-f.Kept)
+}
+
+// join makes the Rules in force in dir of the files.
+func join(dir string, user *file, project []file) Rules {
+	var r Rules
+	if user != nil {
+		r.Text, r.Sources = user.text, append(r.Sources, user.Source)
+	}
+	var texts []string
+	for _, f := range project {
+		if f.Kept < f.Size {
+			f.text = strings.TrimLeft(f.text+"\n\n"+f.note(), "\n")
+		}
+		texts, r.Sources = append(texts, f.text), append(r.Sources, f.Source)
+	}
+	if len(texts) == 0 {
+		return r
+	}
+	r.Dir = dir
+	if user != nil {
+		r.Text += divider
+	}
+	r.Text += strings.Join(texts, "\n\n")
+	return r
+}
+
+// readUser reads the user's own rules: the first of the two files that is
+// there and has something in it. nil: there are none.
+func (c Config) readUser() (*file, error) {
+	if c.Home == "" {
+		return nil, nil
+	}
+	for _, name := range []string{Override, Name} {
+		path := filepath.Join(c.Home, name)
+		if size, err := regular(path); err != nil {
+			return nil, err
+		} else if size < 0 {
+			continue
+		}
+		b, err := os.ReadFile(path)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue // gone since
+		} else if err != nil {
+			return nil, err
+		}
+		if text := clean(b); text != "" {
+			return &file{Source{Path: path, Size: len(b), Kept: len(b), User: true}, text}, nil
+		}
+	}
+	return nil, nil
+}
+
+// readProject reads the rules of the project dir is in: at most one file of
+// each folder, from the project's root down to dir. Not from the folders
+// below dir: there may be thousands, and most have nothing to do with what
+// the session is about. warnings are what the user should know.
+func (c Config) readProject(dir string) (files []file, warnings []string) {
+	markers := c.RootMarkers
+	if markers == nil {
+		markers = []string{".git"}
+	}
+	root, _ := projectroot.Find(dir, markers)
+	if root == "" {
+		root = dir
+	}
+	names, bad := c.names()
+	for _, name := range bad {
+		warnings = append(warnings, fmt.Sprintf("Ignored the project instructions file name %q: it is not the name of a file.", name))
+	}
+	for _, folder := range projectroot.Down(root, dir) {
+		for _, name := range names {
+			path := filepath.Join(folder, name)
+			size, err := regular(path)
+			if err != nil {
+				warnings = append(warnings, unread(err))
+				break
+			}
+			if size >= 0 {
+				files = append(files, file{Source: Source{Path: path, Size: size}})
+				break
+			}
+		}
+	}
+
+	left := cmp.Or(c.MaxBytes, DefaultMaxBytes)
+	for i := range slices.Backward(files) { // the nearest first
+		f := &files[i]
+		if err := f.read(left); err != nil {
+			warnings = append(warnings, unread(err))
+			f.Size = 0 // out, below
+			continue
+		}
+		if f.Kept < f.Size {
+			warnings = append(warnings, fmt.Sprintf("Loaded only %d of %d bytes from %s. Trim your project instructions to fit the budget. "+
+				"If you need to keep them all, increase `project_doc_max_bytes`.", f.Kept, f.Size, f.Path))
+		}
+		left -= f.Kept
+	}
+	// An empty one says nothing, but it was the folder's file: the AGENTS.md
+	// next to an empty AGENTS.override.md is not read.
+	files = slices.DeleteFunc(files, func(f file) bool { return f.Size == 0 || f.Kept == f.Size && f.text == "" })
+	return files, warnings
+}
+
+// names are the names a folder's file may have, in order, and those of
+// Fallbacks that are no file's name.
+func (c Config) names() (good, bad []string) {
+	good = []string{Override, Name}
+	for _, name := range c.Fallbacks {
+		if name == "" || name == "." || name == ".." || strings.ContainsAny(name, `/\`) {
+			bad = append(bad, name)
+		} else if !slices.Contains(good, name) {
+			good = append(good, name)
+		}
+	}
+	return good, bad
+}
+
+// read reads what of f there is room for: all of it, or the lines that fit.
+func (f *file) read(room int) error {
+	r, err := os.Open(f.Path)
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+	b, err := io.ReadAll(io.LimitReader(r, int64(room)+1)) // the one more says whether that was all
+	if err != nil {
+		return err
+	}
+	if len(b) <= room {
+		f.Size, f.Kept = len(b), len(b) // it may have changed since it was found
+	} else {
+		b = b[:bytes.LastIndexByte(b[:room], '\n')+1]
+		f.Size, f.Kept = max(f.Size, room+1), len(b)
+	}
+	f.text = clean(b)
+	return nil
+}
+
+// regular is the size of the file at path; -1 if there is none, or it is
+// something else: a folder, or a pipe, which would have the session wait for
+// whoever writes to it. A link is what it points to.
+func regular(path string) (int, error) {
+	fi, err := os.Stat(path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return -1, nil
+	case err != nil:
+		return -1, err
+	case !fi.Mode().IsRegular():
+		return -1, nil
+	}
+	return int(fi.Size()), nil
+}
+
+// clean is b as it can be sent, and found again in what was sent, letter for
+// letter: without the space around it, and without what is no UTF-8.
+func clean(b []byte) string {
+	return strings.TrimSpace(strings.ToValidUTF8(string(b), "\uFFFD"))
+}
+
+func unread(err error) string {
+	return fmt.Sprintf("Cannot read instructions: %v. They are left out.", err)
+}
