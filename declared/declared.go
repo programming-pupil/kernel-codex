@@ -7,12 +7,16 @@
 // 3,161 tokens came out of its cache. So a session that can (Responses Lite)
 // has its tools in the history, where its first turn put them, and says at the
 // end what has changed: an additional_tools item with the tools that are new, or
-// others. Of the same request, 3,078 tokens of 3,271 were in the cache.
+// others, and for those that are gone a message. Of the same request, 3,078
+// tokens of 3,271 were in the cache.
 //
-// What a model has is all it was given, of each name the last: so this package
-// reads it, from the history alone, as package worldstate reads the rest. Codex
-// keeps a hash of each tool beside its history, and a rule for each way that
-// the two come apart (core/src/context/world_state/top_level_tools.rs).
+// An item gives a model tools, and nothing takes one back: the server knows it
+// to the end of the conversation, and only the model can leave it alone. So what
+// a model has is all it was given, of each name the last, less what it was told
+// is gone. This package reads it, from the history alone, as package worldstate
+// reads the rest. Codex keeps a hash of each tool beside its history, and a rule
+// for each way that the two come apart
+// (core/src/context/world_state/top_level_tools.rs).
 package declared
 
 import (
@@ -43,20 +47,20 @@ func Any(items []codexapi.Item) bool {
 // each time ("Previously declared tools remain available…"). Nine tries without
 // that sentence went right, and so did five with it: it is left out.
 func Update(items []codexapi.Item, now []codexapi.Tool) []codexapi.Item {
-	has := after(items)
+	had := after(items)
+	want := &known{}
+	want.add(slices.DeleteFunc(slices.Clone(now), codexapi.Tool.Hosted))
 	var news []tool
-	for _, t := range flat(now) {
-		if t.Hosted() {
-			continue
-		}
-		if had := has.find(t.space, t.Name); had == nil || !had.same(t) {
+	for _, t := range want.tools {
+		if was := had.find(t.space, t.Name); was == nil || !was.same(t) {
 			news = append(news, t)
 		}
 	}
-	if len(news) == 0 && Any(items) {
-		return nil
+	var out []codexapi.Item
+	if len(news) > 0 || !Any(items) {
+		out = append(out, give(news))
 	}
-	return []codexapi.Item{give(news)}
+	return append(append(out, says(had, want, news)...), gone(had, want)...)
 }
 
 // tool is one tool, and where it is.
@@ -116,31 +120,70 @@ func give(ts []tool) codexapi.Item {
 }
 
 // known are the tools a model has, in the order it got them.
-type known struct{ tools []tool }
+type known struct {
+	tools  []tool
+	spaces []space // those with a tool among them
+}
+
+// space is a namespace, and what it says of itself.
+type space struct{ name, about string }
 
 // after is what a model has that was sent items.
 func after(items []codexapi.Item) *known {
 	k := &known{}
-	for _, it := range items {
-		if it.Type != itemType {
+	for i, it := range items {
+		if it.Type == itemType {
+			var ts []codexapi.Tool
+			if json.Unmarshal(it.Tools, &ts) == nil { // else nothing of kcodex's
+				k.add(ts)
+			}
 			continue
 		}
-		var ts []codexapi.Tool
-		if json.Unmarshal(it.Tools, &ts) == nil { // else nothing of kcodex's
-			k.add(ts)
-		}
+		k.hear(items[i : i+1]) // what says.go says
 	}
 	return k
 }
 
 func (k *known) add(ts []codexapi.Tool) {
 	for _, t := range flat(ts) {
+		if t.space != "" {
+			k.describe(t.space, t.about)
+		}
 		if had := k.find(t.space, t.Name); had != nil {
 			*had = t
 			continue
 		}
 		k.tools = append(k.tools, t)
 	}
+}
+
+// describe notes that the namespace name says about of itself.
+func (k *known) describe(name, about string) {
+	if i := slices.IndexFunc(k.spaces, func(s space) bool { return s.name == name }); i >= 0 {
+		k.spaces[i].about = about
+		return
+	}
+	k.spaces = append(k.spaces, space{name, about})
+}
+
+// about is what the namespace name says of itself.
+func (k *known) about(name string) string {
+	i := slices.IndexFunc(k.spaces, func(s space) bool { return s.name == name })
+	if i < 0 {
+		return ""
+	}
+	return k.spaces[i].about
+}
+
+// drop takes away the tools that are gone, and with its last one a namespace.
+func (k *known) drop(gone func(tool) bool) {
+	k.tools = slices.DeleteFunc(k.tools, gone)
+	k.spaces = slices.DeleteFunc(k.spaces, func(s space) bool { return !k.has(s.name) })
+}
+
+// has says whether there is a tool of the namespace name.
+func (k *known) has(name string) bool {
+	return slices.ContainsFunc(k.tools, func(t tool) bool { return t.space == name })
 }
 
 func (k *known) find(space, name string) *tool {

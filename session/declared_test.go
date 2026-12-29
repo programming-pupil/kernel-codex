@@ -117,6 +117,24 @@ func TestDeclaredMidTurn(t *testing.T) {
 		"function_call till.order", "result 128 元", "give till.refund:Pays"})
 }
 
+// TestDeclaredGone: a tool is taken away, and another comes in its place; then
+// the whole till goes. The model is told, and reads the same again if it calls
+// one of them all the same.
+func TestDeclaredGone(t *testing.T) {
+	m := modeltest.New(t, modeltest.Answer("一。"), modeltest.Calls(tillCall("c1", "refund")), modeltest.Answer("二。"), modeltest.Answer("三。"))
+	s := Start(t.Context(), declaring(m, hostTools(t, atTill("order:Shows", "refund:Pays"))))
+	turn(t, s, "早")
+	replace(t, s, hostTools(t, atTill("order:Shows", "ask:Asks")))
+	turn(t, s, "退 35 元")
+	replace(t, s, hostTools(t, nil))
+	turn(t, s, "算了")
+	const gone = "developer <removed_tools> The following tools are no longer available. Do not call them: - till.refund </removed_tools>"
+	const closed = "developer <removed_namespaces> The following namespaces are no longer available. Do not call tools in them unless those tools are declared in a later update: - till </removed_namespaces>"
+	wantStory(t, lastStory(t, m), []string{"developer 回答只用一句话。", "give till.order:Shows till.refund:Pays", "user 早", "assistant 一。",
+		"give till.ask:Asks", gone, "user 退 35 元", "function_call till.refund", "result " + refundGone, "assistant 二。",
+		closed, "user 算了"})
+}
+
 // TestDeclaredNone: a session without a tool says that it has none, and so that
 // this is where it tells of them.
 func TestDeclaredNone(t *testing.T) {

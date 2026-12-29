@@ -68,6 +68,10 @@ const (
 
 	ModelInstructions Kind = "model_instructions" // Lesson 84: others in the place of Instructions
 	Tools             Kind = "tools"              // where there are tools to look for
+
+	RemovedTools      Kind = "removed_tools"          // Lesson 85: the model has them no more
+	RemovedNamespaces Kind = "removed_namespaces"     // nor any tool of these
+	NamespaceSays     Kind = "namespace_instructions" // what a namespace says of itself now
 )
 
 // The roles a Spec may have: the two above.
@@ -115,6 +119,9 @@ var specs = []Spec{
 	marked(CommandSessions, Developer), // which numbers there are, and nothing of what the commands say
 	marked(ModelInstructions, Developer),
 	marked(Tools, Developer),
+	marked(RemovedTools, Developer),
+	marked(RemovedNamespaces, Developer),
+	marked(NamespaceSays, Developer), // the program's words, as its tools are
 }
 
 func marked(k Kind, role string) Spec {

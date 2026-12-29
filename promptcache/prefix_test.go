@@ -620,6 +620,39 @@ func TestPrefix(t *testing.T) {
 			want: []string{"", "", "", ""},
 		},
 		{
+			// Lesson 85: those that are gone are said to be, and what a namespace
+			// says of itself now.
+			name: "a tool gone, a namespace that says something else, and that gone too; and all back",
+			config: func(c *kcodex.Config) {
+				c.Features = map[string]bool{"incremental_tools": true}
+				c.RunDynamicTool = func(context.Context, kcodex.DynamicToolCall) (kcodex.ToolResult, error) {
+					return kcodex.ToolResult{Text: "3"}, nil
+				}
+			},
+			start: kcodex.StartOptions{DynamicTools: []kcodex.DynamicTool{stock("How much is left."),
+				kcodex.DynamicNamespace("cellar", "The cellar.", stock("How much is left."))}},
+			replies: answers(4),
+			do: func(s *scene) {
+				s.say("一")
+				for _, ts := range [][]kcodex.DynamicTool{
+					{kcodex.DynamicNamespace("cellar", "The cellar, locked.", stock("How much is left."))}, {},
+					{stock("How much is left."), kcodex.DynamicNamespace("cellar", "The cellar.", stock("How much is left."))},
+				} {
+					if err := s.session.ReplaceDynamicTools(s.t.Context(), ts); err != nil {
+						s.t.Fatal(err)
+					}
+					s.say("接着来")
+				}
+				last := s.api.Requests()[3].Body
+				for told, times := range map[string]int{`\n- functions.stock\n`: 1, `\n- cellar\n`: 1, `namespace:\nThe cellar, locked.\n`: 1, `"The cellar."`: 2} {
+					if n := bytes.Count(last, []byte(told)); n != times {
+						s.t.Errorf("the last request has %q %d times", told, n)
+					}
+				}
+			},
+			want: []string{"", "", ""},
+		},
+		{
 			// Of tools the model has to look for, the head has tool_search alone;
 			// where they come from is told in the conversation (Lesson 84). When
 			// there are none left, that goes too, and comes back with them.
