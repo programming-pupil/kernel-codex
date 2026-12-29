@@ -61,7 +61,7 @@ func zone(t *testing.T, name string) *time.Location {
 // atShop is a Config whose sessions work in /Users/lin/shop, told so.
 func atShop(t *testing.T, m kcodex.Model, w *wall) kcodex.Config {
 	return kcodex.Config{Model: m, ModelName: "gpt-6-luna", Instructions: "你是木匠。", Cwd: "/Users/lin/shop",
-		Shell: kcodex.Shell{Kind: "zsh", Path: "/bin/zsh"}, Clock: w,
+		Shell: kcodex.Shell{Kind: "zsh", Path: "/bin/zsh"}, Clock: w, Features: toolsAtHead,
 		Environment: &kcodex.Environment{OS: "macOS", Zone: zone(t, "Asia/Tokyo")}}
 }
 

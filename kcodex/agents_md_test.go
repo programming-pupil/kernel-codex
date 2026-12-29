@@ -49,8 +49,12 @@ func twoProjects(t *testing.T) string {
 // its rules.
 func withRules(m kcodex.Model, top, dir string) kcodex.Config {
 	return kcodex.Config{Model: m, ModelName: "gpt-6-luna", Instructions: "你是木匠。", Cwd: filepath.Join(top, dir),
-		AgentsMD: &kcodex.AgentsMD{Home: filepath.Join(top, "home")}}
+		AgentsMD: &kcodex.AgentsMD{Home: filepath.Join(top, "home")}, Features: toolsAtHead}
 }
+
+// toolsAtHead is Config.Features for a test that counts what is in the input:
+// the tools are not (Lesson 85).
+var toolsAtHead = map[string]bool{"incremental_tools": false}
 
 // toldRules are the messages of a request that tell the rules, short: without
 // the marks and top, on one line.

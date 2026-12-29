@@ -146,7 +146,7 @@ func TestAddedSuspended(t *testing.T) {
 	for _, by := range addings {
 		g := modeltest.NewGate()
 		m := modeltest.New(t, modeltest.Answer("读完了。").Hold(0, g), modeltest.Answer("读完了。"))
-		cfg := kcodex.Config{Model: m, ModelName: "gpt-6-luna", Store: threadstore.NewMemory(nil)}
+		cfg := kcodex.Config{Model: m, ModelName: "gpt-6-luna", Store: threadstore.NewMemory(nil), Features: toolsAtHead}
 		by.set(&cfg, "桌腿先刨。")
 		suspended(t, cfg, g, func(c *kcodex.Config) { by.set(c, "桌面先刨。") }, kcodex.Input{kcodex.InputText("把图纸读一遍")})
 		in := m.Prompts()[1].Input

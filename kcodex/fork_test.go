@@ -63,7 +63,7 @@ func run(t *testing.T, s *kcodex.Session, prompt string) kcodex.Result {
 func forkAgent(t *testing.T, dir string, m model.Model, effort string) *kcodex.Agent {
 	t.Helper()
 	a, err := kcodex.New(kcodex.Config{Model: m, ModelName: "gpt-6.2-sol", Effort: effort,
-		Instructions: "回答只用一句话。", SessionsDir: dir})
+		Instructions: "回答只用一句话。", SessionsDir: dir, Features: toolsAtHead})
 	if err != nil {
 		t.Fatal(err)
 	}

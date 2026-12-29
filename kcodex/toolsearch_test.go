@@ -59,7 +59,8 @@ func lookForRefund(callID string) codexapi.Item {
 }
 
 // given are the names of the tools a request describes: in its tools field,
-// or in Responses Lite's item.
+// or in Responses Lite's item; a prompt has them all in Tools, also if its input
+// tells of them (Lesson 85).
 func given(t *testing.T, p model.Prompt) []string {
 	t.Helper()
 	var names []string
@@ -67,7 +68,7 @@ func given(t *testing.T, p model.Prompt) []string {
 		names = append(names, tool.QualifiedNames()...)
 	}
 	for _, it := range p.Input {
-		if it.Type != "additional_tools" {
+		if it.Type != "additional_tools" || p.Declared {
 			continue
 		}
 		ns, err := it.Namespaces()

@@ -83,7 +83,7 @@ func TestContext(t *testing.T) {
 	}{{true, "agent.open_file: a.go"}, {false, "user <external_open_file>a.go</external_open_file>"}} {
 		m := modeltest.New(t, modeltest.Answer("好。"), modeltest.Answer("好。"))
 		a, err := kcodex.New(kcodex.Config{Model: m, ModelName: "gpt-6-luna", Instructions: "你是木匠。", ManagedInstructions: "不动数据库。",
-			Features: map[string]bool{"untrusted_as_tool_output": tt.on}})
+			Features: map[string]bool{"untrusted_as_tool_output": tt.on, "incremental_tools": false}})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -104,7 +104,7 @@ func TestContext(t *testing.T) {
 // end, and the program that it was cut; once, as it is told once.
 func TestContextLong(t *testing.T) {
 	m := modeltest.New(t, modeltest.Answer("好。"), modeltest.Answer("好。"))
-	a, err := kcodex.New(kcodex.Config{Model: m, ModelName: "gpt-6-luna"})
+	a, err := kcodex.New(kcodex.Config{Model: m, ModelName: "gpt-6-luna", Features: toolsAtHead})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +130,7 @@ func TestContextSteered(t *testing.T) {
 	g := modeltest.NewGate()
 	m := modeltest.New(t, modeltest.Answer("我想想").Hold(0, g), modeltest.Answer("好。"), modeltest.Answer("看到了。"))
 	a, err := kcodex.New(kcodex.Config{Model: m, ModelName: "gpt-6-luna", Instructions: "你是木匠。",
-		Features: map[string]bool{"instant_interrupt": false}})
+		Features: map[string]bool{"instant_interrupt": false, "incremental_tools": false}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -185,7 +185,7 @@ func TestContextRefused(t *testing.T) {
 func TestContextAfterwards(t *testing.T) {
 	m := modeltest.NewFunc(t, func(int, model.Prompt) modeltest.Reply { return modeltest.Answer("好。") })
 	cfg := kcodex.Config{Model: m, ModelName: "gpt-6-luna", Instructions: "你是木匠。", Store: threadstore.NewMemory(nil),
-		Features: map[string]bool{"untrusted_as_tool_output": false}}
+		Features: map[string]bool{"untrusted_as_tool_output": false, "incremental_tools": false}}
 	a, err := kcodex.New(cfg)
 	if err != nil {
 		t.Fatal(err)

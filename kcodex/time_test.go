@@ -3,6 +3,7 @@ package kcodex_test
 import (
 	"context"
 	"errors"
+	"maps"
 	"net"
 	"reflect"
 	"slices"
@@ -73,6 +74,9 @@ func TestCurrTimeInTurn(t *testing.T) {
 func napping(t *testing.T, cfg kcodex.Config, first modeltest.Reply) (*kcodextest.Harness, *kcodextest.Turn) {
 	t.Helper()
 	cfg.ModelName, cfg.Tools = "gpt-6-luna", []kcodex.Tool{kcodex.Sleep()}
+	off := maps.Clone(toolsAtHead)
+	maps.Copy(off, cfg.Features)
+	cfg.Features = off
 	h := kcodextest.NewWith(t, kcodextest.Options{Config: cfg, Timeout: 24 * time.Hour}, first, modeltest.Answer("好。"))
 	return h, h.Start(t.Context(), "部署好了告诉我")
 }
@@ -181,7 +185,7 @@ func TestWordAsTheTimeIsUp(t *testing.T) {
 				}
 				return modeltest.Answer("好。")
 			})
-			a, err := kcodex.New(kcodex.Config{Model: m, ModelName: "gpt-6-luna", Tools: []kcodex.Tool{kcodex.Sleep()}})
+			a, err := kcodex.New(kcodex.Config{Model: m, ModelName: "gpt-6-luna", Tools: []kcodex.Tool{kcodex.Sleep()}, Features: toolsAtHead})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -231,7 +235,7 @@ func TestAnswerWakes(t *testing.T) {
 func TestStopWhileAsleep(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		m := modeltest.New(t, modeltest.Calls(sleepAnHour), modeltest.Answer("好。"))
-		a, err := kcodex.New(kcodex.Config{Model: m, ModelName: "gpt-6-luna", Tools: []kcodex.Tool{kcodex.Sleep()}})
+		a, err := kcodex.New(kcodex.Config{Model: m, ModelName: "gpt-6-luna", Tools: []kcodex.Tool{kcodex.Sleep()}, Features: toolsAtHead})
 		if err != nil {
 			t.Fatal(err)
 		}
