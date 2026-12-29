@@ -771,7 +771,14 @@ func (s *Session) ShutdownAndWait(ctx context.Context) error {
 // NextEvent returns the next event, waiting for one. After the last event
 // of a session that has stopped, it returns ErrClosed.
 func (s *Session) NextEvent(ctx context.Context) (Event, error) {
-	return s.events.pop(ctx)
+	ev, err := s.events.pop(ctx)
+	if errors.Is(err, ErrClosed) {
+		// The loop closes the queue, and has only to return. Until it has,
+		// Submit takes what nobody will read any more: whoever hears here that
+		// the session is over is to hear it there too.
+		<-s.done
+	}
+	return ev, err
 }
 
 // nextID hands out submission ids: "1", "2", ... Codex uses UUIDv7s,
