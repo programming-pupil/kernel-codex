@@ -209,6 +209,9 @@ func describe(it codexapi.Item) string {
 		}
 		return fmt.Sprintf("%-21s %-9s %-34s %s", "function_call", it.Name, it.Arguments, shortID(it.CallID))
 	case "function_call_output":
+		if it.IsContextOutput() { // Lesson 82
+			return fmt.Sprintf("%-21s %-44s %s", "function_call_output", resultSize(it), it.QualifiedName()+", no call")
+		}
 		return fmt.Sprintf("%-21s %-44s %s", "function_call_output", resultSize(it), shortID(it.CallID))
 	case "custom_tool_call": // Lesson 56
 		return fmt.Sprintf("%-21s %-9s %-34s %s", "custom_tool_call", it.Name, plural(len(it.Input), "byte"), shortID(it.CallID))

@@ -197,7 +197,8 @@ type Item struct {
 	Summary          []ContentPart `json:"summary,omitempty"`
 	EncryptedContent string        `json:"encrypted_content,omitempty"`
 
-	// CallID pairs a "function_call" with its "function_call_output",
+	// CallID pairs a "function_call" with its "function_call_output" (one
+	// without a CallID is a ContextOutput),
 	// a "custom_tool_call" with its "custom_tool_call_output", and a
 	// "tool_search_call" with its "tool_search_output".
 	CallID string `json:"call_id,omitempty"`
@@ -435,6 +436,23 @@ func FunctionCallOutput(callID, output string) Item {
 	return Item{Type: "function_call_output", CallID: callID, Output: output}
 }
 
+// ContextNamespace is the namespace of a ContextOutput: Codex's (SPEC_NAMESPACE,
+// context-fragments/src/additional_context.rs).
+const ContextNamespace = "agent"
+
+// ContextOutput is something the program brings by itself, as the output of a
+// tool, name, which nobody called: the API takes a "function_call_output"
+// without a call_id. The model reads it as what it is, a thing that was found
+// somewhere, and in nobody's voice: a message has to be somebody's. Lesson 82.
+func ContextOutput(name, text string) Item {
+	return Item{Type: "function_call_output", Namespace: ContextNamespace, Name: name, Output: text}
+}
+
+// IsContextOutput says whether it is a ContextOutput.
+func (it Item) IsContextOutput() bool {
+	return it.Type == "function_call_output" && it.CallID == ""
+}
+
 // Lesson 56: a call may be of a function, its arguments JSON, or of a
 // custom tool, its input any text; since lesson 65 also of tool_search.
 // Only what makes a call, reads its input or answers it needs to know
@@ -449,9 +467,10 @@ func (it Item) IsToolCall() bool {
 		it.Type == "tool_search_call" && !it.serverSearch()
 }
 
-// IsToolOutput says whether it answers a call.
+// IsToolOutput says whether it answers a call. A "function_call_output" with
+// no call_id answers none (IsContextOutput).
 func (it Item) IsToolOutput() bool {
-	return it.Type == "function_call_output" || it.Type == "custom_tool_call_output" ||
+	return it.Type == "function_call_output" && it.CallID != "" || it.Type == "custom_tool_call_output" ||
 		it.Type == "tool_search_output" && !it.serverSearch()
 }
 

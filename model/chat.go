@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/fragment"
 )
 
 // Chat is the model behind a server that speaks Chat Completions only
@@ -198,6 +199,16 @@ func messages(input []codexapi.Item) ([]codexapi.ChatMessage, error) {
 			}
 			answered[id] = true
 			out = append(out, codexapi.ChatMessage{Role: "tool", ToolCallID: id, Content: &output})
+		case it.IsContextOutput(): // Lesson 82
+			// A "tool" message has to answer a call. So it is the user's,
+			// between marks that say it is from elsewhere.
+			flush()
+			output, err := chatOutput(it)
+			if err != nil {
+				return nil, err
+			}
+			output = fragment.External(it.Name, output)
+			out = append(out, codexapi.ChatMessage{Role: "user", Content: &output})
 		default:
 			// configuration_update, additional_tools (Lesson 25), and any
 			// kind to come.

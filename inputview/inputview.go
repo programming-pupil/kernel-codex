@@ -57,6 +57,9 @@ func Item(it codexapi.Item, calls map[string]int) string {
 	case "tool_search_call": // Lesson 65
 		return fmt.Sprintf("tool_search_call %s %s", call, it.Arguments)
 	case "function_call_output", "custom_tool_call_output", "tool_search_output":
+		if it.IsContextOutput() { // Lesson 82
+			call = it.QualifiedName() + ", no call"
+		}
 		return fmt.Sprintf("%s %s: %s", it.Type, call, strings.TrimRight(it.Result().String(), "\n"))
 	case "additional_tools": // Lesson 25
 		ns, err := it.Namespaces()
