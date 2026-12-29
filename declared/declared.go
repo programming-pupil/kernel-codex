@@ -40,19 +40,36 @@ func Any(items []codexapi.Item) bool {
 // now: nothing, if it has. Those the server runs are not told of: they stay in
 // the request's tools field.
 //
+// later are the tools it has to look for (tool_search). It is not told of them
+// here, but for those it has: what a search found, or was among now before. If
+// one of those is another by now, it is given as it is; if it is in neither, it
+// is gone, as any other. One that only went from now to later is left at that:
+// the model has it, and may go on calling it. Codex said that such a one is no
+// longer available, till its pull request 67030: models that were told so did
+// not dare to call it once they had found it.
+//
 // What is told is short. A tool that is as it was is not told of, wherever in
 // the list it is; of a namespace, only the tools that are new, or others: the
 // model keeps the rest. gpt-6-luna was given one tool more of a namespace, and
 // then needed one it had: it called it, three times of three. Codex says so
 // each time ("Previously declared tools remain available…"). Nine tries without
 // that sentence went right, and so did five with it: it is left out.
-func Update(items []codexapi.Item, now []codexapi.Tool) []codexapi.Item {
+func Update(items []codexapi.Item, now, later []codexapi.Tool) []codexapi.Item {
 	had := after(items)
 	want := &known{}
-	want.add(slices.DeleteFunc(slices.Clone(now), codexapi.Tool.Hosted))
+	want.add(slices.DeleteFunc(slices.Clone(now), codexapi.Tool.Hosted), false)
+	want.add(later, true)
+	searches := want.find("", codexapi.ToolSearchTool) != nil
 	var news []tool
 	for _, t := range want.tools {
-		if was := had.find(t.space, t.Name); was == nil || !was.same(t) {
+		was := had.find(t.space, t.Name)
+		switch {
+		case was == nil && t.search: // it has to look for it
+		case was == nil, !was.same(t):
+			news = append(news, t)
+		case was.search && !searches:
+			// Without tool_search, what a search found does not count:
+			// gpt-6-luna called none of it (loadsView, package session).
 			news = append(news, t)
 		}
 	}
@@ -68,6 +85,7 @@ type tool struct {
 	space string // its namespace, "" for none: a plain function, tool_search
 	about string // what the namespace says of itself
 	codexapi.Tool
+	search bool // it comes by tool_search, and in no other way
 }
 
 // flat are the tools of ts, each by itself.
@@ -89,8 +107,10 @@ func flat(ts []codexapi.Tool) []tool {
 	return out
 }
 
-// same says whether t and u tell the model the same.
+// same says whether t and u tell the model the same. That it had to look for one
+// of them (DeferLoading) is not part of that.
 func (t tool) same(u tool) bool {
+	t.DeferLoading, u.DeferLoading = false, false
 	a, err := json.Marshal(t.Tool)
 	b, err2 := json.Marshal(u.Tool)
 	return err == nil && err2 == nil && bytes.Equal(a, b)
@@ -132,24 +152,30 @@ type space struct{ name, about string }
 func after(items []codexapi.Item) *known {
 	k := &known{}
 	for i, it := range items {
-		if it.Type == itemType {
+		switch it.Type {
+		case itemType:
 			var ts []codexapi.Tool
 			if json.Unmarshal(it.Tools, &ts) == nil { // else nothing of kcodex's
-				k.add(ts)
+				k.add(ts, false)
 			}
-			continue
+		case "tool_search_output":
+			k.add(it.LoadedTools(), true)
+		default:
+			k.hear(items[i : i+1]) // what says.go says
 		}
-		k.hear(items[i : i+1]) // what says.go says
 	}
 	return k
 }
 
-func (k *known) add(ts []codexapi.Tool) {
+// add takes up ts, which come by a search, or not.
+func (k *known) add(ts []codexapi.Tool, search bool) {
 	for _, t := range flat(ts) {
+		t.search = search
 		if t.space != "" {
 			k.describe(t.space, t.about)
 		}
 		if had := k.find(t.space, t.Name); had != nil {
+			t.search = search && had.search // it was given, and is found besides
 			*had = t
 			continue
 		}

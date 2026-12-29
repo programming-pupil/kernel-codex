@@ -40,7 +40,7 @@ func (r *requestTools) changed(items []codexapi.Item) []codexapi.Item {
 	if !r.declared {
 		return nil
 	}
-	return declared.Update(items, r.now)
+	return declared.Update(items, r.now, r.later)
 }
 
 // fromModel says whether the model wrote it.

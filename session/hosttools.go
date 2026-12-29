@@ -232,15 +232,21 @@ type requestTools struct {
 }
 
 // forTools is the history as a request with the tools of req reads it:
-// searchesView, then loadsView. The tools may change from one request of a
-// turn to the next, and the view with them.
+// searchesView, then loadsView, if they are not in it. The tools may change from
+// one request of a turn to the next, and the view with them.
 type forTools struct {
 	engine.History
 	req *requestTools
 }
 
 func (v forTools) ForPrompt() []codexapi.Item {
-	h := searchesView{History: v.History, tools: v.req.now}                        // Lesson 63
+	h := searchesView{History: v.History, tools: v.req.now} // Lesson 63
+	if v.req.declared {
+		// Lesson 85: tool_search is in the history too, from where it was given
+		// on, and so are the tools a search found that are others by now, or
+		// gone. Nothing that was sent is changed.
+		return h.ForPrompt()
+	}
 	return loadsView{History: h, tools: v.req.now, later: v.req.later}.ForPrompt() // Lesson 65
 }
 

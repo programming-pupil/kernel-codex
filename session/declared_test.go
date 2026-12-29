@@ -135,6 +135,74 @@ func TestDeclaredGone(t *testing.T) {
 		closed, "user 算了"})
 }
 
+// declaringSome is declaring for tools the model has to look for, from more than
+// from bytes on.
+func declaringSome(m *modeltest.Model, ts HostTools, from int) Config {
+	cfg := declaring(m, ts)
+	cfg.ToolSearchFrom, cfg.TellSources = from, true
+	look := cfg.Lookup
+	cfg.Lookup = func(slug string) models.Info {
+		info := look(slug)
+		info.SupportsSearchTool = true
+		return info
+	}
+	return cfg
+}
+
+// shortened is a story without where the tools to look for come from, and with no
+// more than the head of a list of what is gone.
+func shortened(story []string) []string {
+	story = slices.DeleteFunc(story, func(s string) bool { return strings.HasPrefix(s, "developer <tools>") })
+	for i, s := range story {
+		story[i] = strings.Replace(s, "The following tools are no longer available. Do not call them: ", "", 1)
+	}
+	return story
+}
+
+// TestDeclaredSearched: a search found two tools. The host takes one away,
+// changes the other, and brings a third. What the search found stays as it was
+// sent; the model is told of the two, and may look for the third.
+func TestDeclaredSearched(t *testing.T) {
+	search := tools.ToolSearch()
+	m := modeltest.New(t, searchCall("s1", "refund list"), modeltest.Answer("一。"), modeltest.Answer("二。"))
+	s := Start(t.Context(), declaringSome(m, hostTools(t, atTill("+refund:refund pays", "+list:list lists"), search), 1))
+	turn(t, s, "能退款吗")
+	replace(t, s, hostTools(t, atTill("+list:list lists in fen", "+ask:ask asks"), search))
+	turn(t, s, "退 35 元")
+	got := shortened(lastStory(t, m))
+	if len(got) < 5 || !strings.HasPrefix(got[4], "result ") {
+		t.Fatalf("the request says %q", got)
+	}
+	got[4] = "result"
+	wantStory(t, got, []string{"developer 回答只用一句话。", "give tool_search", "user 能退款吗", "tool_search_call tool_search", "result", "assistant 一。",
+		"give till.list:list lists in fen", "developer <removed_tools> - till.refund </removed_tools>", "user 退 35 元"})
+}
+
+// TestDeclaredThreshold: with a tool more there are enough to be looked for.
+// Those the model has it keeps, and is told nothing of. With fewer it is given
+// them all again, and has no tool_search: what it found only that way too.
+func TestDeclaredThreshold(t *testing.T) {
+	search := tools.ToolSearch()
+	few := hostTools(t, atTill("+refund:refund pays"), search)
+	many := hostTools(t, atTill("+refund:refund pays", "+list:list lists"), search)
+	m := modeltest.New(t, modeltest.Answer("一。"), searchCall("s1", "list"), modeltest.Answer("二。"), modeltest.Answer("三。"))
+	s := Start(t.Context(), declaringSome(m, few, 300))
+	turn(t, s, "早")
+	replace(t, s, many)
+	turn(t, s, "有哪些退款")
+	replace(t, s, hostTools(t, atTill("+list:list lists"), search))
+	turn(t, s, "再看看")
+	got := shortened(lastStory(t, m))
+	i := slices.IndexFunc(got, func(s string) bool { return strings.HasPrefix(s, "result ") })
+	if i < 0 {
+		t.Fatalf("the request says %q", got)
+	}
+	got[i] = "result"
+	wantStory(t, got, []string{"developer 回答只用一句话。", "give till.refund:refund pays", "user 早", "assistant 一。",
+		"give tool_search", "user 有哪些退款", "tool_search_call tool_search", "result", "assistant 二。",
+		"give till.list:list lists", "developer <removed_tools> - till.refund - tool_search </removed_tools>", "user 再看看"})
+}
+
 // TestDeclaredNone: a session without a tool says that it has none, and so that
 // this is where it tells of them.
 func TestDeclaredNone(t *testing.T) {

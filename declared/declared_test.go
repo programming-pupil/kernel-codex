@@ -52,18 +52,19 @@ func reads(t *testing.T, items []codexapi.Item) []string {
 	t.Helper()
 	var out []string
 	for _, it := range items {
-		if it.Type != "additional_tools" {
+		kind := map[string]string{"additional_tools": "give", "tool_search_output": "found"}[it.Type]
+		if kind == "" {
 			out = append(out, it.Content[0].Text)
 			continue
 		}
-		if it.Role != "developer" || it.Tools == nil {
+		if kind == "give" && it.Role != "developer" || it.Tools == nil {
 			t.Errorf("the API refuses %+v", it)
 		}
 		var ts []codexapi.Tool
 		if err := json.Unmarshal(it.Tools, &ts); err != nil {
 			t.Fatal(err)
 		}
-		words := []string{"give"}
+		words := []string{kind}
 		for _, tool := range ts {
 			switch {
 			case tool.Type != "namespace":
@@ -100,7 +101,7 @@ func inFile(t *testing.T, items []codexapi.Item) []codexapi.Item {
 // if there are none: that says that they are told of here.
 func TestFirst(t *testing.T) {
 	for _, list := range []string{"read:Reads. till=The_till. till.pay:Pays. list:Lists. tool_search:Finds.", "read:Reads.", ""} {
-		got := Update([]codexapi.Item{codexapi.UserMessage("在吗")}, tools(list))
+		got := Update([]codexapi.Item{codexapi.UserMessage("在吗")}, tools(list), nil)
 		want, err := codexapi.AdditionalTools(tools(list))
 		if err != nil {
 			t.Fatal(err)
@@ -111,7 +112,7 @@ func TestFirst(t *testing.T) {
 		if !Any(got) || Any(nil) {
 			t.Error("Any does not see where the tools are")
 		}
-		if again := Update(inFile(t, got), tools(list)); again != nil {
+		if again := Update(inFile(t, got), tools(list), nil); again != nil {
 			t.Errorf("%s: told again: %+v", list, again)
 		}
 	}
@@ -134,12 +135,12 @@ func TestChanges(t *testing.T) {
 		{"the same name elsewhere", had + " pay:Pays.", []string{"give pay:Pays."}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			items := Update(nil, tools(had))
-			got := Update(items, tools(tt.now))
+			items := Update(nil, tools(had), nil)
+			got := Update(items, tools(tt.now), nil)
 			if r := reads(t, got); !slices.Equal(r, tt.want) {
 				t.Errorf("told %q, want %q", r, tt.want)
 			}
-			if again := Update(inFile(t, append(items, got...)), tools(tt.now)); again != nil {
+			if again := Update(inFile(t, append(items, got...)), tools(tt.now), nil); again != nil {
 				t.Errorf("and told again: %q", reads(t, again))
 			}
 		})
@@ -149,14 +150,14 @@ func TestChanges(t *testing.T) {
 // TestSchemaChanged: the words are the same, the parameters are not.
 func TestSchemaChanged(t *testing.T) {
 	pay := fn("pay", "Pays.")
-	items := Update(nil, []codexapi.Tool{pay})
+	items := Update(nil, []codexapi.Tool{pay}, nil)
 	pay.Parameters = json.RawMessage(`{"type":"object","properties":{"fen":{"type":"integer"}}}`)
-	got := Update(items, []codexapi.Tool{pay})
+	got := Update(items, []codexapi.Tool{pay}, nil)
 	if len(got) != 1 || !strings.Contains(string(got[0].Tools), `"fen"`) {
 		t.Fatalf("told %+v", got)
 	}
 	pay.FullParameters = json.RawMessage(`{}`) // it is not sent (Lesson 48)
-	if again := Update(append(items, got...), []codexapi.Tool{pay}); again != nil {
+	if again := Update(append(items, got...), []codexapi.Tool{pay}, nil); again != nil {
 		t.Errorf("told again, of what no model sees: %+v", again)
 	}
 }
@@ -165,11 +166,11 @@ func TestSchemaChanged(t *testing.T) {
 // item, 200, and leaves the tool out.
 func TestHosted(t *testing.T) {
 	ts := append(tools("read:Reads."), codexapi.HostedWebSearch(codexapi.WebSearch{}))
-	got := Update(nil, ts)
+	got := Update(nil, ts, nil)
 	if r := reads(t, got); !slices.Equal(r, []string{"give read:Reads."}) {
 		t.Errorf("told %q", r)
 	}
-	if again := Update(got, ts); again != nil {
+	if again := Update(got, ts, nil); again != nil {
 		t.Errorf("told again: %+v", again)
 	}
 }
@@ -177,7 +178,7 @@ func TestHosted(t *testing.T) {
 // TestNotOurs: an item in the history that kcodex cannot read gives nothing.
 func TestNotOurs(t *testing.T) {
 	items := []codexapi.Item{{Type: "additional_tools", Role: "developer", Tools: json.RawMessage(`{"a":1}`)}}
-	if r := reads(t, Update(items, tools("read:Reads."))); !slices.Equal(r, []string{"give read:Reads."}) {
+	if r := reads(t, Update(items, tools("read:Reads."), nil)); !slices.Equal(r, []string{"give read:Reads."}) {
 		t.Errorf("told %q", r)
 	}
 }

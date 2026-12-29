@@ -677,6 +677,37 @@ func TestPrefix(t *testing.T) {
 			want: []string{"", "tools", "tools"},
 		},
 		{
+			// tool_search itself is told of in the conversation too, and what it
+			// found stays as it was found (Lesson 85).
+			name: "the program's tools to look for, all told in the conversation: one is found, and is another; none; and back",
+			config: func(c *kcodex.Config) {
+				c.ToolSearchFrom, c.Features = 1, map[string]bool{"incremental_tools": true}
+				c.RunDynamicTool = func(context.Context, kcodex.DynamicToolCall) (kcodex.ToolResult, error) {
+					return kcodex.ToolResult{Text: "3"}, nil
+				}
+			},
+			start:   kcodex.StartOptions{DynamicTools: []kcodex.DynamicTool{toLookFor("kitchen")}},
+			replies: append([]modeltest.Reply{modeltest.Calls(modeltest.ToolSearchCall("c1", `{"query":"kitchen"}`))}, answers(4)...),
+			do: func(s *scene) {
+				s.say("一")
+				boxes := toLookFor("kitchen")
+				boxes.Tools[0].Description = "How much is left, in boxes."
+				for _, ts := range [][]kcodex.DynamicTool{{boxes}, {}, {toLookFor("kitchen")}} {
+					if err := s.session.ReplaceDynamicTools(s.t.Context(), ts); err != nil {
+						s.t.Fatal(err)
+					}
+					s.say("接着来")
+				}
+				last := s.api.Requests()[4].Body
+				for told, times := range map[string]int{`"How much is left."`: 1, `"How much is left, in boxes."`: 1, `"type":"tool_search",`: 2, `\n- tool_search\n`: 1} {
+					if n := bytes.Count(last, []byte(told)); n != times {
+						s.t.Errorf("the last request has %q %d times", told, n)
+					}
+				}
+			},
+			want: []string{"", "", "", ""},
+		},
+		{
 			// The feature off, tool_search says it, at the head: as kcodex did
 			// from Lesson 65 on.
 			name: "the same, told by tool_search",

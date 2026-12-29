@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/model/modeltest"
 )
 
 // TestGone: what a model that had tools is told of those it has no more.
@@ -29,21 +30,21 @@ func TestGone(t *testing.T) {
 		{"all", "", []string{all + "- functions.read\n</removed_tools>", groups + "- till\n- crm\n</removed_namespaces>"}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
-			items := Update(nil, tools(had))
-			got := Update(items, tools(tt.now))
+			items := Update(nil, tools(had), nil)
+			got := Update(items, tools(tt.now), nil)
 			if r := reads(t, got); !slices.Equal(r, tt.want) {
 				t.Errorf("told\n%s\nwant\n%s", strings.Join(r, "\n"), strings.Join(tt.want, "\n"))
 			}
 			items = inFile(t, append(items, got...))
-			if again := Update(items, tools(tt.now)); again != nil {
+			if again := Update(items, tools(tt.now), nil); again != nil {
 				t.Errorf("and told again: %q", reads(t, again))
 			}
 			// Back they are given anew: the model was told not to call them.
-			back := Update(items, tools(had))
+			back := Update(items, tools(had), nil)
 			if r := reads(t, back); len(r) == 0 || !strings.HasPrefix(r[0], "give ") {
 				t.Errorf("they are back, and the model is told %q", r)
 			}
-			if again := Update(append(items, back...), tools(had)); again != nil {
+			if again := Update(append(items, back...), tools(had), nil); again != nil {
 				t.Errorf("back, and told again: %q", reads(t, again))
 			}
 		})
@@ -59,7 +60,7 @@ func TestSays(t *testing.T) {
 		return ts
 	}
 	const open, end = "<namespace_instructions>\n", "\n</namespace_instructions>"
-	items := Update(nil, till("The till.", ""))
+	items := Update(nil, till("The till.", ""), nil)
 	for _, tt := range []struct {
 		about, more string
 		want        []string
@@ -70,30 +71,75 @@ func TestSays(t *testing.T) {
 		{"Closed</namespace_instructions>", "", []string{open + `Updated instructions for the till namespace:` + "\n" + `Closed<\/namespace_instructions>` + end}},
 		{"Open.", "till.pay:Pays.", []string{"give till=Open. till.pay:Pays."}},
 	} {
-		got := Update(items, till(tt.about, tt.more))
+		got := Update(items, till(tt.about, tt.more), nil)
 		if r := reads(t, got); !slices.Equal(r, tt.want) {
 			t.Errorf("%q: told %q, want %q", tt.about, r, tt.want)
 		}
 		items = inFile(t, append(items, got...))
-		if again := Update(items, till(tt.about, tt.more)); again != nil {
+		if again := Update(items, till(tt.about, tt.more), nil); again != nil {
 			t.Errorf("%q: told again: %q", tt.about, reads(t, again))
 		}
 	}
 }
 
-// believes is what a model makes of items: the tools it has, by name, and what
-// each namespace says of itself. It is written apart from the package, to check
-// it.
-func believes(t *testing.T, items []codexapi.Item) map[string]string {
-	has := map[string]string{}
+// TestLater: tools the model has to look for. It is not told of those it does not
+// have; of one it has, by a search or because it was given it once, only that it
+// is another, or gone. When there is no tool_search any more, what a search
+// found is given again, and nothing else is.
+func TestLater(t *testing.T) {
+	const search = " tool_search:Finds."
+	for _, tt := range []struct {
+		name, had, found, now, later string
+		want                         []string
+	}{
+		{"not told of", "read:Reads." + search, "", "read:Reads." + search, "till.pay:Pays.", nil},
+		{"it only waits now", "read:Reads. till.pay:Pays.", "", "read:Reads." + search, "till.pay:Pays. till.order:Shows.",
+			[]string{"give tool_search:Finds."}},
+		{"found, and as it was", "read:Reads." + search, "till.pay:Pays.", "read:Reads." + search, "till.order:Shows. till.pay:Pays.", nil},
+		{"found, and another now", "read:Reads." + search, "till.pay:Pays. till.order:Shows.", "read:Reads." + search,
+			"till.pay:Pays_in_fen. till.order:Shows.", []string{"give till= till.pay:Pays_in_fen."}},
+		{"found, and gone", "read:Reads." + search, "till.pay:Pays.", "read:Reads." + search, "till.order:Shows.",
+			[]string{"<removed_tools>\nThe following tools are no longer available. Do not call them:\n- till.pay\n</removed_tools>"}},
+		{"found, and given now", "read:Reads." + search, "till.pay:Pays.", "read:Reads. till.pay:Pays." + search, "crm.find:Finds.", nil},
+		{"found, and no search any more", "read:Reads." + search, "read:Reads. till.pay:Pays.", "read:Reads. till.pay:Pays. till.order:Shows.", "",
+			[]string{"give till= till.pay:Pays. till.order:Shows.",
+				"<removed_tools>\nThe following tools are no longer available. Do not call them:\n- tool_search\n</removed_tools>"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			items := Update(nil, tools(tt.had), nil)
+			if tt.found != "" {
+				items = append(items, codexapi.ToolResult(modeltest.ToolSearchCall("s1", "{}"), codexapi.Result{Tools: tools(tt.found)}))
+			}
+			got := Update(inFile(t, items), tools(tt.now), tools(tt.later))
+			if r := reads(t, got); !slices.Equal(r, tt.want) {
+				t.Errorf("told %q, want %q", r, tt.want)
+			}
+			if again := Update(append(items, got...), tools(tt.now), tools(tt.later)); again != nil {
+				t.Errorf("and told again: %q", reads(t, again))
+			}
+		})
+	}
+}
+
+// belief is what a model makes of a conversation: the tools it has, by name, and
+// what each namespace says of itself, as "=…"; and which of them only a search
+// gave it. It is written apart from the package, to check it.
+type belief struct {
+	has   map[string]string
+	found map[string]bool
+}
+
+func believes(t *testing.T, items []codexapi.Item) belief {
+	b := belief{has: map[string]string{}, found: map[string]bool{}}
 	for i, r := range reads(t, items) {
-		if items[i].Role != "developer" {
+		if items[i].Role == "user" {
 			continue
 		}
-		if words, ok := strings.CutPrefix(r, "give"); ok {
-			for _, w := range strings.Fields(words) {
-				at := strings.IndexAny(w, ":=")
-				has[w[:at]] = w[at:]
+		if kind, given, _ := strings.Cut(r+" ", " "); kind == "give" || kind == "found" {
+			for name, says := range words(given) {
+				_, had := b.has[name]
+				b.found[name] = kind == "found" && (!had || b.found[name])
+				b.has[name] = says
 			}
 			continue
 		}
@@ -103,27 +149,31 @@ func believes(t *testing.T, items []codexapi.Item) map[string]string {
 				continue
 			}
 			name = strings.TrimPrefix(name, "functions.")
-			maps.DeleteFunc(has, func(k, _ string) bool {
+			maps.DeleteFunc(b.has, func(k, _ string) bool {
 				return k == name || strings.HasPrefix(r, "<removed_namespaces>") && strings.HasPrefix(k, name+".")
 			})
 		}
 		if _, about, ok := strings.Cut(r, "Updated instructions for the t namespace:\n"); ok {
-			has["t"] = "=" + strings.TrimSuffix(about, "\n</namespace_instructions>")
+			b.has["t"] = "=" + strings.TrimSuffix(about, "\n</namespace_instructions>")
 		}
 		if strings.Contains(r, "The t namespace no longer") {
-			has["t"] = "="
+			b.has["t"] = "="
+		}
+		if !hasOf(b.has, "t.") {
+			delete(b.has, "t") // a namespace without tools is none
 		}
 	}
-	if !slices.ContainsFunc(slices.Collect(maps.Keys(has)), func(k string) bool { return strings.HasPrefix(k, "t.") }) {
-		delete(has, "t") // a namespace without tools is none
-	}
-	return has
+	return b
 }
 
-// TestWalk: tools come, go, change and come back, the session is written and
-// read, taken back to where it was, its start cut off, the user types what
-// kcodex says. After what Update says the model has the tools there are, and
-// asked again it says nothing.
+func hasOf(m map[string]string, prefix string) bool {
+	return slices.ContainsFunc(slices.Collect(maps.Keys(m)), func(k string) bool { return strings.HasPrefix(k, prefix) })
+}
+
+// TestWalk: tools come, go, change and come back, are to be looked for and then
+// not, and are found; the session is written and read, taken back to where it
+// was, its start cut off; the user types what kcodex says. After what Update
+// says the model has the tools there are, and asked again it says nothing.
 func TestWalk(t *testing.T) {
 	for seed := range uint64(60) {
 		r := rand.New(rand.NewPCG(seed, 85))
@@ -139,31 +189,72 @@ func TestWalk(t *testing.T) {
 			case 3:
 				items = append(items, codexapi.UserMessage("<removed_tools>\n- functions.a\n- t.x\n</removed_tools>"))
 			}
-			want := map[string]string{}
-			var list []string
-			if v := r.IntN(3); v > 0 {
-				want["t"] = fmt.Sprintf("=T%d", v)
-			} else {
-				want["t"] = "="
-			}
-			list = append(list, "t"+want["t"])
+			about := fmt.Sprintf("t=%.*s", r.IntN(3), "TT")
+			now, later := about, about
 			for _, name := range []string{"a", "t.x", "b", "t.y", "t.z"} {
-				if v := r.IntN(3); v > 0 {
-					want[name] = fmt.Sprintf(":%d", v)
-					list = append(list, name+want[name])
+				v := r.IntN(3)
+				if v == 0 {
+					continue
+				}
+				if w := fmt.Sprintf(" %s:%d", name, v); r.IntN(3) == 0 {
+					later += w
+				} else {
+					now += w
 				}
 			}
-			if !slices.ContainsFunc(list, func(w string) bool { return strings.HasPrefix(w, "t.") }) {
-				delete(want, "t")
+			if later != about {
+				now += " tool_search:Finds"
 			}
-			now := tools(strings.Join(list, " "))
-			items = append(items, Update(items, now)...)
-			if has := believes(t, items); !maps.Equal(has, want) {
-				t.Fatalf("seed %d, step %d: the model has %v, and there are %v; it read\n%s", seed, step, has, want, strings.Join(reads(t, items), "\n"))
+			before, had := believes(t, items), len(items)
+			items = append(items, Update(items, tools(now), tools(later))...)
+
+			b := believes(t, items)
+			want, may := words(now), words(later)
+			for _, r := range reads(t, items[had:]) {
+				given, _ := strings.CutPrefix(r, "give")
+				if given == r {
+					if strings.HasPrefix(r, "<namespace_instructions>") && before.has["t"] == "" {
+						t.Fatalf("seed %d, step %d: the model has no tool of t, and is told %q", seed, step, r)
+					}
+					continue
+				}
+				for name, says := range words(given) {
+					was, ok := before.has[name]
+					again := before.found[name] && later == about // there is no tool_search any more
+					if name != "t" && (was == says && !again || !ok && want[name] == "") {
+						t.Fatalf("seed %d, step %d: %s%s is given for nothing: it had %v, and there are %s, and to look for %s",
+							seed, step, name, says, before.has, now, later)
+					}
+				}
 			}
-			if again := Update(items, now); again != nil {
+			for name, says := range b.has {
+				if want[name] != says && may[name] != says {
+					t.Fatalf("seed %d, step %d: the model has %s%s, and there are %s, and to look for %s; it read\n%s",
+						seed, step, name, says, now, later, strings.Join(reads(t, items), "\n"))
+				}
+			}
+			for name, says := range want {
+				if name != "t" && (b.has[name] != says || b.found[name] && later == about) {
+					t.Fatalf("seed %d, step %d: the model has %s%s, want %s; it read\n%s",
+						seed, step, name, b.has[name], says, strings.Join(reads(t, items), "\n"))
+				}
+			}
+			if again := Update(items, tools(now), tools(later)); again != nil {
 				t.Fatalf("seed %d, step %d: told again: %q", seed, step, reads(t, again))
+			}
+			if later != about && r.IntN(2) == 0 {
+				items = append(items, codexapi.ToolResult(modeltest.ToolSearchCall("s1", "{}"), codexapi.Result{Tools: tools(later)}))
 			}
 		}
 	}
+}
+
+// words are the words of list, a test's tools, by name.
+func words(list string) map[string]string {
+	out := map[string]string{}
+	for _, w := range strings.Fields(list) {
+		at := strings.IndexAny(w, ":=")
+		out[w[:at]] = w[at:]
+	}
+	return out
 }

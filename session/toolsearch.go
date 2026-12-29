@@ -20,7 +20,8 @@ import (
 // rolled back to before the search has to search again. A tool that was
 // found, and then replaced by its host, or taken away, is the one thing the
 // history does not know of: the requests have it as it is now (asNow,
-// Lesson 67).
+// Lesson 67); or, where the history tells of the tools, it is told of that
+// too (package declared, Lesson 85).
 
 // DefaultToolSearchFrom is Config.ToolSearchFrom left at 0: how many bytes
 // of descriptions it takes for looking them up to be worth it. Below, the
