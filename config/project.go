@@ -6,8 +6,9 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
+
+	"github.com/programming-pupil/kernel-codex/internal/projectroot"
 )
 
 // ProjectDir is the name of a project's config folder: a .kcodex/ in any
@@ -79,7 +80,7 @@ func loadProject(cwd, home, userFile string, v Values, origins map[string]*Layer
 		return ProjectInfo{}, nil, nil, err
 	}
 	var p ProjectInfo
-	p.Root, p.Marker = findRoot(cwd, v.ProjectRootMarkers)
+	p.Root, p.Marker = projectroot.Find(cwd, v.ProjectRootMarkers)
 	if p.Root == "" {
 		p.Root = cwd
 	}
@@ -92,20 +93,10 @@ func loadProject(cwd, home, userFile string, v Values, origins map[string]*Layer
 	}
 	p.Trust = trust(cwd)
 
-	// The folders from the root down to cwd.
-	var dirs []string
-	for dir := cwd; ; dir = filepath.Dir(dir) {
-		dirs = append(dirs, dir)
-		if dir == p.Root || dir == filepath.Dir(dir) {
-			break
-		}
-	}
-	slices.Reverse(dirs)
-
 	var layers []Layer
 	var warnings []string
 	realHome := realOr(home)
-	for _, dir := range dirs {
+	for _, dir := range projectroot.Down(p.Root, cwd) {
 		folder := filepath.Join(dir, ProjectDir)
 		if fi, err := os.Stat(folder); err != nil || !fi.IsDir() {
 			continue
@@ -148,32 +139,6 @@ func loadProject(cwd, home, userFile string, v Values, origins map[string]*Layer
 		layers = append(layers, l)
 	}
 	return p, layers, warnings, nil
-}
-
-// findRoot walks up from dir to the nearest folder that holds one of the
-// markers, and returns it with the marker. A .git folder counts only if
-// it has a HEAD, like a repository; a .git file counts as it is (a linked
-// worktree, a submodule). No markers: no root.
-func findRoot(dir string, markers []string) (root, marker string) {
-	for {
-		for _, m := range markers {
-			fi, err := os.Stat(filepath.Join(dir, m))
-			if err != nil {
-				continue
-			}
-			if m == ".git" && fi.IsDir() {
-				if _, err := os.Stat(filepath.Join(dir, m, "HEAD")); err != nil {
-					continue
-				}
-			}
-			return dir, m
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			return "", ""
-		}
-		dir = parent
-	}
 }
 
 // trustOf looks up what projects says of dir: under dir itself, then
