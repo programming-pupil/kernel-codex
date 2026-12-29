@@ -462,9 +462,10 @@ func TestPrefix(t *testing.T) {
 			want: []string{"", "", ""},
 		},
 		{
-			// Lesson 78: the program has other instructions by now, for new
-			// sessions; so has the config of a kcodex exec resume.
-			name:    "the session closed, and resumed with other instructions for the new ones",
+			// Lesson 78: the program has other instructions by now; so has the
+			// config of a kcodex exec resume. The session is told at the end
+			// (Lesson 84).
+			name:    "the session closed, and resumed with other instructions",
 			replies: answers(2),
 			do: func(s *scene) {
 				s.say("一")

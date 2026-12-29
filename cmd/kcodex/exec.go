@@ -718,13 +718,11 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "kcodex:", err)
 			return 1
 		}
-		keepsInstructions(sess, promptKey(cfg), ac.Instructions, stderr)
 	} else if src != nil {
 		if sess, err = agent.Fork(context.Background(), src.id, fp); err != nil {
 			fmt.Fprintln(stderr, "kcodex:", err)
 			return 1
 		}
-		keepsInstructions(sess, promptKey(cfg), ac.Instructions, stderr)
 		if noPrompt != nil { // only the fork: Codex's ForkOnly
 			if err := sess.Close(); err != nil {
 				fmt.Fprintln(stderr, "kcodex:", err)

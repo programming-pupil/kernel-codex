@@ -5,10 +5,13 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/fragment"
+	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
 )
 
@@ -167,10 +170,11 @@ func TestModelInstructionsFile(t *testing.T) {
 	wrong("kcodex: failed to read model instructions file ")
 }
 
-// TestInstructionsAreForNewSessions: a session resumed, or forked, goes on
-// with the instructions it started with, and the user hears that the file
-// is not for it; unless it says the same, or there is none.
-func TestInstructionsAreForNewSessions(t *testing.T) {
+// TestInstructionsFileLater: a session resumed, or forked, with a file it did
+// not start with is told what the file says, once, and that it takes the place
+// of what it started with; without the file, it goes by that again. Its
+// requests start as they did.
+func TestInstructionsFileLater(t *testing.T) {
 	home := configHome(t, "", "")
 	workDir(t)
 	file := filepath.Join(home, "mine.md")
@@ -178,41 +182,46 @@ func TestInstructionsAreForNewSessions(t *testing.T) {
 		t.Fatal(err)
 	}
 	flag := "model_instructions_file=" + file
-	m := modeltest.New(t, modeltest.Answer("一。"), modeltest.Answer("二。"), modeltest.Answer("三。"), modeltest.Answer("四。"),
-		modeltest.Answer("五。"), modeltest.Answer("六。"), modeltest.Answer("七。"))
+	m := modeltest.NewFunc(t, func(int, model.Prompt) modeltest.Reply { return modeltest.Answer("好。") })
 	useModel(t, m)
-	const warning = "kcodex: warning: model_instructions_file is for new sessions"
-	warned := func(stderr string, want bool) {
-		t.Helper()
-		if strings.Contains(stderr, warning) != want {
-			t.Errorf("warned: %v, want %v; stderr:\n%s", !want, want, stderr)
-		}
-	}
-	exec := func(args ...string) (id, out string) {
+	exec := func(args ...string) string {
 		t.Helper()
 		var stdout, stderr bytes.Buffer
 		if code := run(append([]string{"exec"}, args...), &stdout, &stderr); code != 0 {
 			t.Fatalf("exec %q: exit code %d, stderr: %s", args, code, stderr.String())
 		}
-		return sessionID.FindStringSubmatch(stderr.String())[1], stderr.String()
+		return sessionID.FindStringSubmatch(stderr.String())[1]
 	}
-	id, out := exec("一")
-	warned(out, false)
-	_, out = exec("resume", "-c", flag, id, "二")
-	warned(out, true)
-	_, out = exec("fork", "-c", flag, id, "三")
-	warned(out, true)
-	id2, out := exec("-c", flag, "四")
-	warned(out, false)
-	_, out = exec("resume", "-c", flag, id2, "五")
-	warned(out, false)
-	_, out = exec("resume", id2, "六")
-	warned(out, false)
-	_, out = exec("fork", "-ephemeral", "-c", flag, id2, "七")
-	warned(out, false)
-	for i, p := range m.Prompts() {
-		if told := toldFirst(t, p.Input); strings.HasPrefix(told, "你是 kcodex") != (i < 3) || (told == "你是收银台。") != (i >= 3) {
-			t.Errorf("request %d starts with %q", i+1, told)
+	check := func(when, first string, later ...string) {
+		t.Helper()
+		in := m.Prompts()[len(m.Prompts())-1].Input
+		if told := toldFirst(t, in); !strings.HasPrefix(told, first) {
+			t.Errorf("%s: the request starts with %q, want %q", when, told, first)
+		}
+		var got []string
+		for body := range fragment.Said(in, fragment.ModelInstructions) {
+			_, text, _ := strings.Cut(strings.TrimSpace(body), "replace the previous base instructions:\n\n")
+			text, _, _ = strings.Cut(text, "，一个")
+			got = append(got, text)
+		}
+		if !slices.Equal(got, later) {
+			t.Errorf("%s: later the model is told %q, want %q", when, got, later)
 		}
 	}
+	id := exec("一")
+	check("started without", "你是 kcodex")
+	exec("resume", "-c", flag, id, "二")
+	check("resumed with the file", "你是 kcodex", "你是收银台。")
+	exec("fork", "-c", flag, id, "三")
+	check("forked with it", "你是 kcodex", "你是收银台。")
+	exec("resume", id, "四")
+	check("resumed without it", "你是 kcodex", "你是收银台。", "你是 kcodex")
+	id = exec("-c", flag, "五")
+	check("started with it", "你是收银台。")
+	exec("resume", "-c", flag, id, "六")
+	check("resumed with it", "你是收银台。")
+	exec("resume", "-m", "gpt-6-sol", id, "七")
+	check("resumed without it, on another model", "你是收银台。")
+	exec("fork", "-ephemeral", "-c", flag, id, "八")
+	check("forked with it, kept nowhere", "你是收银台。")
 }

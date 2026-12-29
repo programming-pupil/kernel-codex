@@ -55,10 +55,9 @@ func TestExecAddedInstructions(t *testing.T) {
 	}
 }
 
-// TestInstructionsKeyForNewSessions: like the file, the text is for sessions
-// that start; the warning names the key it is from. What is added is not: a
-// session resumed is told of the others.
-func TestInstructionsKeyForNewSessions(t *testing.T) {
+// TestInstructionsKeyLater: like the file, the text takes the place of what the
+// session started with, and is told right before what the user adds to it.
+func TestInstructionsKeyLater(t *testing.T) {
 	configHome(t, "", "")
 	workDir(t)
 	m := modeltest.New(t, modeltest.Answer("一。"), modeltest.Answer("二。"))
@@ -68,8 +67,8 @@ func TestInstructionsKeyForNewSessions(t *testing.T) {
 	if code := run([]string{"exec", "resume", "-c", `instructions="你是店员。"`, "-c", `developer_instructions="乙"`, id, "二"}, &stdout, &stderr); code != 0 {
 		t.Fatalf("exit code %d, stderr: %s", code, stderr.String())
 	}
-	if want := "kcodex: warning: instructions is for new sessions"; !strings.Contains(stderr.String(), want) {
-		t.Errorf("stderr is %s, want %q", stderr.String(), want)
+	if in := m.Prompts()[1].Input; len(in) < 3 || !strings.HasSuffix(in[len(in)-3].Content[0].Text, "\n\n你是店员。\n</model_instructions>") {
+		t.Errorf("before what is added, and what the user says, the model is told %+v", in[max(0, len(in)-3)])
 	}
 	var got []string
 	for body := range fragment.Said(m.Prompts()[1].Input, fragment.DeveloperInstructions) {

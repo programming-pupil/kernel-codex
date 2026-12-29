@@ -281,3 +281,47 @@ func TestSwitchNobodyKnowsWhose(t *testing.T) {
 		})
 	}
 }
+
+// TestInstructionsChanged: the program has other instructions by now. A session
+// resumed on them is told, in the place of a model's as well as of its own of
+// before; one resumed on none goes by those it started with.
+func TestInstructionsChanged(t *testing.T) {
+	for _, tt := range []struct {
+		name, began string // Config.Instructions as the session starts, "": the model's
+		later       []string
+		want        []string
+	}{
+		{"others", "你是门卫。", []string{"你是保安。", "你是保安。"}, []string{instead + "你是保安。"}},
+		{"others, in the place of a model's", "", []string{"你是保安。"}, []string{instead + "你是保安。"}},
+		{"others for a while", "你是门卫。", []string{"你是保安。", ""}, []string{instead + "你是保安。", instead + "你是门卫。"}},
+		{"others for a while, then the model's again", "", []string{"你是保安。", ""}, []string{instead + "你是保安。", instead + "你是夜班。"}},
+		{"the same, with space around", "你是门卫。", []string{"\n你是门卫。\n"}, nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			m := always(t)
+			cfg := kcodex.Config{Model: m, ModelName: night, Catalog: shifts(), ModelInstructions: true, Store: threadstore.NewMemory(nil)}
+			id := ""
+			for i, text := range append([]string{tt.began}, tt.later...) {
+				cfg.Instructions = text
+				a, err := kcodex.New(cfg)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var s *kcodex.Session
+				if i == 0 {
+					s = a.Start(t.Context())
+					id = s.ID()
+				} else if s, err = a.ResumeID(t.Context(), id); err != nil {
+					t.Fatal(err)
+				}
+				say(t, s, "在吗")
+				if err := s.Close(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if got := newInstructions(last(m)); !slices.Equal(got, tt.want) {
+				t.Errorf("the model was told %q, want %q", got, tt.want)
+			}
+		})
+	}
+}

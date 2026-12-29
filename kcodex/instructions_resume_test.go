@@ -3,6 +3,7 @@ package kcodex_test
 import (
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/programming-pupil/kernel-codex/kcodex"
@@ -13,8 +14,8 @@ import (
 
 // TestInstructionsAreKept: the first line of a session's file says what the
 // session told the model, and who wrote it. Resumed, forked or rolled back,
-// on an Agent that would start with others and on another model, the session
-// goes on with those it had; a fork's file says them too. Lesson 78.
+// on an Agent that would start with others and on another model, the session's
+// requests start with those it had; a fork's file says them too. Lesson 78.
 func TestInstructionsAreKept(t *testing.T) {
 	c := models.BundledCatalog()
 	for i := range c.Models {
@@ -101,6 +102,9 @@ func TestInstructionsAreKept(t *testing.T) {
 				want = tt.want.Text
 			}
 			for i, got := range firstWords(append(first.Prompts(), later.Prompts()...)) {
+				if strings.HasPrefix(got, "<model_instructions>") {
+					got = "" // the Agent's, told a session that had none and no turn left (Lesson 84)
+				}
 				if got != want {
 					t.Errorf("request %d starts with %q, want %q", i, got, want)
 				}

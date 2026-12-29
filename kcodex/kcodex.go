@@ -159,7 +159,9 @@ type Config struct {
 	// shell_snapshot, off, takes none. Lesson 54.
 	SnapshotDir string
 	// Instructions, if not "", is a developer message each session starts
-	// with.
+	// with. One that started with others, and is resumed or forked, is told
+	// that these take their place (Lesson 84); resumed without any, it goes by
+	// those it started with again.
 	Instructions string
 	// DeveloperInstructions, if not "", are added to those: a developer
 	// message of its own, right after them, in the words of whoever uses the
@@ -1041,8 +1043,10 @@ func modelInstructions(cfg *session.Config, m models.Info) string {
 }
 
 // instructionsNow are the instructions of a session that began with told, as
-// it goes on (session.Config.InstructionsNow): a model's go with the model.
-// Those that somebody wrote do not: they wrote them for whichever model it is.
+// it goes on (session.Config.InstructionsNow): what Config.Instructions says,
+// if anything, also where the session began with others; else what it began
+// with. A model's go with the model. Those that somebody wrote do not: they
+// wrote them for whichever model it is.
 //
 // The model reads the instructions it began with in the history, but not who
 // wrote them: that is in the first line of the file, and does not change. If
@@ -1050,13 +1054,17 @@ func modelInstructions(cfg *session.Config, m models.Info) string {
 // to take a user's own for a model's, and put others in their place, would be
 // worse than to go on with a prompt that does not fit so well.
 func (a *Agent) instructionsNow(told *BaseInstructions) func(*session.Config, models.Info) string {
+	written := a.cfg.Instructions
 	switch {
+	case written != "":
 	case told == nil:
 		return nil
 	case told.Provenance.Type == rollout.ProvenanceModel:
 		return modelInstructions
+	default:
+		written = told.Text
 	}
-	return func(*session.Config, models.Info) string { return told.Text }
+	return func(*session.Config, models.Info) string { return written }
 }
 
 // Instructions are what the session tells the model of its work: what it
