@@ -105,6 +105,13 @@ func stock(says string) kcodex.DynamicTool {
 	return kcodex.DynamicFunction("stock", says, `{"type":"object","properties":{},"additionalProperties":false}`)
 }
 
+func write(t *testing.T, path, text string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func read(id string) codexapi.Item {
 	return modeltest.Call(id, "read_file", `{"path":"menu.txt"}`)
 }
@@ -130,12 +137,7 @@ func TestPrefix(t *testing.T) {
 	days.step = 24 * time.Hour
 
 	shop := t.TempDir() // a project with rules
-	rule := func(text string) {
-		if err := os.WriteFile(filepath.Join(shop, "AGENTS.md"), []byte(text), 0o644); err != nil {
-			t.Fatal(err)
-		}
-	}
-	rule("只收现金。")
+	write(t, filepath.Join(shop, "AGENTS.md"), "只收现金。")
 
 	seen := map[fragment.Kind]bool{}
 	for _, tt := range []struct {
@@ -188,13 +190,38 @@ func TestPrefix(t *testing.T) {
 		},
 		{
 			// Lesson 81.
-			name: "the project has rules",
+			name: "a project has rules; another directory, with others; then with none; resumed, they are others by then",
 			config: func(c *kcodex.Config) {
 				c.AgentsMD, c.Cwd = &kcodex.AgentsMD{RootMarkers: []string{}}, shop
 			},
-			replies: answers(2),
-			do:      func(s *scene) { s.say("一"); s.say("二") },
-			want:    []string{""},
+			replies: answers(5),
+			do: func(s *scene) {
+				s.say("一")
+				s.say("二")
+				write(s.t, filepath.Join(s.dir, "AGENTS.md"), "也收支票。")
+				s.set(kcodex.SettingsUpdate{Cwd: kcodex.Value(s.dir)})
+				s.say("三")
+				s.set(kcodex.SettingsUpdate{Cwd: kcodex.Value(s.t.TempDir())})
+				s.say("四")
+				path := s.session.RolloutPath()
+				if err := s.session.Close(); err != nil {
+					s.t.Fatal(err)
+				}
+				write(s.t, filepath.Join(shop, "AGENTS.md"), "只收现金，不找零。")
+				saved, err := rollout.Open(path, s.dir)
+				if err != nil {
+					s.t.Fatal(err)
+				}
+				s.goOn(s.agent.Resume(s.t.Context(), saved))
+				s.say("五")
+				last := s.api.Requests()[4].Body
+				for _, told := range []string{`\n只收现金。\n`, "instructions.\\n\\n也收支票。", "no longer apply.", `\n只收现金，不找零。\n`} {
+					if n := bytes.Count(last, []byte(told)); n != 1 {
+						s.t.Errorf("the last request has %q %d times", told, n)
+					}
+				}
+			},
+			want: []string{"", "", "", ""},
 		},
 		{
 			// Resumed, it is told what is another by now, and no more.

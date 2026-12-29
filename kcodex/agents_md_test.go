@@ -1,8 +1,11 @@
 package kcodex_test
 
 import (
+	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -114,4 +117,112 @@ func TestAgentsMD(t *testing.T) {
 	defer quiet.Close()
 	say(t, quiet, "在吗")
 	checkRules(t, m, top, "not asked for")
+}
+
+const (
+	replaced = "These AGENTS.md instructions replace all previously provided AGENTS.md instructions. "
+	noLonger = "The previously provided AGENTS.md instructions no longer apply."
+)
+
+// atOnce is a tool that changes files under top while a turn runs, as an
+// editor beside kcodex would.
+func atOnce(t *testing.T, top string, files map[string]string) kcodex.Tool {
+	spec := kcodex.FunctionTool("edit", "Edit.", json.RawMessage(`{"type":"object","properties":{},"additionalProperties":false}`))
+	return kcodex.NewTool(spec, func(context.Context, struct{}) (string, error) {
+		write(t, top, files)
+		return "ok", nil
+	})
+}
+
+// TestAgentsMDChanges: other rules are told once, all of them, with a word on
+// those before: in another directory, in another project; the user's own in
+// the middle of a turn, before the next request. A project's file changed
+// while the session works there is not told: the next session is. What was
+// told stays, and each request begins with the one before it.
+func TestAgentsMDChanges(t *testing.T) {
+	top := twoProjects(t)
+	m := modeltest.New(t, modeltest.Answer("好。"), modeltest.Answer("好。"), modeltest.Calls(modeltest.Call("c1", "edit", "{}")),
+		modeltest.Answer("好。"), modeltest.Answer("好。"), modeltest.Answer("好。"), modeltest.Answer("好。"))
+	cfg := withRules(m, top, "shop")
+	cfg.Tools = []kcodex.Tool{atOnce(t, top, map[string]string{"home/AGENTS.md": "用中文回答，短一点。", "shop/api/AGENTS.md": "改过了。"})}
+	a, err := kcodex.New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := a.Start(t.Context())
+	defer s.Close()
+	move := func(dir string) {
+		t.Helper()
+		if _, err := s.UpdateSettings(t.Context(), kcodex.SettingsUpdate{Cwd: kcodex.Value(filepath.Join(top, dir))}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want := []string{shopRules}
+	say(t, s, "一")
+	checkRules(t, m, top, "at first", want...)
+
+	move("shop/api")
+	say(t, s, "二")
+	want = append(want, strings.Replace(apiRules, "用", replaced+"用", 1))
+	checkRules(t, m, top, "a folder further down", want...)
+
+	say(t, s, "三")
+	want = append(want, "for /shop/api "+replaced+"用中文回答，短一点。 --- project-doc --- 测试跑 make check。 gen/ 是生成的。")
+	checkRules(t, m, top, "the user's own changed in the turn, and the project's", want...)
+	in := m.Prompts()[3].Input
+	if last := in[len(in)-1]; last.Role != "user" || !strings.HasPrefix(last.Content[0].Text, "# AGENTS.md") {
+		t.Errorf("they are not the last the next request tells: %+v", last)
+	}
+
+	move("blog")
+	say(t, s, "四")
+	want = append(want, replaced+"用中文回答，短一点。")
+	checkRules(t, m, top, "a project without rules", want...)
+
+	write(t, top, map[string]string{"home/AGENTS.md": ""})
+	say(t, s, "五")
+	want = append(want, noLonger)
+	checkRules(t, m, top, "no rules at all", want...)
+
+	move("shop/api")
+	say(t, s, "六")
+	want = append(want, "for /shop/api 测试跑 make check。 改过了。")
+	checkRules(t, m, top, "back", want...)
+	if files := s.AgentsMD(); len(files) != 2 || files[1].Path != filepath.Join(top, "shop/api/AGENTS.md") || files[1].Kept != files[1].Size {
+		t.Errorf("the files are %+v", files)
+	}
+
+	ps := m.Prompts()
+	for i := 1; i < len(ps); i++ {
+		if n := len(ps[i-1].Input); !reflect.DeepEqual(ps[i].Input[:n], ps[i-1].Input) {
+			t.Errorf("request %d does not begin with request %d", i+1, i)
+		}
+	}
+}
+
+// TestAgentsMDWarns: a file there is no room for is told to the user, once.
+func TestAgentsMDWarns(t *testing.T) {
+	top := twoProjects(t)
+	m := modeltest.New(t, modeltest.Answer("好。"), modeltest.Answer("好。"))
+	cfg := withRules(m, top, "shop")
+	cfg.AgentsMD.MaxBytes = 8
+	a, err := kcodex.New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := a.Start(t.Context())
+	defer s.Close()
+	var warnings []string
+	for _, words := range []string{"一", "二"} {
+		if _, err := s.Run(t.Context(), words, func(ev kcodex.Event) {
+			if w, ok := ev.(kcodex.Warning); ok {
+				warnings = append(warnings, w.Message)
+			}
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(warnings) != 1 || !strings.HasPrefix(warnings[0], "Loaded only 0 of 24 bytes from "+filepath.Join(top, "shop/AGENTS.md")) {
+		t.Errorf("the warnings are %q", warnings)
+	}
 }

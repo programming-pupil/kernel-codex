@@ -1,6 +1,7 @@
 package session
 
 import (
+	"github.com/programming-pupil/kernel-codex/agentsmd"
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/engine"
 )
@@ -11,16 +12,24 @@ import (
 // agentsMD is what to tell the model of the rules, after items: nothing, or
 // one message. What the user should know of them, they are told.
 func (tc *turnContext) agentsMD(items []codexapi.Item) []codexapi.Item {
-	if tc.cfg.AgentsMD == nil {
+	if tc.rules == nil {
 		return nil
 	}
-	rules, warnings := tc.cfg.AgentsMD.Read(tc.cfg.where())
-	it, ok := rules.Tell(items)
-	if !ok {
-		return nil
-	}
+	rules, warnings := tc.rules.Read(tc.cfg.where())
 	for _, w := range warnings {
 		tc.emit(TurnEvent{engine.Warning{Message: w}})
 	}
-	return []codexapi.Item{it}
+	if it, ok := rules.Tell(items); ok {
+		return []codexapi.Item{it}
+	}
+	return nil
+}
+
+// AgentsMD are the files the model was last told the rules of, in the order
+// they are told in. nil: none.
+func (s *Session) AgentsMD() []agentsmd.Source {
+	if s.rules == nil {
+		return nil
+	}
+	return s.rules.Last().Sources
 }

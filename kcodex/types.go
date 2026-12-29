@@ -418,3 +418,6 @@ func cloneAgentsMD(a *AgentsMD) *AgentsMD {
 	c.Fallbacks, c.RootMarkers = slices.Clone(a.Fallbacks), slices.Clone(a.RootMarkers)
 	return &c
 }
+
+// RuleFile is one of the files a session's rules are from (Session.AgentsMD).
+type RuleFile = agentsmd.Source

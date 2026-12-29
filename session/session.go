@@ -121,8 +121,8 @@ type Config struct {
 	// and again what of it has changed since. nil: it is not told. Lesson 80.
 	Environment *environment.Config
 	// AgentsMD, if set, tells the model the rules that hold in Cwd, the user's
-	// and the project's: before the environment, and the user's first words.
-	// nil: no file is looked for. Lesson 81.
+	// and the project's: before the environment, and the user's first words;
+	// and again once they are others. nil: no file is looked for. Lesson 81.
 	AgentsMD *agentsmd.Config
 	// Warnings are what whoever started the session has to say of it, a
 	// tool it had that it does not have any more, say. Its first regular
@@ -315,6 +315,9 @@ type Session struct {
 	// tells the loop why one could not be taken.
 	snapshots  *usershell.Snapshots
 	noSnapshot chan error
+	// rules reads the user's and the project's rules, for all the session's
+	// turns; nil without Config.AgentsMD. Lesson 81.
+	rules *agentsmd.Reader
 	// host is what calls to the host's tools have to pass. Lesson 67.
 	host hostGate
 	// cells are the scripts the model started (exec) that may run past
@@ -529,6 +532,9 @@ func Start(ctx context.Context, cfg Config) *Session {
 	var before []codexapi.Item
 	if cfg.Restored != nil {
 		before = cfg.Restored.items
+	}
+	if cfg.AgentsMD != nil {
+		s.rules = agentsmd.NewReader(*cfg.AgentsMD) // Lesson 81
 	}
 	s.cells = tools.CellsAfter(before)
 	s.cells.OnNotice(s.notices.put) // Lesson 73
@@ -1012,6 +1018,7 @@ func (s *Session) turnContext(id string, p *permit) *turnContext {
 		checks:    &s.checks,
 		last:      turnLast{l: &s.last, h: &s.history, p: p},
 		terminals: s.terminals,
+		rules:     s.rules,
 		cells:     s.cells,
 		floor:     s.floor,
 		waits:     &waits{},

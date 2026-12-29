@@ -22,14 +22,16 @@ import (
 // (core/src/session/time_reminder.rs).
 
 // remind is the turn's engine.Config.Remind: what to tell the model before a
-// request, the time, and what has changed where it works while the turn runs
-// (Lesson 80): midnight goes by, and nobody types. nil: neither is told.
-func (c *Config) remind() func([]codexapi.Item) []codexapi.Item {
-	if c.TimeReminder <= 0 && c.Environment == nil {
+// request, the time, and what has changed where it works while the turn runs:
+// midnight goes by, and nobody types (Lesson 80); the user changes their rules
+// (Lesson 81). nil: none of it is told.
+func (tc *turnContext) remind() func([]codexapi.Item) []codexapi.Item {
+	c := &tc.cfg
+	if c.TimeReminder <= 0 && c.Environment == nil && tc.rules == nil {
 		return nil
 	}
 	return func(items []codexapi.Item) []codexapi.Item {
-		out := c.environment(items)
+		out := tc.tellWhere(items)
 		if c.TimeReminder > 0 {
 			if it, ok := tellTime(items, c.clock(), c.TimeReminder); ok {
 				out = append(out, it)

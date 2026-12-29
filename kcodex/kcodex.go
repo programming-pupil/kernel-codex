@@ -290,7 +290,10 @@ type Config struct {
 	// session works, as the user and the project have written them down in
 	// files called AGENTS.md: a message before the environment, and the user's
 	// first words. &AgentsMD{} is the project's, from its root down to the
-	// session's directory, up to 32 KiB; with Home, the user's own too.
+	// session's directory, up to 32 KiB; with Home, the user's own too. Once
+	// they are others, all of them are said again, in place of those before:
+	// the user's own as soon as the file changes; the project's when the
+	// session works in another directory, or is resumed.
 	//
 	// nil, the default: no file is looked for. The rules of a project are
 	// written by whoever works on it, and the model does as they say: a
@@ -1080,6 +1083,11 @@ func (s *Session) RolloutPath() string {
 	}
 	return s.rec.Path()
 }
+
+// AgentsMD are the files the session's rules are from (Config.AgentsMD), as of
+// its last request, in the order the model reads them in: which, and how much
+// of each. nil: it has none. Lesson 81.
+func (s *Session) AgentsMD() []RuleFile { return s.s.AgentsMD() }
 
 // Prewarm gets the session's model ready for the next turn, while the
 // user is still typing: over a WebSocket, the connection is opened, or

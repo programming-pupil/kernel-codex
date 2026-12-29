@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/programming-pupil/kernel-codex/agentsmd"
 	"github.com/programming-pupil/kernel-codex/ask"
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/engine"
@@ -69,6 +70,9 @@ type turnContext struct {
 	// terminals are the session's commands, for the turn's calls to run
 	// and poll (Lesson 50).
 	terminals *unifiedexec.Manager
+	// rules reads the rules that hold where the session works; nil: nobody
+	// asked for them. Lesson 81.
+	rules *agentsmd.Reader
 	// cells are the session's scripts, and floor is where its calls run.
 	// Lesson 72.
 	cells *tools.Cells
@@ -196,8 +200,8 @@ func (regularTask) run(ctx context.Context, tc *turnContext, _ string) (engine.R
 	if m := tc.cfg.Models; m != nil {
 		cfg.ModelsETag = sawModelsETag(m, tc.checks) // Lesson 34
 	}
-	cfg.Remind = tc.cfg.remind() // Lesson 68
-	cfg.Floor = tc.floor         // Lesson 72
+	cfg.Remind = tc.remind() // Lesson 68
+	cfg.Floor = tc.floor     // Lesson 72
 	cfg.Pending = tc.pending.take
 	if tc.cfg.InstantInterrupt {
 		cfg.Preempt = tc.pending.arrived // Lesson 14
@@ -241,9 +245,13 @@ func (tc *turnContext) recordInput() {
 	if len(tc.said.Content) == 0 {
 		return
 	}
-	items := tc.history.ForPrompt()
-	told := append(tc.agentsMD(items), tc.cfg.environment(items)...)
-	tc.history.Record(append(told, tc.said)...)
+	tc.history.Record(append(tc.tellWhere(tc.history.ForPrompt()), tc.said)...)
+}
+
+// tellWhere is what to tell the model, after items, of where it works: the rules
+// that hold there, then the rest.
+func (tc *turnContext) tellWhere(items []codexapi.Item) []codexapi.Item {
+	return append(tc.agentsMD(items), tc.cfg.environment(items)...)
 }
 
 // metadata is what each request of the turn says of who asks: this
