@@ -218,3 +218,45 @@ func TestManagedInstructionsTooLong(t *testing.T) {
 		}
 	}
 }
+
+// TestSessionRules: a program's own rules for the session are told where those
+// of AGENTS.md are, also with no file to read; the program changes them, and a
+// session resumed is told. Too long, and there is no agent.
+func TestSessionRules(t *testing.T) {
+	m := modeltest.NewFunc(t, func(int, model.Prompt) modeltest.Reply { return modeltest.Answer("好。") })
+	cfg := kcodex.Config{Model: m, ModelName: "gpt-6-luna", Instructions: "你是木匠。", Store: threadstore.NewMemory(nil),
+		AgentsMD: &kcodex.AgentsMD{NoProject: true, Session: "这一页只读，说要改什么，别动手。"}}
+	id := ""
+	for i, tt := range []struct{ now, last string }{
+		{"这一页只读，说要改什么，别动手。", "这一页只读，说要改什么，别动手。"},
+		{"这一页只读，说要改什么，别动手。\n", "这一页只读，说要改什么，别动手。"},
+		{"可以动手了。", replaced + "可以动手了。"},
+		{"", noLonger},
+	} {
+		cfg.AgentsMD.Session = tt.now
+		a, err := kcodex.New(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := a.Start(t.Context())
+		if id != "" {
+			_ = s.Close()
+			if s, err = a.ResumeID(t.Context(), id); err != nil {
+				t.Fatal(err)
+			}
+		}
+		id = s.ID()
+		say(t, s, "接着干")
+		if err := s.Close(); err != nil {
+			t.Fatal(err)
+		}
+		told := toldRules(m.Prompts()[i], "\x00")
+		if want := []int{1, 1, 2, 3}[i]; len(told) != want || told[want-1] != tt.last {
+			t.Errorf("%d: told %q, want %d, the last %q", i, told, want, tt.last)
+		}
+	}
+	cfg.AgentsMD.Session = strings.Repeat("a", 40_001)
+	if _, err := kcodex.New(cfg); err == nil || !strings.HasPrefix(err.Error(), "kcodex: Config.AgentsMD: the session's instructions exceed the limit") {
+		t.Errorf("too long: %v", err)
+	}
+}

@@ -48,6 +48,15 @@ type Config struct {
 	// Home is the folder with the user's own rules, which go for every
 	// project: the kcodex home. "": there are none.
 	Home string
+	// Session are rules of the program that runs the session, for as long as
+	// it runs, "" for none: "the user only reads here, say what to change and
+	// do not change it", of a page that shows a review. They are no file. They
+	// come after the user's own and before the project's, and are worth what
+	// those are: the user may say otherwise. Over SessionLimit they are an
+	// error (Check). Codex's thread instructions (core/src/agents_md_manager.rs),
+	// which it asks the program for anew before each request; here they are
+	// those the session started with, or was resumed with. Lesson 82.
+	Session string
 	// NoProject leaves out the project's: Codex's project_doc_max_bytes = 0.
 	NoProject bool
 	// MaxBytes is how much of the project's files there is room for, all of
@@ -76,26 +85,42 @@ type Config struct {
 	Untrusted func(dir string) bool
 }
 
+// SessionLimit is how long Config.Session may be, in tokens, at 4 bytes each.
+// Codex's MAX_THREAD_INSTRUCTIONS_TOKENS.
+const SessionLimit = 10_000
+
+// Check is an error if c cannot be told as it is: Session is too long. A
+// project's file is cut, for the user of it is there to hear so, and the model
+// can read the rest; of this there is no rest to read.
+func (c Config) Check() error {
+	if n := (len(clean([]byte(c.Session))) + 3) / 4; n > SessionLimit {
+		return fmt.Errorf("the session's instructions exceed the limit of %d estimated tokens (%d estimated tokens provided)", SessionLimit, n)
+	}
+	return nil
+}
+
 // Rules are the rules in force in one directory.
 type Rules struct {
 	// Dir is the directory, "" if none of Text is of a project.
 	Dir string
-	// Text is all of them, as the model is told: the user's, then the
-	// project's, from its root down. "": there are none.
+	// Text is all of them, as the model is told: the user's, then those of
+	// Config.Session, then the project's, from its root down. "": there are
+	// none.
 	Text string
 	// Sources are the files Text is made of, in its order.
 	Sources []Source
 }
 
-// Source is one of the files.
+// Source is one of the files, or Config.Session.
 type Source struct {
-	Path string
-	Size int  // of the file, in bytes
-	Kept int  // of them in Text, Size but for a file there was no room for
-	User bool // it is the user's own, not the project's
+	Path string // "" of Config.Session
+	Size int    // of the file, in bytes
+	Kept int    // of them in Text, Size but for a file there was no room for
+	User bool   // it is the user's own, not the project's
+	Host bool   // it is Config.Session. Lesson 82.
 }
 
-// divider goes between the user's rules and the project's. Codex's.
+// divider goes between the project's rules and those before. Codex's.
 const divider = "\n\n--- project-doc ---\n\n"
 
 // file is what is read of a file.
@@ -109,13 +134,26 @@ func (f file) note() string {
 	return fmt.Sprintf("[%s is cut here: %d more bytes were left out. Read the file for the rest before you act on it.]", f.Path, f.Size-f.Kept)
 }
 
-// join makes the Rules in force in dir of the files.
-func join(dir string, user *file, project []file) Rules {
-	var r Rules
-	if user != nil {
-		r.Text, r.Sources = user.text, append(r.Sources, user.Source)
+// session is Config.Session as a file, nil if there is none.
+func (c Config) session() *file {
+	text := clean([]byte(c.Session))
+	if text == "" {
+		return nil
 	}
+	return &file{Source{Size: len(text), Kept: len(text), Host: true}, text}
+}
+
+// join makes the Rules in force in dir of the files; user and session may be
+// nil.
+func join(dir string, user, session *file, project []file) Rules {
+	var r Rules
 	var texts []string
+	for _, f := range []*file{user, session} {
+		if f != nil {
+			texts, r.Sources = append(texts, f.text), append(r.Sources, f.Source)
+		}
+	}
+	r.Text, texts = strings.Join(texts, "\n\n"), nil
 	for _, f := range project {
 		if f.Kept < f.Size {
 			f.text = strings.TrimLeft(f.text+"\n\n"+f.note(), "\n")
@@ -126,7 +164,7 @@ func join(dir string, user *file, project []file) Rules {
 		return r
 	}
 	r.Dir = dir
-	if user != nil {
+	if r.Text != "" {
 		r.Text += divider
 	}
 	r.Text += strings.Join(texts, "\n\n")

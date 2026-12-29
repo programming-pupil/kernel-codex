@@ -318,6 +318,10 @@ type Config struct {
 	// written by whoever works on it, and the model does as they say: a
 	// program that serves many has to know whose files those are. kcodex exec
 	// tells them, as Codex does. Lesson 81.
+	//
+	// AgentsMD.Session are the program's own rules for the session, which go
+	// between the two; with NoProject, and without Home, they are all there
+	// is. Too long, and New fails. Lesson 82.
 	AgentsMD *AgentsMD
 	// ToolChoice, if not nil, says which of Tools the model may call:
 	// each turn sends it until a reply has calls in it, then drops one
@@ -682,6 +686,11 @@ func New(cfg Config) (*Agent, error) {
 	}
 	if err := fragment.CheckManaged(cfg.ManagedInstructions); err != nil { // Lesson 82
 		return nil, fmt.Errorf("kcodex: Config.ManagedInstructions %w", err)
+	}
+	if cfg.AgentsMD != nil {
+		if err := cfg.AgentsMD.Check(); err != nil {
+			return nil, fmt.Errorf("kcodex: Config.AgentsMD: %w", err)
+		}
 	}
 	on := features.All.Resolve(cfg.Features)
 	process := engine.Streaming

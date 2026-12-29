@@ -51,7 +51,7 @@ func read(t *testing.T, c Config, dir string) (Rules, []string) {
 		t.Fatal(err)
 	}
 	files, warnings := c.readProject(dir)
-	return join(dir, user, files), warnings
+	return join(dir, user, c.session(), files), warnings
 }
 
 // TestFind: one file of each folder, from the project's root down to where the

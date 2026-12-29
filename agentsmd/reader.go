@@ -53,7 +53,7 @@ func (r *Reader) Read(dir string) (rules Rules, warnings []string) {
 			warnings = append(warnings, more...)
 		}
 	}
-	r.last = join(dir, r.user, r.project)
+	r.last = join(dir, r.user, r.c.session(), r.project)
 	warnings = slices.DeleteFunc(warnings, func(w string) bool { return slices.Contains(r.said, w) })
 	r.said = append(r.said, warnings...)
 	return r.last, warnings
