@@ -30,30 +30,13 @@ const (
 // last was; or that there are none any more. false: it knows.
 //
 // All of r, and not what changed, as the environment does: that has five
-// things with a name each, and these are somebody's prose. What the model was
-// told last, the history says, and nothing else does; so it is right for a
-// session resumed, forked or taken back.
+// things with a name each, and these are somebody's prose.
 func (r Rules) Tell(items []codexapi.Item) (codexapi.Item, bool) {
-	last := "" // nothing was told
-	for body := range fragment.Said(items, fragment.AgentsMD) {
-		last = body
+	w := fragment.Words{Gone: Rules{}.body(gone)}
+	if r.Text != "" {
+		w.First, w.Next = r.body(r.Text), r.body(replaces+r.Text)
 	}
-	off := Rules{}.body(gone)
-	first, next := r.body(r.Text), r.body(replaces+r.Text)
-	var now string
-	switch {
-	case r.Text == "" && (last == "" || last == off):
-		return codexapi.Item{}, false
-	case r.Text == "":
-		now = off
-	case last == first || last == next:
-		return codexapi.Item{}, false
-	case last == "" || last == off:
-		now = first
-	default:
-		now = next
-	}
-	return fragment.New(fragment.AgentsMD, now), true
+	return w.Tell(items, fragment.AgentsMD)
 }
 
 // body is what is said between the marks: which directory the rules are for,
