@@ -30,6 +30,10 @@
           "description": "Give the model its tools in scripts alone; not set, the model catalog says. Under development; off by default.",
           "type": "boolean"
         },
+        "command_sessions_world_state": {
+          "description": "Tell the model when a command it left running has exited, or is gone. Under development; on by default.",
+          "type": "boolean"
+        },
         "current_time_reminder": {
           "description": "Tell the model the time, once a minute at most. Under development; off by default.",
           "type": "boolean"

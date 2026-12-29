@@ -63,6 +63,8 @@ const (
 	DeveloperInstructions Kind = "developer_instructions" // Lesson 82
 	ManagedInstructions   Kind = "managed_developer_instructions"
 	ContextGone           Kind = "additional_context" // what a program brought does not hold any more
+
+	CommandSessions Kind = "command_sessions" // Lesson 83
 )
 
 // The roles a Spec may have: the two above.
@@ -107,6 +109,7 @@ var specs = []Spec{
 	marked(DeveloperInstructions, Developer),
 	marked(ManagedInstructions, Developer),
 	marked(ContextGone, Developer),
+	marked(CommandSessions, Developer), // which numbers there are, and nothing of what the commands say
 }
 
 func marked(k Kind, role string) Spec {

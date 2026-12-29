@@ -398,6 +398,27 @@ func TestPrefix(t *testing.T) {
 			want: []string{"", "", ""},
 		},
 		{
+			// Lesson 83: a command left running is said to run, and to be over:
+			// as the next request of the turn is made, or as the next turn starts.
+			name: "a command left running, and over",
+			config: func(c *kcodex.Config) {
+				c.Tools = append(c.Tools, kcodex.ExecCommand(), kcodex.WriteStdin())
+				c.Features = map[string]bool{"command_sessions_world_state": true}
+			},
+			replies: []modeltest.Reply{
+				modeltest.Calls(modeltest.Call("c1", "exec_command", `{"cmd":"read line","tty":true,"yield_time_ms":250}`)),
+				modeltest.Answer("等着呢。"),
+				modeltest.Calls(modeltest.Call("c2", "write_stdin", `{"session_id":1000,"chars":"\n"}`)),
+				modeltest.Answer("好了。"), modeltest.Answer("好。"),
+			},
+			do: func(s *scene) {
+				s.say("一")
+				s.say("二")
+				s.say("三")
+			},
+			want: []string{"", "", "", ""},
+		},
+		{
 			name:    "a picture",
 			replies: answers(2),
 			do: func(s *scene) {

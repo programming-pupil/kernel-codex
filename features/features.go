@@ -114,6 +114,10 @@ const (
 	// a message of the user's between marks. Codex's of the same key. Lesson
 	// 82.
 	UntrustedAsToolOutput = "untrusted_as_tool_output"
+	// CommandSessions: before each request, the model is told which of the
+	// commands it started run on, and which exited, if that has changed
+	// (Lesson 83).
+	CommandSessions = "command_sessions_world_state"
 	// ImageGeneration: kcodex exec gives the model image_gen.imagegen, which
 	// has another model make a picture, or change one (Lesson 69). Codex's
 	// is on by default, and is only for who has signed in with ChatGPT,
@@ -141,8 +145,9 @@ const (
 )
 
 // All is kcodex's features. Their stages and defaults are Codex's, but
-// for UIPlugins, which Codex does not have, and ImageGeneration's default: its instant_interrupt is under
-// development, yet on by default.
+// for UIPlugins, which Codex does not have, and the defaults of
+// ImageGeneration and of CommandSessions, which Codex turned on after v0.172
+// (PR 65746): its instant_interrupt is under development, yet on by default.
 var All = Registry{
 	{
 		Key: InstantInterrupt, Stage: UnderDevelopment, Default: true,
@@ -187,6 +192,10 @@ var All = Registry{
 	{
 		Key: UntrustedAsToolOutput, Stage: Stable, Default: true,
 		Doc: "tell what the program brings from elsewhere as a tool's output, not as the user's words",
+	},
+	{
+		Key: CommandSessions, Stage: UnderDevelopment, Default: true,
+		Doc: "tell the model when a command it left running has exited, or is gone",
 	},
 	{
 		Key: ImageGeneration, Stage: Stable, Default: false,

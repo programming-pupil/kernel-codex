@@ -1,29 +1,34 @@
 package session
 
 import (
+	"slices"
+
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/fragment"
+	"github.com/programming-pupil/kernel-codex/tools/unifiedexec"
 	"github.com/programming-pupil/kernel-codex/worldstate"
 )
 
 // Lesson 83: all that the model has to know as it is now, in one place
 // (package worldstate).
 
-// world is all of it, in the order the model is told: the user's own
+// world is all of it, for a model that was sent items, in the order it is told: the user's own
 // instructions (Lesson 82), right after kcodex's; the rules of the directory
-// (Lesson 81); where that is (Lesson 80); and the administrator's (Lesson 82),
-// last: of two that disagree, the model goes by the later one.
+// (Lesson 81); where that is (Lesson 80); the commands it left running; and
+// the administrator's (Lesson 82), last: of two that disagree, the model goes
+// by the later one.
 //
 // Two things the model is told as well are not here. What the program brings
 // comes with the user's words, each time or not at all (Lesson 82): that it is
 // not brought does not say that it is gone. And the time is told by how long
 // ago it was, not because it is another, which it always is (Lesson 68).
-func (tc *turnContext) world() []worldstate.Section {
+func (tc *turnContext) world(items []codexapi.Item) []worldstate.Section {
 	c := &tc.cfg
 	return []worldstate.Section{
 		worldstate.Standing(fragment.DeveloperInstructions, fragment.ForUser(c.DeveloperInstructions)),
 		tc.agentsMD(),
 		c.environment(),
+		tc.commands(items),
 		worldstate.Standing(fragment.ManagedInstructions, fragment.ForAdmin(c.ManagedInstructions)),
 	}
 }
@@ -32,5 +37,24 @@ func (tc *turnContext) world() []worldstate.Section {
 // it is: before the user's words as a turn starts, and before each request, for
 // what changes while it runs.
 func (tc *turnContext) catchUp(items []codexapi.Item) []codexapi.Item {
-	return worldstate.Tell(items, tc.world()...)
+	return worldstate.Tell(items, tc.world(items)...)
+}
+
+// commands are the commands the model left running, in this session: one that
+// is resumed has none, whatever its history says. nil: the model is not told of
+// them.
+func (tc *turnContext) commands(items []codexapi.Item) worldstate.Section {
+	if !tc.cfg.TellCommands {
+		return nil
+	}
+	c := worldstate.Commands{Heard: slices.ContainsFunc(items, func(it codexapi.Item) bool {
+		return it.IsToolOutput() && unifiedexec.SaysRunsOn(it.Output)
+	})}
+	for _, i := range tc.terminals.Handed() {
+		c.List = append(c.List, worldstate.Command{ID: i.ID, Exited: !i.Running})
+	}
+	if len(c.List) > 0 {
+		c.NoPoll = !tc.cfg.Offers(tc.cfg.model())("write_stdin")
+	}
+	return c
 }

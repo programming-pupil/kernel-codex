@@ -138,6 +138,10 @@ type Config struct {
 	// in messages of the user's, between marks, not as the output of a tool
 	// (package hostcontext). Lesson 82.
 	UntrustedAsMessages bool
+	// TellCommands tells the model which of the commands it left running run
+	// on, and which exited, once that is not as it was last told
+	// (worldstate.Commands). Lesson 83.
+	TellCommands bool
 	// Warnings are what whoever started the session has to say of it, a
 	// tool it had that it does not have any more, say. Its first regular
 	// turn starts with them, a Warning event each: that is where a client

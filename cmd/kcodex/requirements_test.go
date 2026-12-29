@@ -90,6 +90,7 @@ func TestFeaturesListPinned(t *testing.T) {
 		"cli_daybreak                    stable             true\n" +
 		"code_mode                       under development  false\n" +
 		"code_mode_only                  under development  false\n" +
+		"command_sessions_world_state    under development  true\n" +
 		"current_time_reminder           under development  false\n" +
 		"image_generation                stable             false\n" +
 		"instant_interrupt               under development  false  pinned by requirements, system " + req + "\n" +

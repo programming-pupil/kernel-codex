@@ -599,6 +599,7 @@ func (a *Agent) setFeatures(c *session.Config, on features.Set) {
 	}
 	c.Access.Auto = on.Enabled(features.CliDaybreak)
 	c.UntrustedAsMessages = !on.Enabled(features.UntrustedAsToolOutput) // Lesson 82
+	c.TellCommands = on.Enabled(features.CommandSessions)               // Lesson 83
 	switch {
 	case a.noAccessPrograms:
 		c.Access.Provider = session.ProgramsUnsupported
