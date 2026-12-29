@@ -669,8 +669,8 @@ func (n Namespace) MarshalJSON() ([]byte, error) {
 // Lesson 47. So does tool_search stay as it is, beside them: inside
 // "functions" it would be one of them. Lesson 65.
 func AdditionalTools(tools []Tool) (Item, error) {
-	var ns []Namespace
-	at := -1 // where "functions" goes
+	ns := []Namespace{} // [], not null, when there is none: Lesson 85
+	at := -1            // where "functions" goes
 	var plain []Tool
 	for _, t := range tools {
 		if t.Type == "namespace" {
