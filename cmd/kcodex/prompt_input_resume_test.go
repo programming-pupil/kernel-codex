@@ -144,3 +144,40 @@ func TestPromptInputSwitched(t *testing.T) {
 		}
 	}
 }
+
+// TestPromptInputTools: the session goes on without the tools that run commands
+// and change files, or with one more: what the model is told of that, and by
+// whom. It has the rest from the start of the session. Lesson 85.
+func TestPromptInputTools(t *testing.T) {
+	configHome(t, "include_environment_context = false\n", "")
+	m := modeltest.New(t, modeltest.Answer("好。"))
+	useModel(t, m)
+	workDir(t)
+	id, _ := execRun(t, "-yolo", "-ask-wait", "0s", "在吗")
+	const words = "接着来"
+	for _, tt := range []struct {
+		args []string
+		want string
+	}{
+		{nil, `
+developer  kcodex: removed_tools N bytes
+    | developer: <removed_tools>
+    | The following tools are no longer available. Do not call them:
+`},
+		{[]string{"-yolo", "-c", "tools.update_plan.enabled=true"}, `
+developer  kcodex: tools new or changed N bytes
+    | additional_tools: functions [update_plan]
+`},
+	} {
+		var stdout, stderr bytes.Buffer
+		args := append(append([]string{"debug", "prompt-input", "-blocks", "-resume", id}, tt.args...), words)
+		if code := run(args, &stdout, &stderr); code != 0 {
+			t.Fatalf("exit code = %d, stderr: %s", code, stderr.String())
+		}
+		got := regexp.MustCompile(` +[\d,]+ bytes`).ReplaceAllString(stdout.String(), " N bytes")
+		got = regexp.MustCompile(`(?m)^\d\d  `).ReplaceAllString(got, "")
+		if !strings.Contains(got, tt.want) || strings.Contains(got, "kcodex: the tools") {
+			t.Errorf("%q: it shows\n%s\nwant in it\n%s", tt.args, stdout.String(), tt.want)
+		}
+	}
+}

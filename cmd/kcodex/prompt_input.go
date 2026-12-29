@@ -15,6 +15,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/ask"
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/config"
+	"github.com/programming-pupil/kernel-codex/declared"
 	"github.com/programming-pupil/kernel-codex/features"
 	"github.com/programming-pupil/kernel-codex/fragment"
 	"github.com/programming-pupil/kernel-codex/images"
@@ -54,8 +55,9 @@ entry's.
 -resume, with a session's id or its name, is what the model would read if
 kcodex exec resume went on with it here, now: what it has been told, and what
 has changed since that it has to be told: the instructions of the model it is on
-now, say, or that the command it left running is gone. The session's file is read, and not written to. -blocks prints what
-would be added, and of the session so far how much it is.
+now, say, the tools it has or has no more, or that the command it left running is
+gone. The session's file is read, and not written to. -blocks prints what would
+be added, and of the session so far how much it is.
 -context brings something with PROMPT, as a program does that has kcodex in it
 (an editor the open file); -trusted something the program says itself, and
 stands for. exec brings nothing.
@@ -419,6 +421,9 @@ func printBlocks(w io.Writer, req codexapi.ResponsesRequest, old int, from ...or
 			voice = "tool"
 		}
 		by, size := writtenBy(it), thousands(sizes[i])
+		if it.Type == "additional_tools" && declared.Any(req.Input[:i]) { // Lesson 85: not all there are
+			by = "kcodex: tools new or changed"
+		}
 		fmt.Fprintf(w, "\n%02d  %-10s %s%*s bytes\n", i, voice, by, max(41-len(by), len(size)+1), size)
 		text := inputview.Item(it, calls)
 		var rest []instructions.Section
@@ -429,7 +434,8 @@ func printBlocks(w io.Writer, req codexapi.ResponsesRequest, old int, from ...or
 		lines := strings.Split(text, "\n")
 		shown, width := min(blockLines, len(lines)), blockWidth
 		switch fragment.Kind(it.From) {
-		case fragment.EnvironmentContext, fragment.Tools: // Lesson 80: all of it is worth a look
+		case fragment.EnvironmentContext, fragment.Tools, // Lesson 80: all of it is worth a look
+			fragment.RemovedTools, fragment.RemovedNamespaces: // Lesson 85
 			shown, width = len(lines), len(text)
 		}
 		if it.From == string(fragment.AgentsMD) { // Lesson 81: the heading says which directory
