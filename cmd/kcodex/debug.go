@@ -106,7 +106,7 @@ const debugUsage = `Usage:
   kcodex debug tools [-json] [-yolo] [-p profile] [-c key=value]... [MODEL]
       the tools kcodex exec gives MODEL, as its requests describe them,
       with the bytes each takes; nothing is sent
-  kcodex debug prompt-input [-blocks] [-i file]... [-m model] [-yolo] [-p profile] [-c key=value]... [PROMPT]
+  kcodex debug prompt-input [-blocks] [-resume SESSION] [-i file]... [-m model] [-yolo] [-p profile] [-c key=value]... [PROMPT]
       what the model would read if kcodex exec ran here with PROMPT: the
       input of its first request, as JSON; -blocks: as a table, with who
       put each item there and its size; nothing is sent

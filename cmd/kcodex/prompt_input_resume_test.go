@@ -1,0 +1,110 @@
+//go:build unix
+
+package main
+
+import (
+	"bytes"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/programming-pupil/kernel-codex/model/modeltest"
+)
+
+// Lesson 83: kcodex debug prompt-input -resume.
+
+// filesIn is what each file below dir has.
+func filesIn(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	if err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		b, err := os.ReadFile(path)
+		out[path] = string(b)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// TestPromptInputResume: what a session is told as it goes on: the command it
+// left running went with the kcodex it ran under, and the rules are others.
+// It is what exec resume sends, item for item, and nothing is written.
+func TestPromptInputResume(t *testing.T) {
+	home := configHome(t, "include_environment_context = false\n", "")
+	m := modeltest.New(t,
+		modeltest.Calls(modeltest.Call("c1", "exec_command", `{"cmd":"sleep 30","yield_time_ms":250}`)),
+		modeltest.Answer("开发服务器起来了。"), modeltest.Answer("改好了。"))
+	useModel(t, m)
+	workDir(t)
+	work, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(work, "AGENTS.md"), []byte("标题用中文。\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	id, _ := execRun(t, "-yolo", "-ask-wait", "0s", "把开发服务器起起来")
+	if err := os.WriteFile(filepath.Join(work, "AGENTS.md"), []byte("标题用英文。\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	before := filesIn(t, home)
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"debug", "prompt-input", "-blocks", "-yolo", "-resume", id, "把首页标题改成 Lin's Shop"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("exit code = %d, stderr: %s", code, stderr.String())
+	}
+	got := regexp.MustCompile(` +[\d,]+ bytes`).ReplaceAllString(stdout.String(), " N bytes")
+	got = strings.ReplaceAll(got, work, "WORK")
+	want := `gpt-6-luna: 11 items in the input, N bytes
+
+00–07  the session so far N bytes
+
+08  user       kcodex: agents_md N bytes
+    | user: # AGENTS.md instructions for WORK
+    | 
+    | <INSTRUCTIONS>
+    | These AGENTS.md instructions replace all previously provided AGENTS.md instructions.
+    | … and 3 lines
+    | N bytes  WORK/AGENTS.md
+
+09  developer  kcodex: command_sessions N bytes
+    | developer: <command_sessions>
+    | Current command sessions for this thread (supersedes earlier snapshots). Exited sessions retain resu…
+    | None.
+    | </command_sessions>
+
+10  user       you N bytes
+    | user: 把首页标题改成 Lin's Shop
+
+beside the input: reasoning.effort medium, reasoning.context all_turns, text.verbosity low, parallel_tool_calls false
+`
+	if got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+	items, _, _ := promptInput(t, "-yolo", "-resume", id, "把首页标题改成 Lin's Shop")
+	after := filesIn(t, home)
+	for path := range after {
+		if after[path] != before[path] {
+			t.Errorf("it wrote to %s", path)
+		}
+	}
+	if len(after) != len(before) {
+		t.Errorf("%d files in the kcodex home, there were %d", len(after), len(before))
+	}
+
+	execRun(t, "resume", "-yolo", id, "把首页标题改成 Lin's Shop")
+	if got, want := asJSON(t, items), asJSON(t, inputOf(t, m.Prompts()[2])); got != want {
+		t.Errorf("it shows\n%s\nexec resume sends\n%s", got, want)
+	}
+	stderr.Reset()
+	if code := run([]string{"debug", "prompt-input", "-resume", "没有的", "你好"}, &stdout, &stderr); code != 1 || !strings.Contains(stderr.String(), "is no session id") {
+		t.Errorf("a session there is not: exit code %d, %s", code, stderr.String())
+	}
+}

@@ -228,7 +228,7 @@ func TestPrintBlocksOutline(t *testing.T) {
 		codexapi.UserMessage(page),
 	}}
 	var out strings.Builder
-	if err := printBlocks(&out, req); err != nil {
+	if err := printBlocks(&out, req, 0); err != nil {
 		t.Fatal(err)
 	}
 	got := regexp.MustCompile(` +[\d,]+ bytes(\n\n?)`).ReplaceAllString(out.String(), "$1")

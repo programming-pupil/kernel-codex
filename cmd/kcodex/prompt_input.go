@@ -8,6 +8,7 @@ import (
 	"io"
 	"maps"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -22,11 +23,13 @@ import (
 	kc "github.com/programming-pupil/kernel-codex/kcodex"
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/models"
+	"github.com/programming-pupil/kernel-codex/rollout"
+	"github.com/programming-pupil/kernel-codex/threadstore"
 )
 
 // Lesson 76: what the model is given to read, before a request is paid for.
 
-const debugPromptInputUsage = `Usage: kcodex debug prompt-input [-blocks] [-context key=text]... [-trusted key=text]... [-i file]... [-m model] [-e effort] [-dangerously-bypass-approvals-and-sandbox] [-p profile] [-c key=value]... [PROMPT]
+const debugPromptInputUsage = `Usage: kcodex debug prompt-input [-blocks] [-resume SESSION] [-context key=text]... [-trusted key=text]... [-i file]... [-m model] [-e effort] [-dangerously-bypass-approvals-and-sandbox] [-p profile] [-c key=value]... [PROMPT]
 
 What the model would read if kcodex exec ran here with PROMPT: the input of
 the first request, as JSON, item by item. Without PROMPT, what kcodex says
@@ -48,6 +51,11 @@ bytes under it, and of AGENTS.md the files it is made of; of instructions of
 yours or an administrator's the key, and the file it is in; then what goes
 beside the input, and which words are not kcodex's own, but the model's catalog
 entry's.
+-resume, with a session's id or its name, is what the model would read if
+kcodex exec resume went on with it here, now: what it has been told, and what
+has changed since that it has to be told, the command it left running that is
+gone, say. The session's file is read, and not written to. -blocks prints what
+would be added, and of the session so far how much it is.
 -context brings something with PROMPT, as a program does that has kcodex in it
 (an editor the open file); -trusted something the program says itself, and
 stands for. exec brings nothing.
@@ -68,6 +76,7 @@ func runDebugPromptInput(args []string, stdout, stderr io.Writer) int {
 	var pictures imageFlags
 	fs.Var(&pictures, "i", "attach a picture to the prompt: a PNG, JPEG or GIF file")
 	fs.Var(&pictures, "image", "same as -i")
+	resume := fs.String("resume", "", "go on from this `session`, by its id or its name")
 	var brought contextFlags
 	fs.Func("context", "bring `key=text` with the prompt, as from elsewhere", brought.add(false))
 	fs.Func("trusted", "bring `key=text` with the prompt, as the program's own words", brought.add(true))
@@ -86,17 +95,18 @@ func runDebugPromptInput(args []string, stdout, stderr io.Writer) int {
 		in = append(in, kc.InputText(prompt)) // after the pictures, as exec's
 	}
 	in = append(in, brought...)
-	req, from, words, err := firstRequest(c, in, *shell, stderr)
+	next, err := nextRequest(c, in, *resume, *shell, stderr)
 	if err != nil {
 		fmt.Fprintln(stderr, "kcodex:", err)
 		return 1
 	}
+	req := next.request
 	if *asBlocks {
-		if err := printBlocks(stdout, req, from...); err != nil {
+		if err := printBlocks(stdout, req, next.old, next.from...); err != nil {
 			fmt.Fprintln(stderr, "kcodex:", err)
 			return 1
 		}
-		printWords(stdout, req.Model, words)
+		printWords(stdout, req.Model, next.words)
 		return 0
 	}
 	enc := json.NewEncoder(stdout)
@@ -109,30 +119,104 @@ func runDebugPromptInput(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
-// firstRequest is the request a session that exec starts sends first, with
-// in for what the user says; where the blocks of it are from; and what of
-// kcodex's words the model's catalog entry changes. A session makes it, and a
-// turn, the same as any; only the Model is a Draft, which sends nothing. The
-// provider's server is not asked for its catalog either: the one in the cache
-// will do.
-func firstRequest(c configFlags, in kc.Input, shell bool, stderr io.Writer) (codexapi.ResponsesRequest, []origin, []catalogWords, error) {
+// aRequest is a request that is not sent: where the blocks of it are from, what
+// of kcodex's words the model's catalog entry changes, and how many of its
+// items a session resumed had before.
+type aRequest struct {
+	request codexapi.ResponsesRequest
+	from    []origin
+	words   []catalogWords
+	old     int
+}
+
+// nextRequest is the request a session that exec starts sends first, with
+// in for what the user says; or, with resume, the one it sends next, going on
+// from that session. A session makes it, and a turn, the same as any; only the
+// Model is a Draft, which sends nothing. The provider's server is not asked for
+// its catalog either: the one in the cache will do.
+//
+// The session resumed is a copy in memory, as for an ephemeral fork: its own
+// file is another's to write to.
+func nextRequest(c configFlags, in kc.Input, resume string, shell bool, stderr io.Writer) (*aRequest, error) {
 	draft := &model.Draft{}
-	var from []origin
+	next := &aRequest{}
+	var src *forkSource
+	var store *threadstore.Memory
+	if resume != "" { // Lesson 83
+		var err error
+		if src, err = findToLookAt(resume); err != nil {
+			return nil, err
+		}
+		if store, err = src.memory(); err != nil {
+			return nil, err
+		}
+	}
 	agent, cfg, err := lookAtExec(c, lookAt{shell: shell, catalog: models.Offline, change: func(ac *kc.Config, stack *config.Stack, cfg config.Values) error {
 		draft.As, ac.Model = ac.Model, draft
-		from = keysOf(stack, cfg)
+		if store != nil {
+			ac.Store = store
+		}
+		next.from = keysOf(stack, cfg)
 		return sayAsExec(ac, stack, cfg)
 	}}, stderr)
 	if err != nil {
-		return codexapi.ResponsesRequest{}, nil, nil, err
+		return nil, err
 	}
 	ctx := context.Background()
-	s := agent.Start(ctx)
+	var s *kc.Session
+	if src == nil {
+		s = agent.Start(ctx)
+	} else if s, err = agent.ResumeID(ctx, src.id); err != nil {
+		return nil, err
+	}
 	defer func() { _ = s.Close() }()
 	if _, err := s.RunInput(ctx, in, kc.SettingsUpdate{}, nil); err != nil {
-		return codexapi.ResponsesRequest{}, nil, nil, err
+		return nil, err
 	}
-	return draft.Requests()[0], append(from, filesOf(s.AgentsMD())...), wordsOf(agent.Model(), promptKey(cfg)), nil
+	next.request = draft.Requests()[0]
+	if src != nil {
+		if err := s.Close(); err != nil { // all of it is written
+			return nil, err
+		}
+		after, err := store.Load(src.id)
+		if err != nil {
+			return nil, err
+		}
+		next.old = len(next.request.Input) - (itemsOf(after) - itemsOf(src.saved))
+	}
+	next.from = append(next.from, filesOf(s.AgentsMD())...)
+	next.words = wordsOf(agent.Model(), promptKey(cfg))
+	return next, nil
+}
+
+// findToLookAt is the session named by its id or its name, wherever it ran, to
+// look at: not by the index of the sessions, which would be written to.
+func findToLookAt(session string) (*forkSource, error) {
+	home, err := config.Home(os.Getenv("KCODEX_HOME"))
+	if err != nil {
+		return nil, err
+	}
+	dir := filepath.Join(home, rollout.SubDir)
+	path, err := findSession("debug prompt-input", dir, nil, session, false, true, "")
+	if err != nil {
+		return nil, err
+	}
+	saved, err := rollout.LoadHistory(path, dir)
+	if err != nil {
+		return nil, err
+	}
+	return &forkSource{id: saved.Meta.ID, saved: saved}, nil
+}
+
+// itemsOf is how many items of its history s has written down.
+func itemsOf(s *rollout.Saved) int {
+	n := 0
+	for _, l := range s.Lines {
+		if l.Type == rollout.ResponseItemLine {
+			n++
+		}
+	}
+	return n
 }
 
 // contextFlags are what -context and -trusted bring.
@@ -302,10 +386,11 @@ const (
 	blockWidth = 100
 )
 
-// printBlocks prints req as a table, for a person. from is where its blocks are
-// from, those that are of a file.
-func printBlocks(w io.Writer, req codexapi.ResponsesRequest, from ...origin) error {
-	all := 0
+// printBlocks prints req as a table, for a person; of the first old items, which
+// the session had before, only how many and how much they are. from is where its
+// blocks are from, those that are of a file.
+func printBlocks(w io.Writer, req codexapi.ResponsesRequest, old int, from ...origin) error {
+	all, before := 0, 0
 	sizes := make([]int, len(req.Input))
 	for i, it := range req.Input {
 		b, err := json.Marshal(it)
@@ -314,10 +399,20 @@ func printBlocks(w io.Writer, req codexapi.ResponsesRequest, from ...origin) err
 		}
 		sizes[i] = len(b)
 		all += len(b)
+		if i < old {
+			before = all
+		}
 	}
 	fmt.Fprintf(w, "%s: %s in the input, %s bytes\n", req.Model, plural(len(req.Input), "item"), thousands(all))
+	if old > 0 { // Lesson 83
+		size := thousands(before)
+		fmt.Fprintf(w, "\n%02d–%02d  the session so far%*s bytes\n", 0, old-1, 51-len("the session so far"), size)
+	}
 	calls := map[string]int{}
 	for i, it := range req.Input {
+		if i < old {
+			continue
+		}
 		voice := it.Role
 		if it.IsContextOutput() { // Lesson 82
 			voice = "tool"
