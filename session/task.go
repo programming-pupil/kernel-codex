@@ -147,12 +147,12 @@ func (regularTask) run(ctx context.Context, tc *turnContext, _ string) (engine.R
 		}
 	}
 	cfg, b, err := tc.cfg.requests(m) // the turn's model decides (Lesson 24)
-	var said string
+	var warned string
 	warn := func(err error) {
 		// Its catalog entry asks for what cannot be. Codex fails the turn;
 		// the tools work as well without the words (Lesson 58).
-		if err != nil && err.Error() != said {
-			said = err.Error()
+		if err != nil && err.Error() != warned {
+			warned = err.Error()
 			tc.emit(TurnEvent{engine.Warning{Message: fmt.Sprintf("model catalog: %s: %v: none is used", tc.cfg.Engine.ModelName, err)}})
 		}
 	}
@@ -161,13 +161,20 @@ func (regularTask) run(ctx context.Context, tc *turnContext, _ string) (engine.R
 	h := tc.history
 	// The user's message starts what the turn records; a change of effort
 	// (configuration_update) goes after it.
-	tc.recordInput()
+	now, said := tc.opening()
 	if tc.cfg.Lookup != nil {
 		// On another model, the history must fit its window: if not, the
-		// turn sends nothing (Lesson 35).
-		if err := tc.fits(m); err != nil {
+		// turn sends nothing (Lesson 35). The history keeps what the user
+		// said, for the model they go on with. That is told how things are
+		// then: it has no use for the instructions of one that was never asked
+		// (Lesson 84).
+		if err := tc.fits(m, slices.Concat(now, said)); err != nil {
+			tc.history.Record(said...)
 			return engine.Result{}, err
 		}
+	}
+	tc.history.Record(slices.Concat(now, said)...)
+	if tc.cfg.Lookup != nil {
 		var effort string
 		if cfg.Reasoning != nil {
 			effort = cfg.Reasoning.Effort
@@ -242,17 +249,23 @@ func (regularTask) run(ctx context.Context, tc *turnContext, _ string) (engine.R
 	return engine.RunTurn(ctx, cfg, h, "") // the message is recorded: it may be more than a string
 }
 
-// recordInput records what the user said to start the turn, if anything, and
-// before it what the model has to be told of how things are now (Lesson 83),
-// and what the program brought with it (Lesson 82): in one go, so that a turn
-// stopped has all of it in the history or none.
-func (tc *turnContext) recordInput() {
+// opening is what starts the turn, if the user said anything: now, what the
+// model has to be told of how things are (Lesson 83), then said, what the
+// program brought with the user's words (Lesson 82), and those.
+func (tc *turnContext) opening() (now, said []codexapi.Item) {
 	if tc.said.isEmpty() {
-		return
+		return nil, nil
 	}
 	items := tc.history.ForPrompt()
-	now := tc.catchUp(items)
-	tc.history.Record(append(now, tc.said.after(slices.Concat(items, now), tc.cfg.UntrustedAsMessages, tc.tooLong)...)...)
+	now = tc.catchUp(items)
+	return now, tc.said.after(slices.Concat(items, now), tc.cfg.UntrustedAsMessages, tc.tooLong)
+}
+
+// recordInput records the turn's opening, in one go: a turn stopped has all of
+// it in the history or none.
+func (tc *turnContext) recordInput() {
+	now, said := tc.opening()
+	tc.history.Record(slices.Concat(now, said)...)
 }
 
 // told are us, which came in while the turn ran, as the history gets them now.

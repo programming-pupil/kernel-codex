@@ -15,6 +15,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
 	"github.com/programming-pupil/kernel-codex/models"
+	"github.com/programming-pupil/kernel-codex/session"
 	"github.com/programming-pupil/kernel-codex/threadstore"
 )
 
@@ -382,4 +383,36 @@ func TestSwitchSaysAddedAgain(t *testing.T) {
 		"The previously provided managed developer instructions no longer apply.")
 	goTo(t, s, night)
 	check("and on the other, with nothing from the administrator", s, "你是夜班。", "注释用中文写。")
+}
+
+// TestSwitchTooLarge: the conversation does not fit the model the user goes
+// to, which is asked nothing. Back on the first, the history has what the user
+// said, and nothing that was for the other.
+func TestSwitchTooLarge(t *testing.T) {
+	full := modeltest.Answer("好。").Completing(func(c *codexapi.Completed) { c.Usage = &codexapi.Usage{TotalTokens: 300_000} })
+	m := modeltest.New(t, full, modeltest.Answer("好。"))
+	a, err := kcodex.New(kcodex.Config{Model: m, ModelName: alsoNight, Catalog: shifts(), ModelInstructions: true,
+		DeveloperInstructions: "注释用英文写。"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := a.Start(t.Context())
+	t.Cleanup(func() { _ = s.Close() })
+	say(t, s, "一")
+	goTo(t, s, day)
+	var tooLarge *session.TooLargeError
+	if _, err := s.Run(t.Context(), "二", nil); !errors.As(err, &tooLarge) {
+		t.Fatalf("Run: %v, want a TooLargeError", err)
+	}
+	goTo(t, s, alsoNight)
+	say(t, s, "三")
+	var got []string
+	for _, it := range last(m)[1:] {
+		if it.Type == "message" {
+			got = append(got, strings.TrimSpace(it.Content[0].Text))
+		}
+	}
+	if want := []string{"<developer_instructions>\n注释用英文写。\n</developer_instructions>", "一", "好。", "二", "三"}; !slices.Equal(got, want) {
+		t.Errorf("the next request has %q, want %q", got, want)
+	}
 }

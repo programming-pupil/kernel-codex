@@ -2,6 +2,7 @@ package session
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/history"
@@ -75,15 +76,15 @@ func (e *TooLargeError) Error() string {
 		"switch back to %s, which holds it", e.Tokens, e.Model, e.Limit, e.Previous)
 }
 
-// fits says whether the history fits the window of m, the model the turn
-// asks for, if the model changed since the last turn to one with a
-// smaller window: nil if it does, or if there is nothing to check (the
-// first turn, the same model, a window as big or bigger), a *TooLargeError
-// if not. Codex checks the same case, a model that changed to a smaller
-// window; it compacts already at the new model's compaction line
-// (auto_compact_token_limit), since it would soon anyway, where kcodex,
-// which cannot, stops only at what the window holds.
-func (tc *turnContext) fits(m models.Info) error {
+// fits says whether the history, with more, which the turn is about to add to
+// it, fits the window of m, the model the turn asks for, if the model changed
+// since the last turn to one with a smaller window: nil if it does, or if there
+// is nothing to check (the first turn, the same model, a window as big or
+// bigger), a *TooLargeError if not. Codex checks the same case, a model that
+// changed to a smaller window; it compacts already at the new model's
+// compaction line (auto_compact_token_limit), since it would soon anyway,
+// where kcodex, which cannot, stops only at what the window holds.
+func (tc *turnContext) fits(m models.Info, more []codexapi.Item) error {
 	last := tc.last.get()
 	if last.model == "" || last.model == m.Slug {
 		return nil
@@ -93,7 +94,7 @@ func (tc *turnContext) fits(m models.Info) error {
 	if limit == 0 || prev.UsableContextWindow() <= limit {
 		return nil
 	}
-	tokens := last.tokens + estimate(tc.history.ForPrompt(), last.items)
+	tokens := last.tokens + estimate(slices.Concat(tc.history.ForPrompt(), more), last.items)
 	if tokens < limit {
 		return nil
 	}
