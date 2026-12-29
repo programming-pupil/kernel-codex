@@ -135,6 +135,55 @@ func TestCommandsSaidMidTurn(t *testing.T) {
 	checkCommands(t, m, 3, "it exited while the page was looked at", itRuns, itExited)
 }
 
+// TestCommandsNotHanded: a script waits for a command while the model does
+// something else. The command is the script's as long as its first call waits:
+// the model is not told its number, and does not read away what the script waits
+// for.
+func TestCommandsNotHanded(t *testing.T) {
+	dir := t.TempDir()
+	cmd, _ := json.Marshal(map[string]any{"cmd": "touch up; " + untilFile, "workdir": dir, "yield_time_ms": 30_000})
+	m := modeltest.New(t,
+		modeltest.Calls(script("a", `const w = tools.exec_command(`+string(cmd)+`); await tools.look({}); text("begun"); yield_control(); text((await w).output)`)),
+		modeltest.Calls(modeltest.Call("b", "wait", `{"cell_id":"1","yield_time_ms":60000}`)), modeltest.Answer("过了。"))
+	cfg := shellConfig(m)
+	var s *kcodex.Session
+	type args struct{}
+	look := kcodex.Parallel(kcodex.NewTool(kcodex.ToolSpec{Name: "look", Description: "Waits till the command runs."}, func(ctx context.Context, _ args) (string, error) {
+		for len(s.BackgroundTerminals()) == 0 {
+			if ctx.Err() != nil {
+				return "", ctx.Err()
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		return "it runs", nil
+	}))
+	cfg.Tools = append(cfg.Tools, look, kcodex.CodeMode(), kcodex.CodeModeWait())
+	a, err := kcodex.New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s = a.Start(t.Context())
+	t.Cleanup(func() { _ = s.Close() })
+	ran := make(chan error, 1)
+	go func() {
+		_, err := s.Run(t.Context(), "跑一下测试", nil)
+		ran <- err
+	}()
+	for deadline := time.Now().Add(time.Minute); len(m.Prompts()) < 2; time.Sleep(10 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("no second request")
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "done"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-ran; err != nil {
+		t.Fatal(err)
+	}
+	checkCommands(t, m, 2, "a script waits for it")
+	checkCommands(t, m, 3, "the script has it")
+}
+
 // TestCommandsNotSaid: with the feature off, nothing; and to a model that has
 // nothing to read their output with, that it does not.
 func TestCommandsNotSaid(t *testing.T) {
@@ -161,4 +210,174 @@ func TestCommandsNotSaid(t *testing.T) {
 			checkCommands(t, m, 2, "one runs on", tt.want...)
 		})
 	}
+}
+
+// TestCommandsAfterwards: the commands are the process's, and the history goes
+// on without it. A session resumed, forked or taken back has none, and says so
+// if the history it goes on from speaks of one; the next to be started has the
+// number of the first again.
+func TestCommandsAfterwards(t *testing.T) {
+	dir := t.TempDir()
+	m := modeltest.New(t, startsOne("c1", dir), modeltest.Answer("在跑。"),
+		modeltest.Answer("好。"), modeltest.Answer("好。"), modeltest.Answer("好。"), modeltest.Answer("好。"),
+		startsOne("c2", dir), modeltest.Answer("又起了一个。"), modeltest.Answer("好。"), modeltest.Answer("好。"))
+	cfg := shellConfig(m)
+	var s *kcodex.Session
+	next := func(open func(a *kcodex.Agent) (*kcodex.Session, error)) {
+		t.Helper()
+		a, err := kcodex.New(cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		opened, err := open(a)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = opened.Close() })
+		s = opened
+	}
+	closeIt := func(s *kcodex.Session) {
+		t.Helper()
+		if err := s.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	resume := func(id string) {
+		t.Helper()
+		next(func(a *kcodex.Agent) (*kcodex.Session, error) { return a.ResumeID(t.Context(), id) })
+	}
+
+	next(func(a *kcodex.Agent) (*kcodex.Session, error) { return a.Start(t.Context()), nil })
+	say(t, s, "起开发服务器")
+	checkCommands(t, m, 2, "started", itRuns)
+	first := s
+	next(func(a *kcodex.Agent) (*kcodex.Session, error) {
+		return a.Fork(t.Context(), first.ID(), kcodex.ForkParams{})
+	})
+	say(t, s, "换个写法")
+	checkCommands(t, m, 3, "forked, while the first runs on", itRuns, itIsGone)
+	closeIt(s)
+	closeIt(first)
+
+	next(func(a *kcodex.Agent) (*kcodex.Session, error) {
+		return a.Rollback(t.Context(), first.ID(), kcodex.RollbackParams{Turns: 1})
+	})
+	say(t, s, "不起了")
+	checkCommands(t, m, 4, "taken back to before it was started")
+	closeIt(s)
+	resume(s.ID())
+	say(t, s, "接着来")
+	checkCommands(t, m, 5, "resumed, and there never was one")
+	say(t, s, "再来")
+	checkCommands(t, m, 6, "there never was one")
+
+	say(t, s, "还是起一个")
+	checkCommands(t, m, 8, "started", itRuns)
+	closeIt(s)
+	resume(s.ID())
+	say(t, s, "接着来")
+	checkCommands(t, m, 9, "resumed, and it is gone", itRuns, itIsGone)
+	say(t, s, "再来")
+	checkCommands(t, m, 10, "it was told so", itRuns, itIsGone)
+}
+
+// TestCommandsNumberedAnew: the first command of the process that goes on is
+// 1000 again. That it runs is news, though the model was told the same of
+// another.
+func TestCommandsNumberedAnew(t *testing.T) {
+	dir := t.TempDir()
+	m := modeltest.New(t, startsOne("c1", dir), modeltest.Answer("在跑。"), startsOne("c2", dir), modeltest.Answer("又起了。"))
+	cfg := shellConfig(m)
+	a, err := kcodex.New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := a.Start(t.Context())
+	t.Cleanup(func() { _ = s.Close() })
+	say(t, s, "起开发服务器")
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if a, err = kcodex.New(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if s, err = a.ResumeID(t.Context(), s.ID()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	say(t, s, "再起一次")
+	checkCommands(t, m, 4, "started anew", itRuns, itIsGone, itRuns)
+}
+
+// TestCommandsHeard: a session written by a kcodex that did not tell the model of
+// its commands. The answer to the model's call did, so it is told that there are
+// none.
+func TestCommandsHeard(t *testing.T) {
+	m := modeltest.New(t, startsOne("c1", t.TempDir()), modeltest.Answer("在跑。"), modeltest.Answer("好。"))
+	cfg := shellConfig(m)
+	cfg.Features = map[string]bool{"command_sessions_world_state": false}
+	a, err := kcodex.New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := a.Start(t.Context())
+	t.Cleanup(func() { _ = s.Close() })
+	say(t, s, "起开发服务器")
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	cfg.Features = nil
+	if a, err = kcodex.New(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if s, err = a.ResumeID(t.Context(), s.ID()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	say(t, s, "接着来")
+	checkCommands(t, m, 3, "resumed", itIsGone)
+}
+
+// TestCommandsSuspended: a turn suspended goes on in a process that does not
+// have its commands.
+func TestCommandsSuspended(t *testing.T) {
+	g := modeltest.NewGate()
+	m := modeltest.New(t, startsOne("c1", t.TempDir()), modeltest.Answer("在跑。").Hold(0, g), modeltest.Answer("得重跑。"))
+	suspended(t, shellConfig(m), g, func(*kcodex.Config) {}, kcodex.Input{kcodex.InputText("跑一下测试")})
+	checkCommands(t, m, 2, "one runs on", itRuns)
+	checkCommands(t, m, 3, "gone on with, in another process", itRuns, itIsGone)
+}
+
+// TestCommandsStopped: the user stops the turn while the command's first call
+// waits, and has kcodex stop the command later on.
+func TestCommandsStopped(t *testing.T) {
+	dir := t.TempDir()
+	args, _ := json.Marshal(map[string]any{"cmd": "touch up; " + untilFile, "workdir": dir, "yield_time_ms": 30_000})
+	m := modeltest.New(t, modeltest.Calls(modeltest.Call("c1", "exec_command", string(args))), modeltest.Answer("我去收。"), modeltest.Answer("好。"))
+	a, err := kcodex.New(shellConfig(m))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := a.Start(t.Context())
+	t.Cleanup(func() { _ = s.Close() })
+	ctx, stop := context.WithCancel(t.Context())
+	defer stop()
+	go func() {
+		for ctx.Err() == nil {
+			if _, err := os.Stat(filepath.Join(dir, "up")); err == nil {
+				stop()
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}()
+	if _, err := s.Run(ctx, "跑一下测试", nil); err == nil {
+		t.Fatal("the turn was not stopped")
+	}
+	say(t, s, "手滑按停了，继续")
+	checkCommands(t, m, 2, "the turn was stopped, the command runs on", itRuns)
+	if err := s.CleanBackgroundTerminals(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	say(t, s, "算了，停掉了")
+	checkCommands(t, m, 3, "the user stopped it", itRuns, itIsGone)
 }
