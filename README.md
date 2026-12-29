@@ -104,6 +104,7 @@
 | 82 | `course/82-added-words` | 别人要加的话：用户、公司、宿主程序各从哪条路进请求，算谁说的 |
 | 83 | `course/83-world-state` | world state：只告诉模型变了的部分 |
 | 84 | `course/84-model-switch` | 换了模型、换了工具来源：历史里翻不到上次，怎么告诉模型 |
+| 85 | `course/85-incremental-tools` | 增量工具表：工具说明书记进历史，加工具、删工具只追加一条变化，缓存不断 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -132,50 +133,43 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 84 课 换了模型、换了工具来源：历史里翻不到上次，怎么告诉模型
+## 本分支：第 85 课 增量工具表：工具说明书记进历史，加工具、删工具只追加一条变化，缓存不断
 
 | | |
 |---|---|
-| 上一课 | `course/83-world-state` |
-| 下一课 | 第 85 课 增量工具表（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/83-world-state..course/84-model-switch` |
+| 上一课 | `course/84-model-switch` |
+| 下一课 | 第 86 课 exec 的说明书拆开记（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/84-model-switch..course/85-incremental-tools` |
 
-上一课的办法是：上次说了什么，去历史里翻。有两样翻不到：上次是哪个模型，工具上次从哪来。一样是问法不对，一样是没说全。改了以后，还是翻历史，不另外记。
+工具的说明书一直排在请求最前面。加一个、删一个，开头就变了，后面整段对话跟着重算。这一课把它也写进历史：头一轮全说一遍，以后变了，只在末尾补一条。
 
-- **换了模型**：不问「上次是哪个模型」，问「它眼前的是哪份提示词」。历史里最后一条 `<model_instructions>` 就是，没有的话就是第一条消息。和新模型该有的那份一比，不一样才补，补整份。换过去又换回来、换了没说话、两个模型用同一份，都不会多说一句。用户自己写的提示词不跟着模型换。
-- **用户和公司加的话跟着再说一遍**：两条 developer 消息冲突，模型听后面那条。新提示词补在后面，就盖过了开头那句 `developer_instructions`，所以在它后面再说一遍（`worldstate.Over`）。
-- **续上会话，配置里的提示词换了**：现在也补一条，听新的。以前是照旧，提醒用户一句。
-- **工具来源**：从 `tool_search` 的说明搬进对话里的 `<tools>` 消息，每次说全，最后一条算数。说明从此一个字不变，来源变了，请求开头不动。开关是 `deferred_tool_world_state`，默认开。从一家没有到有，`tool_search` 自己进工具表，开头还是会变，下一课讲。
-- 换到小窗口的模型、对话装不下：一个请求都没发，它那份提示词也不留在历史里。
+- `declared`：模型手上有哪些工具，从历史里从头叠一遍就知道，不另外记。`Update` 拿它和现在该有的比，只说不一样的；一样就什么都不加。60 组随便编的变化，叠出来都和真的一样。
+- **加了、改了**：一条 `additional_tools`，只带变了的那几个。一组里加一个，不用把整组再说一遍。
+- **没有了**：`additional_tools` 只能加，不能删。用一句话说：`<removed_tools>`，逐个报名字；整组没了只报组名。它还是叫了，照旧不跑，告诉它没有这个工具了。
+- **组的说明变了**：说一句话，不捎带工具。
+- **要搜的工具**：搜到过的变了，也追加；以前是回头改搜索结果。
+- **换到不认的模型**（gpt-5.5、Chat 接口）：请求里去掉这些话，工具放回开头；历史不动，换回来再补差的。
+- 会话里的工具放哪儿，看历史，不看开关。老会话接着用老办法，不搬。开关是 `incremental_tools`，默认开。联网搜索由服务器跑，只能放在 `tools` 里，照旧。
 
 ```console
-$ kcodex debug prompt-input -blocks -yolo -m gpt-6-sol -resume 会话号 '运费从 8 元涨到 10 元。'
-gpt-6-sol: 13 items in the input, 11,786 bytes
+$ kcodex debug prompt-input -blocks -yolo -resume 会话号 '改成 10 元。'
+gpt-6-luna: 10 items in the input, 10,900 bytes
 
-00–10  the session so far                            9,063 bytes
+00–06  the session so far                            4,900 bytes
 
-11  developer  kcodex: model_instructions          2,616 bytes
-    | developer: <model_instructions>
-    | The following instructions replace the previous base instructions:
-    | 
-    | 你是 kcodex，一个编程助手，和用户在同一个工作目录里干活。用给你的工具把用户交代的事办完，再把结果告诉他。
-    |   785 bytes  # 跟用户说话
-    |   548 bytes  # 什么时候动手，什么时候先问
-    |   504 bytes  # 改代码
-    |   397 bytes  # 查清楚再说
-
-12  user       you                                   107 bytes
-    | user: 运费从 8 元涨到 10 元。
+07  developer  kcodex: tools new or changed        3,292 bytes
+    | additional_tools: functions [exec_command, write_stdin, apply_patch] clock [sleep]
+…
 ```
 
-- 说了有没有用，拿 gpt-6-luna 试过（新旧模型都由它扮）：新提示词里有一条「改完把测试跑一遍」，旧的没有。不说，5 次都没跑；把开头整份换成新的，5 次也没跑，前一轮「改完就说好了」带着它走；把新的那份补在后面，5 次都去找测试。kcodex 自己发出来的请求，3 次都去了。
-- 来源写在说明里，中途多一家，下一个请求认出 0 个 token；写进对话，1,510 个里认出 1,327 个。
-- 和 Codex 不同：Codex 还会说一句现在是哪个模型，kcodex 不说；Codex 的来源头一回说全、以后只说加了谁、减了谁，上次的那份另外记在快照里；Codex 换模型以后不再说一遍用户的 `developer_instructions`。
+- 拿 gpt-6-luna 量过 kcodex 自己发的请求：中途把 `till.refund` 换成 `till.request_refund`，下一个请求 2,408 个 token 里认出 2,087 个；关掉开关，2,236 个里认出 0 个。
+- 说一声「没有了」有没有用：不说，3 次都还去叫没了的那个；说了，6 次都不叫。
+- 和 Codex 不同：Codex 另外记一份每个工具的哈希，kcodex 从历史里叠；Codex 每次追加前先说一句「以前给的还能用」，量了没差别，kcodex 不说。只剩 `exec` 时把它的说明拆开追加，下一课讲；现在变了是整条重发。
 
 ```bash
 make test
-go test -race -v ./worldstate ./toolsearch
-go test -race -v -run 'Switch|Instructions|Sources' ./kcodex ./cmd/kcodex
+go test -race -v ./declared
+go test -race -v -run 'Declared|Prefix' ./session ./kcodex ./promptcache
 ```
 
 ## 环境
