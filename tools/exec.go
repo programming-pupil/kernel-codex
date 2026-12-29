@@ -341,7 +341,7 @@ func isDir(dir string) bool {
 func stopped(took time.Duration, session int) string {
 	s := fmt.Sprintf("Wall time: %.1f seconds\naborted by user", took.Seconds())
 	if session != 0 {
-		s += fmt.Sprintf("\nProcess running with session ID %d", session)
+		s += "\n" + unifiedexec.RunsOn(session)
 	}
 	return s
 }

@@ -9,6 +9,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"github.com/programming-pupil/kernel-codex/models"
 )
 
 // The tests here run commands made of goroutines, in a synctest bubble:
@@ -353,4 +355,74 @@ func TestTerminateAllAndClose(t *testing.T) {
 			t.Errorf("after Close: %v", err)
 		}
 	})
+}
+
+// TestHanded: a command is the model's to know of once the call that started
+// it has answered, or was stopped, and until its end is collected; List has it
+// from the start.
+func TestHanded(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m, fs := fakeManager(t)
+		check := func(when string, list, handed []Info) {
+			t.Helper()
+			if got := m.List(); !slices.Equal(got, list) {
+				t.Errorf("%s: List = %v, want %v", when, got, list)
+			}
+			if got := m.Handed(); !slices.Equal(got, handed) {
+				t.Errorf("%s: Handed = %v, want %v", when, got, handed)
+			}
+		}
+		runs, exited := []Info{{1000, "make", true}}, []Info{{1000, "make", false}}
+
+		f := fs.next()
+		answered := make(chan struct{})
+		go func() {
+			defer close(answered)
+			_, _ = m.Exec(t.Context(), "make", "/w", DefaultExecYield)
+		}()
+		time.Sleep(5 * time.Second)
+		check("while its call waits", runs, nil)
+		<-answered
+		check("once it answered", runs, runs)
+		f.end(0)
+		synctest.Wait()
+		check("once it exited", exited, exited)
+		if _, err := m.Write(t.Context(), 1000, "", DefaultWriteYield); err != nil {
+			t.Fatal(err)
+		}
+		check("once its end is collected", nil, nil)
+
+		// The user stops the turn while the call waits: nobody waits for the
+		// command any more, and it runs on.
+		fs.next()
+		ctx, stop := context.WithCancel(t.Context())
+		go func() {
+			time.Sleep(time.Second)
+			stop()
+		}()
+		out, err := m.Exec(ctx, "make test", "/w", DefaultExecYield)
+		if !errors.Is(err, context.Canceled) || out.SessionID != 1001 {
+			t.Fatalf("stopped: %+v, %v", out, err)
+		}
+		runs = []Info{{1001, "make test", true}}
+		check("its call stopped", runs, runs)
+	})
+}
+
+// TestSaysRunsOn: an answer is known by the words it is written with, one
+// that says that the command is over is not.
+func TestSaysRunsOn(t *testing.T) {
+	for _, tt := range []struct {
+		output string
+		want   bool
+	}{
+		{Output{SessionID: 1000}.Text(100, models.TruncationPolicy{}), true},
+		{"aborted by user\n" + RunsOn(1000), true},
+		{Output{ExitCode: 1}.Text(100, models.TruncationPolicy{}), false},
+		{"", false},
+	} {
+		if got := SaysRunsOn(tt.output); got != tt.want {
+			t.Errorf("%q: %t", tt.output, got)
+		}
+	}
 }

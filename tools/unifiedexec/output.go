@@ -16,6 +16,7 @@ package unifiedexec
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -295,6 +296,16 @@ const DataSchema = `{"type":"object","properties":{` +
 	`"wall_time_seconds":{"type":"number"}` +
 	`},"required":["output","wall_time_seconds"]}`
 
+// runsOn is before the ID of a command that runs on. Codex's words.
+const runsOn = "Process running with session ID "
+
+// RunsOn is what an answer says of the command id that runs on.
+func RunsOn(id int) string { return runsOn + strconv.Itoa(id) }
+
+// SaysRunsOn says whether output, a tool's, speaks of a command that ran on
+// when it was written. Lesson 83.
+func SaysRunsOn(output string) bool { return strings.Contains(output, runsOn) }
+
 // Text is the answer the model reads: a header, then the output, cut to
 // maxTokens tokens or to what model, the model's policy, keeps of a
 // tool's output, whichever is less. The format and the words are Codex's
@@ -311,7 +322,7 @@ func (o Output) Text(maxTokens int, model models.TruncationPolicy) string {
 	}
 	fmt.Fprintf(&h, "Wall time: %.4f seconds\n", o.Wall.Seconds())
 	if o.SessionID != 0 {
-		fmt.Fprintf(&h, "Process running with session ID %d\n", o.SessionID)
+		h.WriteString(RunsOn(o.SessionID) + "\n")
 	} else {
 		fmt.Fprintf(&h, "Process exited with code %d\n", o.ExitCode)
 	}

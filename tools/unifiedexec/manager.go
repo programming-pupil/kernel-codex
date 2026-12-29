@@ -106,6 +106,9 @@ type session struct {
 	// session take turns, and a session someone waits on is never
 	// stopped to make room. Codex: interaction_lock.
 	busy chan struct{}
+	// handed is whether an answer has given its ID: the call that started it
+	// is over. Until then it is that call's. Lesson 83.
+	handed bool
 }
 
 // NewManager returns a Manager with no sessions.
@@ -162,7 +165,10 @@ func (m *Manager) Run(ctx context.Context, c Command, yield time.Duration) (Outp
 		if s, err = m.add(c.Line, cmd, begin); err != nil {
 			return Output{}, err
 		}
-		defer func() { <-s.busy }()
+		defer func() {
+			m.hand(s)
+			<-s.busy
+		}()
 	}
 	err = wait(ctx, cmd, begin.Add(yield))
 	out := Output{Wall: time.Since(begin)}
@@ -380,6 +386,13 @@ func (m *Manager) touch(s *session) bool {
 	return true
 }
 
+// hand notes that the call that started s is over.
+func (m *Manager) hand(s *session) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s.handed = true
+}
+
 func (m *Manager) remove(s *session) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -398,12 +411,23 @@ type Info struct {
 // List returns the sessions in the table, by ID. A command that exited
 // stays until a call collects its last output and exit code. Codex's TUI
 // lists them with /ps.
-func (m *Manager) List() []Info {
+func (m *Manager) List() []Info { return m.list(func(*session) bool { return true }) }
+
+// Handed is List without the commands whose first call still waits: a script
+// may wait for one while the model does something else (Lesson 72). Nobody has
+// been told its ID, and who polled it would take from that call what it is
+// waiting for. Codex leaves them out of what the model is told too
+// (initial_exec_command_active). Lesson 83.
+func (m *Manager) Handed() []Info { return m.list(func(s *session) bool { return s.handed }) }
+
+func (m *Manager) list(which func(*session) bool) []Info {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	var out []Info
 	for _, s := range m.sessions {
-		out = append(out, Info{ID: s.id, Command: s.line, Running: !s.cmd.hasExited()})
+		if which(s) {
+			out = append(out, Info{ID: s.id, Command: s.line, Running: !s.cmd.hasExited()})
+		}
 	}
 	slices.SortFunc(out, func(a, b Info) int { return cmp.Compare(a.ID, b.ID) })
 	return out
