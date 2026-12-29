@@ -102,6 +102,7 @@
 | 80 | `course/80-environment` | 环境信息：cwd、shell、日期，变了怎么告诉模型 |
 | 81 | `course/81-agents-md` | AGENTS.md：项目规则怎么发现、注入、替换、撤销 |
 | 82 | `course/82-added-words` | 别人要加的话：用户、公司、宿主程序各从哪条路进请求，算谁说的 |
+| 83 | `course/83-world-state` | world state：只告诉模型变了的部分 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -130,50 +131,49 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 82 课 别人要加的话
+## 本分支：第 83 课 world state：只告诉模型变了的部分
 
 | | |
 |---|---|
-| 上一课 | `course/81-agents-md` |
-| 下一课 | 第 83 课 world state（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/81-agents-md..course/82-added-words` |
+| 上一课 | `course/82-added-words` |
+| 下一课 | 第 84 课 换了模型、换了工具来源（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/82-added-words..course/83-world-state` |
 
-除了 kcodex 自己写的，还有三个人要往请求里加话：用户、公司、把 kcodex 装在里头的那个程序。各走各的路，算谁说的也不一样。
+模型只知道历史里写着的。规矩换了、过了一夜、它起的服务器退了，没人说，它就当还是老样子。前三课各写了一份「变了才说」，这一课收成一处，再接上一样新的：它留在后台的命令。
 
-- 用户：`developer_instructions` 往系统提示词后面加一条 developer 消息；`instructions` 整份换掉系统提示词，和 `model_instructions_file` 都写了时用后者。写在 `developer_instructions` 里的话，用户当面说反话也改不了（gpt-6-luna，0/4）；写在 AGENTS.md 里改得了（2/2）。
-- 公司：`requirements.toml` 的 `additional_developer_instructions`，单独一条 developer 消息，排在用户第一句话前面的最后。超过 10,000 token 就不启动，报错写明是哪一份；不截断，半条规矩可能是反的意思。
-- 宿主程序，每一轮：`kcodex.InputContext`，编辑器开着的文件、选中的几行。别人写的内容放成一条没有调用的工具输出，程序自己担保的（`Trusted`）放成 developer 消息。没变不重复，不在了补一句「不再适用」，每样最多 1,000 token。名字不能用 kcodex 自己的标签。`untrusted_as_tool_output = false` 时，前一种改成 `<external_…>` 用户消息，给不认这种工具输出的接口用。
-- 宿主程序，整场会话：`AgentsMD.Session`，拼在用户自己的 AGENTS.md 和项目的中间。超过 10,000 token，`New` 报错。
-- `fragment/tell.go`：说过一次就不再说，换了说「换掉前面的」，没了说「不再适用」。上次说了什么从历史里读，AGENTS.md、用户、公司三处共用。
-- `examples/editor`：一个最小的编辑器，每句话都把屏幕上的带上，不用自己记说过什么。
+- `worldstate`：一样东西交代两件事，`Kind`（叫什么，算谁说的、用什么标签跟着名字走）和 `Say`（照上次说的，现在该说哪句，空的就是不用说）。什么时候说、按什么次序、放进哪种消息，都由 `worldstate.Tell` 管。有哪几样、什么次序，看 `session/world.go`。
+- 上次说了什么，从历史里翻，不另外记。续聊、分叉、退回去、开头被剪掉，历史怎么变，它跟着变。`worldstate/history_test.go` 编了 300 场会话，随便改、随便退、随便剪，从头读一遍历史，读出来的必须和现在一样。
+- 后台命令：正在跑的、跑完没收的，按会话号列一张表，变了就整张重说。没了，说 `None.`；没有 `write_stdin`，写明收不了；第一次调用还在等的不列。只写会话号和状态，不写命令原文。开关是 `command_sessions_world_state`，默认开。
+- `kcodex debug prompt-input -resume 会话`：现在接着这个会话说，会补上哪几句。不发请求，不写会话文件。
 
 ```console
-$ kcodex debug prompt-input -blocks -context open_file=api/orders.js -trusted 'panel=The panel is 40 columns wide.' '默认条数改成 50'
-…
-05  developer  kcodex: managed_developer_instructions 191 bytes
-    | developer: <managed_developer_instructions>
-    | 不要连生产库。
-    | </managed_developer_instructions>
-    | additional_developer_instructions, system /etc/kcodex/requirements.toml
+$ kcodex debug prompt-input -blocks -resume 会话号 '把首页标题改成「夏日特卖」，我等下刷新看。'
+gpt-6-luna: 13 items in the input, 9,421 bytes
 
-06  tool       the program: open_file                 95 bytes
-    | function_call_output agent.open_file, no call: api/orders.js
+00–09  the session so far                            8,809 bytes
 
-07  developer  the program: panel                    145 bytes
-    | developer: <panel>The panel is 40 columns wide.</panel>
+10  user       kcodex: environment_context           204 bytes
+    | user: <environment_context>
+    |   <current_date>2031-05-07</current_date>
+    | </environment_context>
 
-08  user       you                                    97 bytes
-    | user: 默认条数改成 50
+11  developer  kcodex: command_sessions              269 bytes
+    | developer: <command_sessions>
+    | Current command sessions for this thread (supersedes earlier snapshots). Exited sessions retain resu…
+    | None.
+    | </command_sessions>
+
+12  user       you                                   139 bytes
+    | user: 把首页标题改成「夏日特卖」，我等下刷新看。
 ```
 
-- 放成工具输出，不等于模型不照做：外面来的一句「代码里的注释用英文写」，gpt-6-luna 4 次照做 4 次，AGENTS.md 说用中文也没拦住。防注入是另一课。
-- 和 Codex 不同：用户、公司的话恢复会话时换了，两边都会说公司的，用户的 Codex 要等下一个上下文窗口；宿主带来的东西不在了，v0.172 不说，kcodex 说；正文里的结束标签，Codex 原样留着，kcodex 换个写法。
-- 用库时，公司的话设 `Config.ManagedInstructions`，用户的设 `Config.DeveloperInstructions`，都不会自己去读文件。
+- 说了有没有用，拿 gpt-6-luna 试过：昨天起的开发服务器其实没了，不说，10 次都让你「刷新就能看到」；说了 `None.`，手写的历史里 5 次都去查或者重新起，kcodex 自己发出来的请求里 5 次有 2 次。比不说强，不保证。
+- 和 Codex 不同：Codex 另外记一份快照（WorldStateSnapshot），写进会话文件，历史变一次就要照着改一次；这一块 v0.172 里默认关，后来的版本默认开；Codex 的列表还写「正有人在用」，kcodex 不写，两个调用碰上会排队。
 
 ```bash
 make test
-go test -race -v ./fragment ./hostcontext ./examples/editor
-go test -race -v -run 'Added|Managed|Context|Session' ./kcodex ./session ./cmd/kcodex
+go test -race -v ./worldstate
+go test -race -v -run 'World|Commands|PromptInput' ./kcodex ./cmd/kcodex
 ```
 
 ## 环境
