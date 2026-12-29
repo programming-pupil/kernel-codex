@@ -157,8 +157,9 @@ const (
 
 // All is kcodex's features. Their stages and defaults are Codex's, but
 // for UIPlugins, which Codex does not have, and the defaults of
-// ImageGeneration and of CommandSessions, which Codex turned on after v0.172
-// (PR 65746): its instant_interrupt is under development, yet on by default.
+// ImageGeneration, and of CommandSessions and IncrementalExecTools, which Codex
+// turned on after v0.172 (PRs 65746 and 68665): its instant_interrupt is under
+// development, yet on by default.
 var All = Registry{
 	{
 		Key: InstantInterrupt, Stage: UnderDevelopment, Default: true,
@@ -217,7 +218,7 @@ var All = Registry{
 		Doc: "tell the model of its tools in the conversation, and then only what changes",
 	},
 	{
-		Key: IncrementalExecTools, Stage: UnderDevelopment, Default: false,
+		Key: IncrementalExecTools, Stage: UnderDevelopment, Default: true,
 		Doc: "of the tools in exec, tell the model only what changes, not all of exec again",
 	},
 	{

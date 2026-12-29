@@ -47,7 +47,7 @@
           "type": "boolean"
         },
         "incremental_exec_tools": {
-          "description": "Of the tools in exec, tell the model only what changes, not all of exec again. Under development; off by default.",
+          "description": "Of the tools in exec, tell the model only what changes, not all of exec again. Under development; on by default.",
           "type": "boolean"
         },
         "incremental_tools": {

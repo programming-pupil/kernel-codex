@@ -94,7 +94,7 @@ func TestFeaturesListPinned(t *testing.T) {
 		"current_time_reminder           under development  false\n" +
 		"deferred_tool_world_state       stable             true\n" +
 		"image_generation                stable             false\n" +
-		"incremental_exec_tools          under development  false\n" +
+		"incremental_exec_tools          under development  true\n" +
 		"incremental_tools               stable             true\n" +
 		"instant_interrupt               under development  false  pinned by requirements, system " + req + "\n" +
 		"local_thread_store_compression  under development  false\n" +
