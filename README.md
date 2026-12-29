@@ -100,6 +100,7 @@
 | 78 | `course/78-system-prompt` | 系统提示词：写什么，为什么按模型区分、会话内不变 |
 | 79 | `course/79-tune-prompt` | 提示词怎么改：一句一句按模型换，改了怎么量出变好了 |
 | 80 | `course/80-environment` | 环境信息：cwd、shell、日期，变了怎么告诉模型 |
+| 81 | `course/81-agents-md` | AGENTS.md：项目规则怎么发现、注入、替换、撤销 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -128,47 +129,46 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 80 课 环境信息
+## 本分支：第 81 课 AGENTS.md
 
 | | |
 |---|---|
-| 上一课 | `course/79-tune-prompt` |
-| 下一课 | 第 81 课 AGENTS.md（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/79-tune-prompt..course/80-environment` |
+| 上一课 | `course/80-environment` |
+| 下一课 | 第 82 课 别人要加的话（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/80-environment..course/81-agents-md` |
 
-模型不知道自己在哪个目录、什么系统、今天几号，也多半不说自己不知道。问「上周五是几号」，gpt-6-luna 一次答 4 月 10 日，一次答 5 月 23 日，其实是 5 月 2 日。这一课在用户第一句话前面告诉它，变了再补一句。
+模型会写 Go，会写提交说明，可它不知道这个项目的测试要跑 `make check`，`tmp/uploads/` 里的东西不能删。写在 AGENTS.md 里，程序替你告诉它；换了项目、改了文件、删了文件，还得告诉它前面那份不算了。
 
-- `environment/`：说哪几样、怎么写。目录、shell、系统、日期、时区，一样一行。变没变，跟上次告诉模型的比；上次说了什么不另外记，从历史里读，所以续聊、分叉、回滚以后都对。变了的写在末尾，只写变了的。
-- 每一轮的话前面比一次，每次发请求前再比一次：一轮跑过了零点，模型也知道。读不到钟，就把日期和时区收回来，只说一次。
-- `clock/zone.go`：今天是几号，按用户那边算；时区每次现读，电脑带到别处，说的跟着变。
-- `kcodex exec` 默认就说。`include_environment_context = false` 整段不说，`include_environment_context_time = false` 只不说日期和时区，键名照 Codex。用库的默认不说，因为目录名里常有用户名，时区说得出人在哪；要说，设 `Config.Environment`。
-- 这几条是 kcodex 写的，不算用户说的话：不当会话标题，搜不到，也不算回答了模型的问题。
-- `kcodex debug compare` 不带这台电脑的环境；要环境，在试验文件里写一个编的（`examples/compare/system.toml`）。
-- 搜索结果开头那行日期，换成同一个钟、同一个时区。
+- `agentsmd/agentsmd.go`：怎么找、怎么拼。从项目的根到当前目录，一层最多一个文件，依次试 `AGENTS.override.md`、`AGENTS.md`、配置里给的别的名字。你自己的（`$KCODEX_HOME/AGENTS.md`）在前，项目的在后，离当前目录最近的最后。
+- `agentsmd/tell.go`：怎么说。用户身份，放在环境信息和第一句话前面。换了，整份再说一遍，开头写明「换掉前面全部」；没了，说「前面的不再适用」；没变，一个字不加。上次说了什么从历史里读，所以续聊、分叉、回滚以后都对。
+- `agentsmd/reader.go`：什么时候重读。你自己的那份每个请求前都读；项目里的会话开始时读一次，换了目录才再读。聊到一半改了项目里的 AGENTS.md，要续聊或者开新会话才生效。
+- 说过「不信任」的项目不读，没表过态的读。`project_doc_max_bytes` 是项目的文件一共放多少字节，不设是 32 KiB，0 是不读；`project_doc_fallback_filenames = ["CLAUDE.md"]` 是没有 AGENTS.md 时再试的名字。键名照 Codex。
+- `internal/projectroot`：找项目的根，配置和规矩共用一份。
+- 下面的目录程序不找。提示词里多一句，叫模型动子目录里的文件之前自己先看看。
+- `kcodex debug compare` 的试验文件里可以写 `agents_md`：删掉一条规矩，看模型没有它还做不做得对。
+- 用库的默认不读；要读，设 `Config.AgentsMD`。
 
 ```console
-$ kcodex debug prompt-input -blocks -yolo '上周五是几号？'
+$ kcodex debug prompt-input -blocks -yolo '在吗'
 …
-02  user       kcodex: environment_context           384 bytes
-    | user: <environment_context>
-    |   <cwd>/work/shop</cwd>
-    |   <shell>zsh</shell>
-    |   <os>macOS</os>
-    |   <current_date>2031-05-06</current_date>
-    |   <timezone>Asia/Tokyo</timezone>
-    | </environment_context>
-
-03  user       you                                    97 bytes
-    | user: 上周五是几号？
+02  user       kcodex: agents_md                     357 bytes
+    | user: # AGENTS.md instructions for /work/shop/api
+    |
+    | <INSTRUCTIONS>
+    | 用中文回答。
+    | … and 8 lines
+    |    19 bytes  /home/lin/.kcodex/AGENTS.md
+    |   100 bytes  /work/shop/AGENTS.md
+    |    33 bytes  /work/shop/api/AGENTS.md
 ```
 
-- 和 Codex 不同：多一行 `<os>`。Codex 不说系统，模型看目录像不像 `/Users` 去猜；目录换成 `/work/shop`，它就照 Linux 写命令，4 次都错，加了这一行 4 次都对。Codex 补的时候，日期、时区、权限那几行一起重写，kcodex 一样一样比。Codex 把上次说了什么另记一份，写进会话文件。钟读不到，Codex 默认停下这一轮。
-- 权限、网络、多个环境、子 agent 名单，Codex 也写在这一条里，后面讲到它们的课再加。
+- 和 Codex 不同：装不下时，Codex 从根往下装，离得最近的先被截；按字节截；只提醒用户。kcodex 先装最近的；按整行截；截了的地方写一句「这里没放全，动手之前先去读原文件」。规矩写着「tmp/ 里的随时可以删，tmp/uploads/ 除外」，截在「除外」前面，gpt-6-luna 三次都要清空整个 tmp/；有那一句，三次都先去读文件。GPT-6 几个模型在 Codex 里的提示词没有「子目录里也可能有」那一句。
+- 宿主程序给的、公司给的规矩，下一课讲。
 
 ```bash
 make test
-go test -race -v ./environment ./clock
-go test -race -v -run Environment ./kcodex ./cmd/kcodex
+go test -race -v ./agentsmd ./internal/projectroot
+go test -race -v -run AgentsMD ./kcodex ./config ./cmd/kcodex
 ```
 
 ## 环境
