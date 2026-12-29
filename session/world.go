@@ -16,7 +16,9 @@ import (
 // the instructions, if they are others than it has (Lesson 84); the user's own
 // (Lesson 82), right after them; the rules of the directory (Lesson 81); where
 // that is (Lesson 80); the commands it left running; and the administrator's
-// (Lesson 82), last: of two that disagree, the model goes by the later one.
+// (Lesson 82), last: of two that disagree, the model goes by the later one. So
+// new instructions, which come long after what was added to the old ones, have
+// that said again after them (worldstate.Over).
 //
 // Two things the model is told as well are not here. What the program brings
 // comes with the user's words, each time or not at all (Lesson 82): that it is
@@ -26,11 +28,11 @@ func (tc *turnContext) world(items []codexapi.Item) []worldstate.Section {
 	c := &tc.cfg
 	return []worldstate.Section{
 		tc.instructions(items),
-		worldstate.Standing(fragment.DeveloperInstructions, fragment.ForUser(c.DeveloperInstructions)),
+		worldstate.Over(fragment.ModelInstructions, fragment.DeveloperInstructions, fragment.ForUser(c.DeveloperInstructions)),
 		tc.agentsMD(),
 		c.environment(),
 		tc.commands(items),
-		worldstate.Standing(fragment.ManagedInstructions, fragment.ForAdmin(c.ManagedInstructions)),
+		worldstate.Over(fragment.ModelInstructions, fragment.ManagedInstructions, fragment.ForAdmin(c.ManagedInstructions)),
 	}
 }
 

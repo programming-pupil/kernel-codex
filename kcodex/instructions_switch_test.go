@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
@@ -324,4 +325,61 @@ func TestInstructionsChanged(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestSwitchSaysAddedAgain: what the user and the administrator add to the
+// instructions is to win over them, and of two developer messages the later one
+// does: it is said again after new ones, once, by its changed text if that
+// changed too. The rules of the project are the user's voice, and are not.
+func TestSwitchSaysAddedAgain(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, map[string]string{"AGENTS.md": "测试跑 make check。"})
+	m := always(t)
+	cfg := kcodex.Config{Model: m, ModelName: day, Catalog: shifts(), ModelInstructions: true, Store: threadstore.NewMemory(nil),
+		Cwd: dir, AgentsMD: &kcodex.AgentsMD{RootMarkers: []string{}}, DeveloperInstructions: "注释用英文写。", ManagedInstructions: "不动数据库。"}
+	a, err := kcodex.New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := a.Start(t.Context())
+	say(t, s, "一")
+	messages := func() []codexapi.Item { // without a change of effort, say
+		return slices.DeleteFunc(slices.Clone(last(m)), func(it codexapi.Item) bool { return it.Type != "message" })
+	}
+	before := len(messages())
+	check := func(what string, s *kcodex.Session, want ...string) {
+		t.Helper()
+		say(t, s, "接着来")
+		var got []string
+		in := messages()
+		for _, it := range in[before+1 : len(in)-1] { // after the last answer, before the user's words
+			_, text, _ := strings.Cut(strings.TrimSpace(it.Content[0].Text), ">")
+			text, _, _ = strings.Cut(text, "\n</")
+			got = append(got, text[strings.LastIndex(text, "\n")+1:])
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: told %q, want %q", what, got, want)
+		}
+		before = len(in)
+	}
+	goTo(t, s, night)
+	check("on the other model", s, "你是夜班。", "注释用英文写。", "不动数据库。")
+	check("the turn after", s)
+	goTo(t, s, alsoNight)
+	check("on one that is told the same", s)
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	cfg.DeveloperInstructions, cfg.ManagedInstructions = "注释用中文写。", ""
+	if a, err = kcodex.New(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if s, err = a.ResumeID(t.Context(), s.ID()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	check("resumed on the first, with others added", s, "你是白班。", "注释用中文写。",
+		"The previously provided managed developer instructions no longer apply.")
+	goTo(t, s, night)
+	check("and on the other, with nothing from the administrator", s, "你是夜班。", "注释用中文写。")
 }

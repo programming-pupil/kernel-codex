@@ -25,16 +25,17 @@ type place struct {
 func (p place) sections(items []codexapi.Item) []worldstate.Section {
 	return []worldstate.Section{
 		worldstate.Instructions(items, fragment.ForModel(p.Prompt)),
-		worldstate.Standing(fragment.DeveloperInstructions, fragment.ForUser(p.User)),
+		worldstate.Over(fragment.ModelInstructions, fragment.DeveloperInstructions, fragment.ForUser(p.User)),
 		agentsmd.Rules{Dir: p.Env.Cwd, Text: p.Rules},
 		p.Env,
-		worldstate.Standing(fragment.ManagedInstructions, fragment.ForAdmin(p.Admin)),
+		worldstate.Over(fragment.ModelInstructions, fragment.ManagedInstructions, fragment.ForAdmin(p.Admin)),
 	}
 }
 
 // believed is the world as somebody has it who reads items from the first to
 // the last, and knows nothing of how they came to be: a line takes the place
-// of the line of the same name, a text of the text before.
+// of the line of the same name, a text of the text before. New instructions go
+// over what others added to the ones before, till those say it again.
 func believed(items []codexapi.Item) place {
 	var p place
 	env := map[string]string{}
@@ -58,7 +59,7 @@ func believed(items []codexapi.Item) place {
 			return s
 		}
 		if s, ok := body("<model_instructions>", "</model_instructions>"); ok {
-			p.Prompt = newest(s)
+			p.Prompt, p.User, p.Admin = newest(s), "", ""
 		} else if s, ok := body("<developer_instructions>", "</developer_instructions>"); ok {
 			p.User = newest(s)
 		} else if s, ok := body("<managed_developer_instructions>", "</managed_developer_instructions>"); ok {

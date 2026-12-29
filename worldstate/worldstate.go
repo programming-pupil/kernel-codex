@@ -70,7 +70,11 @@ func Tell(items []codexapi.Item, world ...Section) []codexapi.Item {
 			panic(fmt.Sprintf("worldstate: two sections are %s", k))
 		}
 		kinds = append(kinds, k)
-		if body := s.Say(slices.Collect(fragment.Said(items, k))); body != "" {
+		body := s.Say(slices.Collect(fragment.Said(items, k)))
+		if o, ok := s.(over); ok && body == "" {
+			body = o.again(items, out)
+		}
+		if body != "" {
 			out = append(out, fragment.New(k, body))
 		}
 	}
@@ -95,6 +99,32 @@ type standing struct {
 }
 
 func (s standing) Kind() fragment.Kind { return s.kind }
+
+// Over is Standing for what is to win over what is said as base, in the same
+// voice: once base was said after it, it is said again. Of two developer
+// messages that disagree the model goes by the later one (fragment.ForUser),
+// and new instructions are later than what the user added to the old ones as
+// the session began. gpt-6-luna was to add a function with a comment; the
+// user's developer_instructions wanted it in English, and the new model's
+// instructions, said last, in the language of the user. Of the two times that
+// it came to write one, it was in Chinese once. Lesson 84.
+//
+// Codex does not say them again.
+func Over(base, k fragment.Kind, w fragment.Words) Section { return over{standing{k, w}, base} }
+
+type over struct {
+	standing
+	base fragment.Kind
+}
+
+// again is what to say to a model that knows of s, after items and out, which
+// it is about to be told: "", if base was not said since.
+func (s over) again(items, out []codexapi.Item) string {
+	if fragment.Last(out, s.base) < 0 && fragment.Last(items, s.base) <= fragment.Last(items, s.kind) {
+		return ""
+	}
+	return s.Next // "": there is none, and the model knows
+}
 
 // Instructions are what the model goes by, w, after items: those of the model
 // the session is on now, say. Lesson 84.
