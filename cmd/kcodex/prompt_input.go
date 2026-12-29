@@ -53,8 +53,8 @@ beside the input, and which words are not kcodex's own, but the model's catalog
 entry's.
 -resume, with a session's id or its name, is what the model would read if
 kcodex exec resume went on with it here, now: what it has been told, and what
-has changed since that it has to be told, the command it left running that is
-gone, say. The session's file is read, and not written to. -blocks prints what
+has changed since that it has to be told: the instructions of the model it is on
+now, say, or that the command it left running is gone. The session's file is read, and not written to. -blocks prints what
 would be added, and of the session so far how much it is.
 -context brings something with PROMPT, as a program does that has kcodex in it
 (an editor the open file); -trusted something the program says itself, and
@@ -248,7 +248,8 @@ func keysOf(stack *config.Stack, cfg config.Values) []origin {
 			out = append(out, origin{k, key + ", " + by})
 		}
 	}
-	for k, key := range map[fragment.Kind]string{fragment.Instructions: promptKey(cfg), fragment.DeveloperInstructions: "developer_instructions"} {
+	for k, key := range map[fragment.Kind]string{fragment.Instructions: promptKey(cfg), fragment.DeveloperInstructions: "developer_instructions",
+		fragment.ModelInstructions: promptKey(cfg)} { // Lesson 84: a session resumed may have started with others
 		if l := stack.Origins()[key]; l != nil {
 			set(k, key, l.Name())
 		}
@@ -421,12 +422,14 @@ func printBlocks(w io.Writer, req codexapi.ResponsesRequest, old int, from ...or
 		fmt.Fprintf(w, "\n%02d  %-10s %s%*s bytes\n", i, voice, by, max(41-len(by), len(size)+1), size)
 		text := inputview.Item(it, calls)
 		var rest []instructions.Section
-		if it.From == string(fragment.Instructions) { // Lesson 78: by its headings
+		switch fragment.Kind(it.From) { // Lesson 78: by its headings
+		case fragment.Instructions, fragment.ModelInstructions:
 			text, rest = outline(it.Role+":", strings.TrimPrefix(text, it.Role+": "))
 		}
 		lines := strings.Split(text, "\n")
 		shown, width := min(blockLines, len(lines)), blockWidth
-		if it.From == string(fragment.EnvironmentContext) { // Lesson 80: all of it is worth a look
+		switch fragment.Kind(it.From) {
+		case fragment.EnvironmentContext, fragment.Tools: // Lesson 80: all of it is worth a look
 			shown, width = len(lines), len(text)
 		}
 		if it.From == string(fragment.AgentsMD) { // Lesson 81: the heading says which directory

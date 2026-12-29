@@ -108,3 +108,39 @@ beside the input: reasoning.effort medium, reasoning.context all_turns, text.ver
 		t.Errorf("a session there is not: exit code %d, %s", code, stderr.String())
 	}
 }
+
+// TestPromptInputSwitched: the session goes on with other instructions, for it
+// has other tools now: they are shown as those of a new session are, by their
+// headings; or the user's own, and in which file those are. Lesson 84.
+func TestPromptInputSwitched(t *testing.T) {
+	home := configHome(t, "include_environment_context = false\n", "")
+	useModel(t, modeltest.New(t, modeltest.Answer("好。")))
+	workDir(t)
+	id, _ := execRun(t, "-yolo", "-ask-wait", "0s", "在吗")
+	blocks := func(args ...string) string {
+		t.Helper()
+		var stdout, stderr bytes.Buffer
+		if code := run(append([]string{"debug", "prompt-input", "-blocks", "-resume", id}, args...), &stdout, &stderr); code != 0 {
+			t.Fatalf("exit code = %d, stderr: %s", code, stderr.String())
+		}
+		return stdout.String()
+	}
+	if got := blocks("-yolo", "接着来"); strings.Contains(got, "kcodex: model_instructions") {
+		t.Errorf("the same tools, and it is told\n%s", got)
+	}
+	got := blocks("接着来")
+	for _, want := range []string{"developer  kcodex: model_instructions ", "    | The following instructions replace the previous base instructions:\n", " bytes  # "} {
+		if !strings.Contains(got, want) {
+			t.Errorf("no %q in\n%s", want, got)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte("include_environment_context = false\ninstructions = \"你是保安。\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got = blocks("-yolo", "接着来")
+	for _, want := range []string{"    | 你是保安。\n", "    | instructions, user "} {
+		if !strings.Contains(got, want) {
+			t.Errorf("no %q in\n%s", want, got)
+		}
+	}
+}
