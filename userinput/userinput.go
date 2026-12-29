@@ -245,13 +245,13 @@ func Said(content []codexapi.ContentPart) (words []string, pictures int) {
 
 // ByKcodex says whether the content of a user's message is what kcodex wrote
 // in their place: that they stopped a turn, that a command of theirs ran,
-// where they work. They said none of it. With the first thing they did say
+// where they work, which rules hold there. They said none of it. With the first thing they did say
 // a session has its title.
 func ByKcodex(content []codexapi.ContentPart) bool {
 	if len(content) != 1 || content[0].Type != "input_text" {
 		return false
 	}
-	return slices.ContainsFunc([]fragment.Kind{fragment.TurnAborted, fragment.UserShell, fragment.EnvironmentContext}, func(k fragment.Kind) bool {
+	return slices.ContainsFunc([]fragment.Kind{fragment.TurnAborted, fragment.UserShell, fragment.EnvironmentContext, fragment.AgentsMD}, func(k fragment.Kind) bool {
 		_, ok := fragment.Body(k, content[0].Text)
 		return ok
 	})

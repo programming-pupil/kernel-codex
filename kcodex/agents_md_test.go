@@ -13,6 +13,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/kcodex"
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
+	"github.com/programming-pupil/kernel-codex/threadstore"
 )
 
 // Lesson 81: the rules the model is told, and when again.
@@ -224,5 +225,34 @@ func TestAgentsMDWarns(t *testing.T) {
 	}
 	if len(warnings) != 1 || !strings.HasPrefix(warnings[0], "Loaded only 0 of 24 bytes from "+filepath.Join(top, "shop/AGENTS.md")) {
 		t.Errorf("the warnings are %q", warnings)
+	}
+}
+
+// TestAgentsMDNotSaid: the rules come first in a session, and are not what the
+// user said first: not its title, nothing a search finds.
+func TestAgentsMDNotSaid(t *testing.T) {
+	top := twoProjects(t)
+	cfg := withRules(modeltest.New(t, modeltest.Answer("好。")), top, "shop")
+	cfg.Store = threadstore.NewMemory(nil)
+	a, err := kcodex.New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := a.Start(t.Context())
+	say(t, s, "做一张桌子")
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	page, err := a.List(threadstore.ListParams{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(page.Items) != 1 || page.Items[0].Preview != "做一张桌子" {
+		t.Errorf("the sessions are %+v", page.Items)
+	}
+	for term, want := range map[string]int{"桌子": 1, "make": 0} {
+		if hits, err := a.Search(threadstore.SearchParams{Term: term}); err != nil || len(hits.Items) != want {
+			t.Errorf("%q is in %d sessions, want %d (%v)", term, len(hits.Items), want, err)
+		}
 	}
 }

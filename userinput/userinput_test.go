@@ -190,9 +190,10 @@ func TestSaid(t *testing.T) {
 // message of theirs that has such marks in it, they did. Lesson 80.
 func TestByKcodex(t *testing.T) {
 	where := fragment.New(fragment.EnvironmentContext, "\n  <cwd>/w</cwd>\n").Content
+	rules := fragment.New(fragment.AgentsMD, " for /w\n\n<INSTRUCTIONS>\n用中文回答。\n").Content // Lesson 81
 	for name, content := range map[string][]codexapi.ContentPart{
 		"where they work": where, "a turn stopped": fragment.Aborted(false, nil).Content,
-		"a command of theirs": fragment.ShellCommand("ls", 0, time.Second, "a").Content,
+		"a command of theirs": fragment.ShellCommand("ls", 0, time.Second, "a").Content, "the rules there": rules,
 	} {
 		if words, _ := Said(content); !ByKcodex(content) || words != nil {
 			t.Errorf("%s: taken for the user's: %q", name, words)
@@ -200,7 +201,7 @@ func TestByKcodex(t *testing.T) {
 	}
 	text := codexapi.TextPart
 	for name, content := range map[string][]codexapi.ContentPart{
-		"nothing": nil, "words": {text("在吗")}, "a question about it": {text(where[0].Text + "\n这是什么？")},
+		"nothing": nil, "words": {text("在吗")}, "a question about it": {text(where[0].Text + "\n这是什么？")}, "one about the rules": {text(rules[0].Text + "\n改短一点")},
 		"two parts": {where[0], text("这是什么？")}, "the model's": {{Type: "output_text", Text: where[0].Text}},
 	} {
 		if words, _ := Said(content); ByKcodex(content) || len(words) != len(content) {
