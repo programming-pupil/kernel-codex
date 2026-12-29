@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/declared"
 	"github.com/programming-pupil/kernel-codex/dynamic"
 	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/rollout"
@@ -148,7 +149,8 @@ func (s *Session) publishTools(t HostTools) {
 type hostGate struct {
 	mu sync.Mutex
 	// ever are the names of the tools the host has had in this session,
-	// from its first turn on, also before it was resumed.
+	// from its first turn on, also before it was resumed; and of all the
+	// session told the model of by then, the host's or not (Lesson 85).
 	ever map[string]bool
 }
 
@@ -165,6 +167,15 @@ func (g *hostGate) add(ts []dynamic.Tool) {
 		g.ever = map[string]bool{}
 	}
 	dynamic.Each(ts, func(ns, fn dynamic.Tool) { g.ever[codexapi.QualifiedName(ns.Name, fn.Name)] = true })
+}
+
+// told notes the names of the tools the history before tells the model of: a
+// program that resumes the session may have fewer of its own. Nobody else has g
+// yet.
+func (g *hostGate) told(before []codexapi.Item) {
+	for _, name := range declared.Given(before) {
+		g.ever[name] = true
+	}
 }
 
 // gone says whether the host had the function name of namespace, and has
@@ -247,7 +258,7 @@ func (v forTools) ForPrompt() []codexapi.Item {
 		// gone. Nothing that was sent is changed.
 		return h.ForPrompt()
 	}
-	return loadsView{History: h, tools: v.req.now, later: v.req.later}.ForPrompt() // Lesson 65
+	return declared.Without(loadsView{History: h, tools: v.req.now, later: v.req.later}.ForPrompt()) // Lessons 65 and 85
 }
 
 // retool is the engine.Config.Retool of a turn that started with the tools

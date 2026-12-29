@@ -139,6 +139,15 @@ func give(ts []tool) codexapi.Item {
 	return it
 }
 
+// given are the tools that it gives; none, if they are nothing kcodex wrote.
+func given(it codexapi.Item) []codexapi.Tool {
+	var ts []codexapi.Tool
+	if json.Unmarshal(it.Tools, &ts) != nil {
+		return nil
+	}
+	return ts
+}
+
 // known are the tools a model has, in the order it got them.
 type known struct {
 	tools  []tool
@@ -154,10 +163,7 @@ func after(items []codexapi.Item) *known {
 	for i, it := range items {
 		switch it.Type {
 		case itemType:
-			var ts []codexapi.Tool
-			if json.Unmarshal(it.Tools, &ts) == nil { // else nothing of kcodex's
-				k.add(ts, false)
-			}
+			k.add(given(it), false)
 		case "tool_search_output":
 			k.add(it.LoadedTools(), true)
 		default:

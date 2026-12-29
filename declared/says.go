@@ -86,6 +86,39 @@ func says(had, want *known, news []tool) []codexapi.Item {
 	return out
 }
 
+// Without is items without what gives the model tools, and what says that they
+// changed: for a model, or an API, that has them at the head of the request.
+// Codex sends it all to those too, the tools in both places. It is a view: the
+// history keeps them, for the model that goes by them.
+func Without(items []codexapi.Item) []codexapi.Item {
+	return slices.DeleteFunc(slices.Clone(items), func(it codexapi.Item) bool {
+		return it.Type == itemType || slices.ContainsFunc(kinds, func(k fragment.Kind) bool {
+			for range fragment.Said([]codexapi.Item{it}, k) {
+				return true
+			}
+			return false
+		})
+	})
+}
+
+var kinds = []fragment.Kind{fragment.RemovedTools, fragment.RemovedNamespaces, fragment.NamespaceSays}
+
+// Given are the names of all the tools that items gave the model, also of those
+// that are gone (codexapi.QualifiedName).
+func Given(items []codexapi.Item) []string {
+	k := &known{}
+	for _, it := range items {
+		if it.Type == itemType {
+			k.add(given(it), false)
+		}
+	}
+	var out []string
+	for _, t := range k.tools {
+		out = append(out, codexapi.QualifiedName(t.space, t.Name))
+	}
+	return out
+}
+
 // hear takes up what gone and says told the model, if items do.
 func (k *known) hear(items []codexapi.Item) {
 	for body := range fragment.Said(items, fragment.RemovedTools) {

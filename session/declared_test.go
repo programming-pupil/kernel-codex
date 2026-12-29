@@ -203,6 +203,46 @@ func TestDeclaredThreshold(t *testing.T) {
 		"give till.list:list lists", "developer <removed_tools> - till.refund - tool_search </removed_tools>", "user 再看看"})
 }
 
+// TestDeclaredSwitched: a model that has its tools at the head of the request
+// reads the conversation without a word of them. What changes while it is on is
+// told to the other once that is back, at the end.
+func TestDeclaredSwitched(t *testing.T) {
+	m := modeltest.New(t, modeltest.Answer("一。"), modeltest.Answer("二。"), modeltest.Answer("三。"), modeltest.Answer("四。"))
+	s := Start(t.Context(), declaring(m, hostTools(t, atTill("order:Shows", "refund:Pays"))))
+	turn(t, s, "早")
+	replace(t, s, hostTools(t, atTill("order:Shows", "refund:Pays in fen")))
+	turn(t, s, "在吗")
+	switchTo(t, s, "gpt-5.5")
+	replace(t, s, hostTools(t, atTill("order:Shows", "ask:Asks")))
+	turn(t, s, "换一个")
+	switchTo(t, s, "gpt-6-luna")
+	turn(t, s, "换回来")
+	const gone = "developer <removed_tools> The following tools are no longer available. Do not call them: - till.refund </removed_tools>"
+	ps := m.Prompts()
+	wantStory(t, story(ps[2]), []string{"developer 回答只用一句话。", "user 早", "assistant 一。", "user 在吗", "assistant 二。", "user 换一个"})
+	wantStory(t, story(ps[3]), []string{"developer 回答只用一句话。", "give till.order:Shows till.refund:Pays", "user 早", "assistant 一。",
+		"give till.refund:Pays in fen", "user 在吗", "assistant 二。", "user 换一个", "assistant 三。", "give till.ask:Asks", gone, "user 换回来"})
+	if ps[2].Declared || told(ps[2].Tools) != "till.order:Shows till.ask:Asks" || !reflect.DeepEqual(ps[1].Input, ps[3].Input[:len(ps[1].Input)]) {
+		t.Errorf("on gpt-5.5: Declared %v, tools %s; back: %q", ps[2].Declared, told(ps[2].Tools), story(ps[3]))
+	}
+}
+
+// TestDeclaredByAnother: the program that resumes a session has not the tools of
+// the one that began it. The model is told, and reads the same if it calls one.
+func TestDeclaredByAnother(t *testing.T) {
+	m := modeltest.New(t, modeltest.Answer("一。"), modeltest.Calls(modeltest.Call("c1", "read", `{}`)), modeltest.Answer("二。"))
+	s := Start(t.Context(), declaring(m, hostTools(t, nil, ownTool("read", "Reads"))))
+	turn(t, s, "早")
+	shutdownNow(t, s)
+	cfg := declaring(m, hostTools(t, nil, ownTool("list", "Lists")))
+	cfg.Restored = &Restored{id: s.ID(), items: s.history.ForPrompt()}
+	s = Start(t.Context(), cfg)
+	turn(t, s, "读一下")
+	wantStory(t, lastStory(t, m), []string{"developer 回答只用一句话。", "give read:Reads", "user 早", "assistant 一。", "give list:Lists",
+		"developer <removed_tools> The following tools are no longer available. Do not call them: - functions.read </removed_tools>", "user 读一下",
+		"function_call read", "result error: read is no longer one of your tools, and was not run. Use the tools you have now"})
+}
+
 // TestDeclaredNone: a session without a tool says that it has none, and so that
 // this is where it tells of them.
 func TestDeclaredNone(t *testing.T) {

@@ -585,6 +585,7 @@ func Start(ctx context.Context, cfg Config) *Session {
 	}
 	s.cfg.Store(&cfg)
 	s.host.add(cfg.HostTools) // Lesson 67
+	s.host.told(before)       // Lesson 85
 	if cfg.Pinned.Model != "" {
 		s.pin.pinned(cfg.Pinned) // Lesson 45
 	}

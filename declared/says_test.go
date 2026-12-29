@@ -121,6 +121,21 @@ func TestLater(t *testing.T) {
 	}
 }
 
+// TestWithout: for a model that has its tools elsewhere, not a word of them is
+// left, and all else is; what the user typed like it too. Given has them all.
+func TestWithout(t *testing.T) {
+	rules, asks := codexapi.DeveloperMessage("你是店员。"), codexapi.UserMessage("<removed_tools>\n- till.pay\n</removed_tools>")
+	items := append([]codexapi.Item{rules}, Update(nil, tools("read:Reads. till=The_till. till.order:Shows. till.pay:Pays. crm.find:Finds."), nil)...)
+	items = append(items, asks)
+	items = append(items, Update(items, tools("list:Lists. till=Closed. till.order:Shows."), nil)...)
+	if got := Without(items); len(items) != 7 || len(got) != 2 || got[0].Content[0].Text != "你是店员。" || got[1].Role != "user" {
+		t.Errorf("of %q it leaves %q", reads(t, items), reads(t, got))
+	}
+	if got := Given(items); !slices.Equal(got, []string{"read", "till.order", "till.pay", "crm.find", "list"}) {
+		t.Errorf("Given: %q", got)
+	}
+}
+
 // belief is what a model makes of a conversation: the tools it has, by name, and
 // what each namespace says of itself, as "=…"; and which of them only a search
 // gave it. It is written apart from the package, to check it.
