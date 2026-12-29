@@ -45,6 +45,9 @@ type Part struct {
 	// tool that is in none.
 	Space string
 	Text  string
+	// Itself is the tool's name where the model calls it by itself: till.refund.
+	// Read does not know it.
+	Itself string
 	// Later: the description leaves it out, for a script to find. A model that
 	// was told of it before may have it all the same.
 	Later bool

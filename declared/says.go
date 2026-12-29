@@ -25,12 +25,16 @@ const (
 // gone is what to tell a model that had the tools had, and is to have want, of
 // those it is to have no more. Of a namespace that has none left it is told the
 // name alone.
+//
+// One that is in exec now is not gone (Lesson 86): a script calls it, and so may
+// the model, by itself, as before. Told that the till was gone, and given an exec
+// with the till in it, gpt-6-luna said that it could not pay, three times of three.
 func gone(had, want *known) []codexapi.Item {
 	var tools, spaces []string
 	for _, t := range had.tools {
 		switch {
-		case want.find(t.space, t.Name) != nil:
-		case t.space == "" || want.has(t.space):
+		case want.find(t.space, t.Name) != nil, want.manual.Has(codexapi.QualifiedName(t.space, t.Name)):
+		case t.space == "", want.has(t.space), want.manual.HasSpace(t.space):
 			tools = append(tools, t.spelled())
 		case !slices.Contains(spaces, t.space):
 			spaces = append(spaces, t.space)

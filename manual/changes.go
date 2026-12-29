@@ -21,6 +21,17 @@ func (m *Manual) Drop(gone func(tool string) bool) {
 	m.Parts = slices.DeleteFunc(m.Parts, func(p Part) bool { return p.Tool != "" && gone(p.Tool) })
 }
 
+// Has says whether the tool that is called itself outside of scripts is in m, or
+// is there to be looked for. A nil m has none.
+func (m *Manual) Has(itself string) bool {
+	return m != nil && slices.ContainsFunc(m.Parts, func(p Part) bool { return p.Tool != "" && p.Itself == itself })
+}
+
+// HasSpace is Has for a namespace: whether one tool of it is.
+func (m *Manual) HasSpace(name string) bool {
+	return m != nil && slices.ContainsFunc(m.Parts, func(p Part) bool { return p.Tool != "" && p.Space == name })
+}
+
 // Changes is what whoever has read m is to be told, to know what now says: the
 // pieces that are new, or others, and the tools that are gone. In another order
 // they say the same.

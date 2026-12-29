@@ -127,7 +127,7 @@ func pieces(fns []scriptFn) []manual.Part {
 				out = append(out, manual.Part{Space: about, Text: heading(about, f.about), Later: f.later})
 			}
 		}
-		out = append(out, manual.Part{Tool: f.name, Space: about, Text: f.doc(maxListed), Later: f.later})
+		out = append(out, manual.Part{Tool: f.name, Space: about, Text: f.doc(maxListed), Itself: codexapi.QualifiedName(about, f.fn.Name), Later: f.later})
 	}
 	return out
 }

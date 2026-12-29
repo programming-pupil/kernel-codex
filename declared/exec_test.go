@@ -32,9 +32,9 @@ func execTool(how, list, later string) codexapi.Tool {
 				m.Parts = append(m.Parts, manual.Part{Space: t.Name, Text: says, Later: later})
 			}
 			for _, f := range in {
-				p := manual.Part{Tool: f.Name, Text: "// " + strings.ReplaceAll(f.Description, "+", " ") + "\ntools." + f.Name + "(): string", Later: later}
+				p := manual.Part{Tool: f.Name, Itself: f.Name, Text: "// " + strings.ReplaceAll(f.Description, "+", " ") + "\ntools." + f.Name + "(): string", Later: later}
 				if t.Type == "namespace" {
-					p.Tool, p.Space = t.Name+"__"+f.Name, t.Name
+					p.Tool, p.Space, p.Itself = t.Name+"__"+f.Name, t.Name, t.Name+"."+f.Name
 					p.Text = strings.Replace(p.Text, "\ntools.", "\ntools."+t.Name+"__", 1)
 				}
 				m.Parts = append(m.Parts, p)
@@ -93,6 +93,32 @@ func TestExecPieces(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestExecInstead: the model had the tools themselves, and has exec now. Those it
+// finds in there are not gone, and it is not told that they are. Once one of them
+// is, it is told both names it had for it.
+func TestExecInstead(t *testing.T) {
+	items := Update(nil, tools("read:Reads. list:Lists. till=The+till. till.order:Shows. till.pay:Pays."), nil)
+	for _, tt := range []struct {
+		now  codexapi.Tool
+		want []string
+	}{
+		{execTool(howTo, "read:Reads. till=The+till. till.order:Shows. till.pay:Pays.", "list:Lists."), []string{"give exec"}},
+		{execTool(howTo, "read:Reads. till=The+till. till.order:Shows.", ""), []string{
+			goneOpen + "- tools.till__pay\n" + goneEnd,
+			"<removed_tools>\nThe following tools are no longer available. Do not call them:\n- functions.list\n- till.pay\n</removed_tools>"}},
+	} {
+		got := Update(items, []codexapi.Tool{tt.now}, nil)
+		r := reads(t, got)
+		if len(r) > 0 && strings.HasPrefix(r[0], "give exec:") {
+			r[0] = "give exec"
+		}
+		if !slices.Equal(r, tt.want) {
+			t.Errorf("told %q, want %q", r, tt.want)
+		}
+		items = append(items, got...)
 	}
 }
 
