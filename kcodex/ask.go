@@ -50,7 +50,7 @@ func (k *asking) put(turnID string, m session.UserInputRequested) {
 		k.answer(turnID, m.CallID, nil)
 		return
 	}
-	ctx := k.begin(m.CallID, m.Within)
+	ctx := k.begin(m.CallID, m.Until)
 	go func() {
 		a, err := k.ask(ctx, AskRequest{SessionID: k.s.ID(), TurnID: turnID, CallID: m.CallID, Questions: m.Questions})
 		if ctx.Err() != nil {
@@ -78,34 +78,50 @@ func (k *asking) answer(turnID, callID string, a Answers) {
 type openCalls struct {
 	ctx context.Context // Run's
 
-	open map[string]context.CancelFunc // by call; only Run's goroutine touches it
+	open map[string]func() // what ends the ctx of each call; only Run's goroutine touches it
 
 	mu    sync.Mutex
 	notes []string // for Run to report, in its own goroutine
 }
 
-// begin is the ctx for the program to work on call callID with, for within
-// at most; 0: as long as it takes. It ends once the call is over (closed),
-// or Run's does.
-func (k *openCalls) begin(callID string, within time.Duration) context.Context {
-	var ctx context.Context
-	var cancel context.CancelFunc
-	if within > 0 {
-		ctx, cancel = context.WithTimeout(k.ctx, within)
-	} else {
-		ctx, cancel = context.WithCancel(k.ctx)
-	}
+// begin is the ctx for the program to work on call callID with, until then
+// at most; the zero Time: as long as it takes. It ends once the call is over
+// (closed), or Run's does.
+func (k *openCalls) begin(callID string, until time.Time) context.Context {
+	ctx, end := callContext(k.ctx, until)
 	if k.open == nil {
-		k.open = map[string]context.CancelFunc{}
+		k.open = map[string]func(){}
 	}
-	k.open[callID] = cancel
+	k.open[callID] = end
 	return ctx
+}
+
+// callContext is the ctx for the program to work on a call with, until then at
+// most, if that is not the zero Time. end ends it, once the session says that
+// the call is over.
+//
+// The session waits until the same moment, by a timer of its own. If that goes
+// off first, and it says so before the ctx's does, the ctx has yet to end by
+// its deadline, as it should: "canceled" says that the call was closed some
+// other way, and the user of kcodex exec was not told that their time was up.
+// So a ctx whose time is up is left to end by itself, which it does at once.
+func callContext(ctx context.Context, until time.Time) (_ context.Context, end func()) {
+	if until.IsZero() {
+		return context.WithCancel(ctx)
+	}
+	ctx, cancel := context.WithDeadline(ctx, until)
+	return ctx, func() {
+		if !time.Now().Before(until) {
+			<-ctx.Done()
+		}
+		cancel()
+	}
 }
 
 // closed ends the ctx of call callID, if it has one.
 func (k *openCalls) closed(callID string) {
-	if cancel := k.open[callID]; cancel != nil {
-		cancel()
+	if end := k.open[callID]; end != nil {
+		end()
 		delete(k.open, callID)
 	}
 }

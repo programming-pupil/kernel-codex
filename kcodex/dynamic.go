@@ -203,24 +203,21 @@ type hostCalls struct {
 }
 
 type hostCall struct {
-	cancel context.CancelFunc // ends the program's ctx
-	leave  func() bool        // lets go of Run's ctx; false: it has ended, and the call's with it
-	over   chan struct{}      // closed once nobody waits for the result any more
-	cut    chan struct{}      // closed if leave was too late: the call's ctx has ended, and it is still waited for
+	cancel func()        // ends the program's ctx
+	leave  func() bool   // lets go of Run's ctx; false: it has ended, and the call's with it
+	over   chan struct{} // closed once nobody waits for the result any more
+	cut    chan struct{} // closed if leave was too late: the call's ctx has ended, and it is still waited for
 }
 
 func hostKey(turnID, callID string) string { return turnID + " " + callID }
 
 // start is the ctx for the program to work on a call with: it ends once the
-// call is over, after within, if that is not 0, or with run, Run's ctx.
-func (k *hostCalls) start(run context.Context, key string, within time.Duration) (context.Context, *hostCall) {
+// call is over, or until then, if that is not the zero Time, or with run, Run's
+// ctx.
+func (k *hostCalls) start(run context.Context, key string, until time.Time) (context.Context, *hostCall) {
 	c := &hostCall{over: make(chan struct{}), cut: make(chan struct{})}
-	ctx := context.WithoutCancel(run)
-	if within > 0 {
-		ctx, c.cancel = context.WithTimeout(ctx, within)
-	} else {
-		ctx, c.cancel = context.WithCancel(ctx)
-	}
+	var ctx context.Context
+	ctx, c.cancel = callContext(context.WithoutCancel(run), until)
 	c.leave = context.AfterFunc(run, c.cancel)
 	k.mu.Lock()
 	defer k.mu.Unlock()
@@ -287,7 +284,7 @@ func (k *hosting) put(turnID string, m session.DynamicToolCall) {
 		k.answer(turnID, m, ToolResult{}, dynamic.ErrNobody)
 		return
 	}
-	ctx, c := k.start(k.ctx, hostKey(turnID, m.CallID), m.Within)
+	ctx, c := k.start(k.ctx, hostKey(turnID, m.CallID), m.Until)
 	go func() {
 		r, err := k.call(ctx, DynamicToolCall{SessionID: k.s.ID(), TurnID: turnID, CallID: m.CallID, Call: m.Call})
 		if err != nil && ctx.Err() != nil {

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
@@ -298,4 +299,30 @@ func TestCloseStopsRun(t *testing.T) {
 	if !errors.Is(r.err, ErrInterrupted) || errors.Is(r.err, context.Canceled) {
 		t.Fatalf("Run: %v, want ErrInterrupted alone", r.err)
 	}
+}
+
+// TestCallContext: the session says that a call is over at the very moment
+// its time is up, which is when the session's own timer goes off: whichever
+// timer is first, the call's ctx ended by its deadline. Before that, or with
+// none, it was canceled.
+func TestCallContext(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		for i := range 500 {
+			until := time.Now().Add(time.Second)
+			session := time.NewTimer(time.Second)
+			ctx, end := callContext(t.Context(), until)
+			<-session.C
+			end()
+			if !errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				t.Fatalf("the %dth time: %v, want the deadline", i+1, ctx.Err())
+			}
+		}
+		for _, until := range []time.Time{{}, time.Now().Add(time.Second)} {
+			ctx, end := callContext(t.Context(), until)
+			end()
+			if !errors.Is(ctx.Err(), context.Canceled) {
+				t.Errorf("until %v, and over at once: %v, want canceled", until, ctx.Err())
+			}
+		}
+	})
 }

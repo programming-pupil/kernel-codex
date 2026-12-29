@@ -26,6 +26,9 @@ type UserInputRequested struct {
 	// Within is how long the turn waits for the answer; 0: as long as it
 	// takes (Config.AskTimeout).
 	Within time.Duration
+	// Until is when that is over; the zero Time: never. By the time a client
+	// reads of the question some of Within may be gone.
+	Until time.Time
 }
 
 func (UserInputRequested) isMsg() {}
@@ -65,14 +68,16 @@ type waits struct {
 // (core/src/tasks/mod.rs).
 func (tc *turnContext) ask(ctx context.Context, callID string, qs []ask.Question) (ask.Answers, error) {
 	within := tc.cfg.AskTimeout
+	var until time.Time
 	if within > 0 {
+		until = time.Now().Add(within)
 		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeoutCause(ctx, within, &ask.TimeoutError{After: within})
+		ctx, cancel = context.WithDeadlineCause(ctx, until, &ask.TimeoutError{After: within})
 		defer cancel()
 	}
 	return tc.waits.questions.wait(ctx, callID,
 		func(a ask.Answers) (ask.Answers, error) { return ask.Accept(qs, a) },
-		func() { tc.emit(UserInputRequested{CallID: callID, Questions: qs, Within: within}) })
+		func() { tc.emit(UserInputRequested{CallID: callID, Questions: qs, Within: within, Until: until}) })
 }
 
 // takeAnswer hands the user's answer to the call that waits for it, or

@@ -152,6 +152,52 @@ func TestAskTimeout(t *testing.T) {
 	})
 }
 
+// TestAskTimeoutHeardLate: the program takes a second for each of the turn's
+// events, so it hears of the question, or of a call to a tool of its own,
+// when some of the two minutes is gone. Its ctx has the turn's deadline,
+// not two minutes of its own, and ends by it: "canceled" would say that the
+// question was closed some other way, and kcodex exec would not tell the user
+// that their time was up.
+func TestAskTimeoutHeardLate(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		opts func(heard func(context.Context)) kcodextest.Options
+		call modeltest.Reply
+	}{
+		{"a question", func(heard func(context.Context)) kcodextest.Options {
+			return kcodextest.Options{Config: kcodex.Config{AskTimeout: 2 * time.Minute,
+				Ask: func(ctx context.Context, _ kcodex.AskRequest) (kcodex.Answers, error) {
+					heard(ctx)
+					return nil, ctx.Err()
+				}}}
+		}, askCall("c1")},
+		{"a tool of the host's", func(heard func(context.Context)) kcodextest.Options {
+			return atTill(func(ctx context.Context, _ kcodex.DynamicToolCall) (kcodex.ToolResult, error) {
+				heard(ctx)
+				return kcodex.ToolResult{}, ctx.Err()
+			}, func(o *kcodextest.Options) { o.Config.DynamicToolTimeout = 2 * time.Minute })
+		}, tillCall("c1", "refund")},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				ended := make(chan error, 1)
+				o := c.opts(func(ctx context.Context) {
+					<-ctx.Done()
+					ended <- ctx.Err()
+				})
+				o.Timeout = time.Hour
+				h := kcodextest.NewWith(t, o, c.call, modeltest.Answer("没等到。"))
+				if _, err := h.Session.Run(t.Context(), "把过期的笔记删掉", func(kcodex.Event) { time.Sleep(time.Second) }); err != nil {
+					t.Fatal(err)
+				}
+				if err := <-ended; !errors.Is(err, context.DeadlineExceeded) {
+					t.Errorf("ctx ended with %v, want its deadline", err)
+				}
+			})
+		})
+	}
+}
+
 // TestAskClosed: what else closes a question ends the ctx of Ask: Run's
 // ctx, or a message of the user's (Steer). What Ask says after that is
 // not taken for an answer to anything.

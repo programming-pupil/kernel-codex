@@ -28,6 +28,8 @@ type DynamicToolCall struct {
 	// Within is how long the call waits for the result; 0: as long as it
 	// takes (Config.DynamicToolTimeout).
 	Within time.Duration
+	// Until is when that is over; the zero Time: never.
+	Until time.Time
 }
 
 func (DynamicToolCall) isMsg() {}
@@ -78,9 +80,11 @@ func (s *Session) RespondDynamicTool(ctx context.Context, r DynamicToolResponse)
 // request that has the call: then it does not go out (hostGate). Lesson 67.
 func (tc *turnContext) callHost(ctx context.Context, callID string, c dynamic.Call) (dynamic.Result, error) {
 	within := tc.cfg.DynamicToolTimeout
+	var until time.Time
 	if within > 0 {
+		until = time.Now().Add(within)
 		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeoutCause(ctx, within, &dynamic.TimeoutError{After: within})
+		ctx, cancel = context.WithDeadlineCause(ctx, until, &dynamic.TimeoutError{After: within})
 		defer cancel()
 	}
 	release := func() {}
@@ -94,7 +98,7 @@ func (tc *turnContext) callHost(ctx context.Context, callID string, c dynamic.Ca
 	sent := false
 	r, err := tc.waits.dynamic.wait(ctx, callID, nil, func() {
 		sent = true
-		tc.emit(DynamicToolCall{CallID: callID, Call: c, Within: within})
+		tc.emit(DynamicToolCall{CallID: callID, Call: c, Within: within, Until: until})
 		release()
 	})
 	if err != nil && !sent {
