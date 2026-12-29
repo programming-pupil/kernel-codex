@@ -1,0 +1,97 @@
+// Package worldstate keeps the model up to date with how things are now:
+// which rules hold, where it works, which of its commands still run. Lesson
+// 83.
+//
+// All of it may change while a session goes on, and the model finds out
+// about none of it by itself. Each lesson that had such a thing to tell saw
+// to it alone (Lessons 80 to 82), and each wrote down the same three rules:
+// say all of it to a model that was told none, say what is different once it
+// is, and say nothing as long as it is not. They are here once. What is left
+// to each thing is what only it can know: its name, and the words.
+//
+// What the model was told last is not kept anywhere: it is read back from the
+// history, which is what the model has in front of it. So the two cannot come
+// apart, whatever becomes of the history: a session resumed, forked, taken
+// back to before a change, its start cut off to make room. Whoever keeps a
+// record beside it has to do to the record what is done to the history, each
+// time, and gets a model that was never told if they once do not. Codex keeps
+// one (WorldStateSnapshot, core/src/context/world_state/mod.rs), written to
+// the session's file in lines of its own, and has a rule for each way it can
+// be wrong: matches_legacy_fragment for what the history has and the record
+// does not, has_retained_fragment_matcher for what the record has and the
+// history does not any more, invalidate_section for what a new process must not
+// take from the record of the last one.
+//
+// It asks one thing of each Section: that what it says can be read back. One
+// that is told nothing at first, because all is as the model would think, or
+// only what was added, has to find another way.
+package worldstate
+
+import (
+	"fmt"
+	"slices"
+
+	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/fragment"
+)
+
+// Section is one thing the model has to know as it is now. A value of it is
+// how that is now.
+type Section interface {
+	// Kind is its name; and, by the name's fragment.Spec, in whose voice it
+	// is told, and between which marks. No two Sections have the same: each
+	// would take the other's words for its own, find them wrong, and say so
+	// before every request.
+	Kind() fragment.Kind
+	// Say is what to tell of it a model that was told told before, oldest
+	// first: what stood between the marks each time. "": nothing, for it
+	// knows. Something that was told and cannot be made out, by a kcodex of
+	// another version, say, was told all the same: what is said now has to
+	// take its place.
+	Say(told []string) string
+}
+
+// Tell is what to tell a model that was sent items, for it to know how all of
+// world is now: a message for each Section it does not know of, or not as it
+// is, in the order they are given. None: it is up to date. nil Sections are
+// left out.
+//
+// The order is what counts when several change at once, and is always the
+// same: of two that disagree, in the same voice, the model goes by the later.
+func Tell(items []codexapi.Item, world ...Section) []codexapi.Item {
+	var out []codexapi.Item
+	var kinds []fragment.Kind
+	for _, s := range world {
+		if s == nil {
+			continue
+		}
+		k := s.Kind()
+		if slices.Contains(kinds, k) {
+			panic(fmt.Sprintf("worldstate: two sections are %s", k))
+		}
+		kinds = append(kinds, k)
+		if body := s.Say(slices.Collect(fragment.Said(items, k))); body != "" {
+			out = append(out, fragment.New(k, body))
+		}
+	}
+	return out
+}
+
+// One is Tell for one Section.
+func One(items []codexapi.Item, s Section) (codexapi.Item, bool) {
+	if out := Tell(items, s); len(out) > 0 {
+		return out[0], true
+	}
+	return codexapi.Item{}, false
+}
+
+// Standing is a text that holds till another takes its place, told as k: an
+// instruction somebody added.
+func Standing(k fragment.Kind, w fragment.Words) Section { return standing{k, w} }
+
+type standing struct {
+	kind fragment.Kind
+	fragment.Words
+}
+
+func (s standing) Kind() fragment.Kind { return s.kind }

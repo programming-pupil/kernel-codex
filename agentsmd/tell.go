@@ -6,6 +6,7 @@ import (
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/fragment"
+	"github.com/programming-pupil/kernel-codex/worldstate"
 )
 
 // What is said of the rules told before. Codex's words.
@@ -26,17 +27,24 @@ const (
 )
 
 // Tell is the message that tells the model of r, after items, which it was
-// sent before: all of r, if it was told none or is told of others than it
-// last was; or that there are none any more. false: it knows.
+// sent before. false: it knows.
+func (r Rules) Tell(items []codexapi.Item) (codexapi.Item, bool) { return worldstate.One(items, r) }
+
+// Kind is the rules' name (worldstate.Section).
+func (Rules) Kind() fragment.Kind { return fragment.AgentsMD }
+
+// Say is what to tell of r a model that was told told before: all of r, if it
+// was told none or is told of others than it last was; or that there are none
+// any more. "": it knows.
 //
 // All of r, and not what changed, as the environment does: that has five
 // things with a name each, and these are somebody's prose.
-func (r Rules) Tell(items []codexapi.Item) (codexapi.Item, bool) {
+func (r Rules) Say(told []string) string {
 	w := fragment.Words{Gone: Rules{}.body(gone)}
 	if r.Text != "" {
 		w.First, w.Next = r.body(r.Text), r.body(replaces+r.Text)
 	}
-	return w.Tell(items, fragment.AgentsMD)
+	return w.Say(told)
 }
 
 // body is what is said between the marks: which directory the rules are for,

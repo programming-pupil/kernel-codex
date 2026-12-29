@@ -13,6 +13,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/environment"
 	"github.com/programming-pupil/kernel-codex/fragment"
 	"github.com/programming-pupil/kernel-codex/model"
+	"github.com/programming-pupil/kernel-codex/worldstate"
 )
 
 // Trial is two versions of what kcodex says, A and B, and the tasks to try
@@ -79,14 +80,11 @@ func (t *Trial) Requests(base model.Prompt) ([]Request, error) {
 	if t.Environment != nil {
 		rules.Dir = t.Environment.Cwd
 	}
-	if it, ok := rules.Tell(nil); ok {
-		base = with(base, []codexapi.Item{it})
-	}
+	world := []worldstate.Section{rules} // Lesson 83
 	if t.Environment != nil {
-		if it, ok := t.Environment.Tell(nil); ok {
-			base = with(base, []codexapi.Item{it})
-		}
+		world = append(world, *t.Environment)
 	}
+	base = with(base, worldstate.Tell(nil, world...))
 	a, err := t.A.apply(base)
 	if err != nil {
 		return nil, fmt.Errorf("a: %w", err)

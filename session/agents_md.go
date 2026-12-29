@@ -2,16 +2,16 @@ package session
 
 import (
 	"github.com/programming-pupil/kernel-codex/agentsmd"
-	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/engine"
+	"github.com/programming-pupil/kernel-codex/worldstate"
 )
 
 // Lesson 81: the rules that hold where the session works, the user's and the
 // project's (package agentsmd).
 
-// agentsMD is what to tell the model of the rules, after items: nothing, or
-// one message. What the user should know of them, they are told.
-func (tc *turnContext) agentsMD(items []codexapi.Item) []codexapi.Item {
+// agentsMD are the rules as they are now, read again each time. nil: nobody
+// asked for them. What the user should know of them, they are told.
+func (tc *turnContext) agentsMD() worldstate.Section {
 	if tc.rules == nil {
 		return nil
 	}
@@ -19,10 +19,7 @@ func (tc *turnContext) agentsMD(items []codexapi.Item) []codexapi.Item {
 	for _, w := range warnings {
 		tc.emit(TurnEvent{engine.Warning{Message: w}})
 	}
-	if it, ok := rules.Tell(items); ok {
-		return []codexapi.Item{it}
-	}
-	return nil
+	return rules
 }
 
 // TellsProject says whether a session that starts with c is told the rules of

@@ -1,6 +1,10 @@
 package fragment
 
-import "github.com/programming-pupil/kernel-codex/codexapi"
+import (
+	"slices"
+
+	"github.com/programming-pupil/kernel-codex/codexapi"
+)
 
 // Words are what is said of something that holds until something else is
 // said: rules, instructions. Each is what stands between the marks of its
@@ -22,21 +26,28 @@ type Words struct {
 // and nothing else does; so it is right for a session resumed, forked or taken
 // back.
 func (w Words) Tell(items []codexapi.Item, k Kind) (codexapi.Item, bool) {
+	if now := w.Say(slices.Collect(Said(items, k))); now != "" {
+		return New(k, now), true
+	}
+	return codexapi.Item{}, false
+}
+
+// Say is what to say of w to a model that was told told before, oldest first;
+// "": nothing, it knows. What it was told last counts, whatever that was: if
+// it is none of w's, it is of another, and w takes its place.
+func (w Words) Say(told []string) string {
 	last := "" // nothing was told
-	for body := range Said(items, k) {
-		last = body
+	if len(told) > 0 {
+		last = told[len(told)-1]
 	}
-	told := last != "" && last != w.Gone
-	var now string
+	holds := last != "" && last != w.Gone
 	switch {
-	case w.First == "" && !told, told && (last == w.First || last == w.Next):
-		return codexapi.Item{}, false
+	case w.First == "" && !holds, holds && (last == w.First || last == w.Next):
+		return ""
 	case w.First == "":
-		now = w.Gone
-	case told:
-		now = w.Next
-	default:
-		now = w.First
+		return w.Gone
+	case holds:
+		return w.Next
 	}
-	return New(k, now), true
+	return w.First
 }

@@ -9,7 +9,6 @@ import (
 	"github.com/programming-pupil/kernel-codex/ask"
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/engine"
-	"github.com/programming-pupil/kernel-codex/fragment"
 	"github.com/programming-pupil/kernel-codex/hostcontext"
 	"github.com/programming-pupil/kernel-codex/images"
 	"github.com/programming-pupil/kernel-codex/model"
@@ -241,17 +240,16 @@ func (regularTask) run(ctx context.Context, tc *turnContext, _ string) (engine.R
 }
 
 // recordInput records what the user said to start the turn, if anything, and
-// before it what the model has to be told of the rules that hold there (Lesson
-// 81) and of where it works (Lesson 80), and what the program brought with it
-// (Lesson 82): in one go, so that a turn stopped has all of it in the history or
-// none.
+// before it what the model has to be told of how things are now (Lesson 83),
+// and what the program brought with it (Lesson 82): in one go, so that a turn
+// stopped has all of it in the history or none.
 func (tc *turnContext) recordInput() {
 	if tc.said.isEmpty() {
 		return
 	}
 	items := tc.history.ForPrompt()
-	where := tc.tellWhere(items)
-	tc.history.Record(append(where, tc.said.after(slices.Concat(items, where), tc.cfg.UntrustedAsMessages, tc.tooLong)...)...)
+	now := tc.catchUp(items)
+	tc.history.Record(append(now, tc.said.after(slices.Concat(items, now), tc.cfg.UntrustedAsMessages, tc.tooLong)...)...)
 }
 
 // told are us, which came in while the turn ran, as the history gets them now.
@@ -263,18 +261,6 @@ func (tc *turnContext) told(us []utterance) []codexapi.Item {
 // tooLong tells the client that what it brought under key was cut.
 func (tc *turnContext) tooLong(key string) {
 	tc.emit(TurnEvent{engine.Warning{Message: fmt.Sprintf("the context %q is over %d tokens: the model is told its start and its end", key, hostcontext.Limit)}})
-}
-
-// tellWhere is what to tell the model, after items, of what holds here: the
-// user's own instructions (Lesson 82), right after kcodex's, the rules of the
-// directory, where that is, and the administrator's, last: of two that
-// disagree, the model goes by the later one.
-func (tc *turnContext) tellWhere(items []codexapi.Item) []codexapi.Item {
-	return slices.Concat(
-		tell(items, fragment.DeveloperInstructions, fragment.ForUser(tc.cfg.DeveloperInstructions)),
-		tc.agentsMD(items),
-		tc.cfg.environment(items),
-		tell(items, fragment.ManagedInstructions, fragment.ForAdmin(tc.cfg.ManagedInstructions)))
 }
 
 // metadata is what each request of the turn says of who asks: this

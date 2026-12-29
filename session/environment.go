@@ -5,9 +5,9 @@ import (
 	"os"
 	"time"
 
-	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/environment"
 	"github.com/programming-pupil/kernel-codex/usershell"
+	"github.com/programming-pupil/kernel-codex/worldstate"
 )
 
 // Lesson 80: where the model works, told before it asks (package
@@ -29,9 +29,8 @@ func (c *Config) today() string {
 	return e.At("", "", at).Date
 }
 
-// environment is what to tell the model of where it works, after items:
-// nothing, or one message.
-func (c *Config) environment(items []codexapi.Item) []codexapi.Item {
+// environment is where the model works, now. nil: it is not told.
+func (c *Config) environment() worldstate.Section {
 	if c.Environment == nil {
 		return nil
 	}
@@ -42,10 +41,7 @@ func (c *Config) environment(items []codexapi.Item) []codexapi.Item {
 		}
 	}
 	shell := cmp.Or(c.Shell.Kind, usershell.Sh) // the zero Shell is /bin/sh
-	if it, ok := c.Environment.At(c.where(), string(shell), now).Tell(items); ok {
-		return []codexapi.Item{it}
-	}
-	return nil
+	return c.Environment.At(c.where(), string(shell), now)
 }
 
 // where is the directory the session works in.

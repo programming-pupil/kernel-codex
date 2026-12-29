@@ -1,0 +1,74 @@
+## window 1
+model gpt-6-luna · tools [] · reasoning medium · verbosity low · responses lite
+-- request 1 --
+00 developer: 你是木匠。
+01 developer: <developer_instructions>
+   | 回答写短一点。
+   | </developer_instructions>
+02 user: # AGENTS.md instructions
+   | 
+   | <INSTRUCTIONS>
+   | 提交说明用英文写。
+   | </INSTRUCTIONS>
+03 user: <environment_context>
+   |   <cwd>/Users/lin/shop</cwd>
+   |   <shell>zsh</shell>
+   |   <os>macOS</os>
+   |   <current_date>2031-05-06</current_date>
+   |   <timezone>Asia/Tokyo</timezone>
+   | </environment_context>
+04 developer: <managed_developer_instructions>
+   | 不要连生产库。
+   | </managed_developer_instructions>
+05 user: 在吗
+-- request 2 --
+06 assistant/final_answer: 好。
+07 user: 还在吗
+-- request 3 --
+08 assistant/final_answer: 好。
+09 user: # AGENTS.md instructions
+   | 
+   | <INSTRUCTIONS>
+   | These AGENTS.md instructions replace all previously provided AGENTS.md instructions.
+   | 
+   | 提交说明用中文写。
+   | </INSTRUCTIONS>
+10 user: <environment_context>
+   |   <cwd>/Users/lin/blog</cwd>
+   |   <current_date>2031-05-07</current_date>
+   | </environment_context>
+11 user: 换了一个项目
+-- request 4 --
+12 assistant/final_answer: 好。
+13 developer: <developer_instructions>
+   | These developer instructions replace all previously provided developer instructions.
+   | 
+   | 回答写长一点。
+   | </developer_instructions>
+14 user: <environment_context>
+   |   <cwd>/Users/lin/shop</cwd>
+   | </environment_context>
+15 developer: <managed_developer_instructions>
+   | These managed developer instructions replace all previously provided managed developer instructions.
+   | 
+   | 只读生产库。
+   | </managed_developer_instructions>
+16 user: 接着来
+-- request 5 --
+17 assistant/final_answer: 好。
+18 developer: <developer_instructions>
+   | The previously provided developer instructions no longer apply.
+   | </developer_instructions>
+19 user: # AGENTS.md instructions
+   | 
+   | <INSTRUCTIONS>
+   | The previously provided AGENTS.md instructions no longer apply.
+   | </INSTRUCTIONS>
+20 user: <environment_context>
+   |   <current_date status="unavailable" />
+   |   <timezone status="unavailable" />
+   | </environment_context>
+21 developer: <managed_developer_instructions>
+   | The previously provided managed developer instructions no longer apply.
+   | </managed_developer_instructions>
+22 user: 都撤了

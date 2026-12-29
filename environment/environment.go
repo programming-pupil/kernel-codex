@@ -18,11 +18,10 @@
 // it left it, three of three. So a change is said at the end, and only what
 // changed: the rest was said before, and still holds.
 //
-// What the model was told last is not kept anywhere: the history says. So
-// it is right for a session resumed, forked, or taken back to before a
-// change, and for one whose user writes such a message themselves: what they
-// got wrong is put right after it. Codex keeps it beside the history, and
-// writes it to the session's file in lines of its own (WorldStateItem).
+// What the model was told last is not kept anywhere: the history says
+// (package worldstate). So it is right for a session resumed, forked, or taken
+// back to before a change, and for one whose user writes such a message
+// themselves: what they got wrong is put right after it.
 //
 // Codex has it in core/src/context/world_state/environment.rs, in the same
 // words. It does not say the system.
@@ -37,6 +36,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/clock"
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/fragment"
+	"github.com/programming-pupil/kernel-codex/worldstate"
 )
 
 // Config says how a session tells the model of its environment. The zero
@@ -132,10 +132,17 @@ func escape(value string) string {
 var marks = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;", "'", "&apos;")
 
 // Tell is the message that tells the model of e, after items, which it was
-// sent before: all of e if it was never told, else the things that are not
-// as it was last told. false: they all are.
-func (e Context) Tell(items []codexapi.Item) (codexapi.Item, bool) {
-	now, last := e.lines(), told(items)
+// sent before. false: it knows.
+func (e Context) Tell(items []codexapi.Item) (codexapi.Item, bool) { return worldstate.One(items, e) }
+
+// Kind is the environment's name (worldstate.Section).
+func (Context) Kind() fragment.Kind { return fragment.EnvironmentContext }
+
+// Say is what to tell of e a model that was told told before: all of e if it
+// was never told, else the things that are not as it was last told. "": they
+// all are.
+func (e Context) Say(told []string) string {
+	now, last := e.lines(), lastOf(told)
 	body := "\n"
 	for _, thing := range things {
 		line := now[thing]
@@ -147,16 +154,15 @@ func (e Context) Tell(items []codexapi.Item) (codexapi.Item, bool) {
 		}
 	}
 	if body == "\n" {
-		return codexapi.Item{}, false
+		return ""
 	}
-	return fragment.New(fragment.EnvironmentContext, body), true
+	return body
 }
 
-// told is what the model was last told of each thing in items: its line,
-// letter for letter.
-func told(items []codexapi.Item) map[string]string {
+// lastOf is what was last told of each thing: its line, letter for letter.
+func lastOf(told []string) map[string]string {
 	last := map[string]string{}
-	for body := range fragment.Said(items, fragment.EnvironmentContext) {
+	for _, body := range told {
 		for line := range strings.Lines(body) {
 			line = strings.TrimSuffix(line, "\n")
 			for _, thing := range things {
