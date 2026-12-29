@@ -252,12 +252,14 @@ func (tc *turnContext) recordInput() {
 
 // tellWhere is what to tell the model, after items, of what holds here: the
 // user's own instructions (Lesson 82), right after kcodex's, the rules of the
-// directory, and where that is.
+// directory, where that is, and the administrator's, last: of two that
+// disagree, the model goes by the later one.
 func (tc *turnContext) tellWhere(items []codexapi.Item) []codexapi.Item {
 	return slices.Concat(
 		tell(items, fragment.DeveloperInstructions, fragment.ForUser(tc.cfg.DeveloperInstructions)),
 		tc.agentsMD(items),
-		tc.cfg.environment(items))
+		tc.cfg.environment(items),
+		tell(items, fragment.ManagedInstructions, fragment.ForAdmin(tc.cfg.ManagedInstructions)))
 }
 
 // metadata is what each request of the turn says of who asks: this

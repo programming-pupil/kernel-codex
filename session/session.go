@@ -51,6 +51,10 @@ type Config struct {
 	// one's history is told what is another by now (fragment.ForUser). Lesson
 	// 82.
 	DeveloperInstructions string
+	// ManagedInstructions, if not "", are an administrator's, for everyone: a
+	// developer message of their own, after all the rest that is told before
+	// the user speaks (fragment.ForAdmin). Lesson 82.
+	ManagedInstructions string
 	// CacheKey, if set, says under which key the server is to keep the
 	// requests of the session with this id in its prompt cache
 	// (model.Prompt.CacheKey); "": under none. nil: the id is the key, so

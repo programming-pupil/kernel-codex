@@ -245,18 +245,23 @@ func TestPrefix(t *testing.T) {
 		},
 		{
 			// Lesson 82.
-			name:    "the user adds to the instructions; resumed, with others, then with none",
-			config:  func(c *kcodex.Config) { c.DeveloperInstructions = "只收现金。" },
+			name: "the user adds to the instructions, and the administrator; resumed, with others, then with none",
+			config: func(c *kcodex.Config) {
+				c.DeveloperInstructions, c.ManagedInstructions = "只收现金。", "不赊账。"
+			},
 			replies: answers(4),
 			do: func(s *scene) {
 				s.say("一")
 				s.say("二")
-				s.reopen(func(c *kcodex.Config) { c.DeveloperInstructions = "也收支票。" })
+				s.reopen(func(c *kcodex.Config) {
+					c.DeveloperInstructions, c.ManagedInstructions = "也收支票。", "熟客可以赊。"
+				})
 				s.say("三")
-				s.reopen(func(c *kcodex.Config) { c.DeveloperInstructions = "" })
+				s.reopen(func(c *kcodex.Config) { c.DeveloperInstructions, c.ManagedInstructions = "", "" })
 				s.say("四")
 				last := s.api.Requests()[3].Body
-				for _, told := range []string{`\n只收现金。\n`, "instructions.\\n\\n也收支票。", "no longer apply."} {
+				for _, told := range []string{`\n只收现金。\n`, "instructions.\\n\\n也收支票。", `\n不赊账。\n`, `\n熟客可以赊。\n`,
+					"provided developer instructions no longer", "provided managed developer instructions no longer"} {
 					if n := bytes.Count(last, []byte(told)); n != 1 {
 						s.t.Errorf("the last request has %q %d times", told, n)
 					}

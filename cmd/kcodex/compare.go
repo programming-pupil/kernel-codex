@@ -193,8 +193,9 @@ func beforeAnyone(ctx context.Context, c configFlags, o compareOptions, stderr i
 		if err := sayAsExec(ac, stack, cfg); err != nil {
 			return err
 		}
-		ac.AgentsMD = nil             // nor whose rules hold here: FILE has some, if any (Lesson 81)
-		ac.DeveloperInstructions = "" // nor what this user adds (Lesson 82)
+		ac.AgentsMD = nil // nor whose rules hold here: FILE has some, if any (Lesson 81)
+		// nor what this user adds; what the administrator does, holds here too (Lesson 82)
+		ac.DeveloperInstructions = ""
 		return nil
 	}}, stderr)
 	if err != nil {

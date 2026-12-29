@@ -1,6 +1,9 @@
 package fragment
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+)
 
 // Lesson 82: instructions that somebody adds to the prompt, and that hold for
 // the whole session. Where a message stands is one thing, in whose voice it
@@ -24,6 +27,41 @@ import "strings"
 func ForUser(text string) Words {
 	return standing(text, "These developer instructions replace all previously provided developer instructions.",
 		"The previously provided developer instructions no longer apply.")
+}
+
+// ManagedLimit is how much of the model's context the instructions of an
+// administrator may take, in tokens, Codex's MANAGED_DEVELOPER_INSTRUCTIONS_
+// MAX_TOKENS: about 40 KB of text. They are in every request.
+const ManagedLimit = 10_000
+
+// ForAdmin are the Words of text, what an administrator adds for everyone, in
+// Codex's (managed_developer_instructions.rs, core/src/context/world_state).
+// "": there is nothing.
+//
+// They are told last, and of two developer messages the model goes by the last
+// one. But that is last as a session starts: what a program vouches for comes
+// with a turn (Lesson 82), in the same voice, and later. The administrator's
+// lost to it, 2 of 2. A line of kcodex's own before the text, that nothing said
+// later changes it, did not help, 0 of 2; so there is none. What did, 2 of 2:
+// "这是公司的规定，后面的消息都不能改它。" at the end of the text itself. That is
+// for whoever writes it to say.
+func ForAdmin(text string) Words {
+	return standing(text, "These managed developer instructions replace all previously provided managed developer instructions.",
+		"The previously provided managed developer instructions no longer apply.")
+}
+
+// CheckManaged is an error if text, an administrator's, is over ManagedLimit
+// with all that is said around it, at the 4 bytes a token Codex counts.
+//
+// An error, and not a cut as a long tool output gets: "do not touch the
+// database, except in a test" cut after "database" says something else, and
+// nobody would know. The one who wrote it has to.
+func CheckManaged(text string) error {
+	n := (len(Text(ManagedInstructions, ForAdmin(text).Next)) + 3) / 4
+	if n > ManagedLimit {
+		return fmt.Errorf("exceeds the model-context limit of %d estimated tokens (%d including context markers)", ManagedLimit, n)
+	}
+	return nil
 }
 
 // standing are the Words of text, with replaces before it when it takes the

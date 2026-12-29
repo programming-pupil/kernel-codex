@@ -17,6 +17,9 @@ package config
 //     user's provider of that id, whole;
 //   - a pin: [features], each feature named on or off.
 //
+// One is held in no way, and is a word to the model:
+// additional_developer_instructions (Lesson 82).
+//
 // Each value they replace gets a warning that says what the user set,
 // where, and which requirement, from where, won. Codex's requirements are
 // the same file (ConfigRequirementsToml, config/src/config_requirements.rs),
@@ -32,6 +35,7 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 
+	"github.com/programming-pupil/kernel-codex/fragment"
 	"github.com/programming-pupil/kernel-codex/provider"
 	"github.com/programming-pupil/kernel-codex/websearch"
 )
@@ -78,6 +82,12 @@ type Rules struct {
 	// have; "disabled" may always be had, so an empty list allows nothing
 	// else. Lesson 63.
 	AllowedWebSearchModes []websearch.Mode `toml:"allowed_web_search_modes"`
+	// AdditionalDeveloperInstructions, if not "", are told to the model in
+	// each session, whatever the user, or a project, tells it. They are here
+	// and not in a layer, which the user could override; "" in a higher layer
+	// takes back what a lower one says. Too long, and kcodex does not start
+	// (fragment.CheckManaged). Lesson 82.
+	AdditionalDeveloperInstructions string `toml:"additional_developer_instructions"`
 	// ConfigServer is where the rest of the admin's config comes from
 	// (cloud.go).
 	ConfigServer ConfigServer `toml:"config_server"`
@@ -112,6 +122,10 @@ func (r *Requirements) Rules() (Rules, error) {
 			return rules, fmt.Errorf("requirements: allowed_web_search_modes = %s%s: there is no mode %q",
 				Format(eff["allowed_web_search_modes"]), s.from("allowed_web_search_modes"), m)
 		}
+	}
+	if err := fragment.CheckManaged(rules.AdditionalDeveloperInstructions); err != nil { // Lesson 82
+		const key = "additional_developer_instructions"
+		return rules, fmt.Errorf("requirements: %s%s %w", key, s.from(key), err)
 	}
 	// An admin's auth command runs from the requirements' folder (Lesson 27).
 	return rules, s.resolveAuthDirs(rules.ModelProviders)

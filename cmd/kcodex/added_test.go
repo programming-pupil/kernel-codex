@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/fragment"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
 )
@@ -79,5 +80,38 @@ func TestInstructionsKeyForNewSessions(t *testing.T) {
 	items, _, _ := promptInput(t, "-c", `instructions="你是店员。"`, "你好")
 	if toldFirst(t, items) != "你是店员。" {
 		t.Error("prompt-input does not have the key's")
+	}
+}
+
+// TestExecManagedInstructions: what the administrator adds is told by exec,
+// and shown by debug prompt-input, whatever the user's config says of their
+// own; the user's config cannot set it. Too long, and exec does not start; the
+// error names the file.
+func TestExecManagedInstructions(t *testing.T) {
+	configHome(t, "additional_developer_instructions = \"随便改\"\ndeveloper_instructions = \"可以改数据库。\"\n", "")
+	req := requirements(t, "additional_developer_instructions = \"\"\"\n不改生产库。\n\"\"\"\n")
+	workDir(t)
+	m := modeltest.New(t, modeltest.Answer("好。"))
+	useModel(t, m)
+	execRun(t, "你好")
+	shown, _, warned := promptInput(t, "你好")
+	for who, in := range map[string][]codexapi.Item{"exec": m.Prompts()[0].Input, "debug prompt-input": shown} {
+		last := in[len(in)-2]
+		body, ok := fragment.Body(fragment.ManagedInstructions, last.Content[0].Text)
+		if last.Role != "developer" || !ok || body != "\n不改生产库。\n" {
+			t.Errorf("%s: before the user speaks: %+v", who, last)
+		}
+	}
+	if !strings.Contains(warned, "additional_developer_instructions") {
+		t.Errorf("no warning of a key that does nothing in config.toml: %q", warned)
+	}
+
+	requirements(t, "additional_developer_instructions = \""+strings.Repeat("好", 14_000)+"\"\n")
+	want := "requirements: additional_developer_instructions (system " + req + ") exceeds the model-context limit of 10000 estimated tokens ("
+	for _, args := range [][]string{{"exec", "你好"}, {"debug", "prompt-input", "你好"}} {
+		var stdout, stderr bytes.Buffer
+		if code := run(args, &stdout, &stderr); code != 1 || !strings.Contains(stderr.String(), want) {
+			t.Errorf("%q: exit code %d, stderr %.300s, want 1, %s", args, code, stderr.String(), want)
+		}
 	}
 }

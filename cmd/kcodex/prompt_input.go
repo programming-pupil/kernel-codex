@@ -39,7 +39,8 @@ AGENTS.md: yours in the kcodex home, the project's from its root down to here.
 project_doc_max_bytes = 0 leaves out the project's.
 developer_instructions, in config.toml, is yours as well: it is said after
 kcodex's own instructions, as a rule. instructions, and the text of
-model_instructions_file, are said in their place.
+model_instructions_file, are said in their place. An administrator's,
+additional_developer_instructions in requirements.toml, comes last.
 -blocks prints it for a person instead: a table of the items, in whose voice
 each speaks, who put it there and how many bytes of the request it takes, with
 the start of what it says; of the instructions the headings, each with the
@@ -197,7 +198,8 @@ func printWords(w io.Writer, name string, words []catalogWords) {
 // instructions for its model (Lesson 78), with developer_instructions after
 // them (Lesson 82), tells the time if the feature is on (Lesson 68), and, unless
 // the config says not to, where the model works (Lesson 80) and which rules
-// hold there (Lesson 81).
+// hold there (Lesson 81). Last, whatever the config says, what the
+// administrator has to add (Lesson 82).
 func sayAsExec(ac *kc.Config, stack *config.Stack, cfg config.Values) error {
 	ac.ModelInstructions = true
 	ac.Instructions = strings.TrimSpace(cfg.Instructions) // Lesson 82
@@ -207,7 +209,12 @@ func sayAsExec(ac *kc.Config, stack *config.Stack, cfg config.Values) error {
 			return err
 		}
 	}
+	required, err := stack.Requirements.Rules()
+	if err != nil {
+		return err
+	}
 	ac.DeveloperInstructions = cfg.DeveloperInstructions // Lesson 82
+	ac.ManagedInstructions = required.AdditionalDeveloperInstructions
 	if features.All.Resolve(knownFeatures(cfg.Features)).Enabled(features.CurrentTimeReminder) {
 		ac.TimeReminder = kc.DefaultTimeReminder
 	}

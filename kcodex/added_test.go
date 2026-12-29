@@ -36,17 +36,20 @@ var addings = []adding{
 	{fragment.DeveloperInstructions, func(c *kcodex.Config, text string) { c.DeveloperInstructions = text },
 		"These developer instructions replace all previously provided developer instructions. ",
 		"The previously provided developer instructions no longer apply."},
+	{fragment.ManagedInstructions, func(c *kcodex.Config, text string) { c.ManagedInstructions = text },
+		"These managed developer instructions replace all previously provided managed developer instructions. ",
+		"The previously provided managed developer instructions no longer apply."},
 }
 
 // TestAddedInOrder: the user's own instructions come right after the
-// program's, before the rules of the project and where that is, each in the
-// voice it has.
+// program's; then the rules of the project and where that is; the
+// administrator's last, each in the voice it has.
 func TestAddedInOrder(t *testing.T) {
 	top := twoProjects(t)
 	m := modeltest.New(t, modeltest.Answer("在。"), modeltest.Answer("在。"))
 	cfg := withRules(m, top, "shop")
 	cfg.Environment = &kcodex.Environment{NoTime: true}
-	cfg.DeveloperInstructions = "  注释用英文写。\n"
+	cfg.DeveloperInstructions, cfg.ManagedInstructions = "  注释用英文写。\n", "不动数据库。"
 	a, err := kcodex.New(cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -62,7 +65,7 @@ func TestAddedInOrder(t *testing.T) {
 			got = append(got, it.Role+" "+strings.ReplaceAll(line, top, ""))
 		}
 		want := []string{"developer 你是木匠。", "developer <developer_instructions>", "user # AGENTS.md instructions for /shop",
-			"user <environment_context>", "user 在吗"}
+			"user <environment_context>", "developer <managed_developer_instructions>", "user 在吗"}
 		if i == 1 {
 			want = append(want, "assistant 在。", "user 还在吗") // and none of it again
 		}
@@ -194,5 +197,24 @@ func suspended(t *testing.T, cfg kcodex.Config, g *modeltest.Gate, change func(*
 	t.Cleanup(func() { _ = next.Close() })
 	if _, err := next.Recover(t.Context(), turn, nil); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestManagedInstructionsTooLong: ten thousand tokens are told, with all that
+// is said around them; one byte more, and there is no agent, not one that was
+// told half of a rule.
+func TestManagedInstructionsTooLong(t *testing.T) {
+	around := fragment.Text(fragment.ManagedInstructions, fragment.ForAdmin("a").Next)
+	for _, more := range []int{0, 1} {
+		cfg := kcodex.Config{Model: modeltest.New(t), ModelName: "gpt-6-luna",
+			ManagedInstructions: strings.Repeat("a", 40_000-len(around)+1+more)}
+		_, err := kcodex.New(cfg)
+		if more == 0 && err != nil {
+			t.Errorf("40,000 bytes: %v", err)
+		}
+		const want = "kcodex: Config.ManagedInstructions exceeds the model-context limit of 10000 estimated tokens (10001 including context markers)"
+		if more == 1 && (err == nil || err.Error() != want) {
+			t.Errorf("40,001 bytes: %v, want %s", err, want)
+		}
 	}
 }

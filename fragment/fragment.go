@@ -61,6 +61,7 @@ const (
 	AgentsMD           Kind = "agents_md"           // Lesson 81
 
 	DeveloperInstructions Kind = "developer_instructions" // Lesson 82
+	ManagedInstructions   Kind = "managed_developer_instructions"
 )
 
 // The roles a Spec may have: the two above.
@@ -103,6 +104,7 @@ var specs = []Spec{
 	// Written by the user too, in config.toml, and said as a rule: that is
 	// what the key is for (ForUser).
 	marked(DeveloperInstructions, Developer),
+	marked(ManagedInstructions, Developer),
 }
 
 func marked(k Kind, role string) Spec {

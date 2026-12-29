@@ -169,6 +169,16 @@ type Config struct {
 	// or forked with others is told that they are others now. kcodex exec's is
 	// developer_instructions in config.toml, as Codex's is. Lesson 82.
 	DeveloperInstructions string
+	// ManagedInstructions, if not "", are those of whoever runs the program
+	// for others: what holds whatever its users, a project or the
+	// conversation say. A developer message of its own, last before the first
+	// words of the user, 10,000 tokens at most, or New fails: half a rule may
+	// say the opposite of the whole one. A session resumed or forked with
+	// others, or none, is told. kcodex exec's are an administrator's
+	// additional_developer_instructions, in requirements.toml, as Codex's
+	// are. It is asked of the model, and no more: what a command must not do
+	// is for the sandbox to stop. Lesson 82.
+	ManagedInstructions string
 	// ModelInstructions has each session start with a coding agent's
 	// instructions, if Instructions is "": those the catalog has for the
 	// model it starts on, else kcodex's own, which speak of the tools the
@@ -669,6 +679,9 @@ func New(cfg Config) (*Agent, error) {
 		}
 		store = local
 	}
+	if err := fragment.CheckManaged(cfg.ManagedInstructions); err != nil { // Lesson 82
+		return nil, fmt.Errorf("kcodex: Config.ManagedInstructions %w", err)
+	}
 	on := features.All.Resolve(cfg.Features)
 	process := engine.Streaming
 	switch cfg.ProcessMode {
@@ -791,6 +804,7 @@ func New(cfg Config) (*Agent, error) {
 			Instructions: cfg.Instructions,
 
 			DeveloperInstructions: cfg.DeveloperInstructions, // Lesson 82
+			ManagedInstructions:   cfg.ManagedInstructions,
 
 			CacheKey:       cfg.CacheKey, // Lesson 77
 			Approval:       approval,
