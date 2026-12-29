@@ -111,10 +111,12 @@ func TestPromptInputAgentsMD(t *testing.T) {
 	}
 }
 
-// TestDebugCompareAgentsMD: a trial has none of this computer's rules in it.
+// TestDebugCompareAgentsMD: a trial has none of this computer's rules in it,
+// but those of its file, before the environment; b may be without one of them.
 func TestDebugCompareAgentsMD(t *testing.T) {
 	rulesHere(t, "")
-	if err := os.WriteFile("hi.toml", []byte(compareTOML), 0o666); err != nil {
+	made := "agents_md = \"- 提交说明用英文。\\n- 跑 npm test。\\n\"\n" + strings.Replace(compareTOML, "[a]", "[environment]\ncwd = \"/work/shop\"\n[a]", 1)
+	if err := os.WriteFile("hi.toml", []byte(made), 0o666); err != nil {
 		t.Fatal(err)
 	}
 	var stdout, stderr bytes.Buffer
@@ -127,5 +129,9 @@ func TestDebugCompareAgentsMD(t *testing.T) {
 	}
 	if bytes.Contains(b, []byte("make check")) || bytes.Contains(b, []byte("用中文回答。")) {
 		t.Errorf("the request has the rules of this computer:\n%s", b)
+	}
+	rules := bytes.Index(b, []byte(`# AGENTS.md instructions for /work/shop\n\n\u003cINSTRUCTIONS\u003e\n- 提交说明用英文。\n- 跑 npm test。\n\u003c/`))
+	if where := bytes.Index(b, []byte("environment_context")); rules < 0 || where < rules {
+		t.Errorf("the rules of the file are at %d, the environment at %d:\n%s", rules, where, b)
 	}
 }

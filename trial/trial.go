@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/programming-pupil/kernel-codex/agentsmd"
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/environment"
 	"github.com/programming-pupil/kernel-codex/fragment"
@@ -24,11 +25,16 @@ type Trial struct {
 	// each task: made up, so that a trial is the same on every computer and
 	// on every day. nil: it is not told. Lesson 80.
 	Environment *environment.Context
+	// AgentsMD, if not "", are the rules the model is told, made up too: the
+	// text of an AGENTS.md, as if it were in the directory Environment says.
+	// Take one rule out in B, and see whether the model does without. Lesson
+	// 81.
+	AgentsMD string
 }
 
 // Version is what kcodex says, with one thing changed, or nothing: Find,
 // which must be there once and no more, in the instructions, in what is said
-// of a tool, or of the environment, for Put; or all of the instructions
+// of a tool, of the environment, or of the rules, for Put; or all of the instructions
 // for Instructions. Change two sentences at once, and no trial says which
 // of them did it.
 type Version struct {
@@ -69,6 +75,13 @@ func (t *Trial) name(r Request) string {
 // which goes first takes turns too: a model may have a bad hour, and
 // whichever version had all its runs in it would look worse.
 func (t *Trial) Requests(base model.Prompt) ([]Request, error) {
+	rules := agentsmd.Rules{Text: strings.TrimSpace(t.AgentsMD)}
+	if t.Environment != nil {
+		rules.Dir = t.Environment.Cwd
+	}
+	if it, ok := rules.Tell(nil); ok {
+		base = with(base, []codexapi.Item{it})
+	}
 	if t.Environment != nil {
 		if it, ok := t.Environment.Tell(nil); ok {
 			base = with(base, []codexapi.Item{it})

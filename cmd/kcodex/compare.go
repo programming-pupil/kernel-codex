@@ -49,12 +49,13 @@ percent.
 
 FILE is TOML; the files it names are looked for beside it:
   runs = 10                    # of each version, on each task
+  agents_md = "- a rule"       # the rules of the project it works in, made up
   [a]                          # as it is
   name = "now"
   [b]                          # one thing changed
   name = "run the tests"
   find = "words kcodex says"   # once, in the instructions, in a tool's description
-                               # or in the environment
+                               # in the environment, or in agents_md
   put = "other words"          # nothing: they are taken out
                                # or instructions = "file": all of them others
   [environment]                # where it works, made up; without it, it is not told
@@ -192,7 +193,7 @@ func beforeAnyone(ctx context.Context, c configFlags, o compareOptions, stderr i
 		if err := sayAsExec(ac, stack, cfg); err != nil {
 			return err
 		}
-		ac.AgentsMD = nil // nor whose rules hold here (Lesson 81)
+		ac.AgentsMD = nil // nor whose rules hold here: FILE has some, if any (Lesson 81)
 		return nil
 	}}, stderr)
 	if err != nil {

@@ -157,3 +157,20 @@ good = { says = "." }
 		t.Errorf("two versions that say the same: %v", err)
 	}
 }
+
+// TestAgentsMD: the rules of the file are what kcodex says, too: b may be
+// without one of them. Lesson 81.
+func TestAgentsMD(t *testing.T) {
+	const rule = "- 提交说明末尾写工单号。\n"
+	tr := &Trial{AgentsMD: "- 用中文回答。\n" + rule, B: Version{Find: strings.TrimSpace(rule)}, Tasks: []Task{{Name: "x", Runs: 1}}}
+	reqs, err := tr.Requests(model.Prompt{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range reqs {
+		text := r.Prompt.Input[0].Content[0].Text
+		if !strings.HasPrefix(text, "# AGENTS.md instructions\n\n<INSTRUCTIONS>\n- 用中文回答。\n") || strings.Contains(text, rule[:len(rule)-1]) != (r.Version == "a") {
+			t.Errorf("%s: %q", r.Version, text)
+		}
+	}
+}

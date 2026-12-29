@@ -56,6 +56,7 @@ type file struct {
 		Date     string `toml:"current_date"`
 		Timezone string `toml:"timezone"`
 	} `toml:"environment"`
+	AgentsMD string `toml:"agents_md"`
 }
 
 type fileVersion struct {
@@ -93,7 +94,7 @@ type fileKnown struct {
 var plainName = regexp.MustCompile(`^[\p{L}\p{N}_-]+$`)
 
 func (f file) trial(dir string) (*Trial, error) {
-	t := &Trial{Environment: (*environment.Context)(f.Environment)}
+	t := &Trial{Environment: (*environment.Context)(f.Environment), AgentsMD: f.AgentsMD}
 	var err error
 	if t.A, err = f.A.version(dir, "a"); err != nil {
 		return nil, fmt.Errorf("a: %w", err)
