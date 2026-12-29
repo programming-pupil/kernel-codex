@@ -161,6 +161,14 @@ type Config struct {
 	// Instructions, if not "", is a developer message each session starts
 	// with.
 	Instructions string
+	// DeveloperInstructions, if not "", are added to those: a developer
+	// message of its own, right after them, in the words of whoever uses the
+	// program. The model puts it above what is said to it in the chat, also
+	// above what the same person says there later: what they may want to
+	// change their mind on belongs in AGENTS.md (AgentsMD). A session resumed
+	// or forked with others is told that they are others now. kcodex exec's is
+	// developer_instructions in config.toml, as Codex's is. Lesson 82.
+	DeveloperInstructions string
 	// ModelInstructions has each session start with a coding agent's
 	// instructions, if Instructions is "": those the catalog has for the
 	// model it starts on, else kcodex's own, which speak of the tools the
@@ -780,7 +788,10 @@ func New(cfg Config) (*Agent, error) {
 				Process:     process,
 				ToolChoice:  cloneChoice(cfg.ToolChoice), // Lesson 49
 			},
-			Instructions:   cfg.Instructions,
+			Instructions: cfg.Instructions,
+
+			DeveloperInstructions: cfg.DeveloperInstructions, // Lesson 82
+
 			CacheKey:       cfg.CacheKey, // Lesson 77
 			Approval:       approval,
 			Cwd:            cfg.Cwd,

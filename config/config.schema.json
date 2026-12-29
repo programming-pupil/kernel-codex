@@ -8,6 +8,9 @@
     "daybreak": {
       "type": "boolean"
     },
+    "developer_instructions": {
+      "type": "string"
+    },
     "features": {
       "additionalProperties": false,
       "properties": {
@@ -78,6 +81,9 @@
     },
     "include_environment_context_time": {
       "type": "boolean"
+    },
+    "instructions": {
+      "type": "string"
     },
     "model": {
       "type": "string"

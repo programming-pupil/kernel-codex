@@ -37,6 +37,9 @@ your time zone. include_environment_context = false in config.toml keeps it
 from the model. And some is what you and the project have written down in
 AGENTS.md: yours in the kcodex home, the project's from its root down to here.
 project_doc_max_bytes = 0 leaves out the project's.
+developer_instructions, in config.toml, is yours as well: it is said after
+kcodex's own instructions, as a rule. instructions, and the text of
+model_instructions_file, are said in their place.
 -blocks prints it for a person instead: a table of the items, in whose voice
 each speaks, who put it there and how many bytes of the request it takes, with
 the start of what it says; of the instructions the headings, each with the
@@ -116,7 +119,7 @@ func firstRequest(c configFlags, in kc.Input, shell bool, stderr io.Writer) (cod
 	if _, err := s.RunInput(ctx, in, kc.SettingsUpdate{}, nil); err != nil {
 		return codexapi.ResponsesRequest{}, nil, nil, err
 	}
-	return draft.Requests()[0], s.AgentsMD(), wordsOf(agent.Model(), cfg.ModelInstructionsFile), nil
+	return draft.Requests()[0], s.AgentsMD(), wordsOf(agent.Model(), promptKey(cfg)), nil
 }
 
 // catalogWords is one text of a model's catalog entry that takes the place
@@ -128,17 +131,28 @@ type catalogWords struct {
 	Unused string
 }
 
-// wordsOf are those of m's entry, file being the config's
-// model_instructions_file. The tools' own (tools.WithPrefixes, WithMessage)
+// promptKey is the key of the config that has the system prompt; "": none has.
+func promptKey(cfg config.Values) string {
+	switch {
+	case cfg.ModelInstructionsFile != "":
+		return "model_instructions_file"
+	case strings.TrimSpace(cfg.Instructions) != "":
+		return "instructions"
+	}
+	return ""
+}
+
+// wordsOf are those of m's entry, key being the config's for the system
+// prompt, if it has one. The tools' own (tools.WithPrefixes, WithMessage)
 // are said to be there, and not checked: exec warns of what is wrong with
 // them, and debug tools shows what comes of them.
-func wordsOf(m models.Info, file string) []catalogWords {
+func wordsOf(m models.Info, key string) []catalogWords {
 	var out []catalogWords
 	msgs := m.ModelMessages
 	if t := msgs.InstructionsTemplate; t != nil {
 		w := catalogWords{Key: fragment.Of(fragment.Instructions).Key, Bytes: len(*t), When: "the instructions"}
-		if file != "" {
-			w.Unused = "model_instructions_file goes before it"
+		if key != "" {
+			w.Unused = key + " goes before it"
 		}
 		out = append(out, w)
 	}
@@ -179,18 +193,21 @@ func printWords(w io.Writer, name string, words []catalogWords) {
 }
 
 // sayAsExec has a session say of itself what exec's does: it starts with the
-// text of model_instructions_file, or else the instructions for its model
-// (Lesson 78), tells the time if the feature is on (Lesson 68), and, unless
+// text of model_instructions_file, that of instructions, or else the
+// instructions for its model (Lesson 78), with developer_instructions after
+// them (Lesson 82), tells the time if the feature is on (Lesson 68), and, unless
 // the config says not to, where the model works (Lesson 80) and which rules
 // hold there (Lesson 81).
 func sayAsExec(ac *kc.Config, stack *config.Stack, cfg config.Values) error {
 	ac.ModelInstructions = true
+	ac.Instructions = strings.TrimSpace(cfg.Instructions) // Lesson 82
 	if file := cfg.ModelInstructionsFile; file != "" {
 		var err error
 		if ac.Instructions, err = instructions.ReadFile(file); err != nil {
 			return err
 		}
 	}
+	ac.DeveloperInstructions = cfg.DeveloperInstructions // Lesson 82
 	if features.All.Resolve(knownFeatures(cfg.Features)).Enabled(features.CurrentTimeReminder) {
 		ac.TimeReminder = kc.DefaultTimeReminder
 	}

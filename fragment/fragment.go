@@ -59,6 +59,8 @@ const (
 
 	EnvironmentContext Kind = "environment_context" // Lesson 80
 	AgentsMD           Kind = "agents_md"           // Lesson 81
+
+	DeveloperInstructions Kind = "developer_instructions" // Lesson 82
 )
 
 // The roles a Spec may have: the two above.
@@ -98,6 +100,9 @@ var specs = []Spec{
 	// worth what their words are worth. Between Codex's marks, a heading and
 	// a tag; the name of the directory comes between the two.
 	{Kind: AgentsMD, Role: User, Open: "# AGENTS.md instructions", Close: "</INSTRUCTIONS>"},
+	// Written by the user too, in config.toml, and said as a rule: that is
+	// what the key is for (ForUser).
+	marked(DeveloperInstructions, Developer),
 }
 
 func marked(k Kind, role string) Spec {

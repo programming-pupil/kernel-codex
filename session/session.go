@@ -45,6 +45,12 @@ type Config struct {
 	// Instructions, if not "", is a developer message recorded once,
 	// before the first turn.
 	Instructions string
+	// DeveloperInstructions, if not "", are the user's own, which add to
+	// Instructions: a developer message after them, before the rest of what
+	// the model is told of where it works. A session that goes on from another
+	// one's history is told what is another by now (fragment.ForUser). Lesson
+	// 82.
+	DeveloperInstructions string
 	// CacheKey, if set, says under which key the server is to keep the
 	// requests of the session with this id in its prompt cache
 	// (model.Prompt.CacheKey); "": under none. nil: the id is the key, so

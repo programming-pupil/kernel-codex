@@ -3,11 +3,13 @@ package session
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/programming-pupil/kernel-codex/agentsmd"
 	"github.com/programming-pupil/kernel-codex/ask"
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/engine"
+	"github.com/programming-pupil/kernel-codex/fragment"
 	"github.com/programming-pupil/kernel-codex/images"
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/plan"
@@ -248,10 +250,14 @@ func (tc *turnContext) recordInput() {
 	tc.history.Record(append(tc.tellWhere(tc.history.ForPrompt()), tc.said)...)
 }
 
-// tellWhere is what to tell the model, after items, of where it works: the rules
-// that hold there, then the rest.
+// tellWhere is what to tell the model, after items, of what holds here: the
+// user's own instructions (Lesson 82), right after kcodex's, the rules of the
+// directory, and where that is.
 func (tc *turnContext) tellWhere(items []codexapi.Item) []codexapi.Item {
-	return append(tc.agentsMD(items), tc.cfg.environment(items)...)
+	return slices.Concat(
+		tell(items, fragment.DeveloperInstructions, fragment.ForUser(tc.cfg.DeveloperInstructions)),
+		tc.agentsMD(items),
+		tc.cfg.environment(items))
 }
 
 // metadata is what each request of the turn says of who asks: this

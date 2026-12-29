@@ -377,10 +377,20 @@ type Values struct {
 	// start with, in place of the system prompt kcodex or the catalog has
 	// for the model, all of it: no line of that is left, not even what it
 	// says of asking before something is deleted. To add to the prompt is
-	// for another key, and another lesson. A relative path is relative to
-	// the folder of the file that sets it. A project the user trusts may set
-	// it, as in Codex. Lesson 78.
+	// for DeveloperInstructions. A relative path is relative to the folder
+	// of the file that sets it. A project the user trusts may set it, as in
+	// Codex. Lesson 78.
 	ModelInstructionsFile string `toml:"model_instructions_file" path:"file"`
+	// Instructions, if not "", is that text itself, for one short enough to
+	// stand in the config; ModelInstructionsFile goes before it. Codex reads
+	// it the same way (core/src/config/mod.rs), though its documentation has
+	// "Reserved for future use" for it. Lesson 82.
+	Instructions string `toml:"instructions"`
+	// DeveloperInstructions, if not "", are added to the system prompt, none
+	// of which they replace: a developer message right after it. The model
+	// puts it above what the user says in the chat, this user's own words
+	// too: AGENTS.md is for what those may overrule. Lesson 82.
+	DeveloperInstructions string `toml:"developer_instructions"`
 	// IncludeEnvironmentContext, if false, keeps from the model where it
 	// works: the directory, the shell, the system, the day, the time zone.
 	// IncludeEnvironmentContextTime, if false, keeps the last two. Not set:

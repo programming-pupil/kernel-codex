@@ -65,6 +65,26 @@ func (s *scene) goOn(next *kcodex.Session, err error) {
 	s.session = next
 }
 
+// reopen closes the session, and resumes it in another agent, with the config
+// as change leaves it.
+func (s *scene) reopen(change func(*kcodex.Config)) {
+	s.t.Helper()
+	path := s.session.RolloutPath()
+	if err := s.session.Close(); err != nil {
+		s.t.Fatal(err)
+	}
+	change(&s.cfg)
+	var err error
+	if s.agent, err = kcodex.New(s.cfg); err != nil {
+		s.t.Fatal(err)
+	}
+	saved, err := rollout.Open(path, s.dir)
+	if err != nil {
+		s.t.Fatal(err)
+	}
+	s.goOn(s.agent.Resume(s.t.Context(), saved))
+}
+
 // while runs a turn, and do once a reply of it is on its way.
 func (s *scene) while(ctx context.Context, words string, g *modeltest.Gate, do func()) error {
 	ended := make(chan error, 1)
@@ -222,6 +242,27 @@ func TestPrefix(t *testing.T) {
 				}
 			},
 			want: []string{"", "", "", ""},
+		},
+		{
+			// Lesson 82.
+			name:    "the user adds to the instructions; resumed, with others, then with none",
+			config:  func(c *kcodex.Config) { c.DeveloperInstructions = "只收现金。" },
+			replies: answers(4),
+			do: func(s *scene) {
+				s.say("一")
+				s.say("二")
+				s.reopen(func(c *kcodex.Config) { c.DeveloperInstructions = "也收支票。" })
+				s.say("三")
+				s.reopen(func(c *kcodex.Config) { c.DeveloperInstructions = "" })
+				s.say("四")
+				last := s.api.Requests()[3].Body
+				for _, told := range []string{`\n只收现金。\n`, "instructions.\\n\\n也收支票。", "no longer apply."} {
+					if n := bytes.Count(last, []byte(told)); n != 1 {
+						s.t.Errorf("the last request has %q %d times", told, n)
+					}
+				}
+			},
+			want: []string{"", "", ""},
 		},
 		{
 			// Resumed, it is told what is another by now, and no more.

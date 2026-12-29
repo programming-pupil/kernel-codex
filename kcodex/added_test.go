@@ -1,0 +1,198 @@
+package kcodex_test
+
+import (
+	"errors"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/fragment"
+	"github.com/programming-pupil/kernel-codex/kcodex"
+	"github.com/programming-pupil/kernel-codex/model"
+	"github.com/programming-pupil/kernel-codex/model/modeltest"
+	"github.com/programming-pupil/kernel-codex/threadstore"
+)
+
+// Lesson 82: what others add to what the model is told.
+
+// saidAs is what items say as k, each on one line.
+func saidAs(items []codexapi.Item, k fragment.Kind) []string {
+	var out []string
+	for body := range fragment.Said(items, k) {
+		out = append(out, strings.Join(strings.Fields(body), " "))
+	}
+	return out
+}
+
+// adding is one who adds to the instructions, for the whole session.
+type adding struct {
+	kind           fragment.Kind
+	set            func(c *kcodex.Config, text string)
+	replaced, gone string // before the text, told in place of another; and for none
+}
+
+var addings = []adding{
+	{fragment.DeveloperInstructions, func(c *kcodex.Config, text string) { c.DeveloperInstructions = text },
+		"These developer instructions replace all previously provided developer instructions. ",
+		"The previously provided developer instructions no longer apply."},
+}
+
+// TestAddedInOrder: the user's own instructions come right after the
+// program's, before the rules of the project and where that is, each in the
+// voice it has.
+func TestAddedInOrder(t *testing.T) {
+	top := twoProjects(t)
+	m := modeltest.New(t, modeltest.Answer("在。"), modeltest.Answer("在。"))
+	cfg := withRules(m, top, "shop")
+	cfg.Environment = &kcodex.Environment{NoTime: true}
+	cfg.DeveloperInstructions = "  注释用英文写。\n"
+	a, err := kcodex.New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := a.Start(t.Context())
+	defer s.Close()
+	say(t, s, "在吗")
+	say(t, s, "还在吗")
+	for i, p := range m.Prompts() {
+		var got []string
+		for _, it := range p.Input {
+			line, _, _ := strings.Cut(strings.TrimSpace(it.Content[0].Text), "\n")
+			got = append(got, it.Role+" "+strings.ReplaceAll(line, top, ""))
+		}
+		want := []string{"developer 你是木匠。", "developer <developer_instructions>", "user # AGENTS.md instructions for /shop",
+			"user <environment_context>", "user 在吗"}
+		if i == 1 {
+			want = append(want, "assistant 在。", "user 还在吗") // and none of it again
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("request %d is\n  %s\nwant\n  %s", i, strings.Join(got, "\n  "), strings.Join(want, "\n  "))
+		}
+	}
+	if got := saidAs(m.Prompts()[0].Input, fragment.DeveloperInstructions); !slices.Equal(got, []string{"注释用英文写。"}) {
+		t.Errorf("the user's own are told as %q", got)
+	}
+}
+
+// TestAddedAfterwards: what the model was told is in its history, and goes
+// where that goes: a session resumed is told of nothing that is as it was, and
+// once of what is not; so is one forked, and one taken back.
+func TestAddedAfterwards(t *testing.T) {
+	for _, by := range addings {
+		t.Run(string(by.kind), func(t *testing.T) {
+			m := modeltest.NewFunc(t, func(int, model.Prompt) modeltest.Reply { return modeltest.Answer("好。") })
+			store := threadstore.NewMemory(nil)
+			agent := func(text string) *kcodex.Agent {
+				cfg := kcodex.Config{Model: m, ModelName: "gpt-6-luna", Instructions: "你是木匠。", Store: store}
+				by.set(&cfg, text)
+				a, err := kcodex.New(cfg)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return a
+			}
+			turn := func(s *kcodex.Session, err error) string {
+				t.Helper()
+				if err != nil {
+					t.Fatal(err)
+				}
+				say(t, s, "接着干")
+				if err := s.Close(); err != nil {
+					t.Fatal(err)
+				}
+				return s.ID()
+			}
+			check := func(when string, want ...string) {
+				t.Helper()
+				ps := m.Prompts()
+				if got := saidAs(ps[len(ps)-1].Input, by.kind); !slices.Equal(got, want) {
+					t.Errorf("%s: told\n  %s\nwant\n  %s", when, strings.Join(got, "\n  "), strings.Join(want, "\n  "))
+				}
+			}
+			first, second := "桌腿先刨。", by.replaced+"桌面先刨。"
+			id := turn(agent("桌腿先刨。").Start(t.Context()), nil)
+			check("started", first)
+			turn(agent("桌腿先刨。\n").ResumeID(t.Context(), id))
+			check("resumed", first)
+			for range 2 {
+				turn(agent("桌面先刨。").ResumeID(t.Context(), id))
+				check("resumed with others, and again", first, second)
+			}
+			turn(agent("桌面先刨。").Fork(t.Context(), id, kcodex.ForkParams{}))
+			check("forked", first, second)
+			turn(agent("").Fork(t.Context(), id, kcodex.ForkParams{}))
+			check("forked, with none any more", first, second, by.gone)
+			for range 2 {
+				turn(agent(" \n").ResumeID(t.Context(), id))
+				check("resumed with none, and again", first, second, by.gone)
+			}
+			turn(agent("桌腿先刨。").ResumeID(t.Context(), id))
+			check("resumed with the first", first, second, by.gone, first)
+			turn(agent("桌腿先刨。").Rollback(t.Context(), id, kcodex.RollbackParams{Turns: 4}))
+			check("taken back to when it had the second", first, second, by.replaced+first)
+			turn(agent("").Rollback(t.Context(), id, kcodex.RollbackParams{Turns: 2}))
+			check("taken back to when it had the first", first, by.gone)
+		})
+	}
+}
+
+// TestAddedSuspended: a turn suspended goes on in a process that was given
+// others: its next request says so.
+func TestAddedSuspended(t *testing.T) {
+	for _, by := range addings {
+		g := modeltest.NewGate()
+		m := modeltest.New(t, modeltest.Answer("读完了。").Hold(0, g), modeltest.Answer("读完了。"))
+		cfg := kcodex.Config{Model: m, ModelName: "gpt-6-luna", Store: threadstore.NewMemory(nil)}
+		by.set(&cfg, "桌腿先刨。")
+		suspended(t, cfg, g, func(c *kcodex.Config) { by.set(c, "桌面先刨。") }, kcodex.Input{kcodex.InputText("把图纸读一遍")})
+		in := m.Prompts()[1].Input
+		if got, want := saidAs(in, by.kind), []string{"桌腿先刨。", by.replaced + "桌面先刨。"}; !slices.Equal(got, want) {
+			t.Errorf("%s: gone on with: told %q, want %q", by.kind, got, want)
+		}
+		if len(in) != 3 || in[1].Content[0].Text != "把图纸读一遍" {
+			t.Errorf("%s: the request going on is %+v", by.kind, in)
+		}
+	}
+}
+
+// suspended starts a session with cfg, says in, suspends the turn while its
+// first reply, held at g, is on its way, and goes on with it in another agent,
+// with cfg as change leaves it.
+func suspended(t *testing.T, cfg kcodex.Config, g *modeltest.Gate, change func(*kcodex.Config), in kcodex.Input) {
+	t.Helper()
+	a, err := kcodex.New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := a.Start(t.Context())
+	t.Cleanup(func() { _ = s.Close() })
+	ended := make(chan error, 1)
+	go func() {
+		_, err := s.RunInput(t.Context(), in, kcodex.SettingsUpdate{}, nil)
+		ended <- err
+	}()
+	g.Wait(t)
+	turn, err := s.Suspend(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := <-ended; !errors.Is(err, kcodex.ErrSuspended) {
+		t.Fatalf("Run: %v", err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	change(&cfg)
+	if a, err = kcodex.New(cfg); err != nil {
+		t.Fatal(err)
+	}
+	next, err := a.ResumeID(t.Context(), s.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = next.Close() })
+	if _, err := next.Recover(t.Context(), turn, nil); err != nil {
+		t.Fatal(err)
+	}
+}
