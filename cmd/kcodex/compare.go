@@ -187,9 +187,13 @@ func beforeAnyone(ctx context.Context, c configFlags, o compareOptions, stderr i
 	}
 	// alone: a trial begun at a terminal and gone on with in a script, or
 	// looked at through a pager, is the same one.
-	agent, _, err := lookAtExec(c, lookAt{shell: o.shell, catalog: how, live: o.send > 0, alone: true, change: func(ac *kc.Config, cfg config.Values) error {
+	agent, _, err := lookAtExec(c, lookAt{shell: o.shell, catalog: how, live: o.send > 0, alone: true, change: func(ac *kc.Config, stack *config.Stack, cfg config.Values) error {
 		draft.As, ac.Model = ac.Model, draft
-		return sayAsExec(ac, cfg)
+		if err := sayAsExec(ac, stack, cfg); err != nil {
+			return err
+		}
+		ac.AgentsMD = nil // nor whose rules hold here (Lesson 81)
+		return nil
 	}}, stderr)
 	if err != nil {
 		return model.Prompt{}, nil, err

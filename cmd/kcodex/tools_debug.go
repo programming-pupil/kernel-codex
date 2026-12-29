@@ -90,7 +90,7 @@ type lookAt struct {
 	alone   bool            // nobody is there to ask, terminal or not (Lesson 79)
 	// change, if not nil, may change the Config before the Agent is made
 	// of it.
-	change func(*kc.Config, config.Values) error
+	change func(*kc.Config, *config.Stack, config.Values) error
 }
 
 // lookAtExec makes the Agent exec would, to look at: unless l is live, its
@@ -145,7 +145,7 @@ func lookAtExec(c configFlags, l lookAt, stderr io.Writer) (*kc.Agent, config.Va
 		ac.Ask, ac.AskAsync = (&execAsker{}).ask, true // which of the two, the model decides (Lesson 62)
 	}
 	if l.change != nil {
-		if err := l.change(&ac, cfg); err != nil {
+		if err := l.change(&ac, stack, cfg); err != nil {
 			return nil, cfg, err
 		}
 	}

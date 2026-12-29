@@ -87,13 +87,13 @@ func watchCache(c configFlags, steps []queueStep, shell, dry bool, stdout, stder
 	if dry {
 		how = models.Offline
 	}
-	agent, _, err := lookAtExec(c, lookAt{shell: shell, catalog: how, root: root, live: !dry, change: func(ac *kc.Config, cfg config.Values) error {
+	agent, _, err := lookAtExec(c, lookAt{shell: shell, catalog: how, root: root, live: !dry, change: func(ac *kc.Config, stack *config.Stack, cfg config.Values) error {
 		watched.Model = ac.Model
 		if dry {
 			watched.Model = &model.Draft{As: ac.Model}
 		}
 		ac.Model = watched
-		return sayAsExec(ac, cfg)
+		return sayAsExec(ac, stack, cfg)
 	}}, stderr)
 	if err != nil {
 		return err

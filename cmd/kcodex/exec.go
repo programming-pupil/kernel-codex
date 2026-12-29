@@ -434,7 +434,7 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "kcodex: -local-provider goes with -oss")
 		return 2
 	}
-	cfg, rules, err := execConfig(c, *trust, stderr)
+	stack, cfg, rules, err := execConfig(c, *trust, stderr)
 	if err != nil {
 		fmt.Fprintln(stderr, "kcodex:", err)
 		return 1
@@ -599,7 +599,7 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	ac.Model, ac.Tools = m, execTools(root, *shell, cfg.Tools, cfg.Features)
-	if err := sayAsExec(&ac, cfg); err != nil {
+	if err := sayAsExec(&ac, stack, cfg); err != nil {
 		fmt.Fprintln(stderr, "kcodex:", err)
 		return 1
 	}

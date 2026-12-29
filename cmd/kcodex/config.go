@@ -157,19 +157,19 @@ func loadStack(c configFlags) (*config.Stack, error) {
 // user should know goes to w: keys a project may not set, and project
 // config left out, with how to trust the project. Codex's exec says the
 // same (exec/src/lib.rs). It returns the requirements in force too.
-func execConfig(c configFlags, trust bool, w io.Writer) (config.Values, config.Rules, error) {
+func execConfig(c configFlags, trust bool, w io.Writer) (*config.Stack, config.Values, config.Rules, error) {
 	if trust {
 		if err := recordTrust(c, w); err != nil {
-			return config.Values{}, config.Rules{}, err
+			return nil, config.Values{}, config.Rules{}, err
 		}
 	}
 	stack, vals, err := loadConfig(c, w)
 	if err != nil {
-		return vals, config.Rules{}, err
+		return stack, vals, config.Rules{}, err
 	}
 	rules, err := stack.Requirements.Rules()
 	if err != nil {
-		return vals, rules, err
+		return stack, vals, rules, err
 	}
 	for _, warning := range stack.Warnings {
 		fmt.Fprintln(w, "kcodex: warning:", warning)
@@ -187,7 +187,7 @@ func execConfig(c configFlags, trust bool, w io.Writer) (config.Values, config.R
 			break // the nearest one says it for all
 		}
 	}
-	return vals, rules, nil
+	return stack, vals, rules, nil
 }
 
 // recordTrust is -trust: it records in the user's config.toml that the

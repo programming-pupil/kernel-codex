@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"maps"
+	"os"
 	"slices"
 	"strings"
 
@@ -33,11 +34,13 @@ before you say anything. It is made by a real session, whose request is
 printed and not sent: no key is needed, and the session is kept nowhere.
 Some of it is of this computer: the directory you are in, your shell, the day,
 your time zone. include_environment_context = false in config.toml keeps it
-from the model.
+from the model. And some is what you and the project have written down in
+AGENTS.md: yours in the kcodex home, the project's from its root down to here.
+project_doc_max_bytes = 0 leaves out the project's.
 -blocks prints it for a person instead: a table of the items, in whose voice
 each speaks, who put it there and how many bytes of the request it takes, with
-the start of what it says, and of the instructions the headings, each with the
-bytes under it; then what goes beside the input, and which words are not
+the start of what it says; of the instructions the headings, each with the
+bytes under it, and of AGENTS.md the files it is made of; then what goes beside the input, and which words are not
 kcodex's own, but the model's catalog entry's.
 -i, or -image, attaches a picture to the prompt, as exec's does.
 -dangerously-bypass-approvals-and-sandbox, or -yolo, as exec's: with the
@@ -53,16 +56,16 @@ func runDebugPromptInput(args []string, stdout, stderr io.Writer) int {
 	fs.String("e", "", "reasoning effort (config key: model_reasoning_effort)")
 	shell := fs.Bool("dangerously-bypass-approvals-and-sandbox", false, "with the tools that run commands and change files")
 	fs.BoolVar(shell, "yolo", false, "the same as -dangerously-bypass-approvals-and-sandbox")
-	var files imageFlags
-	fs.Var(&files, "i", "attach a picture to the prompt: a PNG, JPEG or GIF file")
-	fs.Var(&files, "image", "same as -i")
+	var pictures imageFlags
+	fs.Var(&pictures, "i", "attach a picture to the prompt: a PNG, JPEG or GIF file")
+	fs.Var(&pictures, "image", "same as -i")
 	var c configFlags
 	c.add(fs)
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 	c.overrides = append(c.overrides, flagOverrides(fs, map[string]string{"m": "model", "e": "model_reasoning_effort"})...)
-	in, err := attach(files, images.Original)
+	in, err := attach(pictures, images.Original)
 	if err != nil {
 		fmt.Fprintln(stderr, "kcodex:", err)
 		return 2
@@ -70,13 +73,13 @@ func runDebugPromptInput(args []string, stdout, stderr io.Writer) int {
 	if prompt := strings.Join(fs.Args(), " "); prompt != "" {
 		in = append(in, kc.InputText(prompt)) // after the pictures, as exec's
 	}
-	req, words, err := firstRequest(c, in, *shell, stderr)
+	req, files, words, err := firstRequest(c, in, *shell, stderr)
 	if err != nil {
 		fmt.Fprintln(stderr, "kcodex:", err)
 		return 1
 	}
 	if *asBlocks {
-		if err := printBlocks(stdout, req); err != nil {
+		if err := printBlocks(stdout, req, files...); err != nil {
 			fmt.Fprintln(stderr, "kcodex:", err)
 			return 1
 		}
@@ -94,26 +97,26 @@ func runDebugPromptInput(args []string, stdout, stderr io.Writer) int {
 }
 
 // firstRequest is the request a session that exec starts sends first, with
-// in for what the user says, and what of kcodex's words the model's catalog
-// entry changes. A session makes it, and a turn, the same as any; only the
+// in for what the user says; the files its rules are from; and what of
+// kcodex's words the model's catalog entry changes. A session makes it, and a turn, the same as any; only the
 // Model is a Draft, which sends nothing. The provider's server is not asked
 // for its catalog either: the one in the cache will do.
-func firstRequest(c configFlags, in kc.Input, shell bool, stderr io.Writer) (codexapi.ResponsesRequest, []catalogWords, error) {
+func firstRequest(c configFlags, in kc.Input, shell bool, stderr io.Writer) (codexapi.ResponsesRequest, []kc.RuleFile, []catalogWords, error) {
 	draft := &model.Draft{}
-	agent, cfg, err := lookAtExec(c, lookAt{shell: shell, catalog: models.Offline, change: func(ac *kc.Config, cfg config.Values) error {
+	agent, cfg, err := lookAtExec(c, lookAt{shell: shell, catalog: models.Offline, change: func(ac *kc.Config, stack *config.Stack, cfg config.Values) error {
 		draft.As, ac.Model = ac.Model, draft
-		return sayAsExec(ac, cfg)
+		return sayAsExec(ac, stack, cfg)
 	}}, stderr)
 	if err != nil {
-		return codexapi.ResponsesRequest{}, nil, err
+		return codexapi.ResponsesRequest{}, nil, nil, err
 	}
 	ctx := context.Background()
 	s := agent.Start(ctx)
 	defer func() { _ = s.Close() }()
 	if _, err := s.RunInput(ctx, in, kc.SettingsUpdate{}, nil); err != nil {
-		return codexapi.ResponsesRequest{}, nil, err
+		return codexapi.ResponsesRequest{}, nil, nil, err
 	}
-	return draft.Requests()[0], wordsOf(agent.Model(), cfg.ModelInstructionsFile), nil
+	return draft.Requests()[0], s.AgentsMD(), wordsOf(agent.Model(), cfg.ModelInstructionsFile), nil
 }
 
 // catalogWords is one text of a model's catalog entry that takes the place
@@ -177,9 +180,10 @@ func printWords(w io.Writer, name string, words []catalogWords) {
 
 // sayAsExec has a session say of itself what exec's does: it starts with the
 // text of model_instructions_file, or else the instructions for its model
-// (Lesson 78), tells the time if the feature is on (Lesson 68), and where
-// the model works unless the config says not to (Lesson 80).
-func sayAsExec(ac *kc.Config, cfg config.Values) error {
+// (Lesson 78), tells the time if the feature is on (Lesson 68), and, unless
+// the config says not to, where the model works (Lesson 80) and which rules
+// hold there (Lesson 81).
+func sayAsExec(ac *kc.Config, stack *config.Stack, cfg config.Values) error {
 	ac.ModelInstructions = true
 	if file := cfg.ModelInstructionsFile; file != "" {
 		var err error
@@ -194,6 +198,12 @@ func sayAsExec(ac *kc.Config, cfg config.Values) error {
 		time := cfg.IncludeEnvironmentContextTime
 		ac.Environment = &kc.Environment{NoTime: time != nil && !*time}
 	}
+	home, err := config.Home(os.Getenv("KCODEX_HOME"))
+	if err != nil {
+		return err
+	}
+	rules := stack.AgentsMD(cfg, home)
+	ac.AgentsMD = &rules
 	return nil
 }
 
@@ -203,8 +213,9 @@ const (
 	blockWidth = 100
 )
 
-// printBlocks prints req as a table, for a person.
-func printBlocks(w io.Writer, req codexapi.ResponsesRequest) error {
+// printBlocks prints req as a table, for a person. files are those its rules
+// are from.
+func printBlocks(w io.Writer, req codexapi.ResponsesRequest, files ...kc.RuleFile) error {
 	all := 0
 	sizes := make([]int, len(req.Input))
 	for i, it := range req.Input {
@@ -229,6 +240,9 @@ func printBlocks(w io.Writer, req codexapi.ResponsesRequest) error {
 		if it.From == string(fragment.EnvironmentContext) { // Lesson 80: all of it is worth a look
 			shown, width = len(lines), len(text)
 		}
+		if it.From == string(fragment.AgentsMD) { // Lesson 81: the heading says which directory
+			width = max(width, len(lines[0]))
+		}
 		for _, l := range lines[:shown] {
 			fmt.Fprintf(w, "    | %s\n", inputview.Clip(l, width))
 		}
@@ -237,6 +251,15 @@ func printBlocks(w io.Writer, req codexapi.ResponsesRequest) error {
 		}
 		for _, s := range rest {
 			fmt.Fprintf(w, "    | %5s bytes  %s\n", thousands(len(s.Text)), inputview.Clip(s.Title, blockWidth))
+		}
+		if it.From == string(fragment.AgentsMD) { // Lesson 81: by its files
+			for _, f := range files {
+				cut := ""
+				if f.Kept < f.Size {
+					cut = fmt.Sprintf("  (cut: the file has %s)", thousands(f.Size))
+				}
+				fmt.Fprintf(w, "    | %5s bytes  %s%s\n", thousands(f.Kept), f.Path, cut)
+			}
 		}
 	}
 	fmt.Fprintf(w, "\nbeside the input: %s\n", strings.Join(beside(req), ", "))
