@@ -352,8 +352,15 @@ func TestReplaceDynamicToolsWebSocket(t *testing.T) {
 	replaceTools(t, s, closed())
 	run(t, s, "O-1 退款")
 	var sent []string
+	stopped := 0
 	for _, r := range srv.Requests() {
 		if r.Handshake {
+			continue
+		}
+		// The first warmup, without till, is stopped, before it is sent or after;
+		// if after, the server may get to it at any time.
+		if r.Warmup && !strings.Contains(string(r.Body), "list_refunds") {
+			stopped++
 			continue
 		}
 		var ks []string
@@ -375,12 +382,8 @@ func TestReplaceDynamicToolsWebSocket(t *testing.T) {
 		"request: message message message", // with closed
 		"request goes on: function_call_output",
 	}
-	// The first warmup, without till, is stopped, before it is sent or after.
-	if len(sent) == len(want)+1 && sent[0] == "warmup:" {
-		sent = sent[1:]
-	}
-	if !slices.Equal(sent, want) {
-		t.Errorf("sent\n%s\nwant\n%s", strings.Join(sent, "\n"), strings.Join(want, "\n"))
+	if !slices.Equal(sent, want) || stopped > 1 {
+		t.Errorf("sent\n%s\nand %d warmups without till; want\n%s\nand one at most", strings.Join(sent, "\n"), stopped, strings.Join(want, "\n"))
 	}
 	for i, want := range [][]string{{"update_plan", "till.refund", "till.list_refunds"}, has, has} {
 		if got := given(t, srv.Prompts()[i]); !slices.Equal(got, want) {
