@@ -386,13 +386,13 @@ func TestSwitchSaysAddedAgain(t *testing.T) {
 }
 
 // TestSwitchTooLarge: the conversation does not fit the model the user goes
-// to, which is asked nothing. Back on the first, the history has what the user
+// to, which is asked nothing, and is not to be made short unasked. Back on the first, the history has what the user
 // said, and nothing that was for the other.
 func TestSwitchTooLarge(t *testing.T) {
 	full := modeltest.Answer("好。").Completing(func(c *codexapi.Completed) { c.Usage = &codexapi.Usage{TotalTokens: 300_000} })
 	m := modeltest.New(t, full, modeltest.Answer("好。"))
 	a, err := kcodex.New(kcodex.Config{Model: m, ModelName: alsoNight, Catalog: shifts(), ModelInstructions: true,
-		DeveloperInstructions: "注释用英文写。"})
+		DeveloperInstructions: "注释用英文写。", AutoCompact: kcodex.AutoCompact{Off: true}})
 	if err != nil {
 		t.Fatal(err)
 	}

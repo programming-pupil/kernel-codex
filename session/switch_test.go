@@ -45,12 +45,14 @@ func turn(t *testing.T, s *Session, text string) TurnComplete {
 
 // TestSwitchTooLarge: the conversation holds 300,000 tokens on
 // gpt-6.1-sol, whose window is 500,000; gpt-6-luna's input takes 258,400
-// at most (95% of 272,000). The turn on gpt-6-luna sends nothing, records
+// at most (95% of 272,000). With nobody to make it short (auto_compaction is
+// off), the turn on gpt-6-luna sends nothing, records
 // the user's input, and says why; so does the next one there. Back on
 // gpt-6.1-sol, the next turn's request carries that input.
 func TestSwitchTooLarge(t *testing.T) {
 	m := modeltest.New(t, using(modeltest.Answer("一。"), 300_000), modeltest.Answer("三。"))
 	cfg := catalogConfig(m)
+	cfg.AutoCompact.Off = true
 	cfg.Engine.ModelName = "gpt-6.1-sol"
 	s := Start(t.Context(), cfg)
 	next(t, s) // SessionConfigured
@@ -134,6 +136,7 @@ func TestSwitchFits(t *testing.T) {
 func TestSwitchCountsWhatCameAfter(t *testing.T) {
 	m := modeltest.New(t, using(modeltest.Answer("一。"), 258_000))
 	cfg := catalogConfig(m)
+	cfg.AutoCompact.Off = true
 	cfg.Engine.ModelName = "gpt-6.1-sol"
 	s := Start(t.Context(), cfg)
 	next(t, s)
@@ -152,6 +155,7 @@ func TestSwitchCountsWhatCameAfter(t *testing.T) {
 func TestSwitchCountsLogs(t *testing.T) {
 	m := modeltest.New(t, using(modeltest.Answer("一。"), 246_500))
 	cfg := catalogConfig(m)
+	cfg.AutoCompact.Off = true
 	cfg.Engine.ModelName = "gpt-6.1-sol"
 	s := Start(t.Context(), cfg)
 	next(t, s)
