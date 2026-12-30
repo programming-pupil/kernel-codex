@@ -86,7 +86,9 @@ func (s *scene) reopen(change func(*kcodex.Config)) {
 	s.goOn(s.agent.Resume(s.t.Context(), saved))
 }
 
-// while runs a turn, and do once a reply of it is on its way.
+// while runs a turn, and do once a reply of it is on its way. If do stops the
+// turn (ctx), the reply stays where it is and ends with its request: let go, it
+// might be read to its end before the session hears of the stop.
 func (s *scene) while(ctx context.Context, words string, g *modeltest.Gate, do func()) error {
 	ended := make(chan error, 1)
 	go func() {
@@ -95,7 +97,9 @@ func (s *scene) while(ctx context.Context, words string, g *modeltest.Gate, do f
 	}()
 	g.Wait(s.t)
 	do()
-	g.Open()
+	if ctx.Err() == nil {
+		g.Open()
+	}
 	return <-ended
 }
 
