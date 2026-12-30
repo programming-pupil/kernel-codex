@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/config"
@@ -849,7 +850,7 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		if errors.Is(err, kc.ErrInterrupted) || errors.Is(err, context.Canceled) {
 			p.interrupted()
 		} else {
-			p.failed(fmt.Errorf("request %d: %w", res.Requests, err))
+			p.failed(fmt.Errorf("request %d: %w", res.Requests, err), limits.Explain(err, placeOf(providerID, prov), time.Now()))
 		}
 	}
 	p.spent(sess.SpentHere(), sess.Spent(), prices)

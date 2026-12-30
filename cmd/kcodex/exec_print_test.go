@@ -96,7 +96,7 @@ func TestExecColor(t *testing.T) {
 	}
 	var buf bytes.Buffer
 	p := &execPrinter{w: &buf, color: true}
-	p.failed(errors.New("stream cut"))
+	p.failed(errors.New("stream cut"), nil)
 	p.lines("没有颜色的一行", 3) // no codes, no escape
 	if got, want := buf.String(), "\x1b[31;1mERROR:\x1b[0m stream cut\n没有颜色的一行\n"; got != want {
 		t.Errorf("colored output = %q, want %q", got, want)

@@ -86,3 +86,33 @@ func adviceIn(code, message string, now time.Time, headers ...map[string]any) ti
 	}
 	return now.Add(time.Duration(v * float64(time.Second)))
 }
+
+// parseMillis reads a retry-after-ms value. Lesson 90.
+func parseMillis(value string) (time.Duration, bool) {
+	ms, err := strconv.ParseFloat(strings.TrimSpace(value), 64)
+	if err != nil || !(ms >= 0) || ms > math.MaxInt64/float64(time.Millisecond) {
+		return 0, false
+	}
+	return time.Duration(ms * float64(time.Millisecond)), true
+}
+
+// overLimit finds the two numbers in a rate limit's message: "Limit 30000,
+// Used 22999, Requested 12528" (from Codex's tests of tryAgainIn), and the same
+// without the middle one.
+var overLimit = regexp.MustCompile(`(?i)\blimit:?\s+(\d[\d,]*).*?\brequested:?\s+(\d[\d,]*)`)
+
+// OverLimit reports whether a rate limit's message says that the request asked
+// for more, all by itself, than there ever is: 45,000 tokens where a minute has
+// 30,000. Such a request can be sent again forever. Lesson 90.
+func OverLimit(message string) (asked, limit int64, ok bool) {
+	m := overLimit.FindStringSubmatch(message)
+	if m == nil {
+		return 0, 0, false
+	}
+	number := func(s string) int64 {
+		n, _ := strconv.ParseInt(strings.ReplaceAll(s, ",", ""), 10, 64)
+		return n
+	}
+	limit, asked = number(m[1]), number(m[2])
+	return asked, limit, limit > 0 && asked > limit
+}

@@ -332,6 +332,41 @@ type APIError struct {
 	// RetryAt is when the server said to try again, in a Retry-After
 	// header; zero if it did not say. Lesson 15.
 	RetryAt time.Time `json:"-"`
+	// NoRetry is the header x-should-retry: false. It goes before RetryAt:
+	// "stop retrying even if the response includes a delay" (OpenAI's rate
+	// limits guide). The other value, true, changes nothing. Lesson 90.
+	NoRetry bool `json:"-"`
+	// ResetsAt and WindowMinutes come with the type usage_limit_reached,
+	// when a ChatGPT plan has nothing left: when the window starts over,
+	// in Unix seconds by the server's clock, and how long it is. Reached is
+	// the header x-codex-rate-limit-reached-type: whose limit it is, in a
+	// workspace. LimitName is what the limit is called that was reached, if
+	// it is not the one most models have. Lesson 90.
+	ResetsAt      int64  `json:"resets_at"`
+	WindowMinutes int64  `json:"limit_window_minutes"`
+	Reached       string `json:"-"`
+	LimitName     string `json:"-"`
+}
+
+// Headers of a refusal. Lesson 90.
+const (
+	shouldRetryHeader  = "x-should-retry"
+	retryAfterMSHeader = "retry-after-ms"
+	reachedHeader      = "x-codex-rate-limit-reached-type"
+	activeLimitHeader  = "x-codex-active-limit"
+)
+
+// refused puts in e what h, the headers of the refusal, says of it, received
+// at received.
+func (e *APIError) refused(h http.Header, received time.Time) {
+	if ms, ok := parseMillis(h.Get(retryAfterMSHeader)); ok { // finer than Retry-After: it goes first
+		e.RetryAt = received.Add(ms)
+	}
+	e.NoRetry = strings.EqualFold(h.Get(shouldRetryHeader), "false")
+	e.Reached = strings.TrimSpace(h.Get(reachedHeader))
+	if limit := strings.ReplaceAll(strings.ToLower(strings.TrimSpace(h.Get(activeLimitHeader))), "_", "-"); limit != "codex" {
+		e.LimitName = h.Get("x-" + limit + "-limit-name")
+	}
 }
 
 func (e *APIError) Error() string {
@@ -345,12 +380,13 @@ func (e *APIError) Error() string {
 }
 
 // apiError makes the error for a reply other than 200 OK, received at
-// received, its body read: what the body says, and when the Retry-After
-// header says to try again (Lesson 15); for a redirect, where it pointed
+// received, its body read: what the body says, and when the headers say to try
+// again (Lesson 15), if at all (Lesson 90); for a redirect, where it pointed
 // (Lesson 29).
 func apiError(resp *http.Response, body []byte, received time.Time) *APIError {
 	e := newAPIError(resp.StatusCode, body)
 	e.RetryAt, _ = ParseRetryAfter(resp.Header.Get("Retry-After"), received)
+	e.refused(resp.Header, received) // Lesson 90
 	if loc, err := resp.Location(); err == nil && resp.StatusCode/100 == 3 {
 		// A redirect, not followed (send): where it pointed is what to
 		// know, not its page.

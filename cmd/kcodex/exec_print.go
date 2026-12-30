@@ -491,9 +491,13 @@ func (p *execPrinter) spent(here, session kc.Account, prices kc.Prices) {
 	}
 }
 
-// failed says why the turn stopped.
-func (p *execPrinter) failed(err error) {
-	fmt.Fprintln(p.w, p.style("ERROR:", red, bold), err)
+// failed says why the turn stopped; and, if a limit is why, what that means
+// (quota.Keeper.Explain, Lesson 90). The server's words are a stranger's.
+func (p *execPrinter) failed(err error, means []string) {
+	fmt.Fprintln(p.w, p.style("ERROR:", red, bold), harmless(err.Error()))
+	for _, l := range means {
+		fmt.Fprintln(p.w, l)
+	}
 }
 
 // interrupted says the turn was stopped on purpose.

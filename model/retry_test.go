@@ -38,6 +38,11 @@ func TestClassify(t *testing.T) {
 		{"failed: too long", stream("response.failed", "context_length_exceeded", time.Time{}), Verdict{}},
 		{"failed: no quota left", stream("response.failed", "insufficient_quota", time.Time{}), Verdict{}},
 		{"incomplete: max_output_tokens", stream("response.incomplete", "max_output_tokens", time.Time{}), Verdict{}},
+		{"429, a type and no code", &codexapi.APIError{StatusCode: 429, Type: "usage_limit_reached", RetryAt: at}, Verdict{}},
+		{"429 OpenAI's own limit", status(429, "organization_usage_limit_exceeded", at), Verdict{}},
+		{"failed: billing not active", stream("response.failed", "billing_not_active", time.Time{}), Verdict{}},
+		{"503, x-should-retry: false", &codexapi.APIError{StatusCode: 503, NoRetry: true, RetryAt: at}, Verdict{}},
+		{"429 larger than the limit", &codexapi.APIError{StatusCode: 429, Code: "rate_limit_exceeded", Message: "Limit 30000, Requested 45000.", RetryAt: at}, Verdict{}},
 		{"stopped", fmt.Errorf("Post …: %w", context.Canceled), Verdict{}},
 
 		// Only when the server says when.

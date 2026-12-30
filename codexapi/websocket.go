@@ -498,7 +498,9 @@ func (d *wsDecoder) next(data string) ([]Event, error) {
 		}
 		ae.StatusCode = e.Status
 		ae.RetryAt = adviceIn(ae.Code, ae.Message, time.Now(), inner, e.Headers)
-		d.heard(Heard{Header: asHeader(e.Headers, inner)}) // Lesson 90
+		h := asHeader(e.Headers, inner) // Lesson 90
+		ae.refused(h, time.Now())
+		d.heard(Heard{Header: h})
 		return nil, ae
 	}
 	return d.responsesDecoder.next(data)

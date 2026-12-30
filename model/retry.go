@@ -97,8 +97,12 @@ func Classify(err error) Verdict {
 // are among the codes Codex never retries (parse_terminal_provider_error
 // in codex-api/src/error.rs).
 var fatalCodes = map[string]bool{
-	"insufficient_quota":                true, // no quota left
-	"credit_balance_exhausted":          true, // no credit left
+	"insufficient_quota":       true, // no quota left
+	"credit_balance_exhausted": true, // no credit left
+	// Lesson 90. Inside a stream, Codex sends the first two again.
+	"billing_not_active":                true,
+	"organization_usage_limit_exceeded": true, // OpenAI's own limit for a month
+	"usage_limit_reached":               true, // a ChatGPT plan's: a type, with no code
 	"usage_not_included":                true,
 	"api_key_spend_limit_exceeded":      true,
 	"project_spend_limit_exceeded":      true,
@@ -127,8 +131,12 @@ var fatalCodes = map[string]bool{
 // classifyStatus sorts a reply other than 200 OK.
 func classifyStatus(e *codexapi.APIError) Verdict {
 	switch {
-	case fatalCodes[e.Code]:
+	case e.NoRetry:
+		return Verdict{} // the server said so, whatever else it said (Lesson 90)
+	case fatalCodes[e.Code], fatalCodes[e.Type]:
 		return Verdict{} // a 429 with no quota left among them
+	case tooLarge(e.Code, e.Message):
+		return Verdict{} // for any minute there is (Lesson 90)
 	case e.StatusCode == 429 || overloaded(e.Code):
 		// A rate limit, or a server that is full: wait as long as the
 		// server says; if it does not say, give up rather than guess.
@@ -169,7 +177,7 @@ func classifyStream(e *codexapi.StreamError) Verdict {
 		// costs as much and stops the same way. Codex does not retry it
 		// either (ResponseIncomplete).
 		return Verdict{}
-	case fatalCodes[e.Code]:
+	case fatalCodes[e.Code], tooLarge(e.Code, e.Message):
 		return Verdict{}
 	case overloaded(e.Code):
 		return asAdvised(e.RetryAt)
@@ -193,6 +201,13 @@ func ContentFiltered(err error) bool {
 // (RetryPolicy::ServerDirected).
 func overloaded(code string) bool {
 	return code == "server_is_overloaded" || code == "policy_capacity_unavailable"
+}
+
+// tooLarge reports whether a rate limit refused a request that is larger, all
+// by itself, than the limit. Lesson 90.
+func tooLarge(code, message string) bool {
+	_, _, over := codexapi.OverLimit(message)
+	return over && code == "rate_limit_exceeded"
 }
 
 // asAdvised retries only when the server said when.

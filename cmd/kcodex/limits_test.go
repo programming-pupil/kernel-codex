@@ -9,8 +9,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/codexapi/apitest"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
+	"github.com/programming-pupil/kernel-codex/provider"
+	"github.com/programming-pupil/kernel-codex/quota"
 )
 
 // fiveHours are the headers of a server that has used percent of five hours
@@ -45,5 +48,58 @@ func TestExecLimitLow(t *testing.T) {
 				t.Errorf("said it %d times, want once:\n%s", n, stderr)
 			}
 		})
+	}
+}
+
+// TestExecRefused: exec says what a refusal for a limit means, whichever way
+// it comes, and nothing of the kind for another error. The server is not
+// OpenAI, and nobody is sent to OpenAI's pages. What it says goes to the
+// terminal without the parts a terminal would obey.
+func TestExecRefused(t *testing.T) {
+	for _, w := range wire {
+		for _, c := range []struct {
+			name  string
+			reply modeltest.Reply
+			want  string
+		}{
+			{"no balance", modeltest.Fail(&codexapi.APIError{StatusCode: 429, Type: "insufficient_quota", Code: "credit_balance_exhausted", Message: "No \x1b[2Jcredits."}),
+				"ERROR: request 1: HTTP 429 credit_balance_exhausted: No [2Jcredits.\nThe balance this request is paid from is used up. Waiting does not help.\nSee your account at %s.\n"},
+			{"no balance, inside the stream", modeltest.Reply{End: &codexapi.StreamError{Event: "response.failed", Code: "credit_balance_exhausted", Message: "No credits."}},
+				"The balance this request is paid from is used up. Waiting does not help.\nSee your account at %s.\n"},
+			{"another error", modeltest.Fail(&codexapi.APIError{StatusCode: 400, Type: "invalid_request_error", Message: "No."}),
+				"ERROR: request 1: HTTP 400 invalid_request_error: No.\n"},
+		} {
+			t.Run(w.name+", "+c.name, func(t *testing.T) {
+				srv := apitest.New(t, c.reply)
+				name := strings.TrimSuffix(strings.TrimPrefix(srv.URL(), "http://"), "/v1")
+				if w.name == "WebSocket" {
+					name = "WS"
+				}
+				code, _, stderr := execTo(t, fmt.Sprintf(w.config, srv.URL()), map[string]string{"OPENAI_API_KEY": "test"})
+				if want := strings.Replace(c.want, "%s", name, 1); code != 1 || !strings.Contains(stderr, want) {
+					t.Errorf("exit %d, no %q in:\n%s", code, want, stderr)
+				}
+				if n := strings.Count(stderr, "Waiting"); n != strings.Count(c.want, "Waiting") {
+					t.Errorf("%d times Waiting:\n%s", n, stderr)
+				}
+			})
+		}
+	}
+}
+
+func TestPlaceOf(t *testing.T) {
+	for _, c := range []struct {
+		id, name, base string
+		want           quota.Place
+	}{
+		{"openai", "OpenAI", "", quota.Place{Name: "OpenAI", OpenAI: true}},
+		{"mine", "Mine", "https://api.openai.com/v1", quota.Place{Name: "OpenAI", OpenAI: true}},
+		{"openai", "OpenAI", "https://llm.corp.test/v1", quota.Place{Name: "llm.corp.test"}},
+		{"openai", "OpenAI", "https://api.openai.com.evil.test/v1", quota.Place{Name: "api.openai.com.evil.test"}},
+		{"router", "Router", "https://router.test/v1", quota.Place{Name: "Router"}},
+	} {
+		if got := placeOf(c.id, provider.Info{Name: c.name, BaseURL: c.base}); got != c.want {
+			t.Errorf("%s at %q: %+v", c.id, c.base, got)
+		}
 	}
 }

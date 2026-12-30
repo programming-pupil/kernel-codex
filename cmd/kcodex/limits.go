@@ -1,7 +1,11 @@
 package main
 
 import (
+	"net/url"
+
+	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/model"
+	"github.com/programming-pupil/kernel-codex/provider"
 	"github.com/programming-pupil/kernel-codex/quota"
 )
 
@@ -17,4 +21,24 @@ func listen(m model.Model, k *quota.Keeper) {
 	if c != nil {
 		c.Heard = k.Heard
 	}
+}
+
+// placeOf is who the requests to provider id go to. openai with an
+// openai_base_url is not OpenAI, but whoever is at that address.
+func placeOf(id string, p provider.Info) quota.Place {
+	base := p.BaseURL
+	if base == "" {
+		base = codexapi.DefaultBaseURL
+	}
+	host := base
+	if u, err := url.Parse(base); err == nil && u.Host != "" {
+		host = u.Host
+	}
+	switch {
+	case host == "api.openai.com" || host == "chatgpt.com":
+		return quota.Place{Name: "OpenAI", OpenAI: true}
+	case id == provider.OpenAI || p.Name == "":
+		return quota.Place{Name: host}
+	}
+	return quota.Place{Name: p.Name}
 }
