@@ -77,13 +77,14 @@ func latest(list []string, s string) []string {
 // back; the conversation is made short, when the user wants it or in the middle of a turn;
 // the session is resumed, forked, taken back a turn. Each time it was made short, the model
 // has all of that still: in its conversation, or where it is, and then the file is there.
+// Or there was no room, for what the program told it: then the client is told which.
 // It is told of each once, and of nothing it never had. All else the next request starts
 // with what the model was sent before.
 func TestHadWalk(t *testing.T) {
 	var mu sync.Mutex
 	saw := map[string]int{}
 	t.Run("walks", func(t *testing.T) {
-		for seed := range uint64(24) {
+		for seed := range uint64(30) {
 			t.Run(fmt.Sprint(seed), func(t *testing.T) {
 				t.Parallel()
 				walkHad(t, seed, func(what string, n int) {
@@ -95,7 +96,7 @@ func TestHadWalk(t *testing.T) {
 		}
 	})
 	t.Log(saw)
-	for _, what := range []string{"made short", "made short within a turn", "outputs", "pictures", "a picture nobody looked at", "tools found", "tools in scripts", "brought", "gone"} {
+	for _, what := range []string{"made short", "made short within a turn", "outputs", "pictures", "a picture nobody looked at", "tools found", "tools in scripts", "brought", "lost", "gone"} {
 		if saw[what] < 5 {
 			t.Errorf("%s: %d times: the walks do not get there", what, saw[what])
 		}
@@ -117,10 +118,11 @@ func walkHad(t *testing.T, seed uint64, saw func(string, int)) {
 		}
 		return []kcodex.DynamicTool{kcodex.DynamicNamespace("fruit", "Fruit.", ts...)}
 	}
+	window := []int64{14_000, 40_000, 100_000}[seed%3]
 	home, m, a := hoarder(t, func(c *kcodex.Config) {
 		c.Model.(*noting).Model = modeltest.NewFunc(t, looker)
 		c.ToolSearchFrom, c.RunDynamicTool = 1, ranIt
-		c.ModelOverrides.ContextWindow = []int64{14_000, 40_000, 100_000}[seed%3]
+		c.ModelOverrides.ContextWindow = window
 	})
 	for i := range 8 {
 		if err := os.WriteFile(filepath.Join(home, fmt.Sprintf("%d.png", i)), gray(t, 8, 8), 0o600); err != nil {
@@ -165,8 +167,9 @@ func walkHad(t *testing.T, seed uint64, saw func(string, int)) {
 		}
 		return names
 	}
-	// shortened is what h is once the conversation is short: in is its start.
-	shortened := func(in []codexapi.Item) {
+	// shortened is what h is once the conversation is short: in is its start, lost what the
+	// client is told there was no room for, and again the key the turn itself brings.
+	shortened := func(in []codexapi.Item, lost []string, again string) {
 		t.Helper()
 		var seen []string
 		keys := map[string]string{}
@@ -188,9 +191,20 @@ func walkHad(t *testing.T, seed uint64, saw func(string, int)) {
 				keys[key] = fragment.HostText(it)
 			}
 		}
+		if len(lost) > 0 && window > 14_000 {
+			fail("no room for %q", lost)
+		}
+		for key := range h.brought { // what is told again after the summary is not lost
+			if _, ok := keys[key]; ok == slices.Contains(lost, key) && (ok || key != again) {
+				fail("it has %q of what the program told it, and what is lost is %q", keys, lost)
+			} else if !ok {
+				delete(h.brought, key)
+			}
+		}
 		if !maps.Equal(keys, h.brought) {
 			fail("the program told it %q, and it has %q", h.brought, keys)
 		}
+		saw("lost", len(lost))
 		saw("brought", len(keys))
 		no := func(names []string) func(string) bool {
 			return func(n string) bool { return !slices.Contains(names, n) }
@@ -224,11 +238,11 @@ func walkHad(t *testing.T, seed uint64, saw func(string, int)) {
 	}
 
 	for step := range 26 {
-		in, change := kcodex.Input{}, func() {}
+		in, change, key := kcodex.Input{}, func() {}, ""
 		words := func(format string, args ...any) { in = append(in, kcodex.InputText(fmt.Sprintf(format, args...))) }
 		n := r.IntN(8)
 		one := fruit[r.IntN(len(fruit))]
-		by := r.IntN(19)
+		by := r.IntN(24)
 		if step == 0 {
 			by = -1
 		}
@@ -261,9 +275,10 @@ func walkHad(t *testing.T, seed uint64, saw func(string, int)) {
 		case by == 10 || by == 11:
 			words(`exec {"code":"await tools.fruit__%s?.();"}`, one)
 			change = func() { h.used = latest(h.used, one) }
-		case by == 12:
-			key := []string{"open_file", "ticket"}[r.IntN(2)]
-			c := kcodex.Context{Key: key, Text: []string{"", "a </external_ticket> " + fmt.Sprint(step)}[r.IntN(2)]}
+		case by == 12 || by > 18:
+			key = []string{"open_file", "ticket", "page"}[r.IntN(3)]
+			long := fmt.Sprint(step, strings.Repeat(" and it goes on, much the same as before", 95)) // about as long as may be
+			c := kcodex.Context{Key: key, Text: []string{"", "a </external_ticket> " + fmt.Sprint(step), long, long}[r.IntN(4)]}
 			in = append(in, kcodex.InputContext(c))
 			words("say %d", step)
 			change = func() {
@@ -296,7 +311,7 @@ func walkHad(t *testing.T, seed uint64, saw func(string, int)) {
 		case by <= 16:
 			log = append(log, fmt.Sprintf("%d: made short", step))
 			past = append(past, then{h.clone(), told})
-			_, err := s.Compact(t.Context(), "", nil)
+			c, err := s.Compact(t.Context(), "", nil)
 			if errors.Is(err, kcodex.ErrNothingToCompact) || errors.Is(err, kcodex.ErrNotShorter) {
 				continue
 			} else if err != nil {
@@ -306,7 +321,7 @@ func walkHad(t *testing.T, seed uint64, saw func(string, int)) {
 			if _, err := s.Run(t.Context(), "say so", nil); err != nil { // and what it is now
 				fail("%v", err)
 			}
-			shortened(m.now())
+			shortened(m.now(), lostIn(c), "")
 			past, before = append(past, then{h.clone(), told}), nil
 		case by == 17:
 			next, old := a.ResumeID, s
@@ -342,9 +357,10 @@ func walkHad(t *testing.T, seed uint64, saw func(string, int)) {
 			past = append(past, then{h.clone(), told})
 			sent := len(m.all())
 			var phases []engine.Phase // of each time it was made short
+			var lost [][]string
 			if _, err := s.RunInput(t.Context(), in, kcodex.SettingsUpdate{}, func(ev kcodex.Event) {
 				if c, ok := ev.(kcodex.Compacted); ok {
-					phases = append(phases, c.Phase)
+					phases, lost = append(phases, c.Phase), append(lost, lostIn(c))
 				}
 			}); err != nil {
 				fail("%v", err)
@@ -364,8 +380,8 @@ func walkHad(t *testing.T, seed uint64, saw func(string, int)) {
 			}
 			if len(phases) > 0 && phases[0] == engine.BeforeTurn {
 				saw("made short before a turn", 1)
-				shortened(first[0])
-				first = first[1:]
+				shortened(first[0], lost[0], key)
+				first, lost = first[1:], lost[1:]
 			}
 			change()
 			for _, n := range given(all[len(all)-1]) {
@@ -382,9 +398,9 @@ func walkHad(t *testing.T, seed uint64, saw func(string, int)) {
 					}
 				}
 			}
-			for _, req := range first {
+			for i, req := range first {
 				saw("made short within a turn", 1)
-				shortened(req)
+				shortened(req, lost[i], "")
 			}
 		}
 		before = m.now()

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -166,6 +167,103 @@ func TestBroughtOutlivesSummary(t *testing.T) {
 	s = opened(t)(a.ResumeID(t.Context(), s.ID()))
 	brings("六", tax)
 	check("resumed", "open_file: tax.py")
+}
+
+// lostIn is what the client is told there was no room for.
+func lostIn(c kcodex.Compacted) []string {
+	if c.Still == nil {
+		return nil
+	}
+	return c.Still.Lost
+}
+
+// TestBroughtNoRoom: a small window, and three things the program brought, two of them
+// long. The latest stays, and what still fits; the client is told which does not, for nobody
+// else can say it again. Brought again, the same words are told again. One that the turn
+// itself brings, or takes back, was not lost, though the summary comes before the turn.
+func TestBroughtNoRoom(t *testing.T) {
+	m := &noting{Model: modeltest.NewFunc(t, puppet)}
+	cfg := kcodex.Config{Model: m, ModelName: "gpt-6-luna"}
+	cfg.ModelOverrides.ContextWindow = 14_000 // room for one of about 1,000 tokens, and a little
+	a, err := kcodex.New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	long := func(key string) kcodex.Context {
+		return kcodex.Context{Key: key, Text: key + strings.Repeat(" and it goes on, much the same as before", 95)}
+	}
+	in := func(cs ...kcodex.Context) (in kcodex.Input) {
+		for _, c := range cs {
+			in = append(in, kcodex.InputContext(c))
+		}
+		return append(in, kcodex.InputText("说一句"))
+	}
+	has := func() (keys []string) {
+		for _, it := range m.now() {
+			if key, ok := fragment.HostKey(it); ok {
+				keys = append(keys, key)
+			}
+		}
+		return keys
+	}
+	small := kcodex.Context{Key: "open_file", Text: "cart.py"}
+	s := opened(t)(a.Start(t.Context()), nil)
+	run := func(in kcodex.Input) (lost []string, times int) {
+		t.Helper()
+		if _, err := s.RunInput(t.Context(), in, kcodex.SettingsUpdate{}, func(ev kcodex.Event) {
+			if c, ok := ev.(kcodex.Compacted); ok {
+				lost, times = append(lost, lostIn(c)...), times+1
+			}
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return lost, times
+	}
+	run(in(small, long("page"), long("ticket")))
+	if got := lostIn(compacts(t, s)); !slices.Equal(got, []string{"page"}) {
+		t.Errorf("lost %q, want the page", got)
+	}
+	run(in())
+	if got := has(); !slices.Equal(got, []string{"open_file", "ticket"}) {
+		t.Errorf("it has %q", got)
+	}
+	if got := lostIn(compacts(t, s)); got != nil { // that was said
+		t.Errorf("the next time lost %q", got)
+	}
+	run(in(long("page")))
+	if got := has(); !slices.Equal(got, []string{"open_file", "ticket", "page"}) {
+		t.Errorf("the page brought again: it has %q", got)
+	}
+
+	// Before a turn: its words are too many for the window, with those of the turn before.
+	many := kcodex.InputText(strings.Repeat("这一句很长，端口一个也别改。", 500))
+	for name, tt := range map[string]struct {
+		next kcodex.Input
+		lost []string
+	}{
+		"nothing of it":   {in(), []string{"page"}},
+		"the same again":  {in(long("page")), nil},
+		"it is gone":      {in(kcodex.Context{Key: "page"}), nil},
+		"the other again": {in(long("ticket")), []string{"page"}},
+	} {
+		s = opened(t)(a.Start(t.Context()), nil)
+		run(append(in(long("page"), long("ticket")), many))
+		if lost, n := run(append(tt.next, many)); n != 1 || !slices.Equal(lost, tt.lost) {
+			t.Errorf("%s: made short %d times, lost %q, want %q", name, n, lost, tt.lost)
+		}
+	}
+
+	// And if the model has nothing else that is told of.
+	cfg.ModelOverrides.ContextWindow = 7_000
+	if a, err = kcodex.New(cfg); err != nil {
+		t.Fatal(err)
+	}
+	s = opened(t)(a.Start(t.Context()), nil)
+	run(in(long("page")))
+	run(in())
+	if got := compacts(t, s).Still; !reflect.DeepEqual(got, &kcodex.Still{Lost: []string{"page"}}) {
+		t.Errorf("the client is told of %+v", got)
+	}
 }
 
 // looksIn are the pictures in items, by the path the call that brought it asked for.

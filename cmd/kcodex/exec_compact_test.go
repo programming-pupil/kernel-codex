@@ -381,10 +381,12 @@ func TestStillHas(t *testing.T) {
 		want string
 	}{
 		{kc.Still{Outputs: 1}, "the model still has: where to find 1 saved output"},
+		{kc.Still{Lost: []string{"page", "ticket"}}, "no room for what the program told it before: page, ticket. Brought again, it is told again"},
+		{kc.Still{Brought: 2, Lost: []string{"page"}}, "the model still has: 2 things the program told it\nno room for what the program told it before: page. Brought again, it is told again"},
 		{kc.Still{Tools: []string{"billing.refund", "crm__find"}, Brought: 1, Outputs: 2, Pictures: 3},
 			"the model still has: 2 tools it found (billing.refund, crm__find); 1 thing the program told it; where to find 2 saved outputs; where to find 3 pictures"},
 	} {
-		if got := stillHas(tt.s); got != tt.want {
+		if got := strings.Join(stillHas(tt.s), "\n"); got != tt.want {
 			t.Errorf("%+v: %q, want %q", tt.s, got, tt.want)
 		}
 	}

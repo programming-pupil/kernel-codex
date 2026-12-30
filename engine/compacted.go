@@ -108,8 +108,8 @@ type Compacted struct {
 	// Going is what goes on: the calls that started it are gone, and the model was told
 	// anew what it is. nil: nothing does. Lesson 99.
 	Going *Going
-	// Still is what the model was given before and has, or knows where to find. nil:
-	// nothing. Lesson 100.
+	// Still is what the model was given before and has, or knows where to find, and what
+	// it lost for want of room. nil: nothing. Lesson 100.
 	Still *Still
 	// Before is about how big the next request would have been, and After about
 	// how big it is now: with what the user has said, if that is what it is for
@@ -135,6 +135,11 @@ type Still struct {
 	Brought int
 	// Outputs and Pictures are how many it was told the files of.
 	Outputs, Pictures int
+	// Lost is the other way about: the keys of what the program brought, and has not taken
+	// back, that there was no room for, several long things in a small window. The model
+	// knows no more of it, and nobody but the program can say it again; it need only bring
+	// it once more.
+	Lost []string
 }
 
 func (Compacting) isEvent() {}

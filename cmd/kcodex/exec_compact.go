@@ -110,7 +110,9 @@ func (p *execPrinter) compacted(ev engine.Compacted) {
 		fmt.Fprintln(p.w, p.style(goingOn(*ev.Going), dim))
 	}
 	if ev.Still != nil {
-		fmt.Fprintln(p.w, p.style(stillHas(*ev.Still), dim))
+		for _, line := range stillHas(*ev.Still) {
+			fmt.Fprintln(p.w, p.style(line, dim))
+		}
 	}
 	summary := harmless(strings.TrimSpace(ev.Summary))
 	fmt.Fprintln(p.w, p.style("summary", italic, magenta))
@@ -143,7 +145,7 @@ func goingOn(g engine.Going) string {
 
 // stillHas says what the model need not ask for, or look for, again: the summary, which
 // is all there is to read otherwise, may have nothing of it. Lesson 100.
-func stillHas(st engine.Still) string {
+func stillHas(st engine.Still) (lines []string) {
 	var s []string
 	if n := len(st.Tools); n > 0 {
 		s = append(s, plural(n, "tool")+" it found ("+strings.Join(st.Tools, ", ")+")")
@@ -157,7 +159,13 @@ func stillHas(st engine.Still) string {
 	if st.Pictures > 0 {
 		s = append(s, "where to find "+plural(st.Pictures, "picture"))
 	}
-	return "the model still has: " + strings.Join(s, "; ")
+	if len(s) > 0 {
+		lines = append(lines, "the model still has: "+strings.Join(s, "; "))
+	}
+	if len(st.Lost) > 0 {
+		lines = append(lines, "no room for what the program told it before: "+strings.Join(st.Lost, ", ")+". Brought again, it is told again")
+	}
+	return lines
 }
 
 func numbers(ids []int) string {

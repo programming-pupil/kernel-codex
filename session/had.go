@@ -292,13 +292,14 @@ func (c *Config) looks() bool {
 	return toolOf(c.Engine.Tools, "", "view_image") != nil || toolOf(c.Engine.Tools, tools.ImageGenNamespace, tools.ImageGenName) != nil
 }
 
-// still is what of it the model has, for the user. nil: nothing.
-func (s madeShort) still() *engine.Still {
-	still := &engine.Still{Tools: s.found, Brought: len(hostcontext.InForce(s.Items)), Outputs: len(s.had.Outputs), Pictures: len(s.had.Pictures)}
+// still is what of it the model has, and of what the program brought, brought things, but
+// for lost: for the user. nil: nothing.
+func (s madeShort) still(brought int, lost []string) *engine.Still {
+	still := &engine.Still{Tools: s.found, Brought: brought, Outputs: len(s.had.Outputs), Pictures: len(s.had.Pictures), Lost: lost}
 	for _, t := range s.had.Tools {
 		still.Tools = append(still.Tools, t.Name)
 	}
-	if len(still.Tools)+still.Brought+still.Outputs+still.Pictures == 0 {
+	if len(still.Tools)+still.Brought+still.Outputs+still.Pictures+len(still.Lost) == 0 {
 		return nil
 	}
 	return still

@@ -28,6 +28,7 @@ const MostTools = 8
 // the file that is open, the ticket (hostcontext.InForce). It said so once, and will not
 // say it again as long as nothing changes. It stands where the user's words about it
 // stand. Codex keeps it too (restore_compacted_items, core/src/state/additional_context.rs).
+// If there is no room for it even so, the client is told (engine.Still.Lost).
 // Then the tools (loads); then what the model has not looked at yet (unseen). Of each the
 // latest first.
 func asIs(items []codexapi.Item, room int64) (map[int][]codexapi.Item, int64) {

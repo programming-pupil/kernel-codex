@@ -127,6 +127,23 @@ func InForce(items []codexapi.Item) (at []int) {
 	return at
 }
 
+// Lost are the keys of what was in force in before and nobody finds in after, a shorter
+// conversation: there was no room for it (compact.Replace). Tell looks in what the model
+// was sent, so the program that brings it again has it told again. Lesson 100.
+func Lost(before, after []codexapi.Item) (keys []string) {
+	has := map[string]bool{}
+	for _, i := range InForce(after) {
+		key, _ := fragment.HostKey(after[i])
+		has[key] = true
+	}
+	for _, i := range InForce(before) {
+		if key, _ := fragment.HostKey(before[i]); !has[key] {
+			keys = append(keys, key)
+		}
+	}
+	return keys
+}
+
 // Untrusted is text as Tell brings what is not Trusted, whatever was told before:
 // for what kcodex brings so itself (fragment.StartedEarlier). Lesson 99.
 func Untrusted(key, text string, asMessages bool) codexapi.Item {

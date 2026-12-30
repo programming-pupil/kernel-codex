@@ -10,6 +10,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/compact"
 	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/fragment"
+	"github.com/programming-pupil/kernel-codex/hostcontext"
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/rollout"
@@ -196,7 +197,7 @@ func (tc *turnContext) makeShort(ctx context.Context, how *shortening) error {
 		tc.cfg.windows.refused(cfg.ModelName, n, long)
 	}
 	short := tc.shortOf(old, summary, tc.cfg.model())
-	still := short.still()
+	brought := len(hostcontext.InForce(short.Items)) // before the turn brings more
 	fresh := how.fresh
 	if fresh > 0 {
 		all := tc.withOpening(short.Items)
@@ -207,7 +208,7 @@ func (tc *turnContext) makeShort(ctx context.Context, how *shortening) error {
 	if after.Total() >= before.Total() && !how.longer {
 		return ErrNotShorter
 	}
-	done := engine.Compacted{Phase: how.phase, Summary: summary, Said: short.Said, Left: short.Left, Going: goingOn(short.started, short.Items), Still: still, Before: before, After: after}
+	done := engine.Compacted{Phase: how.phase, Summary: summary, Said: short.Said, Left: short.Left, Going: goingOn(short.started, short.Items), Still: short.still(brought, hostcontext.Lost(items, short.Items)), Before: before, After: after}
 	if ctx.Err() != nil || !tc.replace(short.Short, done, tc.contextLine(tc.asks)) {
 		return context.Cause(ctx)
 	}
