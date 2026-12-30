@@ -49,8 +49,9 @@ type decoder interface {
 	next(data string) ([]Event, error)
 	// end is what the reply says once its events run out: nothing, for a
 	// reply cut short; the events still held back, for a reply that was
-	// done.
-	end() []Event
+	// done; or why it is not whole, if it said so, and there was more to come
+	// after (Lesson 89).
+	end() ([]Event, error)
 	// whole is what a whole reply says, for a server that ignored stream
 	// true and sent the reply in one JSON body.
 	whole(data []byte) ([]Event, error)
@@ -75,7 +76,7 @@ func (responsesDecoder) next(data string) ([]Event, error) {
 	return append(notes, ev), nil
 }
 
-func (responsesDecoder) end() []Event { return nil }
+func (responsesDecoder) end() ([]Event, error) { return nil, nil }
 
 func (responsesDecoder) whole(data []byte) ([]Event, error) {
 	var reply Response
@@ -211,13 +212,16 @@ func (s *EventStream) Recv() (Event, error) {
 			return nil, io.EOF
 		}
 		data, err := s.read()
-		if errors.Is(err, io.EOF) && !s.timedOut.Load() {
-			s.done = true
-			s.events = s.dec.end() // what the decoder held back, if the reply was done
-			continue
-		}
 		if err != nil {
 			s.done = true
+			held, said := s.dec.end() // what the decoder held back, if the reply was done
+			if said != nil {
+				return nil, said // the server ended it, before the read failed
+			}
+			if errors.Is(err, io.EOF) && !s.timedOut.Load() {
+				s.events = held
+				continue
+			}
 			return nil, s.why(err)
 		}
 		s.timer.Reset(s.idle) // an event came: the clock starts over

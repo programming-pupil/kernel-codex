@@ -23,7 +23,7 @@ func TestDrawImage(t *testing.T) {
 	c := &Client{BaseURL: "https://gw.test/openai/v1", APIKey: "test-key", HTTP: &http.Client{Transport: s}, Trace: &trace}
 	req := ImageRequest{Model: "m", Prompt: "a mug", Background: "opaque", Quality: "low", Size: "auto", Header: http.Header{"X-Turn": {"t-1"}}}
 	got, err := c.DrawImage(context.Background(), req)
-	if err != nil || string(got.Image) != file || got.Model != "m-1" || got.Quality != "low" || got.Size != "1024x640" || got.Usage != (ImageUsage{32, 450}) {
+	if err != nil || string(got.Image) != file || got.Model != "m-1" || got.Quality != "low" || got.Size != "1024x640" || got.Usage != (ImageUsage{InputTokens: 32, OutputTokens: 450}) {
 		t.Fatalf("%+v, %v", got, err)
 	}
 	req.Images = []ImageSource{{"data:image/png;base64," + b64}}

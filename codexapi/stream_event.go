@@ -19,6 +19,12 @@ type StreamError struct {
 	// its headers, or, for a rate limit, the wait its message names
 	// ("Please try again in 11.054s"). Zero if it does not say. Lesson 15.
 	RetryAt time.Time
+	// Usage is what the reply was billed all the same, nil if the event does
+	// not say: a reply cut at max_output_tokens cost what it wrote, and says
+	// so. ServiceTier and Searches are as in Completed. Lesson 89.
+	Usage       *Usage
+	ServiceTier string
+	Searches    int
 }
 
 func (e *StreamError) Error() string {
@@ -69,6 +75,13 @@ type streamResponse struct {
 	Response
 	Error   *errorBody     `json:"error"`
 	Headers map[string]any `json:"headers"`
+}
+
+// billed is err with what r says it cost: a reply that ended badly was
+// written all the same, up to there. Lesson 89.
+func (r *streamResponse) billed(err *StreamError) *StreamError {
+	err.Usage, err.ServiceTier, err.Searches = r.Usage, r.ServiceTier, r.ToolUsage.WebSearch.Requests
+	return err
 }
 
 // decodeEvent turns the data of one event into an Event. It returns nil,
@@ -141,26 +154,20 @@ func (e *streamEvent) event() (Event, error) {
 	case "response.reasoning_text.delta":
 		return ReasoningTextDelta{ItemID: e.ItemID, ContentIndex: e.ContentIndex, Delta: e.Delta}, nil
 	case "response.completed":
-		return Completed{
-			ResponseID:           r.ID,
-			Usage:                r.Usage,
-			Reasoning:            r.Reasoning,
-			InputTransformations: r.InputTransformations,
-			EndTurn:              r.EndTurn,
-		}, nil
+		return r.completed(), nil
 	case "response.incomplete":
 		reason := "unknown"
 		if r.IncompleteDetails != nil {
 			reason = r.IncompleteDetails.Reason
 		}
-		return nil, &StreamError{Event: e.Type, Code: reason, Message: "the reply stopped before it was finished"}
+		return nil, r.billed(&StreamError{Event: e.Type, Code: reason, Message: "the reply stopped before it was finished"})
 	case "response.failed":
 		err := &StreamError{Event: e.Type, Message: "response.failed event received"} // Codex's words
 		if b := r.Error; b != nil {
 			err.Code, err.Message = b.Code, cmp.Or(b.Message, policyMessages[b.Code], err.Message)
 			err.RetryAt = adviceIn(b.Code, b.Message, time.Now(), b.Headers)
 		}
-		return nil, err
+		return nil, r.billed(err)
 	case "error":
 		err := &StreamError{Event: e.Type, Code: e.Code, Message: e.Message}
 		headers := []map[string]any{e.Headers}

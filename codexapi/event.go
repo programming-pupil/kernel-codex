@@ -35,6 +35,12 @@ type Completed struct {
 	// did not say; the OpenAI API reference does not list the field. Codex
 	// reads it from response.completed (codex-api/src/sse/responses.rs).
 	EndTurn *bool
+	// ServiceTier is the tier that served the request, which may be another
+	// than the one it asked for; "" if the server does not say. Searches is
+	// how many web searches the server ran for it. Both have to do with what
+	// it costs. Lesson 89.
+	ServiceTier string
+	Searches    int
 }
 
 // OutputItemAdded says an output item has started, in the order of the
@@ -124,11 +130,18 @@ func (r *Response) Events() []Event {
 	for _, it := range r.Output {
 		events = append(events, OutputItemDone{Item: it})
 	}
-	return append(events, Completed{
+	return append(events, r.completed())
+}
+
+// completed is the event that ends r.
+func (r *Response) completed() Completed {
+	return Completed{
 		ResponseID:           r.ID,
 		Usage:                r.Usage,
 		Reasoning:            r.Reasoning,
 		InputTransformations: r.InputTransformations,
 		EndTurn:              r.EndTurn,
-	})
+		ServiceTier:          r.ServiceTier,
+		Searches:             r.ToolUsage.WebSearch.Requests,
+	}
 }

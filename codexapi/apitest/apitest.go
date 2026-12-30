@@ -581,7 +581,8 @@ func eventData(ev codexapi.Event) map[string]any {
 	case codexapi.Completed:
 		data = map[string]any{"type": "response.completed", "response": codexapi.Response{
 			ID: ev.ResponseID, Status: "completed", Usage: ev.Usage, Reasoning: ev.Reasoning,
-			InputTransformations: ev.InputTransformations, EndTurn: ev.EndTurn}}
+			InputTransformations: ev.InputTransformations, EndTurn: ev.EndTurn,
+			ServiceTier: ev.ServiceTier, ToolUsage: searches(ev.Searches)}} // the last two: Lesson 89
 	default:
 		panic(fmt.Sprintf("apitest: cannot encode %T", ev))
 	}
@@ -601,15 +602,24 @@ func streamErrorData(e *codexapi.StreamError) map[string]any {
 	if !e.RetryAt.IsZero() {
 		body["headers"] = map[string]any{"retry-after": strconv.FormatFloat(time.Until(e.RetryAt).Seconds(), 'f', 3, 64)}
 	}
+	// What the reply was billed all the same (Lesson 89).
+	billed := map[string]any{"usage": e.Usage, "service_tier": e.ServiceTier, "tool_usage": searches(e.Searches)}
 	switch e.Event {
 	case "response.failed":
-		return map[string]any{"type": e.Event, "response": map[string]any{"status": "failed", "error": body}}
+		billed["status"], billed["error"] = "failed", body
+		return map[string]any{"type": e.Event, "response": billed}
 	case "response.incomplete":
-		return map[string]any{"type": e.Event, "response": map[string]any{"status": "incomplete",
-			"incomplete_details": map[string]any{"reason": e.Code}}}
+		billed["status"], billed["incomplete_details"] = "incomplete", map[string]any{"reason": e.Code}
+		return map[string]any{"type": e.Event, "response": billed}
 	}
 	body["type"] = "error"
 	return body
+}
+
+// searches is the tool_usage of a reply the server ran n web searches for.
+func searches(n int) (u codexapi.ToolUsage) {
+	u.WebSearch.Requests = n
+	return u
 }
 
 func frame(data map[string]any) []byte {

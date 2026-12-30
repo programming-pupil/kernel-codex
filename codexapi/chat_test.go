@@ -141,7 +141,7 @@ func TestChatDecoder(t *testing.T) {
 			want: "Created OutputItemAdded OutputTextDelta OutputItemDone Completed"},
 		{name: "cut short: no finish_reason", data: []string{text("好")}, end: true,
 			want: "Created OutputItemAdded OutputTextDelta"},
-		{name: "output limit", data: []string{text("好"), `{"id":"c","choices":[{"index":0,"delta":{},"finish_reason":"length"}]}`},
+		{name: "output limit", data: []string{text("好"), `{"id":"c","choices":[{"index":0,"delta":{},"finish_reason":"length"}]}`, `[DONE]`},
 			want: "Created OutputItemAdded OutputTextDelta", errHas: "response.incomplete length"},
 		{name: "error chunk", data: []string{`{"error":{"code":"server_error","message":"boom"}}`},
 			want: "", errHas: "error server_error: boom"},
@@ -176,7 +176,9 @@ func TestChatDecoder(t *testing.T) {
 				events = append(events, evs...)
 			}
 			if err == nil && tt.end {
-				events = append(events, d.end()...)
+				var evs []Event
+				evs, err = d.end()
+				events = append(events, evs...)
 			}
 			if got := kinds(events); got != tt.want {
 				t.Errorf("events:\n got %s\nwant %s", got, tt.want)

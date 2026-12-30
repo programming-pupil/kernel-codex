@@ -32,6 +32,22 @@ type Response struct {
 	// EndTurn, when the server sends it, says whether the model is done
 	// with the turn (see Completed).
 	EndTurn *bool `json:"end_turn"`
+	// ServiceTier is the tier that served the request: the price goes by
+	// this one, not by the one asked for ("Ramp rate limit" in the Fast mode
+	// guide: a request for fast may be served, and billed, as "default").
+	// Lesson 89.
+	ServiceTier string `json:"service_tier"`
+	// ToolUsage is what the server's own tools did for the reply. Lesson 89.
+	ToolUsage ToolUsage `json:"tool_usage"`
+}
+
+// ToolUsage is what the server's own tools did for one reply, and Usage does
+// not count: a web search costs so much each, beside the tokens of what it
+// found.
+type ToolUsage struct {
+	WebSearch struct {
+		Requests int `json:"num_requests"`
+	} `json:"web_search"`
 }
 
 // InputTransformation is one change the server made to the input. Reasons
@@ -64,6 +80,11 @@ type Usage struct {
 		// not kept. The rest, InputTokens less these two, is neither.
 		// Lesson 77.
 		CacheWriteTokens int `json:"cache_write_tokens"`
+		// CacheWriteDetails is how long it keeps them: what it keeps for
+		// twelve hours costs more to keep. Lesson 89.
+		CacheWriteDetails struct {
+			TTL12h int `json:"ttl_12h_tokens"`
+		} `json:"cache_write_tokens_details"`
 	} `json:"input_tokens_details"`
 	// OutputTokens counts everything the model wrote, thinking included.
 	OutputTokens        int `json:"output_tokens"`

@@ -33,6 +33,8 @@ type chatChunk struct {
 	// Usage comes in a chunk of its own, after the last choice and before
 	// [DONE], when the request asked for it (include_usage).
 	Usage *chatUsage `json:"usage"`
+	// ServiceTier is as in Response. Lesson 89.
+	ServiceTier string `json:"service_tier"`
 	// Error: a server that fails after its 200 OK says so in a chunk.
 	Error *errorBody `json:"error"`
 }
@@ -110,7 +112,12 @@ type chatDecoder struct {
 	last      int               // the index of the call the last piece was of
 	finished  bool              // a finish_reason came
 	usage     *Usage
+	tier      string // Lesson 89
 	flushed   bool
+	// cut is the error of a reply that ended and is not whole. It is handed
+	// out once the usage is in, which comes in a chunk after it, or the
+	// stream ends without one. Lesson 89.
+	cut *StreamError
 }
 
 // chatItem is an item being put together, and its text so far.
@@ -122,6 +129,9 @@ type chatItem struct {
 func (d *chatDecoder) next(data string) ([]Event, error) {
 	data = strings.TrimSpace(data)
 	if data == "[DONE]" {
+		if d.cut != nil {
+			return nil, d.cut
+		}
 		return d.flush()
 	}
 	var c chatChunk
@@ -131,17 +141,20 @@ func (d *chatDecoder) next(data string) ([]Event, error) {
 	return d.take(c, false)
 }
 
-func (d *chatDecoder) end() []Event {
+func (d *chatDecoder) end() ([]Event, error) {
+	if d.cut != nil {
+		return nil, d.cut
+	}
 	if !d.finished {
-		return nil // no finish_reason: the reply was cut short
+		return nil, nil // no finish_reason: the reply was cut short
 	}
 	// A server that sends no [DONE] after the finish_reason: the reply
 	// is whole all the same.
 	events, err := d.flush()
 	if err != nil {
-		return nil
+		return nil, nil
 	}
-	return events
+	return events, nil
 }
 
 func (d *chatDecoder) whole(data []byte) ([]Event, error) {
@@ -152,6 +165,9 @@ func (d *chatDecoder) whole(data []byte) ([]Event, error) {
 	events, err := d.take(c, true)
 	if err != nil {
 		return nil, err
+	}
+	if d.cut != nil { // it said no usage
+		return nil, d.cut
 	}
 	rest, err := d.flush()
 	return append(events, rest...), err
@@ -173,6 +189,7 @@ func (d *chatDecoder) take(c chatChunk, whole bool) ([]Event, error) {
 	if c.Usage != nil {
 		d.usage = c.Usage.usage()
 	}
+	d.tier = cmp.Or(c.ServiceTier, d.tier)
 	for _, ch := range c.Choices {
 		if ch.Index != 0 {
 			continue // kcodex asks for one choice
@@ -197,9 +214,13 @@ func (d *chatDecoder) take(c chatChunk, whole bool) ([]Event, error) {
 			// Ended, but not whole: the output limit, or a filter. As
 			// with Responses' response.incomplete, sending it again
 			// cannot help (model.Classify).
-			return nil, &StreamError{Event: "response.incomplete", Code: ch.FinishReason,
+			d.cut = &StreamError{Event: "response.incomplete", Code: ch.FinishReason,
 				Message: "the reply stopped before it was finished (finish_reason " + ch.FinishReason + ")"}
 		}
+	}
+	if d.cut != nil && d.usage != nil {
+		d.cut.Usage, d.cut.ServiceTier = d.usage, d.tier
+		return nil, d.cut
 	}
 	return events, nil
 }
@@ -320,5 +341,5 @@ func (d *chatDecoder) flush() ([]Event, error) {
 		}
 		events = append(events, OutputItemDone{Item: it})
 	}
-	return append(events, Completed{ResponseID: d.id, Usage: d.usage}), nil
+	return append(events, Completed{ResponseID: d.id, Usage: d.usage, ServiceTier: d.tier}), nil
 }

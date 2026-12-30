@@ -61,7 +61,10 @@ type ImageReply struct {
 // for the pictures and the words that go in, one for the picture that
 // comes out.
 type ImageUsage struct {
-	InputTokens  int `json:"input_tokens"`
+	InputTokens        int `json:"input_tokens"`
+	InputTokensDetails struct {
+		ImageTokens int `json:"image_tokens"` // the rest are words, and cost less. Lesson 89
+	} `json:"input_tokens_details"`
 	OutputTokens int `json:"output_tokens"`
 }
 
