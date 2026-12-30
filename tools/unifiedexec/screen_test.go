@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"math/rand/v2"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -38,6 +39,7 @@ func (fs *fakeStarts) onScreen(washed bool, typed func(f *fake, s string)) *fake
 		return nil
 	}
 	f.hangUp = func() {}
+	f.reply = func([]byte) {}
 	return f
 }
 
@@ -229,4 +231,33 @@ func TestScreenReadOnTheWay(t *testing.T) {
 			t.Fatalf("%q\nread as %q\nwant    %q", in.String(), got.String(), plain.String())
 		}
 	}
+}
+
+// TestScreenAnswersAreNobodyElses: what the terminal answers goes to the command alone, and
+// the keys as it asked for them.
+func TestScreenAnswersAreNobodyElses(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m, fs := fakeManager(t)
+		m.startTTY = m.start
+		var typed, told []string
+		f := fs.onScreen(true, func(f *fake, s string) { typed = append(typed, s) })
+		f.reply = func(a []byte) { told = append(told, string(a)) }
+		go func() {
+			f.say("x\x1b[6n")
+			f.say("\x1b[?1049h\x1b[?1h\x1b[2;1H\x1b[6")
+			f.say("n")
+		}()
+		out, err := m.ExecTTY(t.Context(), "fake", "/w", minYield)
+		if err != nil || !slices.Equal(told, []string{"\x1b[1;2R", "\x1b[2;1R"}) || strings.Contains(body(t, out)+out.Data(nil).Output, "R") {
+			t.Errorf("%v: told %q; %q", err, told, body(t, out))
+		}
+		for _, keys := range []string{"\x1b[A", "abc\r"} {
+			if _, err = m.Write(t.Context(), 1000, keys, 0); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if !slices.Equal(typed, []string{"\x1bOA", "abc\r"}) {
+			t.Errorf("typed %q", typed)
+		}
+	})
 }

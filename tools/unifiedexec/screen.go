@@ -41,6 +41,28 @@ func (c *command) look() *drawn {
 	return c.pending.look()
 }
 
+// answers is what the terminal answers the command, since it was last asked.
+//
+// These are not the model's words, nor the user's: nobody but the command gets them,
+// and what it does with them is its business. A terminal that echoes shows them, though,
+// as every terminal does.
+func (k *kept) answers() []byte {
+	if k.term == nil {
+		return nil
+	}
+	return k.term.Answers()
+}
+
+// keys is what to type for s: an arrow key is what the command asked for it to be.
+func (c *command) keys(s string) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.pending.term == nil {
+		return s
+	}
+	return c.pending.term.Keys(s)
+}
+
 // since says of p's screen whether it is what it was before the call that read p.
 //
 // It does not say that of what the model saw last. It would have to be there to look

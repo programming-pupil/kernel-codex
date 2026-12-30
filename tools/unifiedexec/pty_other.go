@@ -17,4 +17,6 @@ func openPTY() (master, slave *os.File, err error) { return nil, nil, errNoPTY }
 
 func interruptForeground(*os.File) error { return errNoPTY }
 
+func reply(*os.File, []byte) {}
+
 func attach(*exec.Cmd, *os.File) {}

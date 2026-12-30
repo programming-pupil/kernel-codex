@@ -40,6 +40,9 @@ type command struct {
 	// the terminal. nil for a command without one. Lesson 51.
 	typeIn func(ctx context.Context, s string, deadline time.Time) error
 	hangUp func()
+	// reply gives the command what its terminal answers it, without waiting. Lesson
+	// 94.
+	reply func(answer []byte)
 	// stopReading gives up reading its output, which something it started
 	// may hold open long after it exited. May be nil.
 	stopReading func()
@@ -66,6 +69,9 @@ func (c *command) write(p []byte) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	_, _ = c.pending.Write(p) // never fails
+	if a := c.pending.answers(); len(a) > 0 {
+		c.reply(a)
+	}
 	if len(p) > 0 {
 		c.ends += bytes.Count(p, []byte("\n"))
 		c.midLine = p[len(p)-1] != '\n'
@@ -252,7 +258,7 @@ func (c Command) start() (*command, error) {
 		_ = r.Close()
 		return nil, err
 	}
-	started := c.follow(cmd, r)
+	started := c.follow(cmd, r, nil)
 	started.stopReading = func() { _ = r.Close() } // a Read waiting on r returns
 	return started, nil
 }
@@ -274,7 +280,7 @@ func (c Command) startTTY() (*command, error) {
 		_ = master.Close()
 		return nil, err
 	}
-	started := c.follow(cmd, master)
+	started := c.follow(cmd, master, func(answer []byte) { reply(master, answer) })
 	started.typeIn = func(ctx context.Context, s string, deadline time.Time) error {
 		return typeIn(ctx, master, s, deadline)
 	}
@@ -334,9 +340,11 @@ func (c Command) labels() shellenv.Command {
 	return shellenv.Command{ThreadID: c.ThreadID, ToolCallID: c.CallID, Defaults: execEnv}
 }
 
-// follow makes a command of cmd, which run is, started, and which writes to what out reads.
-func (run Command) follow(cmd *exec.Cmd, out *os.File) *command {
+// follow makes a command of cmd, which run is, started, and which writes to what out
+// reads. reply gives it what its terminal answers, if it has one.
+func (run Command) follow(cmd *exec.Cmd, out *os.File, reply func([]byte)) *command {
 	c := newCommand()
+	c.reply = reply
 	if c.log, c.pending = run.Log, newKept(run.Wash); run.TTY && run.Screen {
 		c.pending.onScreen()
 	}

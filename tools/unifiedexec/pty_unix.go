@@ -97,6 +97,20 @@ func interruptForeground(master *os.File) error {
 	return nil
 }
 
+// reply writes answer to the terminal master is the master of, as if it were typed,
+// now or not at all: whoever calls it is who reads what the command writes, and must
+// not wait for it to read. So it goes past the lock and the deadline of a write that
+// may be waiting (typeIn): one that types a page, that is, at a command that has not
+// taken it all, and asks something meanwhile; the answer then comes in between, as on
+// any terminal. What does not fit is lost: that command does not read. Lesson 94.
+func reply(master *os.File, answer []byte) {
+	conn, err := master.SyscallConn()
+	if err != nil {
+		return
+	}
+	_ = conn.Control(func(fd uintptr) { _, _ = syscall.Write(int(fd), answer) }) // it does not block (openPTY)
+}
+
 // attach has cmd start on slave: its stdin, stdout and stderr, and the
 // controlling terminal of the new session it leads. The kernel then
 // sends the session what the terminal says: SIGINT for a Ctrl-C typed,

@@ -258,7 +258,7 @@ func (m *Manager) Write(ctx context.Context, id int, chars string, yield time.Du
 	switch {
 	case chars == "":
 	case c.typeIn != nil:
-		typed = c.typeIn(ctx, chars, deadline)
+		typed = c.typeIn(ctx, c.keys(chars), deadline)
 	case chars == interrupt:
 		if err := c.interrupt(); err != nil {
 			return Output{}, err
