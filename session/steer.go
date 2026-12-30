@@ -2,6 +2,7 @@ package session
 
 import (
 	"context"
+	"slices"
 	"sync"
 
 	"github.com/programming-pupil/kernel-codex/ask"
@@ -118,6 +119,13 @@ func (p *pendingInput) takeAll() []utterance {
 		p.waiting = make(chan struct{})
 	}
 	return items
+}
+
+// waitingNow is what waits, oldest first. It goes on waiting. Lesson 96.
+func (p *pendingInput) waitingNow() []utterance {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.Clone(p.items)
 }
 
 // came returns a channel that is closed once something waits for the turn's

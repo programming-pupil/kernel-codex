@@ -125,6 +125,8 @@ type turnContext struct {
 	// req are the tools of the request the turn is at; nil: it has come to
 	// none (tools).
 	req *requestTools
+	// short is how the turn fared with making the conversation short. Lesson 96.
+	short shortenings
 }
 
 // regularTask answers user input: one turn of the engine, whose events go
@@ -197,15 +199,34 @@ func (regularTask) run(ctx context.Context, tc *turnContext, _ string) (engine.R
 	tc.history.Record(slices.Concat(now, said)...)
 	// What the user said is in the history, and in the file, whatever comes of
 	// this. Lesson 96.
-	sent, err := tc.makeRoom(ctx, shortening{phase: engine.BeforeTurn, fresh: len(now) + len(said)})
-	if err != nil {
-		return engine.Result{Requests: sent}, err
+	how := shortening{phase: engine.BeforeTurn, fresh: len(now) + len(said)}
+	if how.fresh == 0 { // a turn goes on: for input that came in, or in another process
+		how.phase = engine.WithinTurn
 	}
-	if sent > 0 { // the conversation is another, and what goes with it
-		cfg, b = tc.setUp(m, warn)
-		cfg.From = &engine.Paused{Requests: sent}
+	var from *engine.Paused
+	for {
+		window := tc.window
+		sent, err := tc.makeRoom(ctx, how)
+		if err != nil {
+			return engine.Result{Requests: sent}, err
+		}
+		if tc.window != window { // the conversation is another, and what goes with it
+			cfg, b = tc.setUp(m, warn)
+		}
+		if sent > how.sent {
+			if from == nil {
+				from = &engine.Paused{}
+			}
+			from.Requests = sent
+		}
+		cfg.From = from
+		res, err := tc.leg(ctx, m, cfg, b, warn)
+		if err != nil || res.Paused == nil {
+			return res, err
+		}
+		from = res.Paused
+		how = shortening{phase: engine.WithinTurn, sent: res.Requests}
 	}
-	return tc.leg(ctx, m, cfg, b, warn)
 }
 
 // setUp is what the turn's requests are made with, to model m, as the conversation
@@ -219,7 +240,8 @@ func (tc *turnContext) setUp(m models.Info, warn func(error)) (engine.Config, be
 	return cfg, b
 }
 
-// leg runs the turn from where it is to its end. cfg and b are setUp's.
+// leg runs the turn from where it is: to its end, or until the conversation is too
+// long for the next request (engine.Result.Paused, Lesson 96). cfg and b are setUp's.
 func (tc *turnContext) leg(ctx context.Context, m models.Info, cfg engine.Config, b besides, warn func(error)) (engine.Result, error) {
 	h := tc.history
 	if tc.cfg.Lookup != nil {
@@ -256,6 +278,7 @@ func (tc *turnContext) leg(ctx context.Context, m models.Info, cfg engine.Config
 			ev = e
 		case engine.ReplyReceived:
 			tc.last.replied(e.Reply.Usage, tc.req)
+			tc.short.replies++ // Lesson 96
 		}
 		tc.emit(TurnEvent{ev})
 	}
@@ -265,6 +288,7 @@ func (tc *turnContext) leg(ctx context.Context, m models.Info, cfg engine.Config
 	cfg.Remind = tc.remind() // Lesson 68
 	cfg.Floor = tc.floor     // Lesson 72
 	cfg.Pending = tc.came
+	cfg.Pause = func() bool { return tc.look(m).at > 0 } // Lesson 96
 	if tc.cfg.InstantInterrupt {
 		cfg.Preempt = tc.pending.arrived // Lesson 14
 	}
