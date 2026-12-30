@@ -612,6 +612,41 @@ func TestPrefix(t *testing.T) {
 			want: []string{"", "", "", "", ""},
 		},
 		{
+			// Lesson 92: where the whole of it is, is said once, when it is cut,
+			// and stays said: in a session gone on with where nothing is saved, in
+			// a fork, which has a folder of its own, and when the file is gone.
+			name: "a tool returns too much, and it is saved; resumed, nothing is saved; forked; the files are gone",
+			config: func(c *kcodex.Config) {
+				c.ModelOverrides.ToolOutputTokenLimit = 1000
+				c.OutputsDir = filepath.Join(c.SessionsDir, "..", "tool_outputs")
+				c.RunDynamicTool = func(context.Context, kcodex.DynamicToolCall) (kcodex.ToolResult, error) {
+					return kcodex.ToolResult{Text: strings.Repeat("48213 \xff 夜里\n", 5000)}, nil
+				}
+			},
+			start: kcodex.StartOptions{DynamicTools: []kcodex.DynamicTool{stock("How much is left.")}},
+			replies: append([]modeltest.Reply{modeltest.Calls(modeltest.Call("c1", "stock", `{}`))},
+				append(answers(1), modeltest.Calls(modeltest.Call("c2", "stock", `{}`)), modeltest.Answer("好。"), modeltest.Answer("好。"), modeltest.Answer("好。"))...),
+			do: func(s *scene) {
+				s.say("一")
+				s.reopen(func(c *kcodex.Config) { c.Features = map[string]bool{"saved_outputs": false} })
+				s.say("二")
+				s.reopen(func(c *kcodex.Config) { c.Features = nil })
+				s.goOn(s.agent.Fork(s.t.Context(), s.session.ID(), kcodex.ForkParams{SameCache: true, Copy: true}))
+				s.say("三")
+				if err := os.RemoveAll(s.cfg.OutputsDir); err != nil {
+					s.t.Fatal(err)
+				}
+				s.say("四")
+				last := s.api.Requests()[5].Body
+				for told, times := range map[string]int{"All of it (": 1, "Warning: truncated output (original token count: ": 2} {
+					if n := bytes.Count(last, []byte(told)); n != times {
+						s.t.Errorf("the last request has %q %d times, want %d", told, n, times)
+					}
+				}
+			},
+			want: []string{"", "", "", "", ""},
+		},
+		{
 			// It says how hard to think in words of its own, before
 			// everything else, and reads of no change later on.
 			name:    "another effort, for a model that does not read of it",
