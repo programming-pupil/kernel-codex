@@ -19,14 +19,12 @@ import (
 // File is the file's name, in the kcodex home.
 const File = "limits.json"
 
-const (
-	// forget is how long an account nobody uses stays in the file.
-	forget = 30 * 24 * time.Hour
-	// patience is how long a reply waits for another process to be done with
-	// the file. Past that it goes on without: the file is a help, the reply
-	// is the work.
-	patience = 200 * time.Millisecond
-)
+// forget is how long an account nobody uses stays in the file.
+const forget = 30 * 24 * time.Hour
+
+// patience is how long a reply waits for another process to be done with the
+// file. Past that it goes on without: the file is a help, the reply is the work.
+var patience = 200 * time.Millisecond
 
 // accounts is what the file holds: for each account its Board, under a digest
 // of where its requests go and what key they carry. No key is in it, nor the

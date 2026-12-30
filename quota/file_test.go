@@ -143,6 +143,7 @@ func TestFileNoHeaders(t *testing.T) {
 // lost, no level is told of twice, no half-written file is ever read, and
 // nothing is left lying about.
 func TestFileCrowd(t *testing.T) {
+	quota.Patient(t, time.Minute) // on a busy machine one goes on without the file, and then tells once more
 	dir := t.TempDir()
 	path := filepath.Join(dir, quota.File)
 	var mu sync.Mutex
