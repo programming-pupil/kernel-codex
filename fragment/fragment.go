@@ -82,6 +82,7 @@ const (
 
 	CompactionPrompt    Kind = "compaction_prompt"    // Lesson 95: write down what was said so far
 	ConversationSummary Kind = "conversation_summary" // what the model wrote then, in the place of it
+	LeftOut             Kind = "left_out"             // Lesson 97: what the request for that had no room for
 )
 
 // The roles a Spec may have: the two above.
@@ -154,6 +155,7 @@ var specs = []Spec{
 	// rule, nor is it the user's: so it is in their voice, between marks.
 	marked(CompactionPrompt, "compaction.prompt", Developer),
 	marked(ConversationSummary, "compaction.summary", User),
+	marked(LeftOut, "compaction.left_out", Developer), // in that one request only: never in a conversation
 }
 
 var theClock = codexapi.Author{Type: codexapi.ByTool, Namespace: "clock"} // as Codex has it

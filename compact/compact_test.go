@@ -79,9 +79,11 @@ func TestMessage(t *testing.T) {
 	}{
 		{Request{}, nil, []string{DefaultPrompt}, "The user said what matters"},
 		{Request{Prompt: "写三行"}, nil, []string{"写三行"}, "## Task"},
-		{Request{Keep: "端口号"}, nil, []string{DefaultPrompt, "\n端口号"}, "asked this before"},
+		{Request{Keep: "端口号"}, nil, []string{DefaultPrompt, "\n端口号"}, "too long to be read whole"},
 		{Request{Prompt: "写三行", Keep: "端口号"}, &NoSummary{"it called exec_command"},
 			[]string{"写三行", "\n端口号", "wrote no summary: it called exec_command. Write it now"}, "## Task"},
+		{Request{Left: LeftOut{Steps: 5, Calls: 1, Outputs: 1, Pictures: 2, Messages: 1, Tokens: 4518}}, nil, []string{DefaultPrompt,
+			"left out is the first 5 replies, with 1 call and what they returned; the middle of 1 tool output; 2 pictures; the middle of 1 message of the user's.", "Do not guess"}, "4518"},
 	} {
 		it := tt.r.Message(tt.again)
 		if k, _ := fragment.KindOf(it); k != fragment.CompactionPrompt || it.Role != fragment.Developer {

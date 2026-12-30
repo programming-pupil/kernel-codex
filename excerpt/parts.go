@@ -17,6 +17,10 @@ import (
 // out all that follow (truncate_function_output_items_with_policy): the last,
 // where a tool says how it went, goes first. Here the end stays.
 func Parts(parts []codexapi.ContentPart, l Limit) ([]codexapi.ContentPart, codexapi.Cut) {
+	return partsSaying(parts, l, marker)
+}
+
+func partsSaying(parts []codexapi.ContentPart, l Limit, marker func(gone string, l Limit) string) ([]codexapi.ContentPart, codexapi.Cut) {
 	s := text(parts)
 	if Fits(s, l) {
 		return parts, codexapi.Cut{}

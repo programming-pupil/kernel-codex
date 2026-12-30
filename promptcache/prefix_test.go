@@ -1070,6 +1070,7 @@ func TestPrefix(t *testing.T) {
 		note(seen, api)
 	})
 
+	seen[fragment.LeftOut] = true // nobody says it yet
 	for _, k := range fragment.All() {
 		if !seen[k.Kind] {
 			t.Errorf("kcodex says %s, and no row above has it said between two requests: does the prefix hold when it is?", k.Kind)

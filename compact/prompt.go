@@ -15,6 +15,7 @@
 package compact
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
@@ -74,7 +75,20 @@ type Request struct {
 	// they said nothing. Codex takes nothing of the kind; Claude Code does,
 	// after /compact.
 	Keep string
+	// Left is what the conversation before it is without: all of it did not fit the
+	// window. Lesson 97.
+	Left LeftOut
 }
+
+// unread tells the model of what is left out. The marks where it was say how much is
+// gone, not what that means for a summary: whoever goes on will not know that there was
+// more, unless the summary says so. It does not bring back what is gone. Told so, for a
+// conversation without its first 25 items, gpt-6-luna wrote that it had not seen those;
+// of twelve questions its two summaries answered five and six, and without a word of it
+// five, six and five. So what matters is what Fit leaves in.
+const unread = `
+
+This conversation is too long to be read whole, even for this, so you do not have all of it: left out is %s. It says so where that was. It happened all the same, and whoever goes on will not see it either. Do not guess at what it said, and do not write that it was empty, that nothing was wrong there, or that something was not done. Where it matters, write under Half done what has to be looked at again, and with which command or in which file.`
 
 // Message is the message that asks for it. again is why the reply before was no
 // summary, nil the first time.
@@ -87,6 +101,9 @@ func (r Request) Message(again *NoSummary) codexapi.Item {
 	}
 	if r.Keep != "" {
 		b.WriteString("\n\nThe user said what matters most to them here. Give it all the room it needs, whatever else is short:\n" + r.Keep)
+	}
+	if r.Left.Any() {
+		fmt.Fprintf(&b, unread, r.Left)
 	}
 	if again != nil {
 		b.WriteString("\n\nYou were asked this before, and wrote no summary: " + again.Why + ". Write it now, as text, and do nothing else.")

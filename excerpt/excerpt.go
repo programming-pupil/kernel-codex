@@ -163,6 +163,22 @@ func Middle(s string, l Limit) string {
 	return without(s, start, end, l)
 }
 
+// Without is result cut to l as Middle and Parts do it, whichever of the two it has,
+// with mark in the place of what is gone, of so many tokens. Lesson 97.
+func Without(result codexapi.Result, l Limit, mark func(tokens int) string) (cut codexapi.Result, gone int) {
+	say := func(s string, _ Limit) string {
+		gone = Tokens(s)
+		return mark(gone)
+	}
+	if len(result.Parts) > 0 {
+		result.Parts, _ = partsSaying(result.Parts, l, say)
+	} else if s := result.Text; !Fits(s, l) {
+		start, end := middle(s, l)
+		result.Text = s[:start] + say(s[start:end], l) + s[end:]
+	}
+	return result, gone
+}
+
 // without is s with the marker of l in the place of what is between start and
 // end.
 func without(s string, start, end int, l Limit) string {
