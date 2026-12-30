@@ -666,6 +666,29 @@ func TestCompactWaitsForWarmup(t *testing.T) {
 	})
 }
 
+// TestCompactPrewarm: the warmup after it is the first request of the next window.
+func TestCompactPrewarm(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var w *warming
+		s, _, _ := worked(t, func(c *Config) {
+			w = &warming{Model: c.Engine.Model.(*modeltest.Model)}
+			c.Engine.Model = w
+		}, modeltest.Items(modeltest.Message("final_answer", handoff)))
+		if _, done := compactNow(t, s, ""); done.Err != nil {
+			t.Fatal(done.Err)
+		}
+		submit(t, s, Prewarm{})
+		synctest.Wait()
+		warm := w.warmed()
+		if len(warm) != 1 {
+			t.Fatalf("%d warmups", len(warm))
+		}
+		if got := warm[0].Meta.WindowID; got != s.ID()+":1" {
+			t.Errorf("window %q", got)
+		}
+	})
+}
+
 // TestCompactInstructions: the rules it starts with are those in force, not
 // those it started with. The next turn has nothing to say of them.
 func TestCompactInstructions(t *testing.T) {

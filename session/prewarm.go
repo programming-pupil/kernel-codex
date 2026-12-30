@@ -94,7 +94,7 @@ func (s *Session) prewarm(ctx context.Context) {
 	}
 	h = forTools{History: h, req: req} // Lessons 63 and 65
 	ecfg.Meta = &model.Metadata{InstallationID: cfg.InstallationID, SessionID: s.id, ThreadID: s.id,
-		Kind: model.KindPrewarm, Extra: cfg.Metadata}
+		WindowID: model.Window(s.id, s.window), Kind: model.KindPrewarm, Extra: cfg.Metadata}
 	wctx, cancel := context.WithCancel(ctx)
 	w := &warmup{started: time.Now(), cancel: cancel, done: make(chan struct{})}
 	s.warm = w

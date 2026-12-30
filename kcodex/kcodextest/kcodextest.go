@@ -303,10 +303,11 @@ func sentMetas(s *apitest.Server) []*model.Metadata {
 			continue
 		}
 		m := &model.Metadata{InstallationID: cm[codexapi.InstallationIDKey],
-			SessionID: cm["session_id"], ThreadID: cm["thread_id"], TurnID: cm["turn_id"]}
+			SessionID: cm["session_id"], ThreadID: cm["thread_id"], TurnID: cm["turn_id"],
+			WindowID: cm[codexapi.WindowIDHeader]}
 		var turn map[string]string // the turn's metadata: kcodex's keys, then the program's own
 		_ = json.Unmarshal([]byte(cm[codexapi.TurnMetadataHeader]), &turn)
-		for _, k := range []string{"installation_id", "session_id", "thread_id", "turn_id", "request_kind"} {
+		for _, k := range []string{"installation_id", "session_id", "thread_id", "turn_id", "window_id", "request_kind"} {
 			delete(turn, k)
 		}
 		if len(turn) > 0 {
@@ -327,7 +328,8 @@ func headerMetadata(h http.Header) map[string]string {
 		return nil
 	}
 	return map[string]string{codexapi.InstallationIDKey: turn["installation_id"], "session_id": turn["session_id"],
-		"thread_id": turn["thread_id"], "turn_id": turn["turn_id"], codexapi.TurnMetadataHeader: raw}
+		"thread_id": turn["thread_id"], "turn_id": turn["turn_id"],
+		codexapi.WindowIDHeader: turn["window_id"], codexapi.TurnMetadataHeader: raw}
 }
 
 // Snapshot checks the requests the model got against the snapshot name

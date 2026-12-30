@@ -21,6 +21,11 @@ const (
 	// one is the original, the header a copy for whoever reads headers
 	// only (a gateway, a load balancer).
 	TurnMetadataHeader = "x-codex-turn-metadata"
+	// WindowIDHeader is the context window's id: the conversation's, a colon,
+	// and how often a summary has taken its place. Of the requests with one id,
+	// each starts with all of the one before, unless something else is changed
+	// at the start. It is also the key in client_metadata. Lesson 95.
+	WindowIDHeader = "x-codex-window-id"
 	// InstallationIDKey is the client_metadata key of the installation's
 	// id (config.InstallationID).
 	InstallationIDKey = "x-codex-installation-id"

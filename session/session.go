@@ -1129,6 +1129,7 @@ func (s *Session) turnContext(id string, p *permit) *turnContext {
 		pin:       &s.pin,
 		checks:    &s.checks,
 		last:      turnLast{s: s, p: p},
+		window:    s.window,
 		terminals: s.terminals,
 		rules:     s.rules,
 		cells:     s.cells,

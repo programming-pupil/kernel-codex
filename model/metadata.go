@@ -29,6 +29,9 @@ type Metadata struct {
 	// TurnID is the turn's: the same for every request of the turn, a
 	// request sent again included.
 	TurnID string
+	// WindowID says which of the conversation's windows the request is of
+	// (Window): "": none is sent. Lesson 95.
+	WindowID string
 	// Kind is what kind of request it is: "" for a turn's ("turn"),
 	// KindPrewarm for a warmup (Lesson 33), KindCompaction for a summary
 	// (Lesson 95). Codex's request_kind.
@@ -38,6 +41,11 @@ type Metadata struct {
 	// says what it may hold.
 	Extra map[string]string
 }
+
+// Window is the id of the window of the conversation id that has been made short
+// n times: "019b2c3d-…:0" for one that was not. Codex's current_window
+// (core/src/session/mod.rs).
+func Window(id string, n int64) string { return fmt.Sprintf("%s:%d", id, n) }
 
 // MaxTurnMetadataBytes is as long as the turn's metadata may be. Codex's
 // MAX_TURN_METADATA_BYTES: its comment says the Responses API refuses a
@@ -61,9 +69,10 @@ const KindCompaction = "compaction"
 
 // TurnMetadata is the turn's metadata: a JSON object, in ASCII (a header
 // carries it too), its keys in Codex's order: installation_id, session_id,
-// thread_id, turn_id, request_kind; then Extra's, sorted, as Codex puts
-// its extra last (serde flatten, a BTreeMap). CheckExtra keeps it within
-// MaxTurnMetadataBytes.
+// thread_id, turn_id, window_id, request_kind; then Extra's, sorted, as Codex
+// puts its extra last (serde flatten, a BTreeMap). CheckExtra keeps it within
+// MaxTurnMetadataBytes. Codex has window_number beside window_id, the number in
+// it once more.
 func (m *Metadata) TurnMetadata() string {
 	var fields [][2]string
 	add := func(k, v string) {
@@ -75,6 +84,7 @@ func (m *Metadata) TurnMetadata() string {
 	add("session_id", m.SessionID)
 	add("thread_id", m.ThreadID)
 	add("turn_id", m.TurnID)
+	add("window_id", m.WindowID)
 	add("request_kind", cmp.Or(m.Kind, requestKind))
 	for _, k := range slices.Sorted(maps.Keys(m.Extra)) {
 		fields = append(fields, [2]string{k, m.Extra[k]})
@@ -95,12 +105,13 @@ func (m *Metadata) TurnMetadata() string {
 
 // ClientMetadata is the body's client_metadata: the ids, each under its
 // key, and the turn's metadata whole, under codexapi.TurnMetadataHeader.
-// Codex's client_metadata() has the same keys, and the window's id.
+// Codex's client_metadata() has the same keys.
 func (m *Metadata) ClientMetadata() map[string]string {
 	cm := map[string]string{
 		"session_id":                m.SessionID,
 		"thread_id":                 m.ThreadID,
 		"turn_id":                   m.TurnID,
+		codexapi.WindowIDHeader:     m.WindowID,
 		codexapi.TurnMetadataHeader: m.TurnMetadata(),
 		codexapi.InstallationIDKey:  m.InstallationID,
 	}
@@ -108,8 +119,8 @@ func (m *Metadata) ClientMetadata() map[string]string {
 	return cm
 }
 
-// Header is the request's own headers: the session's and the
-// conversation's ids, and a copy of the turn's metadata, for whoever
+// Header is the request's own headers: the session's, the conversation's and
+// its window's ids, and a copy of the turn's metadata, for whoever
 // reads headers only. Codex sends these, and more (build_session_headers,
 // compatibility_headers).
 func (m *Metadata) Header() http.Header {
@@ -117,6 +128,7 @@ func (m *Metadata) Header() http.Header {
 	for k, v := range map[string]string{
 		codexapi.SessionIDHeader:    m.SessionID,
 		codexapi.ThreadIDHeader:     m.ThreadID,
+		codexapi.WindowIDHeader:     m.WindowID,
 		codexapi.TurnMetadataHeader: m.TurnMetadata(),
 	} {
 		if v != "" {

@@ -65,6 +65,9 @@ type turnContext struct {
 	warm      *warmup        // the warmup a regular turn waits for, if any (Lesson 33)
 	checks    *sideChecks    // the session's: catalog checks on the side (Lesson 34)
 	last      turnLast       // the session's: the model and usage of the last turn (Lesson 35)
+	// window is the session's as the turn starts: only a turn changes it, at its
+	// end, and none beside it. Lesson 95.
+	window int64
 	// replace puts a short conversation in the place of the session's, all at
 	// once (Session.replace), through the permit; false if it was too late for
 	// that. Lesson 95.
@@ -313,6 +316,7 @@ func (tc *turnContext) metadata() *model.Metadata {
 		SessionID:      tc.sessionID,
 		ThreadID:       tc.sessionID,
 		TurnID:         tc.id,
+		WindowID:       model.Window(tc.sessionID, tc.window), // Lesson 95
 		Extra:          tc.cfg.Metadata,
 	}
 }
