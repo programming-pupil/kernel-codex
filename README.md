@@ -113,6 +113,7 @@
 | 91 | `course/91-truncation` | 输出截断：工具吐出几 MB 怎么办，历史门口一道闸，一份输出只截一次 |
 | 92 | `course/92-saved-output` | 截掉的放哪儿：全文存成文件，告诉模型在哪，让它自己回去翻 |
 | 93 | `course/93-clean-output` | 先洗再截：进度条只留最后一次，颜色码去掉，一模一样的行收成一行加次数 |
+| 94 | `course/94-full-screen` | 整屏程序：模型开着 vim、top、安装向导，给它看现在这一屏，标出哪一项亮着 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -141,61 +142,71 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 93 课 先洗再截：进度条、颜色码、重复的行
+## 本分支：第 94 课 整屏程序：模型开着 vim、top，给它看现在这一屏
 
 | | |
 |---|---|
-| 上一课 | `course/92-saved-output` |
-| 下一课 | 第 94 课 整屏程序：模型开着 vim、top，给它看现在这一屏（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/92-saved-output..course/93-clean-output` |
+| 上一课 | `course/93-clean-output` |
+| 下一课 | 第 95 课 压缩（上）：摘要，三个自动触发点（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/93-clean-output..course/94-full-screen` |
 
-装七个包，进度条重画了两万多次。你在屏幕上看见十来行，模型读到的是 2,281,916 字节：上一课只留头和尾，留下的两头全是进度条，中间那句「printer-usb 没装上」正好截掉了。这一课在截之前先洗一遍。
+安装向导是个菜单，亮着第五台打印机。你要换成第十台，它按了九下 ↓：上一课把「哪台亮着」洗掉了，它只好从头数。vim、top 也一样，写出来的是「怎么画」，不是「画成什么样」。这一课给它补一块屏幕。
 
-- `wash` 包：一块会认控制码的小屏幕。回车、退格、清行、上下移照终端的意思来，最后屏幕上剩什么，就给模型什么；标题、超链接的码去掉。换行、制表符、行尾的空格一个字节不动，模型照着读到的写补丁。
-- 颜色也去掉，但人是看得见颜色的，所以在末尾说一句，并告诉模型怎么看回来。
-- 一模一样的行（或者最多 20 行一段）连着来，写一遍，下面加一句 `[kcodex: the line above is there 4812 times in a row, shown once]`。至少 3 遍、合起来至少 50 行才收；差一个字就不算一样。
-- 边收边洗，手里只拿着最后 24 行。一行 3 MB 的 JS、一秒几万次的重画，都过得去。
-- 洗的只是给模型的那份。存进文件的、脚本拿到的、你在界面上看的，还是原样。
-- 只洗命令写出来的，和脚本给模型看的。读文件的工具、程序自己的工具、网页都不洗：kcodex 不知道那是什么，洗错了没有原样可找。
-- 补丁里抄进了 kcodex 那句话，报错会直接说这一行不在文件里。
+- `vt` 包：一块 24 行 80 列的屏幕，不加依赖。跳、擦、滚、插、删、画框的线、中文占两格，都照终端的意思来；写满第 80 列先停住，下一个字来了才换行；认不出的码整个跳过。
+- 换到备用屏（`ESC[?1049h`）才算占满屏幕。没换的，一个字节不变，照旧先洗再截。
+- 占满屏幕时，给模型的是现在这一屏，整个给，不截。亮着的那项标在原地（`⟦…⟧`），两处都亮就说哪处是后画的，光标写它前后是什么字。
+- 打完键等画完再看：静了 50 毫秒，或者程序自己说画完了；一直在画的，最多多等 500 毫秒。
+- 程序问终端的话（光标在哪、什么终端、多大、什么底色、开关）有人答，只答给程序，不进历史。方向键照程序要的那种写法打。
+- 开在终端上的命令，`TERM` 从 `dumb` 换成 `xterm-256color`，不然 nano、`git rebase -i` 一开就退。不开终端的还是 `dumb`；你自己在 `shell_environment_policy` 里设的，听你的。
+- 存进文件的、脚本拿到的、你在界面上看的，还是原样的字节。
 
-模型以前读到的（关掉这个功能就是这样）：
+模型以前读到的（关掉这个功能就是这样），框和字分了家，亮着的那台不亮了：
 
 ```console
-$ kcodex exec -disable washed_outputs '跑一遍 ./setup.sh，七个包都装好了吗？'
-Original token count: 1091968
-Output:
-Warning: truncated output (original token count: 1091968)
-… 前后各一截进度条，中间一百多万 token 没了
+$ kcodex exec -disable terminal_screens '把打印机换成 Dorn mC-Print2'
+Till setup
+Which printer is at this till?
+lqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqk
+x                                             x
+…
+ Brenner 58mm
+ Brenner 80mm
+ Brenner 80mm Cutter
+…
 ```
 
-现在读到的：
+现在读到的，回车以后：
 
 ```text
-Original token count: 128
-Output:
-Setting up shop (7 packages)
-+ till-core 2.8.1 41.2 MB
-+ receipts 1.14.0 18.6 MB
-+ ledger 5.0.3 63.9 MB
-! printer-usb 0.9.7: checksum does not match: want 9f31c2, got 9f13c2; kept the old one
-…
-setup took 214 s
+[kcodex: this program fills the screen, 24 rows of 80 columns. What is on it now:]
+                             Till setup
 
-[kcodex: this was in color, which is left out here. If a color says something, | cat -v shows the codes]
+   Which printer is at this till?
+   ┌──────────────────────────────────────────┐
+   │  Aldo T-20                               │
+   │  Aldo T-20 Wide                          │
+   │  Aldo T-88                               │
+   │  Brenner 58mm               ┌──────────────────────────────────────┐
+   │  Brenner 80mm               │                                      │
+   │  Brenner 80mm Cutter        │  Print a test page and save?         │
+   │  Caspar CT-S310             │                                      │
+   │  Caspar CT-S310 II          │      ⟦< No >⟧   < Yes >              │
+   │  Caspar CT-S310 II LAN      │                                      │
+   │ ⟦Dorn mC-Print2⟧            └──────────────────────────────────────┘
+…
+[kcodex: What is between ⟦ and ⟧ is highlighted; "< No >" was highlighted last.]
 ```
 
-- 不想洗：`kcodex exec -disable washed_outputs`，或者 `config.toml` 的 `[features]` 里写 `washed_outputs = false`。
-- 只差时间、只差序号的行不收，收了就写不回来了。「测试只留没过的」这种要懂命令才能做的，不在这里做，后面讲钩子时再接。
-- 占满整个屏幕的程序（vim、top）只保证字不丢，读起来是一段一段的，下一课专门讲。
-- 和 Codex 不同：Codex v0.172 给命令设 `NO_COLOR=1`、`TERM=dumb`，命令还是写出来的，原样给模型。它在 v0.172 之后给终端界面加了认回车和清行的代码，只管你看的那份。
+- 不想要：`kcodex exec -disable terminal_screens`，或者 `config.toml` 的 `[features]` 里写 `terminal_screens = false`。
+- 改文件还是用 `apply_patch`。让模型在编辑器里改字，一屏没比原样的字节做得好，光标的新说法还没量过。
+- 不换屏、在原地重画的（`less -X`、`fzf --height`）照上一课那样洗，亮着哪项看不出来。
+- 和 Codex 不同：Codex v0.172 开终端也是 24×80，不画屏幕，整屏程序写的字节原样给模型；`TERM` 开不开终端都是 `dumb`；没有这个开关。
 
 ```bash
 make test
-go test -race -v ./wash
-go test ./wash -run xxx -fuzz FuzzWash -fuzztime 30s
-go test -race -v -run 'Washed|InColor' ./tools/unifiedexec
-go test -race -v -run 'WhatIsWashed|WalkOutputs' ./kcodex
+go test -race -v ./vt
+go test ./vt -run xxx -fuzz FuzzTerminal -fuzztime 30s
+go test -race -v -run 'Screen' ./tools/unifiedexec ./kcodex
 ```
 
 ## 环境
