@@ -2,9 +2,11 @@ package unifiedexec
 
 import (
 	"bytes"
+	"io"
 	"slices"
 
 	"github.com/programming-pupil/kernel-codex/spill"
+	"github.com/programming-pupil/kernel-codex/vt"
 	"github.com/programming-pupil/kernel-codex/wash"
 )
 
@@ -22,7 +24,8 @@ import (
 // last.
 type kept struct {
 	raw    *headTail
-	clean  *headTail    // raw, if nothing is washed
+	clean  *headTail    // raw, if nothing is washed, nor drawn
+	term   *vt.Terminal // writes to washer, or clean, but for what is drawn on the whole screen; nil: that is not told apart. Lesson 94
 	washer *wash.Washer // writes to clean; nil: nothing is washed
 
 	colored bool // it was in color, and is not in clean
@@ -37,6 +40,18 @@ func newKept(washed bool) *kept {
 	return k
 }
 
+// onScreen has what comes go through a terminal first: what a program that fills the
+// screen draws stays there, for the model to see it as it is then. Lesson 94.
+func (k *kept) onScreen() {
+	var next io.Writer = toClean{k}
+	if k.washer != nil {
+		next = k.washer
+	} else {
+		k.clean = newHeadTail(maxOutputBytes)
+	}
+	k.term = vt.New(termRows, termCols, next)
+}
+
 // toClean writes to what is k's clean now: take changes it.
 type toClean struct{ k *kept }
 
@@ -44,7 +59,10 @@ func (c toClean) Write(p []byte) (int, error) { return c.k.clean.Write(p) }
 
 // Write never fails.
 func (k *kept) Write(p []byte) (int, error) {
-	if k.washer != nil {
+	switch {
+	case k.term != nil:
+		_, _ = k.term.Write(p)
+	case k.washer != nil:
 		_, _ = k.washer.Write(p)
 	}
 	return k.raw.Write(p)
@@ -55,6 +73,7 @@ type piece struct {
 	*headTail            // washed, if it is to be
 	raw       *headTail  // as it came
 	color     string     // what the model is to know of its colors: wash.InColor, or nothing
+	screen    *drawn     // what a program that fills the screen has on it now, if one does. Lesson 94
 	lines     spill.Part // which lines of all a command wrote (command.take). Lesson 92
 	over      bool       // the last one
 }
@@ -62,7 +81,10 @@ type piece struct {
 // now is what came since the last take. over says that no more comes: then a code
 // that is not complete is none, and what looked like one is text.
 func (k *kept) now(over bool) piece {
-	p := piece{raw: k.raw, over: over}
+	p := piece{raw: k.raw, screen: k.look(), over: over}
+	if over && k.term != nil {
+		k.term.Close()
+	}
 	if k.washer != nil {
 		if over {
 			k.washer.Close()
@@ -81,7 +103,7 @@ func (k *kept) now(over bool) piece {
 func (k *kept) take(over bool) piece {
 	p := k.now(over)
 	k.raw, k.colored = newHeadTail(maxOutputBytes), false
-	if k.clean = k.raw; k.washer != nil {
+	if k.clean = k.raw; k.washer != nil || k.term != nil {
 		k.clean = newHeadTail(maxOutputBytes)
 	}
 	return p

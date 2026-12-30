@@ -250,7 +250,7 @@ func (regularTask) run(ctx context.Context, tc *turnContext, _ string) (engine.R
 		Images: tc.images, NoImages: tc.noImages, Ask: tc.ask, Deferred: b.later, Dynamic: tc.callHost, Gone: tc.gone,
 		Scriptable: b.scripts, Nested: engine.Nested, Cells: tc.cells, Outlive: engine.Outlive,
 		Clock: tc.cfg.Clock, Came: tc.pending.came,
-		Outputs: tc.saving.folder, Reader: tc.saving.how, Wash: tc.cfg.WashOutputs,
+		Outputs: tc.saving.folder, Reader: tc.saving.how, Wash: tc.cfg.WashOutputs, Screens: tc.cfg.Screens,
 		Post: func(callID string, qs []ask.Posted) {
 			tc.emit(TurnEvent{engine.QuestionsPosted{CallID: callID, Questions: qs}})
 		}}

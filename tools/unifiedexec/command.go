@@ -225,6 +225,10 @@ type Command struct {
 	// Wash has the model read what a person would have seen of its output in
 	// the end, and lines that are the same once. Lesson 93.
 	Wash bool
+
+	// Screen has the model read, of a program that fills the screen of its
+	// terminal, what is on it at the end of a call. Lesson 94.
+	Screen bool
 }
 
 // start runs c's line in its shell, in its dir, as the command of a session.
@@ -333,7 +337,9 @@ func (c Command) labels() shellenv.Command {
 // follow makes a command of cmd, which run is, started, and which writes to what out reads.
 func (run Command) follow(cmd *exec.Cmd, out *os.File) *command {
 	c := newCommand()
-	c.log, c.pending = run.Log, newKept(run.Wash)
+	if c.log, c.pending = run.Log, newKept(run.Wash); run.TTY && run.Screen {
+		c.pending.onScreen()
+	}
 	c.interrupt, c.kill = groupSignals(cmd.Process)
 	c.noMore = func() error { return out.SetReadDeadline(time.Unix(1, 0)) } // long past: a Read waiting on out returns
 	go func() {

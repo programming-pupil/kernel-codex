@@ -187,7 +187,7 @@ func (m *Manager) Run(ctx context.Context, c Command, yield time.Duration) (Outp
 		return out, err
 	}
 	answered = true
-	return m.finish(out, s, cmd), nil
+	return m.finish(out, s, cmd, nil), nil
 }
 
 // startCommand starts c.
@@ -253,6 +253,7 @@ func (m *Manager) Write(ctx context.Context, id int, chars string, yield time.Du
 	}
 	begin := time.Now()
 	deadline := begin.Add(yield)
+	before := c.look()
 	var typed error
 	switch {
 	case chars == "":
@@ -279,7 +280,7 @@ func (m *Manager) Write(ctx context.Context, id int, chars string, yield time.Du
 		return out, err
 	}
 	answered = true
-	return m.finish(out, s, c), nil
+	return m.finish(out, s, c, before), nil
 }
 
 // wait waits for c until deadline, or until c exited and its output
@@ -313,11 +314,16 @@ func wait(ctx context.Context, c *command, deadline time.Time) error {
 }
 
 // finish fills out with what c wrote since it was last read and how it
-// is doing. A command that exited is done with: its session, s, if it
-// has one, leaves the table, and what it started is stopped, as Codex
-// stops it when it drops the process.
-func (m *Manager) finish(out Output, s *session, c *command) Output {
+// is doing; before is what it had on the screen before the call. A command
+// that exited is done with: its session, s, if it has one, leaves the table,
+// and what it started is stopped, as Codex stops it when it drops the
+// process.
+func (m *Manager) finish(out Output, s *session, c *command, before *drawn) Output {
 	p := c.take()
+	p.since(before)
+	if out.screen = p.screen; out.screen != nil {
+		out.screen.over = p.over
+	}
 	out.text, out.omitted, out.color, out.raw = p.text(), p.omitted, p.color, p.raw
 	out.log, out.lines = c.log, p.lines
 	out.lines.Washed = p.changed()

@@ -120,6 +120,10 @@ type Config struct {
 	// codes, and lines that are the same once (package wash). The user gets it as
 	// it came, and so does a script. Lesson 93.
 	WashOutputs bool
+	// Screens has the model read, of a program that fills the screen of its terminal, an
+	// editor or a menu, what is on it when a call ends; not what it wrote to draw it
+	// (package vt). A script gets that. Lesson 94.
+	Screens bool
 	// AskTimeout is how long a question of the model's waits for the
 	// user's answer (UserInputRequested); past it the turn goes on, and
 	// the model reads that nobody answered. 0: as long as it takes, which

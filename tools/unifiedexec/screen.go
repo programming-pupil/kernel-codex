@@ -1,0 +1,99 @@
+package unifiedexec
+
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/programming-pupil/kernel-codex/excerpt"
+	"github.com/programming-pupil/kernel-codex/vt"
+)
+
+// Lesson 94: of a program that fills the screen, the model gets the screen.
+
+// The size of a command's terminal, in characters. Codex's too
+// (TerminalSize's default, utils/pty/src/process.rs); nothing resizes it
+// later there either.
+const (
+	termRows = 24
+	termCols = 80
+)
+
+// drawn is what a program has on the whole screen at a time.
+type drawn struct {
+	vt.Picture
+	over  bool // the program has ended, and left it so
+	still bool // it is what it was before the call
+}
+
+// look is what a program that fills the screen has on it now; nil: none does.
+func (k *kept) look() *drawn {
+	if k.term == nil || !k.term.Full() {
+		return nil
+	}
+	return &drawn{Picture: k.term.Look()}
+}
+
+// look is what a program that fills the screen has on it now; nil: none does.
+func (c *command) look() *drawn {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.pending.look()
+}
+
+// since says of p's screen whether it is what it was before the call that read p.
+//
+// It does not say that of what the model saw last. It would have to be there to look
+// at: it is not, if the turn was stopped before the answer to that call was in, nor
+// after a rollback, nor once the history was compacted. So the model gets the whole
+// screen each time, too, and not the rows that changed.
+func (p *piece) since(before *drawn) {
+	if p.screen == nil || before == nil {
+		return
+	}
+	a, b := p.screen.Picture, before.Picture
+	p.screen.still = a.Row == b.Row && a.Before == b.Before && a.After == b.After && slices.Equal(a.Lines, b.Lines)
+}
+
+// text is s as the model reads it, cut to l, which only one with hundreds of accents
+// on its characters ever is.
+//
+// What stands out is marked where it is. Told below, by its row, the model looked for
+// it in the wrong place.
+func (s *drawn) text(l excerpt.Limit) string {
+	what := fmt.Sprintf("this program fills the screen, %d rows of %d columns. What is on it now", termRows, termCols)
+	switch {
+	case s.over:
+		what = "this program filled the screen when it ended. What was on it"
+	case s.still:
+		what += ", the same as before this call"
+	}
+	if len(s.Lines) == 0 {
+		return "[kcodex: " + what + ": nothing]"
+	}
+	var notes []string
+	if s.Marked {
+		notes = append(notes, "What is between "+vt.Open+" and "+vt.Close+" is highlighted.")
+	}
+	if s.Row > 0 && !s.over {
+		notes = append(notes, fmt.Sprintf("The cursor is in row %d%s.", s.Row, s.around()))
+	}
+	t := "[kcodex: " + what + ":]\n" + strings.Join(s.Lines, "\n")
+	if len(notes) > 0 {
+		t += "\n[kcodex: " + strings.Join(notes, " ") + "]"
+	}
+	return excerpt.Middle(t, l)
+}
+
+// around says between what the cursor is.
+func (s *drawn) around() string {
+	switch {
+	case s.Before != "" && s.After != "":
+		return fmt.Sprintf(`, after "%s", before "%s"`, s.Before, s.After)
+	case s.Before != "":
+		return fmt.Sprintf(`, after "%s", at the end`, s.Before)
+	case s.After != "":
+		return fmt.Sprintf(`, before "%s"`, s.After)
+	}
+	return ", which is empty"
+}

@@ -15,14 +15,6 @@ import (
 // syscall, but for one or two names. Codex uses the portable-pty crate,
 // or openpty of the C library (utils/pty/src/pty.rs).
 
-// The size of a command's terminal, in characters. Codex's too
-// (TerminalSize's default, utils/pty/src/process.rs); nothing resizes it
-// later there either.
-const (
-	termRows = 24
-	termCols = 80
-)
-
 func ioctl(fd uintptr, request, arg uintptr) error {
 	if _, _, errno := syscall.Syscall(syscall.SYS_IOCTL, fd, request, arg); errno != 0 {
 		return errno

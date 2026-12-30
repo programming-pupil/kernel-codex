@@ -155,6 +155,7 @@ type Output struct {
 	omitted int
 	color   string    // what the model is to know of its colors (Lesson 93)
 	raw     *headTail // what was kept of it as it came; nil: that is text
+	screen  *drawn    // what is on the screen, if it is filled; that is not in text. Lesson 94
 
 	log       *spill.File // all the command wrote, if it is saved
 	lines     spill.Part  // which lines of that text is
@@ -269,12 +270,27 @@ func (o Output) Read(maxTokens int, model excerpt.Limit) (string, codexapi.Cut) 
 	} else {
 		fmt.Fprintf(&h, "Process exited with code %d\n", o.ExitCode)
 	}
-	fmt.Fprintf(&h, "Original token count: %d\n", o.OriginalTokens)
-	h.WriteString("Output:\n")
+	const output = "Output:\n"
 	l := excerpt.Least(maxTokens, model)
-	s, cut := said(o.text, o.omitted, o.OriginalTokens, l, model, h.String(), o.color, o.saved)
+	var page string // what is on the screen is not cut for l: half of it is of no use
+	if o.screen != nil {
+		page = o.screen.text(excerpt.Room(model, model, h.String(), countRoom))
+		l = excerpt.Room(l, model, h.String(), countRoom, page)
+	}
+	fmt.Fprintf(&h, "Original token count: %d\n"+output, o.OriginalTokens+excerpt.Tokens(page))
+	s, cut := said(o.text, o.omitted, o.OriginalTokens, l, model, h.String()+page, o.color, o.saved)
+	switch {
+	case page == "":
+	case s == "":
+		s = page
+	default:
+		s = spill.After(s, page)
+	}
 	return h.String() + s, cut
 }
+
+// countRoom is as long as what Read says of how much output there was.
+const countRoom = "Original token count: 1000000000\nOutput:\n\n"
 
 // said is text as the model gets it, cut to l, and below it what kcodex has to
 // say of it: color, of its colors, and, if it was cut, what saved says, where all
