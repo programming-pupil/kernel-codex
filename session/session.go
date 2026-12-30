@@ -423,6 +423,9 @@ type Session struct {
 	// does, and the end of the session. Lesson 72.
 	cells *tools.Cells
 	floor *engine.Floor
+	// startedHere are the notes this session made of what it has going, for a
+	// conversation made short. Lesson 99.
+	startedHere startedNotes
 	// notices is what they say while nobody waits for them. Lesson 73.
 	notices notices
 	// late are what the turns that are over wait for, by turn, while a
@@ -637,7 +640,10 @@ func Start(ctx context.Context, cfg Config) *Session {
 	if cfg.AgentsMD != nil {
 		s.rules = agentsmd.NewReader(*cfg.AgentsMD) // Lesson 81
 	}
-	s.cells = tools.CellsAfter(before)
+	s.cells = tools.NewCells(0)
+	if cfg.Restored != nil {
+		s.cells = cfg.Restored.scripted.Cells()
+	}
 	s.cells.OnNotice(s.notices.put) // Lesson 73
 	s.cells.RunIn(cfg.ScriptHost)   // Lesson 74
 	if cfg.Restored != nil {
@@ -1159,6 +1165,8 @@ func (s *Session) turnContext(id string, p *permit) *turnContext {
 		inForce:   s.cfg.Load, // Lesson 67, as the next two
 		host:      &s.host,
 		given:     cfg.Engine.Tools,
+
+		startedHere: &s.startedHere, // Lesson 99
 	}
 	tc.diff = turndiff.New(tc.cfg.Cwd, func(d turndiff.Diff) { tc.emit(TurnEvent{engine.TurnDiff{Diff: d}}) })
 	tc.dropped = s.dropped

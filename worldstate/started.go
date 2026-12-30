@@ -99,6 +99,14 @@ func (s Started) Text() string {
 	return strings.TrimSuffix(b.String(), "\n")
 }
 
+// StartedGone is what to tell a model that was told Started, of a session that was
+// resumed since, or forked: all of it was the other's, and stopped with that, or goes
+// on where this one cannot reach it. gpt-6-luna took a server that had been left
+// running the day before to be up, 10 times of 10 (Commands): so would it here, with
+// the summary to say so too.
+const StartedGone = "Nothing that was started before the summary is there any more for you to go on with: " +
+	"this session was resumed, or forked, since. What it did is done; look at what is there before you start any of it again."
+
 // oneLine is the start of s on one line. What the model wrote in several must not
 // look like more lines of the list.
 func oneLine(s string) string {

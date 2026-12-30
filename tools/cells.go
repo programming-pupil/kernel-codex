@@ -66,14 +66,36 @@ type cell struct {
 // and an ID in its history may be another script's by then.
 func NewCells(last int) *Cells { return &Cells{first: last + 1, next: last + 1} }
 
-// CellsAfter returns the scripts of a session that goes on from items, its
-// history so far: none yet, and nothing stored. Lesson 73.
-func CellsAfter(items []codexapi.Item) *Cells {
-	t := NewCells(LastCell(items))
-	t.before = slices.ContainsFunc(items, func(it codexapi.Item) bool {
+// Scripted is what the history of a session tells of the scripts it had. The history
+// may have been made short since, and more than once: See each of them, the long ones
+// too. Lesson 99.
+type Scripted struct {
+	last int  // the highest ID
+	any  bool // whether there was one
+}
+
+// See adds what items, a history, tells.
+func (b *Scripted) See(items []codexapi.Item) {
+	b.last = max(b.last, LastCell(items))
+	b.any = b.any || slices.ContainsFunc(items, func(it codexapi.Item) bool {
 		return it.IsToolCall() && it.QualifiedName() == CodeModeName
 	})
+}
+
+// Cells returns the scripts of a session that goes on from there: none yet, and
+// nothing stored. Lesson 73.
+func (b Scripted) Cells() *Cells {
+	t := NewCells(b.last)
+	t.before = b.any
 	return t
+}
+
+// CellsAfter returns the scripts of a session that goes on from items, all it ever
+// had.
+func CellsAfter(items []codexapi.Item) *Cells {
+	var b Scripted
+	b.See(items)
+	return b.Cells()
 }
 
 // OnNotice has f get what a script says while nobody waits for it (notify):

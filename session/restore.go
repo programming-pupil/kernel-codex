@@ -10,6 +10,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/rollout"
 	"github.com/programming-pupil/kernel-codex/spend"
+	"github.com/programming-pupil/kernel-codex/tools"
 )
 
 // Lesson 39: a session goes on from its file. Its history is the items
@@ -58,6 +59,9 @@ type Restored struct {
 	// dropped the user's messages that it has no more since. Lesson 95.
 	window  int64
 	dropped int
+	// scripted is what was said of scripts, in all of it: the number of one that is
+	// in a summary only is not to be another's (Lesson 99).
+	scripted tools.Scripted
 }
 
 // Restore reads a session's file, read back already (rollout.Load), into
@@ -103,6 +107,7 @@ func Restore(saved *rollout.Saved) *Restored {
 				r.skipped++
 				continue
 			}
+			r.scripted.See(items)
 			items, r.window, r.dropped = c.Items(), c.Window, c.Dropped
 			for _, it := range items { // a question that waits is there with its output (Lesson 99)
 				if it.IsToolOutput() {
@@ -156,6 +161,7 @@ func Restore(saved *rollout.Saved) *Restored {
 			}
 		}
 	}
+	r.scripted.See(items)
 	// The calls left unanswered, each answered right after it: what a
 	// reply counted ends further on by as many answers before it.
 	for i, it := range items {

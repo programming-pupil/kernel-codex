@@ -101,6 +101,8 @@ type turnContext struct {
 	// Lesson 72.
 	cells *tools.Cells
 	floor *engine.Floor
+	// startedHere are the session's own notes of what it has going. Lesson 99.
+	startedHere *startedNotes
 	// saving is how the outputs the model gets a part of are saved. Lesson 92.
 	saving saving
 	// shell is how the turn's commands start, the model's and the user's.

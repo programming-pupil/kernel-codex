@@ -10,7 +10,6 @@ import (
 	"github.com/programming-pupil/kernel-codex/compact"
 	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/fragment"
-	"github.com/programming-pupil/kernel-codex/hostcontext"
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/rollout"
@@ -216,9 +215,7 @@ func (tc *turnContext) makeShort(ctx context.Context, how *shortening) error {
 // summary, and what the model has going (Lesson 99).
 func (tc *turnContext) shortOf(old []codexapi.Item, summary string, m models.Info) compact.Short {
 	short := compact.Replace(old, tc.startsWith(old), summary, tc.keeps(m), tc.dropped)
-	if text := tc.started().Text(); text != "" {
-		short.Items = append(short.Items, hostcontext.Untrusted(fragment.StartedEarlier, text, tc.cfg.UntrustedAsMessages))
-	}
+	short.Items = append(short.Items, tc.tellStarted()...)
 	return short
 }
 

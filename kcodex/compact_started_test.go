@@ -174,3 +174,76 @@ func TestStartedNothingNew(t *testing.T) {
 		t.Errorf("made short twice in a row: %v", err)
 	}
 }
+
+// goneIn is how often in says that nothing of what was started is there any more, and
+// whether that is the last it says of it.
+func goneIn(in []codexapi.Item) (n int, last bool) {
+	for _, it := range in {
+		if key, _ := fragment.HostKey(it); key != fragment.StartedEarlier {
+			continue
+		}
+		if last = strings.HasPrefix(it.Output, "Nothing that was started before the summary is there any more"); last {
+			n++
+		}
+	}
+	return n, last
+}
+
+// TestStartedGone: the session is closed after the summary, and what it had going stops
+// with that. Resumed, the model is told, once, before the user's words; so it is in a
+// fork, which has none of it while the first goes on. What is started from there on is
+// what a later summary speaks of, and a script has a number no other had, though the one
+// that had the last is in no call any more.
+func TestStartedGone(t *testing.T) {
+	dir := t.TempDir()
+	m := &noting{Model: modeltest.New(t, startsOne("c1", dir), modeltest.Calls(script("c2", `text(1)`)), modeltest.Calls(script("c3", forever)), modeltest.Answer(wordy),
+		modeltest.Answer(summary), modeltest.Answer("好。"), modeltest.Answer("好。"), modeltest.Answer("好。"),
+		modeltest.Calls(script("c4", forever)), modeltest.Answer(wordy),
+		modeltest.Answer(summary), modeltest.Answer("好。"))}
+	cfg := shellConfig(m)
+	cfg.Cwd, cfg.ToolMode, cfg.Tools = dir, kcodex.ToolModeCodeMode, append(cfg.Tools, kcodex.CodeMode(), kcodex.CodeModeWait())
+	a, err := kcodex.New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := a.Start(t.Context())
+	t.Cleanup(func() { _ = s.Close() })
+	check := func(when string, wantGone int, wantLast bool) {
+		t.Helper()
+		if n, last := goneIn(m.now()); n != wantGone || last != wantLast {
+			t.Errorf("%s: told %d times that it is gone, and last %v; want %d, %v", when, n, last, wantGone, wantLast)
+		}
+		in := m.now()
+		if words := in[len(in)-1]; words.Role != "user" && !words.IsToolOutput() {
+			t.Errorf("%s: the request ends in %+v", when, words)
+		}
+	}
+	say(t, s, "一")
+	compacts(t, s)
+
+	f := opened(t)(a.Fork(t.Context(), s.ID(), kcodex.ForkParams{}))
+	say(t, f, "分出来的")
+	check("forked, while the first goes on", 1, true)
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+	say(t, s, "二")
+	check("the first", 0, false)
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s = opened(t)(a.ResumeID(t.Context(), s.ID()))
+	say(t, s, "三")
+	check("resumed", 1, true)
+	say(t, s, "四")
+	check("the turn after", 1, true)
+	if got := s.RunningScripts(); !slices.Equal(got, []int{3}) {
+		t.Errorf("the scripts that run: %v; 1 and 2 were in the long conversation", got)
+	}
+	compacts(t, s)
+	say(t, s, "五")
+	check("made short again", 0, false)
+	if got := startedIn(t, m.now()); len(got) != 1 || !strings.HasPrefix(got[0], "script cell 3: ") || strings.Contains(got[0], "session") {
+		t.Errorf("made short again, told %q", got)
+	}
+}

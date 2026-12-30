@@ -41,9 +41,10 @@ func (tc *turnContext) world(items []codexapi.Item) []worldstate.Section {
 
 // catchUp is what to tell the model, after items, for it to know the world as
 // it is: before the user's words as a turn starts, and before each request, for
-// what changes while it runs. The tools it has are first (Lesson 85).
+// what changes while it runs. The tools it has are first (Lesson 85), then what it had
+// going, and has no more (Lesson 99).
 func (tc *turnContext) catchUp(items []codexapi.Item) []codexapi.Item {
-	return append(tc.tools(items).changed(items), worldstate.Tell(items, tc.world(items)...)...)
+	return slices.Concat(tc.tools(items).changed(items), tc.startedGone(items), worldstate.Tell(items, tc.world(items)...))
 }
 
 // instructions are what the model goes by, on the turn's model. nil: what it

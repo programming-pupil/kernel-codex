@@ -1,6 +1,12 @@
 package session
 
 import (
+	"slices"
+	"sync"
+
+	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/fragment"
+	"github.com/programming-pupil/kernel-codex/hostcontext"
 	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/worldstate"
 )
@@ -34,4 +40,63 @@ func (tc *turnContext) started() (s worldstate.Started) {
 	}
 	s.Stored = stored
 	return s
+}
+
+// startedNotes are the texts of all that this session told of what was started. The history of
+// one that goes on from another's may have one that is not among them: what it speaks of
+// was the other's.
+type startedNotes struct {
+	mu    sync.Mutex
+	texts map[string]bool
+}
+
+func (t *startedNotes) add(text string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if t.texts == nil {
+		t.texts = map[string]bool{}
+	}
+	t.texts[text] = true
+}
+
+func (t *startedNotes) has(text string) bool {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.texts[text]
+}
+
+// tellStarted is what to put after a summary: what the model has going. No item:
+// nothing.
+func (tc *turnContext) tellStarted() []codexapi.Item {
+	text := tc.started().Text()
+	if text == "" {
+		return nil
+	}
+	it := hostcontext.Untrusted(fragment.StartedEarlier, text, tc.cfg.UntrustedAsMessages)
+	tc.startedHere.add(wordsOf(it))
+	return []codexapi.Item{it}
+}
+
+// startedGone tells the model, after items, that nothing of it is there any more, if it
+// was told of something that this session does not have (worldstate.StartedGone).
+func (tc *turnContext) startedGone(items []codexapi.Item) []codexapi.Item {
+	for _, it := range slices.Backward(items) {
+		if key, ok := fragment.HostKey(it); !ok || key != fragment.StartedEarlier {
+			continue
+		}
+		gone := hostcontext.Untrusted(fragment.StartedEarlier, worldstate.StartedGone, tc.cfg.UntrustedAsMessages)
+		if tc.startedHere.has(wordsOf(it)) || wordsOf(it) == wordsOf(gone) {
+			return nil
+		}
+		return []codexapi.Item{gone}
+	}
+	return nil
+}
+
+// wordsOf is what it says, a tool's output or a message.
+func wordsOf(it codexapi.Item) string {
+	if it.Type == "message" && len(it.Content) > 0 {
+		return it.Content[0].Text
+	}
+	return it.Output
 }
