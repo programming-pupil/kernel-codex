@@ -3,6 +3,7 @@ package unifiedexec
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"sync"
@@ -43,6 +44,10 @@ type command struct {
 	// may hold open long after it exited. May be nil.
 	stopReading func()
 	stopOnce    sync.Once
+	// noMore has the reader take what is there of its output already, and close
+	// closed then, whoever holds the output open. An error: it cannot, here. nil
+	// for a test's. Lesson 93.
+	noMore func() error
 }
 
 func newCommand() *command {
@@ -68,12 +73,16 @@ func (c *command) write(p []byte) {
 }
 
 // take returns what the command wrote since it was last read, and starts
-// afresh. If it has exited, that is the last there is of it.
+// afresh. If it has exited, that is the last there is of it: all it wrote itself
+// is among it (readRest).
 //
 // Its lines are counted as it wrote them, for that is how the file has them; not
 // as they look washed (Lesson 93).
 func (c *command) take() piece {
 	over := c.hasExited()
+	if over {
+		c.readRest()
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	p := c.pending.take(over)
@@ -83,6 +92,28 @@ func (c *command) take() piece {
 	}
 	c.read = c.ends
 	return p
+}
+
+// readRestWait is how long readRest waits at most: for a disk that hangs.
+const readRestWait = 10 * time.Second
+
+// readRest is for a command that exited. What it wrote is in the pipe by then, all
+// of it, but whoever reads the pipe may be behind: the machine is busy, or a
+// megabyte is being washed. readRest waits until they have it. For what the command
+// started, and left holding the pipe open, nobody waits here: wait did.
+//
+// Without it, a call answered postExitWait after the exit with what had been read
+// so far, and said that this was all. Codex does (issue 57413). Lesson 93.
+func (c *command) readRest() {
+	if c.noMore == nil || c.noMore() != nil {
+		return
+	}
+	t := time.NewTimer(readRestWait)
+	defer t.Stop()
+	select {
+	case <-c.closed:
+	case <-t.C:
+	}
 }
 
 // exit records that the command exited, with code.
@@ -304,6 +335,7 @@ func (run Command) follow(cmd *exec.Cmd, out *os.File) *command {
 	c := newCommand()
 	c.log, c.pending = run.Log, newKept(run.Wash)
 	c.interrupt, c.kill = groupSignals(cmd.Process)
+	c.noMore = func() error { return out.SetReadDeadline(time.Unix(1, 0)) } // long past: a Read waiting on out returns
 	go func() {
 		buf := make([]byte, 32<<10)
 		for {
@@ -313,6 +345,9 @@ func (run Command) follow(cmd *exec.Cmd, out *os.File) *command {
 			}
 			// The end: all that held the pipe, or the terminal, closed it
 			// (a terminal then says EIO on Linux); or we closed out.
+			if errors.Is(err, os.ErrDeadlineExceeded) { // noMore
+				readWhatIsThere(out, buf, c.write)
+			}
 			if err != nil {
 				break
 			}

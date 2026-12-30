@@ -189,6 +189,33 @@ func TestExitedButOutputHeldOpenWaits50ms(t *testing.T) {
 	})
 }
 
+// TestExitedAndTheReaderIsBehind: 50 ms after the command exited, what it wrote is
+// not read yet. The answer waits for that, but not for a disk that hangs.
+func TestExitedAndTheReaderIsBehind(t *testing.T) {
+	for behind, want := range map[time.Duration]string{3 * time.Second: "last words\n", time.Hour: ""} {
+		synctest.Test(t, func(t *testing.T) {
+			m, fs := fakeManager(t)
+			f := fs.next()
+			f.noMore = func() error {
+				go func() {
+					time.Sleep(behind)
+					f.say("last words\n")
+					f.end(0)
+				}()
+				return nil
+			}
+			f.exitWith(0)
+			begin := time.Now()
+			out, err := m.Exec(t.Context(), "make", "/w", DefaultExecYield)
+			took := time.Since(begin)
+			if d := postExitWait + min(behind, readRestWait); err != nil || out.text != want || out.SessionID != 0 || took != d {
+				t.Errorf("%v behind: got %+v, %v, after %v; want %q, after %v", behind, out, err, took, want, d)
+			}
+			time.Sleep(behind) // its goroutine is to end
+		})
+	}
+}
+
 func TestStoppedTurnLeavesTheCommandAndItsOutput(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		m, fs := fakeManager(t)

@@ -26,4 +26,8 @@ func groupSignals(p *os.Process) (interrupt, kill func() error) {
 		}
 }
 
+// readWhatIsThere reads nothing here: a pipe has no deadline, so that nobody gets
+// to call it.
+func readWhatIsThere(*os.File, []byte, func([]byte)) {}
+
 func exitCode(ps *os.ProcessState) int { return ps.ExitCode() }

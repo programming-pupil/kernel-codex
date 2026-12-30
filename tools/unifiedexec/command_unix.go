@@ -54,6 +54,35 @@ func startCommand(cmd *exec.Cmd) error {
 	return cmd.Start()
 }
 
+// pipeHolds is the most a pipe can hold on Linux, unless root says otherwise
+// (/proc/sys/fs/pipe-max-size), and more than one does anywhere else.
+const pipeHolds = 1 << 20
+
+// readWhatIsThere reads what out, a pipe or a terminal that does not block, holds
+// now, and gives it to write, buf by buf. It does not wait for more. Something may
+// write to it faster than it is read here: what was there first comes first, and
+// after pipeHolds bytes none of it is left. Lesson 93.
+func readWhatIsThere(out *os.File, buf []byte, write func([]byte)) {
+	conn, err := out.SyscallConn()
+	if err != nil {
+		return
+	}
+	for left := pipeHolds; left > 0; {
+		n := 0
+		if err := conn.Control(func(fd uintptr) { // out.Read says that the deadline is over, and no more
+			for {
+				if n, err = syscall.Read(int(fd), buf); !errors.Is(err, syscall.EINTR) {
+					return
+				}
+			}
+		}); err != nil || n <= 0 { // EAGAIN: nothing is there now
+			return
+		}
+		write(buf[:n])
+		left -= n
+	}
+}
+
 // groupSignals returns how to interrupt p's group and how to kill it.
 // -pid is the group. To interrupt a group that is gone already is no
 // error: there is nothing left to stop. Codex: interrupt_process_group and

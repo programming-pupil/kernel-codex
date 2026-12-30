@@ -4,6 +4,8 @@ package unifiedexec
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -60,5 +62,50 @@ func TestWashedInLittleMemory(t *testing.T) {
 	}
 	if raw := out.Data(nil).Output; !strings.HasSuffix(raw, strings.Repeat("again\n", 80_000)) || !strings.Contains(raw, fmt.Sprintf("... %d bytes omitted ...", 400_000*9+1+100_000*4+6+300_000*6-maxOutputBytes)) {
 		t.Errorf("a script gets %d bytes, the last %q", len(raw), raw[len(raw)-60:])
+	}
+}
+
+// TestLastWordsAreRead: a command exits with its last words in the pipe, and kcodex
+// is behind, still washing what came before. They are read all the same, whether
+// something it started holds the pipe open or not, writes to it or not.
+func TestLastWordsAreRead(t *testing.T) {
+	dir := t.TempDir()
+	// Lines of 3,000 columns, all but the last of them skipped: quick to write and
+	// slow to wash. When the command exits, the pipe is full.
+	slow := strings.Repeat("\x1b[2999Cx\n", 9000) + "last words\n"
+	if err := os.WriteFile(filepath.Join(dir, "slow"), []byte(slow), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		line string
+		tty  bool
+	}{
+		{"cat slow", false},
+		{"sleep 60 & cat slow", false},
+		{"cat slow; yes &", false},
+		{"cat slow", true},
+		{"sleep 60 & cat slow", true},
+	} {
+		run, want := Command{Line: tt.line, Dir: dir, Wash: true}, slow
+		start := run.start
+		if tt.tty {
+			start, want = run.startTTY, strings.ReplaceAll(slow, "\n", "\r\n")
+		}
+		c, err := start()
+		if err != nil {
+			t.Fatal(err)
+		}
+		<-c.exited
+		exited := time.Now()
+		got := c.take().raw.text()
+		if !strings.HasPrefix(got, want) || len(got) > len(want) && !strings.Contains(tt.line, "yes") {
+			t.Errorf("%s, on a terminal: %v: %d bytes as they came, the last of them %q; want %d", tt.line, tt.tty, len(got), got[max(0, len(got)-20):], len(want))
+		}
+		select {
+		case <-c.closed:
+		default:
+			t.Errorf("%s, on a terminal: %v: %v after it exited, its output is still being read", tt.line, tt.tty, time.Since(exited))
+		}
+		c.stop(true)
 	}
 }
