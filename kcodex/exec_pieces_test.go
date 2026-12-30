@@ -312,9 +312,9 @@ type warmer struct {
 	warmed chan model.Prompt
 }
 
-func (w warmer) Prewarm(_ context.Context, p model.Prompt) error {
+func (w warmer) Prewarm(_ context.Context, p model.Prompt) (*model.Warmed, error) {
 	w.warmed <- p
-	return nil
+	return &model.Warmed{}, nil
 }
 
 // TestExecPrewarmed: with other tools in, the model gets ready with the same piece

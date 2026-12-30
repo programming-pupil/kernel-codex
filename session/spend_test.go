@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/engine"
@@ -204,5 +205,49 @@ func TestSpentSearchAndPicture(t *testing.T) {
 	}
 	if e := es[3]; *e.Counts != (spend.Counts{Input: 500, Pictures: 400, Output: 450}) || e.Model != "gpt-image-2-2026" {
 		t.Errorf("the picture: %+v %+v", e, e.Counts)
+	}
+}
+
+// TestSpentWarmup: what is sent before the user says anything is paid for:
+// it is in the account, of no turn, and in the file once there is one.
+func TestSpentWarmup(t *testing.T) {
+	m := &warming{Model: modeltest.New(t, replied("好", usageOf(3100, 3000, 90, 5))), used: usageOf(3000, 0, 2990, 0)}
+	c := config(m)
+	rec := newRollout(t, t.TempDir(), nil)
+	c.Rollout, c.ID = rec, "019b4a2e-0000-7000-8000-000000000038"
+	s := Start(t.Context(), c)
+	submit(t, s, Prewarm{})
+	for s.Spent().Requests() == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	es := spentIn(t, s, startSpending(t, s, "你好"))
+	if len(es) != 2 || es[0].For != spend.Warmup || es[0].Turn != "" || es[0].Model != "gpt-6-luna" || es[0].Counts.Input != 3000 || es[1].For != spend.Turn {
+		t.Errorf("%+v", es)
+	}
+	if err := s.ShutdownAndWait(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := rollout.Load(rec.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := Restore(saved).spent; got.Requests() != 2 || got.Sum() != (spend.Counts{Input: 6100, Cached: 3000, Written: 3080, Output: 5}) {
+		t.Errorf("read back: %+v", got)
+	}
+}
+
+// TestSpentWarmupStopped: one that was stopped, or failed, was sent all the
+// same: about how much, is known.
+func TestSpentWarmupStopped(t *testing.T) {
+	gate := modeltest.NewGate()
+	s := Start(t.Context(), config(&warming{Model: modeltest.New(t), gate: gate}))
+	submit(t, s, Prewarm{})
+	gate.Wait(t)
+	if err := s.ShutdownAndWait(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	a := s.Spent()
+	if a.UnsaidCount() != 1 || a.Unsaid["stopped"] != 1 || a.Guess.Input <= 0 || a.Billed != 0 {
+		t.Errorf("%+v", a)
 	}
 }

@@ -25,9 +25,9 @@ func (a *able) Stream(context.Context, Prompt) (Stream, error) {
 }
 func (a *able) Capabilities() Capabilities { return Chat{}.Capabilities() }
 func (a *able) FallBack() bool             { a.did = append(a.did, "fall back"); return true }
-func (a *able) Prewarm(context.Context, Prompt) error {
+func (a *able) Prewarm(context.Context, Prompt) (*Warmed, error) {
 	a.did = append(a.did, "prewarm")
-	return nil
+	return &Warmed{Model: "able"}, nil
 }
 func (a *able) Close() error { a.did = append(a.did, "close"); return nil }
 
@@ -62,12 +62,16 @@ func TestWatched(t *testing.T) {
 	if got := CapabilitiesOf(w); got != m.Capabilities() {
 		t.Errorf("capabilities %+v", got)
 	}
-	if !w.FallBack() || w.Prewarm(context.Background(), Prompt{}) != nil || w.Close() != nil ||
-		!slices.Equal(m.did, []string{"fall back", "prewarm", "close"}) {
+	sent, err := w.Prewarm(context.Background(), Prompt{})
+	if err != nil || sent == nil || sent.Model != "able" {
+		t.Errorf("Prewarm: %+v, %v", sent, err)
+	}
+	if !w.FallBack() || w.Close() != nil ||
+		!slices.Equal(m.did, []string{"prewarm", "fall back", "close"}) {
 		t.Errorf("the Model was asked to %q", m.did)
 	}
 	plain := &Watched{Model: Streaming{}}
-	if plain.FallBack() || plain.Prewarm(context.Background(), Prompt{}) != nil || plain.Close() != nil {
+	if sent, err := plain.Prewarm(context.Background(), Prompt{}); sent != nil || err != nil || plain.FallBack() || plain.Close() != nil {
 		t.Error("a Model that can only answer does more")
 	}
 }

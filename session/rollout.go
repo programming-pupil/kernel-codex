@@ -84,8 +84,7 @@ func (s *Session) deliver(ev Event) {
 	if s.rec != nil {
 		if it, ok := persisted(ev); ok {
 			if p, ok := it.Payload.(tokenCount); ok { // Lesson 89
-				all := s.Spent()
-				total := all.Sum().Usage()
+				total := s.Spent().Sum().Usage()
 				p.Info.Total = &total
 				it.Payload = p
 			}

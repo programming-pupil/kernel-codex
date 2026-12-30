@@ -1,7 +1,11 @@
 package model_test
 
 import (
+	"bufio"
 	"context"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"sync/atomic"
 	"testing"
@@ -11,6 +15,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/codexapi/apitest"
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
+	"github.com/programming-pupil/kernel-codex/websocket"
 )
 
 // Lesson 33: model.WebSocket's Prewarm against the fake.
@@ -20,11 +25,13 @@ var (
 	hello = codexapi.UserMessage("hello")
 )
 
-func prewarm(t *testing.T, m model.Model, p model.Prompt) {
+func prewarm(t *testing.T, m model.Model, p model.Prompt) *model.Warmed {
 	t.Helper()
-	if err := m.(model.Prewarmer).Prewarm(context.Background(), p); err != nil {
+	sent, err := m.(model.Prewarmer).Prewarm(context.Background(), p)
+	if err != nil {
 		t.Fatal(err)
 	}
+	return sent
 }
 
 // warmups is how many warmups the server took.
@@ -188,4 +195,74 @@ func (a *countingAuth) Token(context.Context) (string, error) {
 
 func (a *countingAuth) Refresh(context.Context, string) (string, error) {
 	return "", codexapi.ErrNoRefresh
+}
+
+// What a warmup was billed, and that there is one to bill at all: only if it
+// went, and was taken up. Lesson 89.
+func TestPrewarmWarmed(t *testing.T) {
+	s := apitest.New(t)
+	s.BillWarmups(&codexapi.Usage{InputTokens: 3000, TotalTokens: 3000})
+	m := wsModel(t, s)
+	p := model.Prompt{Model: "m", Input: []codexapi.Item{rules}}
+	if sent := prewarm(t, m, p); sent == nil || sent.Usage == nil || sent.Usage.InputTokens != 3000 {
+		t.Errorf("a warmup: %+v", sent)
+	}
+	if sent := prewarm(t, m, p); sent != nil {
+		t.Errorf("warm already: %+v, want none", sent)
+	}
+	// A call without its output: the server takes no such request.
+	bad := model.Prompt{Model: "m", Input: []codexapi.Item{modeltest.Call("call_1", "look", "{}")}}
+	if sent, err := m.Prewarm(t.Context(), bad); err == nil || sent != nil {
+		t.Errorf("refused: %+v, %v; want none, and an error", sent, err)
+	}
+	stopped, stop := context.WithCancel(t.Context())
+	stop()
+	if sent, err := wsModel(t, s).Prewarm(stopped, p); err == nil || sent != nil && sent.Usage != nil {
+		t.Errorf("stopped: %+v, %v", sent, err)
+	}
+	plain := model.Streaming{Client: &codexapi.Client{BaseURL: s.URL(), APIKey: "test"}}
+	if sent := prewarm(t, plain, p); sent != nil {
+		t.Errorf("over HTTP: %+v, want none", sent)
+	}
+}
+
+// hijacked keeps the connection under a WebSocket, to break it with no
+// close frame.
+type hijacked struct {
+	http.ResponseWriter
+	conn net.Conn
+}
+
+func (h *hijacked) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	conn, rw, err := h.ResponseWriter.(http.Hijacker).Hijack()
+	h.conn = conn
+	return conn, rw, err
+}
+
+// TestPrewarmCut: the server takes a warmup, and the line breaks before it
+// is done. It went out, and nobody says how big it was: one, with no usage.
+func TestPrewarmCut(t *testing.T) {
+	for _, bye := range []bool{true, false} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			h := &hijacked{ResponseWriter: w}
+			c, err := websocket.Accept(h, r, nil)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			_, _, _ = c.ReadMessage()
+			_ = c.WriteText([]byte(`{"type":"response.created","response":{"id":"resp_warm_1"}}`))
+			if bye {
+				_ = c.Close(websocket.CloseGoingAway, "")
+			}
+			_ = h.conn.Close()
+		}))
+		m := &model.WebSocket{Client: &codexapi.Client{BaseURL: srv.URL, APIKey: "test"}}
+		sent, err := m.Prewarm(t.Context(), model.Prompt{Model: "m", Input: []codexapi.Item{rules}})
+		if err == nil || sent == nil || sent.Usage != nil {
+			t.Errorf("cut off, a close frame %v: %+v, %v; want one with no usage, and an error", bye, sent, err)
+		}
+		_ = m.Close()
+		srv.Close()
+	}
 }

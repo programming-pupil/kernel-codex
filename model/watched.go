@@ -69,7 +69,9 @@ func (w *Watched) FallBack() bool {
 }
 
 // Prewarm has Model get ready, if it can (Prewarmer).
-func (w *Watched) Prewarm(ctx context.Context, p Prompt) error { return prewarmOther(ctx, w.Model, p) }
+func (w *Watched) Prewarm(ctx context.Context, p Prompt) (*Warmed, error) {
+	return prewarmOther(ctx, w.Model, p)
+}
 
 // Close closes Model, if it holds anything.
 func (w *Watched) Close() error {

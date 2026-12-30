@@ -25,7 +25,18 @@ type Prewarmer interface {
 	// next request but for what the user will add. It returns once ready,
 	// or once it gave up. An error says only that it did not get ready:
 	// the next request does what it would have done without.
-	Prewarm(ctx context.Context, p Prompt) error
+	//
+	// Warmed is what it sent for that, and what the server said it cost, an
+	// error or none; nil if it sent nothing, or nothing that was taken up.
+	Prewarm(ctx context.Context, p Prompt) (*Warmed, error)
+}
+
+// Warmed is a request that asked for no reply. It is billed for what the
+// server read of it, as any other is. Lesson 89.
+type Warmed struct {
+	Model string          // the one the server named, if it did
+	Tier  string          // the one it was served in, if it said so
+	Usage *codexapi.Usage // nil: it did not say, or was not heard out
 }
 
 // Prewarm opens the connection, if none is kept, and sends p as a warmup:
@@ -42,19 +53,19 @@ type Prewarmer interface {
 //
 // A server with no WebSocket, a warmup longer than it takes in a message:
 // the WebSocket is given up (FallBack), and Prewarm does what HTTP's does.
-func (m *WebSocket) Prewarm(ctx context.Context, p Prompt) error {
+func (m *WebSocket) Prewarm(ctx context.Context, p Prompt) (*Warmed, error) {
 	if m.fellBack.Load() {
 		return prewarmOther(ctx, m.HTTP, p)
 	}
 	req, err := request(p)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	c := m.take()
 	if c != nil {
 		if _, ok := c.carryOn(req); ok {
 			m.keep(c)
-			return nil
+			return nil, nil
 		}
 	}
 	if c == nil {
@@ -68,7 +79,7 @@ func (m *WebSocket) Prewarm(ctx context.Context, p Prompt) error {
 				m.FallBack()
 				return prewarmOther(ctx, m.HTTP, p)
 			}
-			return err
+			return nil, err
 		}
 		c = &wsConn{sock: sock}
 	}
@@ -86,21 +97,36 @@ func (m *WebSocket) Prewarm(ctx context.Context, p Prompt) error {
 		} else {
 			_ = c.sock.Close()
 		}
-		return err
+		if NotTaken(err) {
+			return nil, err
+		}
+		return &Warmed{}, err
 	}
+	sent := &Warmed{}
 	c.last, c.reply, c.added = req, "", nil
 	w := &wsStream{s: s, c: c, m: m} // keeps c once Completed comes
 	defer w.Close()
 	for {
 		ev, err := w.Recv()
 		if errors.Is(err, io.EOF) {
-			return ErrStreamClosed
+			return sent, ErrStreamClosed
 		}
 		if err != nil {
-			return err
+			var se *codexapi.StreamError
+			if errors.As(err, &se) {
+				sent.Usage, sent.Tier = se.Usage, se.ServiceTier
+			}
+			if NotTaken(err) || se != nil && se.Event == "error" && se.Usage == nil {
+				return nil, err // refused in place of an answer
+			}
+			return sent, err
 		}
-		if _, ok := ev.(codexapi.Completed); ok {
-			return nil
+		switch ev := ev.(type) {
+		case codexapi.ServerModel:
+			sent.Model = ev.Model
+		case codexapi.Completed:
+			sent.Usage, sent.Tier = ev.Usage, ev.ServiceTier
+			return sent, nil
 		}
 	}
 }
@@ -118,10 +144,14 @@ func (m *WebSocket) Prewarmed() bool {
 // may take a while (Lesson 27) runs now, not while the user waits. Over
 // HTTP there is no connection to keep; Codex too only gets the token
 // ready for a provider with no WebSocket (prewarm_auth).
-func (m Streaming) Prewarm(ctx context.Context, _ Prompt) error { return prewarmAuth(ctx, m.Client) }
+func (m Streaming) Prewarm(ctx context.Context, _ Prompt) (*Warmed, error) {
+	return nil, prewarmAuth(ctx, m.Client)
+}
 
 // Prewarm gets the token, as Streaming's does.
-func (m Chat) Prewarm(ctx context.Context, _ Prompt) error { return prewarmAuth(ctx, m.Client) }
+func (m Chat) Prewarm(ctx context.Context, _ Prompt) (*Warmed, error) {
+	return nil, prewarmAuth(ctx, m.Client)
+}
 
 func prewarmAuth(ctx context.Context, c *codexapi.Client) error {
 	if c == nil || c.Auth == nil {
@@ -132,9 +162,9 @@ func prewarmAuth(ctx context.Context, c *codexapi.Client) error {
 }
 
 // prewarmOther is m's Prewarm, if it has one.
-func prewarmOther(ctx context.Context, m Model, p Prompt) error {
+func prewarmOther(ctx context.Context, m Model, p Prompt) (*Warmed, error) {
 	if w, ok := m.(Prewarmer); ok {
 		return w.Prewarm(ctx, p)
 	}
-	return nil
+	return nil, nil
 }

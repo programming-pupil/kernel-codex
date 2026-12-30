@@ -1,6 +1,8 @@
 package engine
 
 import (
+	"cmp"
+	"context"
 	"errors"
 	"strings"
 
@@ -28,7 +30,7 @@ const (
 	NotTaken   Ending = "not taken"   // the server never took it up (model.NotTaken)
 )
 
-// Bill is what is known of what request N cost.
+// Bill is what is known of what request N cost; N is 0 for a warmup.
 type Bill struct {
 	N      int
 	Ending Ending
@@ -48,6 +50,23 @@ type Bill struct {
 // opened starts the bill of request n.
 func opened(cfg Config, n int) Bill {
 	return Bill{N: n, Model: cfg.ModelName, Tier: cfg.ServiceTier}
+}
+
+// warmed is the bill of a warmup: of request 0, the one no RequestSent says
+// is on its way.
+func warmed(ctx context.Context, cfg Config, w *model.Warmed, err error) Bill {
+	b := opened(cfg, 0)
+	b.Model, b.Tier, b.Usage = cmp.Or(w.Model, b.Model), cmp.Or(w.Tier, b.Tier), w.Usage
+	var se *codexapi.StreamError
+	switch b.Ending = CutOff; {
+	case err == nil:
+		b.Ending = Whole
+	case errors.As(err, &se):
+		b.Ending = Failed
+	case ctx.Err() != nil:
+		b.Ending = Stopped
+	}
+	return b
 }
 
 // billed hands over b.
@@ -78,7 +97,8 @@ func (r *round) said(u *codexapi.Usage, tier string, searches int) {
 }
 
 // broke closes the bill of a reply that ended with err: as the server says,
-// if err is its word; if it is not, how is what happened.
+// if err is its word; if it is not, how is what happened. An error in place
+// of a reply is, over a WebSocket, what a status says over HTTP.
 func (r *round) broke(err error, how Ending) {
 	var se *codexapi.StreamError
 	if !errors.As(err, &se) {

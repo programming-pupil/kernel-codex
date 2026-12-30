@@ -31,6 +31,7 @@ type websockets struct {
 	model  string             // ModelInHandshake's (Lesson 36)
 	n      int                // handshakes taken so far
 	warm   int                // warmups answered so far (Lesson 33)
+	bill   *codexapi.Usage    // BillWarmups'
 	open   map[*websocket.Conn]bool
 }
 
@@ -48,6 +49,14 @@ func (s *Server) MaxMessageBytes(n int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.ws.limit = n
+}
+
+// BillWarmups makes the server give u as the usage of each warmup it
+// answers, as the API does: it read the request, and wrote nothing. Lesson 89.
+func (s *Server) BillWarmups(u *codexapi.Usage) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.ws.bill = u
 }
 
 // ModelInHandshake makes the server name model, in the handshake's reply,
@@ -304,8 +313,9 @@ func (c *wsConn) warmup(rec Request, req codexapi.ResponsesRequest, lite bool) b
 	c.s.mu.Lock()
 	c.s.ws.warm++
 	id := "resp_warm_" + strconv.Itoa(c.s.ws.warm)
+	bill := c.s.ws.bill
 	c.s.mu.Unlock()
-	for _, ev := range []codexapi.Event{codexapi.Created{ResponseID: id}, codexapi.Completed{ResponseID: id}} {
+	for _, ev := range []codexapi.Event{codexapi.Created{ResponseID: id}, codexapi.Completed{ResponseID: id, Usage: bill}} {
 		if !c.send(eventData(ev)) {
 			return false
 		}

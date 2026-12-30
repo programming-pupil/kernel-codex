@@ -136,7 +136,7 @@ func (a *Account) Add(e Entry) {
 }
 
 // Sum is all the counts there are, whatever they cost.
-func (a *Account) Sum() Counts {
+func (a Account) Sum() Counts {
 	var sum Counts
 	for _, c := range a.Kinds {
 		sum.add(c)
@@ -145,10 +145,10 @@ func (a *Account) Sum() Counts {
 }
 
 // Requests is how many requests there were, those with no counts among them.
-func (a *Account) Requests() int { return a.Billed + a.UnsaidCount() }
+func (a Account) Requests() int { return a.Billed + a.UnsaidCount() }
 
 // UnsaidCount is how many requests the server gave no counts of.
-func (a *Account) UnsaidCount() int {
+func (a Account) UnsaidCount() int {
 	n := 0
 	for _, m := range a.Unsaid {
 		n += m
@@ -157,7 +157,7 @@ func (a *Account) UnsaidCount() int {
 }
 
 // Models are the kinds in the account, in the order of their names.
-func (a *Account) Models() []Kind {
+func (a Account) Models() []Kind {
 	return slices.SortedFunc(maps.Keys(a.Kinds), func(x, y Kind) int {
 		if c := cmp.Or(cmp.Compare(x.Model, y.Model), cmp.Compare(x.Tier, y.Tier)); c != 0 {
 			return c
@@ -173,8 +173,7 @@ func (a *Account) Models() []Kind {
 }
 
 // Clone is a copy of a: what is added to one is not in the other.
-func (a *Account) Clone() Account {
-	b := *a
-	b.Kinds, b.Unsaid = maps.Clone(a.Kinds), maps.Clone(a.Unsaid)
-	return b
+func (a Account) Clone() Account {
+	a.Kinds, a.Unsaid = maps.Clone(a.Kinds), maps.Clone(a.Unsaid)
+	return a
 }

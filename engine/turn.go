@@ -561,7 +561,11 @@ func Prewarm(ctx context.Context, cfg Config, h History) error {
 	if !ok {
 		return nil
 	}
-	return w.Prewarm(ctx, cfg.prompt(h.ForPrompt()))
+	sent, err := w.Prewarm(ctx, cfg.prompt(h.ForPrompt()))
+	if sent != nil {
+		cfg.billed(warmed(ctx, cfg, sent, err)) // Lesson 89
+	}
+	return err
 }
 
 // Lesson 13: the calls of a reply go through a pipeline. A goroutine of

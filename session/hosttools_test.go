@@ -17,6 +17,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
 	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/rollout"
+	"github.com/programming-pupil/kernel-codex/spend"
 	"github.com/programming-pupil/kernel-codex/tools"
 )
 
@@ -368,6 +369,10 @@ func (d *disk) Append(items ...rollout.Item) error {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	items = slices.DeleteFunc(slices.Clone(items), func(it rollout.Item) bool { return it.Type == spend.RecordLine }) // these tests count the others
+	if len(items) == 0 {
+		return nil
+	}
 	d.waits = append(d.waits, items...)
 	if d.fails > 0 {
 		d.fails--

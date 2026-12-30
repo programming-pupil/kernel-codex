@@ -74,12 +74,29 @@ func (tc *turnContext) billed(b engine.Bill, sent tokencount.Size) {
 	e := entry(spend.Turn, b.Usage, b.Searches)
 	e.Turn, e.Model, e.Tier = tc.id, b.Model, b.Tier
 	if e.Counts == nil {
-		e.Unsaid, e.Guess = noUsage, spend.Counts{Input: sent.Total(), Output: b.Wrote}
-		if b.Ending != engine.Whole {
-			e.Unsaid = string(b.Ending)
-		}
+		e.Unsaid, e.Guess = why(b.Ending), spend.Counts{Input: sent.Total(), Output: b.Wrote}
 	}
 	tc.book(e)
+}
+
+// billedWarmup books a warmup, which belongs to no turn. sent is about how
+// big it was; nothing comes back but its bill. Codex reads a warmup to its
+// end, and books none of it.
+func (s *Session) billedWarmup(b engine.Bill, sent int64) {
+	e := entry(spend.Warmup, b.Usage, 0)
+	e.Model, e.Tier = b.Model, b.Tier
+	if e.Counts == nil {
+		e.Unsaid, e.Guess.Input = why(b.Ending), sent
+	}
+	s.book(e)
+}
+
+// why is how a request ended that nobody knows the cost of.
+func why(how engine.Ending) string {
+	if how == engine.Whole {
+		return noUsage
+	}
+	return string(how)
 }
 
 // noUsage is why a reply that came whole has no counts: the server left them

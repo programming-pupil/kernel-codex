@@ -26,7 +26,8 @@ import (
 // to say something: a connection the server has closed since is opened
 // again, and the history sent ahead. A turn running, a warmup on its way:
 // it does nothing. It reports nothing either: a warmup that fails changes
-// nothing, the next turn does what it would have done without.
+// nothing, the next turn does what it would have done without. What it cost,
+// it does report (Spent): it is a request as any other.
 type Prewarm struct{}
 
 func (Prewarm) isOp() {}
@@ -81,7 +82,10 @@ func (s *Session) prewarm(ctx context.Context) {
 	req := &requestTools{now: ecfg.Tools, later: cfg.DeferredFor(m), declared: ecfg.Declared, whole: !cfg.IncrementalExecTools}
 	// Of all the turn will say before the user's words, the warmup says what
 	// comes first, the tools (catchUp): so the turn's request goes on from it.
-	h := cfg.pictures(snapshot(append(items, req.changed(items)...)), m)
+	items = append(items, req.changed(items)...)
+	sent := s.last.size(s.lastTools, items, req, 0).Total()
+	ecfg.Billed = func(b engine.Bill) { s.billedWarmup(b, sent) } // Lesson 89
+	h := cfg.pictures(snapshot(items), m)
 	if cfg.Lookup != nil {
 		if r := ecfg.Reasoning; r != nil {
 			r.Effort = s.pin.forWarmup(m, r.Effort) // forRequests made it: the warmup's own

@@ -306,3 +306,46 @@ type modelFunc func(context.Context, model.Prompt) (model.Stream, error)
 func (f modelFunc) Stream(ctx context.Context, p model.Prompt) (model.Stream, error) {
 	return f(ctx, p)
 }
+
+// ready is a model that gets ready as it is told.
+type ready struct {
+	modelFunc
+	sent *model.Warmed
+	err  error
+}
+
+func (r ready) Prewarm(context.Context, model.Prompt) (*model.Warmed, error) { return r.sent, r.err }
+
+// TestBillWarmup: a warmup is a request as any other, if it went.
+func TestBillWarmup(t *testing.T) {
+	broken := errors.New("broken")
+	for _, tt := range []struct {
+		name string
+		m    ready
+		want []engine.Bill
+	}{
+		{"whole", ready{sent: &model.Warmed{Model: "m-2", Tier: "fast", Usage: counted(3000, 0)}}, []engine.Bill{{Ending: engine.Whole, Model: "m-2", Tier: "fast", Usage: counted(3000, 0)}}},
+		{"no usage", ready{sent: &model.Warmed{}}, []engine.Bill{{Ending: engine.Whole, Model: "m", Tier: "flex"}}},
+		{"broke", ready{sent: &model.Warmed{}, err: broken}, []engine.Bill{{Ending: engine.CutOff, Model: "m", Tier: "flex"}}},
+		{"failed", ready{sent: &model.Warmed{Usage: counted(5, 0)}, err: &codexapi.StreamError{Event: "response.failed"}}, []engine.Bill{{Ending: engine.Failed, Model: "m", Tier: "flex", Usage: counted(5, 0)}}},
+		{"none went", ready{}, nil},
+		{"none was taken", ready{err: broken}, nil},
+	} {
+		var got []engine.Bill
+		cfg := engine.Config{Model: tt.m, ModelName: "m", ServiceTier: "flex", Billed: func(b engine.Bill) { got = append(got, b) }}
+		if err := engine.Prewarm(t.Context(), cfg, newHistory()); !errors.Is(err, tt.m.err) {
+			t.Errorf("%s: %v", tt.name, err)
+		}
+		if !slices.EqualFunc(got, tt.want, sameBill) {
+			t.Errorf("%s: bills %+v, want %+v", tt.name, got, tt.want)
+		}
+	}
+	stopped, stop := context.WithCancel(t.Context())
+	stop()
+	var got engine.Bill
+	cfg := engine.Config{Model: ready{sent: &model.Warmed{}, err: broken}, Billed: func(b engine.Bill) { got = b }}
+	_ = engine.Prewarm(stopped, cfg, newHistory())
+	if got.Ending != engine.Stopped {
+		t.Errorf("stopped: %+v", got)
+	}
+}

@@ -25,13 +25,14 @@ type warming struct {
 	*modeltest.Model
 	gate *modeltest.Gate
 	err  error
+	used *codexapi.Usage // what a warmup is billed: Lesson 89
 
 	mu      sync.Mutex
 	warmups []model.Prompt
 	stopped atomic.Bool // a warmup was stopped at the gate
 }
 
-func (w *warming) Prewarm(ctx context.Context, p model.Prompt) error {
+func (w *warming) Prewarm(ctx context.Context, p model.Prompt) (*model.Warmed, error) {
 	p.Input = slices.Clone(p.Input)
 	for i := range p.Input {
 		p.Input[i].Notes = nil // not sent, as in modeltest's (Lesson 87)
@@ -42,10 +43,10 @@ func (w *warming) Prewarm(ctx context.Context, p model.Prompt) error {
 	if w.gate != nil {
 		if err := w.gate.Pass(ctx); err != nil {
 			w.stopped.Store(true)
-			return err
+			return &model.Warmed{}, err
 		}
 	}
-	return w.err
+	return &model.Warmed{Usage: w.used}, w.err
 }
 
 func (w *warming) warmed() []model.Prompt {
