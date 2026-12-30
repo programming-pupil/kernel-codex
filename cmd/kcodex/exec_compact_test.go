@@ -10,6 +10,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
 	"github.com/programming-pupil/kernel-codex/rollout"
+	"github.com/programming-pupil/kernel-codex/tokencount"
 	"github.com/programming-pupil/kernel-codex/userinput"
 )
 
@@ -209,5 +210,43 @@ func TestExecCompactPrompt(t *testing.T) {
 	in := m.Prompts()[1].Input
 	if got, want := in[len(in)-1].Content[0].Text, "<compaction_prompt>\n用一句话说清楚。\n</compaction_prompt>"; got != want {
 		t.Errorf("asked with %q, want %q", got, want)
+	}
+}
+
+// TestExecAutoCompact: what kcodex exec says as a conversation is made short by itself,
+// before a turn and within one, and where it is still too long. Lesson 96.
+func TestExecAutoCompact(t *testing.T) {
+	configHome(t, "model_context_window = 40000\nmodel_auto_compact_token_limit = 8200\n", "")
+	summary := "## Task\n查端口\n## Next\n一\n二\n三\n四\n五"
+	m := modeltest.New(t, costing("7311。", 5_000, 10),
+		costing(summary, 8_000, 90), costing("7312。", 8_300, 10),
+		modeltest.Answer("不写了。"), modeltest.Answer("不写了。"), modeltest.Answer("不写了。"),
+		costing("7313。", 8_400, 10))
+	useModel(t, m)
+	workDir(t)
+	id, _ := execRun(t, "三号桥的端口是多少？")
+	long := "四号桥呢？"
+	for tokencount.Item(codexapi.UserMessage(long)) < 3_500 {
+		long += "四号桥呢？"
+	}
+	_, stderr := exec0(t, "exec", "resume", id, long)
+	for _, want := range []string{" tokens, and the line is at 8,200: making it short before the turn starts\ncontext compacted: about ",
+		"\n1 message of yours kept word for word\nsummary\n## Task\n查端口\n## Next\n一\n二\n三\n… +2 lines\n", "7312。\n"} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("stderr has no %q:\n%s", want, stderr)
+		}
+	}
+	var out, errs bytes.Buffer
+	if code := run([]string{"exec", "resume", id, "五号呢？"}, &out, &errs); code != 1 || !strings.Contains(errs.String(), "the conversation was not compacted, and is as it was: the model wrote no summary") {
+		t.Errorf("exit code %d:\n%s", code, errs.String())
+	}
+	out.Reset()
+	errs.Reset()
+	if code := run([]string{"exec", "resume", id, strings.Repeat("一行贴进来的日志\n", 9_000)}, &out, &errs); code != 1 || !strings.Contains(errs.String(), "ERROR: your message is too long for ") ||
+		!strings.Contains(errs.String(), "It was not sent, and is not in the conversation. What takes the room, about: your messages ") {
+		t.Errorf("exit code %d:\n%s", code, errs.String())
+	}
+	if stdout, stderr := exec0(t, "exec", "resume", "-c", "features.auto_compaction=false", id, "六号呢？"); stdout != "7313。\n" || strings.Contains(stderr, "making it short") {
+		t.Errorf("off: stdout %q, stderr:\n%s", stdout, stderr)
 	}
 }

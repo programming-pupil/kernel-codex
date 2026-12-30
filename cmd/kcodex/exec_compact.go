@@ -42,6 +42,26 @@ func mayCompact(sessionsDir string, saved *rollout.Saved, stderr io.Writer) erro
 	return nil
 }
 
+// compacting says that the conversation is made short now, and why: there is nothing
+// else to see for some seconds. Lesson 96.
+func compacting(ev engine.Compacting) string {
+	all := thousands(int(ev.Size.Total()))
+	s := fmt.Sprintf("the conversation has about %s tokens", all)
+	if ev.Counted != ev.Size.Total() {
+		s = fmt.Sprintf("about %s tokens came to the conversation since it was last made short (%s in all)", thousands(int(ev.Counted)), all)
+	}
+	s += fmt.Sprintf(", and the line is at %s: making it short", thousands(int(ev.Line)))
+	switch ev.Phase {
+	case engine.BeforeTurn:
+		return s + " before the turn starts"
+	case engine.WithinTurn:
+		return s + ", then the turn goes on"
+	case engine.AfterTurn:
+		return s + " for the next turn; this one is done"
+	}
+	return s
+}
+
 // noSummary says that a reply was none, and what is done about it.
 func noSummary(ev engine.NoSummary) string {
 	s := "no summary: " + ev.Why
@@ -52,7 +72,8 @@ func noSummary(ev engine.NoSummary) string {
 }
 
 // compacted says what became of the conversation, and what the model knows of it
-// from here on: the summary, all of it, for what is missing in it is gone.
+// from here on: the summary, all of it, for what is missing in it is gone. One nobody
+// asked for has its first lines here, and the rest in the session's file (Lesson 96).
 func (p *execPrinter) compacted(ev engine.Compacted) {
 	fmt.Fprintf(p.w, "%s about %s tokens → about %s\n", p.style("context compacted:", bold),
 		thousands(int(ev.Before.Total())), thousands(int(ev.After.Total())))
@@ -61,5 +82,11 @@ func (p *execPrinter) compacted(ev engine.Compacted) {
 		said += fmt.Sprintf(", %d older not", ev.Left)
 	}
 	fmt.Fprintln(p.w, p.style(said, dim))
-	fmt.Fprintf(p.w, "%s\n%s\n", p.style("summary", italic, magenta), harmless(strings.TrimSpace(ev.Summary)))
+	summary := harmless(strings.TrimSpace(ev.Summary))
+	fmt.Fprintln(p.w, p.style("summary", italic, magenta))
+	if ev.Phase == engine.Asked {
+		fmt.Fprintln(p.w, summary)
+	} else {
+		p.lines(summary, 6, dim)
+	}
 }

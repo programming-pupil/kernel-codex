@@ -265,6 +265,18 @@ asks for the summary in your words instead of kcodex's. Nothing is deleted: the 
 keeps every line, and kcodex sessions rollback SESSION_ID, right after, brings
 the long conversation back.
 
+A conversation that gets long is made short like that by itself: before a turn,
+with what you say in it counted in, and between two requests of one, which then
+goes on. The line is at 90% of the model's window, or at
+model_auto_compact_token_limit, if that is less (kcodex debug models MODEL says
+where). model_auto_compact_token_limit_scope = "body_after_prefix" counts only what
+came since the last time; model_post_turn_compact_threshold_percent = 70 looks once
+more when a turn is done, at 70% of what the window has for the input, so that the
+next need not wait. If the conversation is still too long for the window, or too
+long again after each reply, the turn stops, and says what takes the room. If no
+summary comes of it, nothing is lost, and the turn stops as well. The feature
+auto_compaction, off, leaves all this to you.
+
 Asked to quit in the middle of a turn (SIGTERM), as a service manager or
 a container's stop asks, kcodex suspends it: the turn stops where it is,
 written down as it was, with no end, and kcodex exits with 75. kcodex
@@ -918,7 +930,7 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		if errors.Is(err, kc.ErrInterrupted) || errors.Is(err, context.Canceled) {
 			p.interrupted()
 		} else {
-			if !compact { // that says itself what it did not do
+			if !compact && res.Requests > 0 { // the first says itself what it did not do; the second did not come to one
 				err = fmt.Errorf("request %d: %w", res.Requests, err)
 			}
 			p.failed(err, limits.Explain(err, placeOf(providerID, prov), time.Now()))
