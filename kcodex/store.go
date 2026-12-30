@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/programming-pupil/kernel-codex/spill"
 	"github.com/programming-pupil/kernel-codex/threadstore"
 )
 
@@ -85,7 +86,8 @@ func (a *Agent) Unarchive(id string) error {
 // Delete removes session id for good (threadstore.Store.Delete). A
 // session open on the Agent is closed first; lines it could not write
 // are of no matter: they would be removed. Codex's thread/delete. Lesson
-// 44.
+// 44. The outputs it saved go too, whatever store the Agent has; Local removes
+// them itself, before its files. Lesson 92.
 func (a *Agent) Delete(id string) error {
 	if a.store == nil {
 		return errNoStore("Delete")
@@ -93,5 +95,8 @@ func (a *Agent) Delete(id string) error {
 	if s, ok := a.Session(id); ok {
 		_ = s.Close()
 	}
-	return a.store.Delete(id)
+	if err := a.store.Delete(id); err != nil {
+		return err
+	}
+	return spill.Remove(a.cfg.OutputsDir, id)
 }

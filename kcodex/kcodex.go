@@ -704,12 +704,19 @@ func New(cfg Config) (*Agent, error) {
 	if x := cfg.Index; x != nil && (cfg.SessionsDir == "" || filepath.Clean(cfg.SessionsDir) != x.Dir()) {
 		return nil, fmt.Errorf("kcodex: Config.Index is the index of %s, not of Config.SessionsDir %q", x.Dir(), cfg.SessionsDir)
 	}
+	if cfg.OutputsDir != "" { // Lesson 92: the paths go into the history, for whoever goes on elsewhere
+		dir, err := filepath.Abs(cfg.OutputsDir)
+		if err != nil {
+			return nil, fmt.Errorf("kcodex: Config.OutputsDir: %w", err)
+		}
+		cfg.OutputsDir = dir
+	}
 	store := cfg.Store // Lesson 43
 	switch {
 	case store != nil && cfg.SessionsDir != "":
 		return nil, errors.New("kcodex: Config.Store and Config.SessionsDir: one or the other")
 	case cfg.SessionsDir != "":
-		local, err := threadstore.NewLocal(cfg.SessionsDir, threadstore.LocalOptions{Index: cfg.Index})
+		local, err := threadstore.NewLocal(cfg.SessionsDir, threadstore.LocalOptions{Index: cfg.Index, OutputsDir: cfg.OutputsDir})
 		if err != nil {
 			return nil, fmt.Errorf("kcodex: %w", err)
 		}
@@ -1167,6 +1174,9 @@ func (a *Agent) newMeta(cfg *session.Config) SessionMeta {
 	cfg.ID = ids.NewV7()
 	meta := a.meta
 	meta.ID, meta.SessionID, meta.Timestamp, meta.DynamicTools, meta.BaseInstructions = cfg.ID, "", "", nil, nil
+	if meta.ToolOutputs = nil; cfg.OutputsDir != "" { // Lesson 92
+		meta.AddToolOutputs(filepath.Join(cfg.OutputsDir, cfg.ID))
+	}
 	meta.Cwd = cfg.Cwd
 	if meta.Cwd == "" {
 		meta.Cwd, _ = os.Getwd() // where the session's commands run

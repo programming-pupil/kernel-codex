@@ -163,11 +163,15 @@ func TestAllOfItIsSaved(t *testing.T) {
 			if told.File != said[0] || told.NotSaved != "" {
 				t.Errorf("the client is told %+v", told)
 			}
+			if es, err := os.ReadDir(filepath.Dir(said[0])); err != nil || len(es) != 1 {
+				t.Errorf("%v: %v on disk", err, es)
+			}
+			// Nothing is kept of the session: that goes too.
 			if err := h.Session.Close(); err != nil {
 				t.Fatal(err)
 			}
-			if es, err := os.ReadDir(filepath.Dir(said[0])); err != nil || len(es) != 1 {
-				t.Errorf("%v: %v on disk", err, es)
+			if es, err := os.ReadDir(outputs); err != nil || len(es) != 0 {
+				t.Errorf("%v: %v on disk once the session is over", err, es)
 			}
 		})
 	}

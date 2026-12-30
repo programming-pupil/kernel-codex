@@ -93,6 +93,11 @@ type SessionMeta struct {
 	// two SessionMetas can be compared with ==. Codex's dynamic_tools.
 	// The host may replace them later: Saved.HostTools (Lesson 67).
 	DynamicTools *[]dynamic.Tool `json:"dynamic_tools,omitempty"`
+	// ToolOutputs are the folders with the outputs the session's history may
+	// speak of (package spill): its own, and those of the sessions it was forked
+	// from, whose words it goes on from. A pointer, as DynamicTools is. nil: none
+	// are saved. Codex saves none, and has no such field. Lesson 92.
+	ToolOutputs *[]string `json:"tool_outputs,omitempty"`
 }
 
 // Item is a line to write: its kind, and what it says, which Append

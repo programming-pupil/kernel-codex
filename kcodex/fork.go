@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 
 	"github.com/programming-pupil/kernel-codex/ids"
 	"github.com/programming-pupil/kernel-codex/session"
@@ -73,7 +74,11 @@ func (a *Agent) Fork(ctx context.Context, id string, p ForkParams) (*Session, er
 		key := a.cacheKey(id)
 		cfg.CacheKey = func(string) string { return key }
 	}
-	saved, t, err := a.store.Fork(threadstore.ForkParams{ID: id, Meta: a.newMeta(&cfg),
+	meta := a.newMeta(&cfg)
+	if cfg.OutputsDir != "" { // Lesson 92: what it goes on from speaks of them, whether its file says so or is older than that
+		meta.AddToolOutputs(filepath.Join(cfg.OutputsDir, id))
+	}
+	saved, t, err := a.store.Fork(threadstore.ForkParams{ID: id, Meta: meta,
 		Through: p.Through, Before: p.Before, Copy: p.Copy})
 	if errors.Is(err, threadstore.ErrNotFound) {
 		return nil, fmt.Errorf("%w: %s", ErrNoSession, id)

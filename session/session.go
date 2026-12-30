@@ -388,8 +388,9 @@ type Session struct {
 	// host is what calls to the host's tools have to pass. Lesson 67.
 	host hostGate
 	// outputs are the ones the model got a part of. nil: they are not saved.
-	// Lesson 92.
+	// Lesson 92. passing: nothing is kept of the session, and they go with it.
 	outputs *spill.Folder
+	passing bool
 	// cells are the scripts the model started (exec) that may run past
 	// their call, and their turn, and floor is what keeps their calls and
 	// the model's from running together when they must not: both are the
@@ -622,6 +623,7 @@ func Start(ctx context.Context, cfg Config) *Session {
 		cfg.Engine.CacheKey = cfg.CacheKey(s.id)
 	}
 	s.outputs = spill.Open(cfg.OutputsDir, s.id, cfg.OutputsFrom, cfg.OutputLimits) // Lesson 92
+	s.passing = cfg.Rollout == nil && cfg.Restored == nil
 	s.cfg.Store(&cfg)
 	s.host.add(cfg.HostTools) // Lesson 67
 	s.host.told(before)       // Lesson 85
@@ -1193,6 +1195,9 @@ func (s *Session) closeDown(id string) error {
 	s.checks.wait()     // Lesson 34
 	if s.rec != nil {
 		s.closeErr = s.rec.Close() // Lesson 38
+	}
+	if s.passing {
+		s.closeErr = s.outputs.Remove() // Lesson 92: nobody can go on from here, and read them
 	}
 	s.deliver(Event{ID: id, Msg: ShutdownComplete{}})
 	s.events.close()

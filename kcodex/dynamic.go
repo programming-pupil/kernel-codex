@@ -144,6 +144,7 @@ func (a *Agent) with(ts []DynamicTool) (*tools.Registry, error) {
 // all, for the next time.
 func (a *Agent) goOn(ctx context.Context, cfg session.Config, saved *rollout.Saved, r *session.Restored, t threadstore.Thread) *Session {
 	cfg.Restored, cfg.Rollout = r, t
+	cfg.OutputsFrom = saved.Meta.OutputFolders() // Lesson 92: its own among them
 	ts := saved.HostTools()
 	cfg.HostTools = ts // those too that are not used here: they are the session's
 	switch {

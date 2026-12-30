@@ -12,6 +12,7 @@ import (
 
 	"github.com/programming-pupil/kernel-codex/ids"
 	"github.com/programming-pupil/kernel-codex/rollout"
+	"github.com/programming-pupil/kernel-codex/spill"
 	"github.com/programming-pupil/kernel-codex/state"
 )
 
@@ -27,6 +28,8 @@ type Local struct {
 	locks string
 	index *state.Index
 	now   func() time.Time
+	// outputs is LocalOptions.OutputsDir.
+	outputs string
 }
 
 // LocalOptions are a Local's settings.
@@ -39,6 +42,10 @@ type LocalOptions struct {
 	// Now tells the time of each line, and of a new file's name. nil:
 	// time.Now.
 	Now func() time.Time
+	// OutputsDir, if not "", is where the sessions save the outputs that are too
+	// long for their models (package spill), a folder for each: Delete removes
+	// the session's. Lesson 92.
+	OutputsDir string
 }
 
 // NewLocal is the store of the sessions in dir: the sessions folder of a
@@ -52,7 +59,7 @@ func NewLocal(dir string, o LocalOptions) (*Local, error) {
 	if o.Index != nil && o.Index.Dir() != dir {
 		return nil, fmt.Errorf("threadstore: the index is of %s, not of %s", o.Index.Dir(), dir)
 	}
-	return &Local{dir: dir, locks: rollout.LockDir(dir), index: o.Index, now: o.Now}, nil
+	return &Local{dir: dir, locks: rollout.LockDir(dir), index: o.Index, now: o.Now, outputs: o.OutputsDir}, nil
 }
 
 // Dir is the sessions folder.
@@ -254,8 +261,10 @@ func (l *Local) Unarchive(id string) error {
 // (delete_thread):
 //
 //  1. what is kept of it elsewhere, which may fail: here, the note of a
-//     turn it suspended (Lesson 40). Before anything else, so that if it
-//     fails, all is still there, and Delete can be tried again;
+//     turn it suspended (Lesson 40), and the outputs it saved (Lesson 92).
+//     Before anything else, so that if it fails, all is still there, and
+//     Delete can be tried again: the other way round, whatever commands had
+//     printed would stay, of a session nobody finds any more;
 //  2. its files, .jsonl and .gz, in the sessions folder and in the
 //     archived one, all of them, its newest last (Lesson 46): from now
 //     on it is no session;
@@ -307,6 +316,9 @@ func (l *Local) Delete(id string) error {
 		return strings.Compare(rollout.FileIDFromPath(a), rollout.FileIDFromPath(b))
 	})
 	if _, _, err := rollout.TakeSuspended(rollout.SuspendedDir(l.dir), id); err != nil {
+		return fmt.Errorf("threadstore: delete %s: %w", id, err)
+	}
+	if err := spill.Remove(l.outputs, id); err != nil { // Lesson 92
 		return fmt.Errorf("threadstore: delete %s: %w", id, err)
 	}
 	if err := deleteStep("cleanup"); err != nil {
