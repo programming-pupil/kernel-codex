@@ -13,6 +13,11 @@
 // programs that fill it ask for ("\x1b[?1049h") and give back when they are
 // done, stays here, and Look says how that looks now.
 //
+// It also does the two things a terminal does for a program besides showing what
+// it writes. It answers it: a program asks where the cursor is, and may wait for
+// seconds if nobody says so (Answers). And it knows which bytes an arrow key is,
+// for that is up to the program (Keys).
+//
 // Codex has nothing like it: what a program draws goes to the model byte by
 // byte, and the terminal is said to be a "dumb" one, on which most of these
 // programs do not start, or make do without. Gemini CLI runs a whole terminal
@@ -41,13 +46,18 @@ type Terminal struct {
 	noWrap      bool   // the end of a row is the end
 	origin      bool   // rows count from top
 	hidden      bool   // the cursor is not shown
+	appKeys     bool   // arrow keys are "\x1bOA", not "\x1b[A"
 	painting    bool   // it said that it is in the middle of drawing
 	last        rune   // the last character written, to be repeated
 
 	state  state
 	held   []byte // what came of a code, as it came: not passed on yet
 	params []byte // of the code under way, "?1;2" say
+	kind   byte   // of the string under way: ']', 'P', ...
+	text   []byte // and what is in it
 	half   []byte // the start of a character
+
+	answers []byte
 }
 
 // place is where the cursor is, and what it writes like: what a program can
@@ -100,7 +110,7 @@ func (t *Terminal) soft() {
 	t.at.look, t.at.lines, t.at.set = look{}, [2]bool{}, 0
 	t.on.kept = place{}
 	t.top, t.bottom = 0, t.rows
-	t.insert, t.noWrap, t.origin, t.hidden = false, false, false, false
+	t.insert, t.noWrap, t.origin, t.hidden, t.appKeys = false, false, false, false, false
 }
 
 func (p *page) fill(rows, cols int) {
@@ -138,6 +148,7 @@ const (
 	sub = '\x1a'
 
 	longestCSI = 64
+	longestStr = 4 << 10 // what is longer is a picture: it goes, all the same
 )
 
 // Write never fails. How what is written is cut into pieces makes no difference.
@@ -223,17 +234,21 @@ func (t *Terminal) step(b byte) {
 		t.pass([]byte{b})
 		switch b {
 		case bel:
-			t.state = ground
+			t.said("\a")
 		case esc:
 			t.state = strEnd
 		case '\n': // it has no end, then
 			t.state = ground
 			t.do(b)
+		default:
+			if len(t.text) < longestStr {
+				t.text = append(t.text, b)
+			}
 		}
 	case strEnd:
 		if b == '\\' {
 			t.pass([]byte{b})
-			t.state = ground
+			t.said("\x1b\\")
 			return
 		}
 		t.state = escape // its ESC is passed on already
@@ -251,7 +266,7 @@ func (t *Terminal) code(b byte) {
 			return
 		case b == ']' || b == 'P' || b == '_' || b == '^' || b == 'X':
 			t.release()
-			t.state = str
+			t.state, t.kind, t.text = str, b, t.text[:0]
 			return
 		case b < '0':
 			t.state, t.params = inter, append(t.params[:0], b)

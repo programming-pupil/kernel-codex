@@ -340,6 +340,8 @@ func (t *Terminal) control(final byte) {
 		t.keep()
 	case 'u':
 		t.back()
+	case 'n', 'c', 't':
+		t.asked(private, between, final, n)
 	}
 	if final == 'E' || final == 'F' {
 		at.x = 0
@@ -353,11 +355,14 @@ func (t *Terminal) private(private, between, final byte, ns [][]int) {
 		t.soft()
 		return
 	case private != '?' || between != 0 || final != 'h' && final != 'l':
+		t.asked(private, between, final, ns[0][0])
 		return
 	}
 	on := final == 'h'
 	for _, n := range ns {
 		switch n[0] {
+		case 1:
+			t.appKeys = on
 		case 6:
 			t.origin = on
 			t.goTo(1, 1)
