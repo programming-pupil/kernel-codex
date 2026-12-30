@@ -22,6 +22,8 @@ func costing(text string, input, output int) modeltest.Reply {
 // the session after: resumed, two turns rolled back; and of a fork of it.
 func TestSessionsUsage(t *testing.T) {
 	configHome(t, `
+[features]
+auto_compaction = false
 [model_providers.mine]
 name = "Mine"
 base_url = "http://127.0.0.1:1/v1"

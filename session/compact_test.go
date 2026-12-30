@@ -464,6 +464,7 @@ func TestCompactDropped(t *testing.T) {
 		cfg.Lookup = func(name string) models.Info { // room for 2,000 tokens
 			return models.Info{Slug: name, ContextWindow: 8000, EffectiveContextWindowPercent: 100}
 		}
+		cfg.AutoCompact.Off = true // only when it is told to
 		return cfg
 	}
 	words := strings.Repeat("改这里，别动那里。", 60)

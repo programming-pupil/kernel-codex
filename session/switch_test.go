@@ -102,8 +102,8 @@ func texts(items []codexapi.Item) []string {
 
 // TestSwitchFits: what fits goes out; and with no smaller window, there is
 // nothing to check: gpt-6-sol's window is gpt-6-luna's, and the history
-// would not have fitted there either (the lessons on compaction deal
-// with that).
+// would not have fitted there either. It would be made short (Lesson 96): not
+// here.
 func TestSwitchFits(t *testing.T) {
 	for _, tt := range []struct {
 		name, from string
@@ -115,6 +115,7 @@ func TestSwitchFits(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			m := modeltest.New(t, using(modeltest.Answer("一。"), tt.tokens), modeltest.Answer("二。"))
 			cfg := catalogConfig(m)
+			cfg.AutoCompact.Off = true
 			cfg.Engine.ModelName = tt.from
 			s := Start(t.Context(), cfg)
 			next(t, s)
