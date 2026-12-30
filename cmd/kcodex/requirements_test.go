@@ -87,6 +87,7 @@ func TestFeaturesListPinned(t *testing.T) {
 		t.Fatalf("exit code = %d, stderr: %s", code, stderr.String())
 	}
 	want := "api_key_cyber_access_programs   stable             true\n" +
+		"auto_compaction                 stable             true\n" +
 		"cli_daybreak                    stable             true\n" +
 		"code_mode                       under development  false\n" +
 		"code_mode_only                  under development  false\n" +

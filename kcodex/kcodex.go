@@ -195,6 +195,12 @@ type Config struct {
 	// tools are kept from it all the same. Any text is taken for a summary then:
 	// kcodex does not know what it should look like. Lesson 95.
 	CompactPrompt string
+	// AutoCompact says when a session makes its conversation short by itself: Run
+	// does so before it asks the model, and between two requests, once
+	// ModelOverrides.AutoCompactTokenLimit tokens are there, 90% of the model's
+	// window if that is not set. The feature auto_compaction, off, is
+	// AutoCompact.Off. Lesson 96.
+	AutoCompact AutoCompact
 	// ManagedInstructions, if not "", are those of whoever runs the program
 	// for others: what holds whatever its users, a project or the
 	// conversation say. A developer message of its own, last before the first
@@ -599,6 +605,8 @@ type Agent struct {
 	store threadstore.Store
 	// snapshotDir is Config's: setFeatures reads it (Lesson 54).
 	snapshotDir string
+	// neverCompact is Config.AutoCompact.Off: setFeatures reads it. Lesson 96.
+	neverCompact bool
 	// outputsDir is Config's: setFeatures reads it, and Delete (Lesson 92).
 	outputsDir string
 	// ask is Config.Ask: a Run calls it (Lesson 61).
@@ -640,6 +648,7 @@ func (a *Agent) setFeatures(c *session.Config, on features.Set) {
 	}
 	c.WashOutputs = on.Enabled(features.WashedOutputs) // Lesson 93
 	c.Screens = on.Enabled(features.TerminalScreens)   // Lesson 94
+	c.AutoCompact.Off = a.neverCompact || !on.Enabled(features.AutoCompaction)
 	c.Access.Auto = on.Enabled(features.CliDaybreak)
 	c.UntrustedAsMessages = !on.Enabled(features.UntrustedAsToolOutput) // Lesson 82
 	c.TellCommands = on.Enabled(features.CommandSessions)               // Lesson 83
@@ -854,6 +863,9 @@ func New(cfg Config) (*Agent, error) {
 	if err := cfg.CommandEnv.Policy.Check(); err != nil { // Lesson 53
 		return nil, fmt.Errorf("kcodex: Config.CommandEnv: %w", err)
 	}
+	if err := cfg.AutoCompact.Check(); err != nil { // Lesson 96
+		return nil, fmt.Errorf("kcodex: Config.AutoCompact: %w", err)
+	}
 	a := &Agent{
 		cfg: session.Config{
 			Engine: engine.Config{
@@ -869,6 +881,7 @@ func New(cfg Config) (*Agent, error) {
 
 			DeveloperInstructions: cfg.DeveloperInstructions, // Lesson 82
 			CompactPrompt:         strings.TrimSpace(cfg.CompactPrompt),
+			AutoCompact:           cfg.AutoCompact, // Lesson 96
 			ManagedInstructions:   cfg.ManagedInstructions,
 
 			CacheKey:       cfg.CacheKey, // Lesson 77
@@ -917,6 +930,7 @@ func New(cfg Config) (*Agent, error) {
 		store:            store,
 		snapshotDir:      cfg.SnapshotDir,
 		outputsDir:       cfg.OutputsDir,
+		neverCompact:     cfg.AutoCompact.Off, // Lesson 96
 		ask:              cfg.Ask,
 		tools:            slices.Clone(cfg.Tools),
 		reg:              reg,

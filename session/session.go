@@ -62,6 +62,9 @@ type Config struct {
 	// CompactPrompt, if not "", asks for the summary of the conversation in the
 	// place of compact.DefaultPrompt (StartCompact). Lesson 95.
 	CompactPrompt string
+	// AutoCompact says when the session makes the conversation short by itself.
+	// Lesson 96.
+	AutoCompact compact.When
 	// ManagedInstructions, if not "", are an administrator's, for everyone: a
 	// developer message of their own, after all the rest that is told before
 	// the user speaks (fragment.ForAdmin). Lesson 82.

@@ -364,6 +364,15 @@ type Values struct {
 	// ModelAutoCompactTokenLimit, if more than 0, is when the history is
 	// compacted, in tokens; at most 90% of the window all the same.
 	ModelAutoCompactTokenLimit int64 `toml:"model_auto_compact_token_limit"`
+	// ModelAutoCompactTokenLimitScope is what the limit counts: all of a
+	// request (total, the default), or what came since the history was last
+	// compacted (body_after_prefix); then it may be anything the window holds.
+	// Lesson 96.
+	ModelAutoCompactTokenLimitScope string `toml:"model_auto_compact_token_limit_scope" enum:"total,body_after_prefix"`
+	// ModelPostTurnCompactThresholdPercent, if more than 0, has the history
+	// compacted at the end of a turn too, from so many percent of the usable
+	// window on. 0 to 100. Lesson 96.
+	ModelPostTurnCompactThresholdPercent int `toml:"model_post_turn_compact_threshold_percent"`
 	// ToolOutputTokenLimit, if more than 0, is how much of a tool's output
 	// is kept, in tokens: 4 bytes a token, for a model whose catalog entry
 	// counts bytes.
@@ -508,6 +517,10 @@ func (s *Stack) Values() (Values, error) {
 	if n := v.ProjectDocMaxBytes; n != nil && *n < 0 {
 		const key = "project_doc_max_bytes"
 		return v, fmt.Errorf("config: %s = %d%s: want 0 or more", key, *n, s.from(key))
+	}
+	if n := v.ModelPostTurnCompactThresholdPercent; n < 0 || n > 100 { // Lesson 96
+		const key = "model_post_turn_compact_threshold_percent"
+		return v, fmt.Errorf("config: %s = %d%s: want 0 to 100", key, n, s.from(key))
 	}
 	return v, s.resolveAuthDirs(v.ModelProviders)
 }

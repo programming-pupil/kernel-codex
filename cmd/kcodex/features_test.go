@@ -18,6 +18,7 @@ func TestFeaturesList(t *testing.T) {
 		want       string
 	}{
 		{"defaults", "", "", nil, `api_key_cyber_access_programs   stable             true
+auto_compaction                 stable             true
 cli_daybreak                    stable             true
 code_mode                       under development  false
 code_mode_only                  under development  false
@@ -42,6 +43,7 @@ washed_outputs                  stable             true
 `},
 		{"files", "[features]\nunbounded_connection_retries = false\n", "features.instant_interrupt = false\n",
 			[]string{"-p", "deep"}, `api_key_cyber_access_programs   stable             true
+auto_compaction                 stable             true
 cli_daybreak                    stable             true
 code_mode                       under development  false
 code_mode_only                  under development  false
@@ -67,6 +69,7 @@ washed_outputs                  stable             true
 		{"flags", "[features]\ninstant_interrupt = false\n", "",
 			[]string{"-enable", "instant_interrupt", "-c", "features.unbounded_connection_retries=false"},
 			`api_key_cyber_access_programs   stable             true
+auto_compaction                 stable             true
 cli_daybreak                    stable             true
 code_mode                       under development  false
 code_mode_only                  under development  false
@@ -90,6 +93,7 @@ view_image                      stable             true
 washed_outputs                  stable             true
 `},
 		{"last wins", "", "", []string{"-disable", "instant_interrupt", "-enable", "instant_interrupt"}, `api_key_cyber_access_programs   stable             true
+auto_compaction                 stable             true
 cli_daybreak                    stable             true
 code_mode                       under development  false
 code_mode_only                  under development  false

@@ -12,7 +12,9 @@ import (
 	"time"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/compact"
 	"github.com/programming-pupil/kernel-codex/config"
+	"github.com/programming-pupil/kernel-codex/features"
 	"github.com/programming-pupil/kernel-codex/httpclient"
 	"github.com/programming-pupil/kernel-codex/instructions"
 	kc "github.com/programming-pupil/kernel-codex/kcodex"
@@ -241,6 +243,13 @@ func modelOverrides(cfg config.Values) models.Overrides {
 	}
 }
 
+// autoCompact is what the config says of when to make a conversation short: where
+// the line is, modelOverrides has, and whether there is one, the features.
+// Lesson 96.
+func autoCompact(cfg config.Values) kc.AutoCompact {
+	return kc.AutoCompact{Counts: compact.Scope(cfg.ModelAutoCompactTokenLimitScope), AfterTurn: cfg.ModelPostTurnCompactThresholdPercent}
+}
+
 // printCatalog lists the catalog, one model a line, in its order; from
 // says where it came from, status, if not "", how it is (describeStatus).
 func printCatalog(w io.Writer, c models.Catalog, from, status string) {
@@ -285,26 +294,12 @@ func printModel(w io.Writer, found, m models.Info, cfg config.Values) {
 		}
 		window += ")"
 	}
-	compact := tokens(m.AutoCompactThreshold())
-	if limit := m.AutoCompactTokenLimit; limit == 0 {
-		compact += " (90% of the window)"
-	} else {
-		by := "the entry's limit, "
-		if cfg.ModelAutoCompactTokenLimit > 0 {
-			by = "model_auto_compact_token_limit = "
-		}
-		compact += " (" + by + tokens(limit)
-		if limit > m.AutoCompactThreshold() {
-			compact += ": held to 90% of the window"
-		}
-		compact += ")"
-	}
 	for _, kv := range [][2]string{
 		{"model", m.Slug},
 		{"from", from},
 		{"context window", window},
 		{"usable", fmt.Sprintf("%s (%d%%)", tokens(m.UsableContextWindow()), m.EffectiveContextWindowPercent)},
-		{"auto-compact at", compact},
+		{"auto-compact at", compactAt(m, cfg)},
 		{"tool output", truncation(m.TruncationPolicy) + changed("tool_output_token_limit", m.TruncationPolicy != found.TruncationPolicy)},
 		{"reasoning effort", effort(m)},
 		{"reasoning summary", fmt.Sprintf("%s (parameter: %t)", or(m.DefaultReasoningSummary, "auto"), m.SupportsReasoningSummaryParameter)},
@@ -320,6 +315,36 @@ func printModel(w io.Writer, found, m models.Info, cfg config.Values) {
 	} {
 		fmt.Fprintf(w, "%-18s %s\n", kv[0]+":", kv[1])
 	}
+}
+
+// compactAt is where the line is for m: Lesson 22 says what it comes to, and Lesson
+// 96 goes by it.
+func compactAt(m models.Info, cfg config.Values) string {
+	if !features.All.Resolve(knownFeatures(cfg.Features)).Enabled(features.AutoCompaction) {
+		return "never (auto_compaction is off)"
+	}
+	line := autoCompact(cfg).Line(m)
+	at := tokens(line.At)
+	if limit := m.AutoCompactTokenLimit; limit == 0 {
+		at += " (90% of the window)"
+	} else {
+		by := "the entry's limit, "
+		if cfg.ModelAutoCompactTokenLimit > 0 {
+			by = "model_auto_compact_token_limit = "
+		}
+		at += " (" + by + tokens(limit)
+		if limit > line.At {
+			at += ": held to 90% of the window"
+		}
+		at += ")"
+	}
+	if line.Counts == compact.Since {
+		at += ", of what comes after the first request; at " + tokens(line.Window) + " in any case"
+	}
+	if n := line.AfterTurn; n > 0 {
+		at += fmt.Sprintf("; once a turn is over, at %s (%d%% of the usable)", tokens(line.Window*int64(n)/100), n)
+	}
+	return at
 }
 
 func tokens(n int64) string {

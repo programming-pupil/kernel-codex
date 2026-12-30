@@ -11,6 +11,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/ask"
 	"github.com/programming-pupil/kernel-codex/clock"
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/compact"
 	"github.com/programming-pupil/kernel-codex/dynamic"
 	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/environment"
@@ -53,6 +54,9 @@ type (
 	// (codexapi.Result), each a ContentPart. Lesson 59.
 	ToolResult  = codexapi.Result
 	ContentPart = codexapi.ContentPart
+	// AutoCompact is when a session makes its conversation short by itself
+	// (compact.When). Lesson 96.
+	AutoCompact = compact.When
 	// Item is one item of the conversation: a message, a call, its output
 	// (codexapi.Item).
 	Item = codexapi.Item

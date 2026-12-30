@@ -1,0 +1,31 @@
+package config
+
+import (
+	"strings"
+	"testing"
+)
+
+// TestAutoCompactKeys: the three keys that say when a conversation is made short,
+// with Codex's names and values. A wrong one is said to be wrong, where it stands,
+// and what would be right. Lesson 96.
+func TestAutoCompactKeys(t *testing.T) {
+	r := newRepo(t)
+	load := func(keys string) (Values, error) {
+		r.user(keys)
+		return r.load("").Values()
+	}
+	v, err := load("model_auto_compact_token_limit = 60000\nmodel_auto_compact_token_limit_scope = \"body_after_prefix\"\nmodel_post_turn_compact_threshold_percent = 70\n")
+	if err != nil || v.ModelAutoCompactTokenLimit != 60_000 || v.ModelAutoCompactTokenLimitScope != "body_after_prefix" || v.ModelPostTurnCompactThresholdPercent != 70 {
+		t.Errorf("%d, %q, %d, %v", v.ModelAutoCompactTokenLimit, v.ModelAutoCompactTokenLimitScope, v.ModelPostTurnCompactThresholdPercent, err)
+	}
+	for keys, want := range map[string]string{
+		`model_auto_compact_token_limit_scope = "body"`:   `want "total" or "body_after_prefix"`,
+		"model_post_turn_compact_threshold_percent = 101": "want 0 to 100",
+		"model_post_turn_compact_threshold_percent = -1":  "want 0 to 100",
+	} {
+		_, err := load(keys + "\n")
+		if key, _, _ := strings.Cut(keys, " ="); err == nil || !strings.Contains(err.Error(), key) || !strings.HasSuffix(err.Error(), want) {
+			t.Errorf("%s: %v; want the key, and %s", keys, err, want)
+		}
+	}
+}
