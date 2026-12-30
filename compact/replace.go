@@ -133,7 +133,7 @@ func kept(items []codexapi.Item, room int64) (stay []codexapi.Item, said, left i
 			left++
 			continue
 		}
-		it = userinput.Theirs(it, noPicture)
+		it = withNoFile(userinput.Theirs(it, noPicture))
 		n := tokencount.Item(it)
 		if n > room {
 			full = true
@@ -188,3 +188,17 @@ func waiting(items []codexapi.Item) map[string]codexapi.Item {
 }
 
 const noPicture = "image content omitted because the conversation was summarized"
+
+// noFile goes after that where no label says which file it was: pasted, it came as bytes,
+// and only the user has it. Lesson 100.
+const noFile = ". There is no file of it here: to see it again, ask the user to attach it again"
+
+// withNoFile is it, a message of the user's, with that said of the pictures it is true of.
+func withNoFile(it codexapi.Item) codexapi.Item {
+	for i, p := range it.Content {
+		if p.Text == noPicture && (i == 0 || userinput.LabelPath(it.Content[i-1]) == "") {
+			it.Content[i].Text += noFile // Theirs has made the parts anew
+		}
+	}
+	return it
+}

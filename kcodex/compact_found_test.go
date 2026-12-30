@@ -3,6 +3,9 @@
 package kcodex_test
 
 import (
+	"context"
+	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -11,6 +14,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/fragment"
 	"github.com/programming-pupil/kernel-codex/kcodex"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
+	"github.com/programming-pupil/kernel-codex/models"
 )
 
 // Lesson 100: what the model was given, once its conversation was made short.
@@ -160,4 +164,103 @@ func TestBroughtOutlivesSummary(t *testing.T) {
 	s = opened(t)(a.ResumeID(t.Context(), s.ID()))
 	brings("六", tax)
 	check("resumed", "open_file: tax.py")
+}
+
+// looksIn are the pictures in items, by the path the call that brought it asked for.
+func looksIn(items []kcodex.Item) (paths []string) {
+	calls := map[string]string{}
+	for _, it := range items {
+		if it.IsToolCall() {
+			calls[it.CallID] = it.Arguments
+		}
+		if it.Result().HasImage() {
+			paths = append(paths, calls[it.CallID])
+		}
+	}
+	return paths
+}
+
+// TestUnseenPictureOutlivesSummary: the turn has its conversation made short just as a
+// picture has come. The model sees it with its next request, and has said something then:
+// the next summary is without it. A model that takes no pictures does not wait for one.
+func TestUnseenPictureOutlivesSummary(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "a.png"), gray(t, 64, 48), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	look := modeltest.Calls(modeltest.Call("c1", "big", "{}"), modeltest.Call("c2", "view_image", `{"path":"a.png"}`))
+	m := &noting{Model: modeltest.New(t, look, modeltest.Answer(summary), modeltest.Answer(wordy), modeltest.Answer(summary), modeltest.Answer("好。"))}
+	cfg := kcodex.Config{Model: m, ModelName: "gpt-6-luna", Cwd: dir, Tools: []kcodex.Tool{big(), kcodex.ViewImage(nil)}}
+	cfg.ModelOverrides.ContextWindow = 12_000
+	a, err := kcodex.New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := opened(t)(a.Start(t.Context()), nil)
+	say(t, s, "a.png 里是什么？")
+	all := m.all()
+	if len(all) != 3 {
+		t.Fatalf("%d requests, want 3: it was not made short within the turn", len(all))
+	}
+	if got := looksIn(all[2]); !slices.Equal(got, []string{`{"path":"a.png"}`}) {
+		t.Errorf("made short, the model sees %q", got)
+	}
+	compacts(t, s)
+	say(t, s, "二")
+	if got := looksIn(m.now()); got != nil {
+		t.Errorf("it has answered, and sees %q still", got)
+	}
+}
+
+// TestUnseenPictureBlindModel: the turn was stopped as the picture had come, and the next
+// model takes none. It has none, and no word of why it takes none: the user may go back.
+func TestUnseenPictureBlindModel(t *testing.T) {
+	all := models.BundledCatalog()
+	for i := range all.Models {
+		if all.Models[i].Slug == "gpt-6.1-sol" {
+			all.Models[i].InputModalities = []string{"text"}
+		}
+	}
+	for _, next := range []string{"gpt-6-luna", "gpt-6.1-sol"} {
+		t.Run(next, func(t *testing.T) {
+			dir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(dir, "a.png"), gray(t, 64, 48), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			g := modeltest.NewGate()
+			m := &noting{Model: modeltest.New(t, modeltest.Answer(wordy), modeltest.Calls(modeltest.Call("c1", "view_image", `{"path":"a.png"}`)), modeltest.Answer("好。").Hold(0, g),
+				modeltest.Answer(summary), modeltest.Answer("好。"))}
+			a, err := kcodex.New(kcodex.Config{Model: m, ModelName: "gpt-6-luna", Catalog: &all, Cwd: dir, Tools: []kcodex.Tool{kcodex.ViewImage(nil)}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			s := opened(t)(a.Start(t.Context()), nil)
+			if _, err := s.RunInput(t.Context(), kcodex.Input{kcodex.InputText("贴一张"), kcodex.InputImage(gray(t, 8, 8))}, kcodex.SettingsUpdate{}, nil); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithCancel(t.Context())
+			go func() { g.Wait(t); cancel() }()
+			if _, err := s.Run(ctx, "a.png 里是什么？", nil); !errors.Is(err, kcodex.ErrInterrupted) {
+				t.Fatal(err)
+			}
+			if _, err := s.UpdateSettings(t.Context(), kcodex.SettingsUpdate{Model: kcodex.Value(next)}); err != nil {
+				t.Fatal(err)
+			}
+			compacts(t, s)
+			say(t, s, "二")
+			in := m.now()
+			if got := len(looksIn(in)); got != map[bool]int{true: 1}[next == "gpt-6-luna"] {
+				t.Errorf("it sees %d pictures", got)
+			}
+			var said string
+			for _, it := range in {
+				for _, p := range slices.Concat(it.Content, it.OutputParts) {
+					said += p.Text + "\n"
+				}
+			}
+			if strings.Contains(said, "you do not support") || strings.Count(said, "ask the user to attach it again") != 1 {
+				t.Errorf("of the pictures it is told\n%s", said)
+			}
+		})
+	}
 }

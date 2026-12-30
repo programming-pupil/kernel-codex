@@ -28,7 +28,8 @@ const MostTools = 8
 // the file that is open, the ticket (hostcontext.InForce). It said so once, and will not
 // say it again as long as nothing changes. It stands where the user's words about it
 // stand. Codex keeps it too (restore_compacted_items, core/src/state/additional_context.rs).
-// Then the tools (loads). Of each the latest first.
+// Then the tools (loads); then what the model has not looked at yet (unseen). Of each the
+// latest first.
 func asIs(items []codexapi.Item, room int64) (map[int][]codexapi.Item, int64) {
 	at := map[int][]codexapi.Item{}
 	for _, i := range slices.Backward(hostcontext.InForce(items)) {
@@ -49,7 +50,30 @@ func asIs(items []codexapi.Item, room int64) (map[int][]codexapi.Item, int64) {
 		}
 	}
 	stays(loads(items))
+	stays(unseen(items))
 	return at, room
+}
+
+// unseen are the calls in items that brought a picture nobody has answered yet: by the
+// call's id, the output. The conversation was made short within a turn, just as it came;
+// or the user stopped the turn there. Of what a command printed, the summary has what
+// matters: it is written with all of it in view. A picture is not words, and its writer
+// was not asked what is on it.
+//
+// Codex keeps the messages of other agents that way, not pictures, and says why better: "Delivery
+// is proven only by a regular inference checkpoint, never by compactor output"
+// (core/src/compact_pending_input.rs).
+func unseen(items []codexapi.Item) map[string]codexapi.Item {
+	out := map[string]codexapi.Item{}
+	for _, it := range slices.Backward(items) {
+		if it.Role == "assistant" || it.Type == "reasoning" || it.IsToolCall() {
+			break
+		}
+		if it.IsToolOutput() && it.Result().HasImage() {
+			out[it.CallID] = it
+		}
+	}
+	return out
 }
 
 // loads are the searches in items that found a tool the model called then: by the call's

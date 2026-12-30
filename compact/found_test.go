@@ -10,6 +10,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/fragment"
 	"github.com/programming-pupil/kernel-codex/tokencount"
+	"github.com/programming-pupil/kernel-codex/userinput"
 )
 
 // Lesson 100: what stays as it is.
@@ -198,6 +199,61 @@ func TestReplaceBrought(t *testing.T) {
 	} {
 		if got := looks(Replace(items, "", "s", room, 0).Items); !slices.Equal(got, want) {
 			t.Errorf("room for %d: %q, want %q", room, got, want)
+		}
+	}
+}
+
+func pictured(text string) codexapi.Result {
+	return codexapi.Result{Parts: []codexapi.ContentPart{codexapi.TextPart(text), {Type: "input_image", ImageURL: "data:image/png;base64," + strings.Repeat("A", 4000)}}}
+}
+
+// TestReplaceUnseen: a picture that came after the model's last word stays, with the call
+// that asked for it; one the model has said something after does not, nor does an output
+// without a picture.
+func TestReplaceUnseen(t *testing.T) {
+	looksAt := func(id string) codexapi.Item {
+		return codexapi.Item{Type: "function_call", ID: "fc_" + id, CallID: id, Name: "view_image", Arguments: `{"path":"a.png"}`}
+	}
+	a, b, c := looksAt("a"), looksAt("b"), looksAt("c")
+	items := []codexapi.Item{says("一"), a, codexapi.ToolResult(a, pictured("a")), {Type: "reasoning", ID: "rs_1"}, b, call("ls"), c,
+		codexapi.ToolResult(b, pictured("b")), codexapi.ToolOutput(call("ls"), "a.png"), codexapi.ToolResult(c, pictured("c"))}
+	short := Replace(items, "", "s", UserTokens, 0)
+	want := []string{"user: 一", "b calls view_image", "b returned", "c calls view_image", "c returned", "summary"}
+	if got := looks(short.Items); !slices.Equal(got, want) {
+		t.Errorf("got\n%q\nwant\n%q", got, want)
+	}
+	if !short.Items[2].Result().HasImage() || short.Items[1].ID != "" {
+		t.Errorf("it is there as %+v, %+v", short.Items[1], short.Items[2])
+	}
+	one := tokencount.Item(b) + tokencount.Item(items[7])
+	if got := looks(Replace(items, "", "s", 2*one, 0).Items); !slices.Equal(got, []string{"user: 一", "c calls view_image", "c returned", "summary"}) {
+		t.Errorf("room for one: %q", got)
+	}
+	for _, last := range []codexapi.Item{model("", "这是一个杯子。"), {Type: "reasoning", ID: "rs_2"}, call("ls")} {
+		if got := looks(Replace(append(slices.Clip(items), last), "", "s", UserTokens, 0).Items); !slices.Equal(got, []string{"user: 一", "summary"}) {
+			t.Errorf("after %s: %q", last.Type, got)
+		}
+	}
+}
+
+// TestReplacePictureNoFile: the user is asked for a picture that is in no file; that is
+// said once, however often the conversation is made short, and not of one that has a file.
+func TestReplacePictureNoFile(t *testing.T) {
+	it := userinput.Input{userinput.Text("这两张哪张对？"), {Path: "/work/a.png", Image: []byte("a")}, userinput.Image([]byte("b"))}.Message()
+	items := []codexapi.Item{it, model("", "第二张。")}
+	for n := range 3 {
+		items = append(Replace(items, "", "s", UserTokens, 0).Items, model("", "好。"))
+		var got []string
+		for _, p := range items[0].Content {
+			if strings.HasPrefix(p.Text, noPicture) {
+				got = append(got, p.Text)
+			}
+		}
+		if want := []string{noPicture, noPicture + noFile}; !slices.Equal(got, want) {
+			t.Errorf("time %d: %q, want %q", n+1, got, want)
+		}
+		if len(items[0].Notes) != len(items[0].Content) {
+			t.Errorf("time %d: %d parts, %d notes", n+1, len(items[0].Content), len(items[0].Notes))
 		}
 	}
 }

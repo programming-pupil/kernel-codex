@@ -1,6 +1,7 @@
 package session
 
 import (
+	"cmp"
 	"slices"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
@@ -9,6 +10,25 @@ import (
 
 // Lesson 100: what the model was given, and has no more once its conversation is made
 // short. Package compact has which of it stays as it is.
+
+// asGoesOn is old as compact.Replace is to have it, for m to go on with: old is what the
+// turn's model could read of it, and this is all of it. A picture that one does not take is
+// there, and what is said in its place is why it goes now: the next model may take some.
+func (tc *turnContext) asGoesOn(m models.Info, old []codexapi.Item) []codexapi.Item {
+	// Read again, it may be nothing: the turn was left behind meanwhile (permit).
+	if whole := tc.whole.ForPrompt(); len(whole) >= len(old) {
+		old = whole[:len(old)]
+	}
+	// No picture is to wait for a model that takes none, nor for one whose server has just
+	// refused the request with it in.
+	if _, why := tc.cfg.toolImages(m); why != "" || tc.short.refused != nil {
+		old = slices.Clone(old)
+		for i, it := range old {
+			old[i].OutputParts = without(it.OutputParts, cmp.Or(why, "the request was too long"))
+		}
+	}
+	return tc.foundNow(m, old)
+}
 
 // foundNow is old with the tools that searches found as they are now, for m: those stay
 // in the short conversation (compact.Replace), and it is a new one from its start. In the
