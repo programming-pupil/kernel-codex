@@ -288,6 +288,7 @@ func (tc *turnContext) leg(ctx context.Context, m models.Info, cfg engine.Config
 			// against (Lesson 35).
 			tc.last.replied(by, e.Reply.Usage, tc.req)
 			tc.absent.back(by.model)
+			tc.pin.replied()
 			tc.short.replies++ // Lesson 96
 			tc.proven()        // Lesson 98
 		}

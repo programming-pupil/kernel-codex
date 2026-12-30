@@ -84,6 +84,9 @@ func (s *Session) prewarm(ctx context.Context) {
 	// comes first, the tools (catchUp): so the turn's request goes on from it.
 	items = append(items, req.changed(items)...)
 	sent := s.last.size(s.lastTools, items, req, 0).Total()
+	if by := s.last.by.model; by != "" && by != m.Slug && s.tooMuchFor(cfg, m, sent) {
+		return // it is made short first (Lesson 98): nothing would go on from the warmup
+	}
 	ecfg.Billed = func(b engine.Bill) { s.billedWarmup(b, sent) } // Lesson 89
 	h := cfg.pictures(snapshot(items), m)
 	if cfg.Lookup != nil {
@@ -103,6 +106,17 @@ func (s *Session) prewarm(ctx context.Context) {
 		defer cancel()
 		_ = engine.Prewarm(wctx, ecfg, h) // failed: the turn goes on without
 	}()
+}
+
+// tooMuchFor says whether size is over m's line, or, with nobody to make the conversation
+// short, over its window: the next turn sends m no request with all of it. Lesson 98.
+func (s *Session) tooMuchFor(cfg *Config, m models.Info, size int64) bool {
+	if cfg.AutoCompact.Off {
+		limit := m.UsableContextWindow()
+		return limit > 0 && size >= limit
+	}
+	_, at := cfg.AutoCompact.Line(m).Passed(size, s.last.first)
+	return at > 0
 }
 
 // wait waits for w to end, for no longer than d from its start: past that,

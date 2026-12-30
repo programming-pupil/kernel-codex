@@ -61,7 +61,7 @@ func (s *Session) Pinned() Pinned {
 func (p *effortPin) pinned(to Pinned) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.model, p.effort = to.Model, to.Effort
+	p.model, p.effort, p.answered = to.Model, to.Effort, to
 }
 
 // WithSettings is c with st in force: a session started with it runs with

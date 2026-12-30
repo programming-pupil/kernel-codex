@@ -27,6 +27,10 @@ type effortPin struct {
 	mu     sync.Mutex
 	model  string // "": none pinned
 	effort string
+	// answered is the pin the last reply came under. Another model may have been tried
+	// since, and pinned its own; the one that answered has the conversation in the cache
+	// under this. Lesson 98.
+	answered Pinned
 }
 
 // knownEfforts are the efforts a configuration_update may carry: the
@@ -69,10 +73,21 @@ func (p *effortPin) forTurn(tc *turnContext, m models.Info, effort string) strin
 func (p *effortPin) now(m models.Info, effort string) string {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if m.SupportsReasoningEffortUpdates && p.model == m.Slug {
+	switch {
+	case !m.SupportsReasoningEffortUpdates:
+	case p.model == m.Slug:
 		return p.effort
+	case p.answered.Model == m.Slug:
+		return p.answered.Effort
 	}
 	return effort
+}
+
+// replied notes that a reply came, to a request with the pin as it is.
+func (p *effortPin) replied() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.answered = Pinned{Model: p.model, Effort: p.effort}
 }
 
 // latestUpdate is the effort of the last configuration_update in items.

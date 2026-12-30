@@ -715,6 +715,70 @@ func TestStoppedAsItFails(t *testing.T) {
 	}
 }
 
+// TestAsPinned: the effort went up on the one before, and its requests say so in the
+// conversation, and what they began with at the top (Lesson 24); another was tried since,
+// and pinned its own. The request for the summary says at the top what the ones before did:
+// else nothing of it is in the cache.
+func TestAsPinned(t *testing.T) {
+	pl := looked()
+	pl.gone["huge"] = notThere("huge")
+	s, _ := at(t, pl, reads, func(c *Config) {
+		c.Lookup = func(name string) models.Info {
+			m := pl.lookup(name)
+			m.SupportedReasoningLevels, m.DefaultReasoningLevel = []models.ReasoningLevel{{Effort: "low"}, {Effort: "high"}}, "low"
+			m.SupportsReasoningEffortUpdates = true
+			return m
+		}
+	})
+	turn(t, s, "看看")
+	set := func(u SettingsUpdate) {
+		t.Helper()
+		if _, err := s.UpdateSettings(t.Context(), u); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set(SettingsUpdate{Effort: Value("high")})
+	turn(t, s, "再看看")
+	set(SettingsUpdate{Model: Value("huge")})
+	if done := turn(t, s, "你来"); done.Err == nil {
+		t.Fatal("huge answered")
+	}
+	set(SettingsUpdate{Model: Value("small")})
+	if done := turn(t, s, "你来"); done.Err != nil {
+		t.Fatal(done.Err)
+	}
+	was, sum := pl.prompts[2], pl.prompts[4]
+	if was.Model != "big" || sum.Model != "big" || was.Reasoning.Effort != "low" || sum.Reasoning.Effort != "low" {
+		t.Errorf("asked %s at %+v, and for the summary %s at %+v", was.Model, was.Reasoning, sum.Model, sum.Reasoning)
+	}
+}
+
+// TestNoWarmupForNothing: the conversation is too long for the model chosen. A warmup would
+// send all of it, to be made short next.
+func TestNoWarmupForNothing(t *testing.T) {
+	for _, off := range []bool{false, true} {
+		pl := looked()
+		var warm *warming
+		s, _ := at(t, pl, reads, func(c *Config) {
+			warm = &warming{Model: c.Engine.Model.(*modeltest.Model)}
+			c.Engine.Model, c.AutoCompact.Off = warm, off
+		})
+		turn(t, s, "看看")
+		for _, name := range []string{"small", "huge"} {
+			switchTo(t, s, name)
+			submit(t, s, Prewarm{})
+		}
+		turn(t, s, "接着干") // takes it over, and waits for it
+		var got []string
+		for _, p := range warm.warmed() {
+			got = append(got, p.Model)
+		}
+		if !slices.Equal(got, []string{"huge"}) {
+			t.Errorf("off %v: warmed up %q, want huge alone", off, got)
+		}
+	}
+}
+
 // TestTooLargeSaysWhatHelps: with auto_compaction off, the turn sends nothing, and says what
 // there is to do; not to switch back to a model that does not answer any more.
 func TestTooLargeSaysWhatHelps(t *testing.T) {
