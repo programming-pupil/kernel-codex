@@ -210,6 +210,9 @@ type Config struct {
 	// again (a reroute, a verification recommended). RunTurn makes one.
 	// Lesson 36.
 	notes *turnNotes
+
+	// readOnly: the reply is read, and that is all (Ask). Lesson 95.
+	readOnly bool
 }
 
 // ProcessMode says when a turn takes up the items of a reply. Codex has
@@ -468,12 +471,7 @@ func RunTurn(ctx context.Context, cfg Config, h History, userMessage string) (Re
 		}
 		res.Requests++
 		input := h.ForPrompt()
-		sent := RequestSent{N: res.Requests, Input: input, Model: cfg.ModelName, ServiceTier: cfg.ServiceTier,
-			AccessProgram: cfg.AccessProgram, ToolChoice: cfg.ToolChoice}
-		if cfg.Reasoning != nil {
-			sent.Effort, sent.Summary = cfg.Reasoning.Effort, cfg.Reasoning.Summary
-		}
-		cfg.notify(sent)
+		cfg.notify(cfg.requestSent(res.Requests, input))
 		reply, preempted, err := sample(ctx, cfg, h, res.Requests, input)
 		if err != nil {
 			if ctx.Err() != nil {
@@ -523,6 +521,16 @@ func RunTurn(ctx context.Context, cfg Config, h History, userMessage string) (Re
 			// has not seen it, so the turn is not over.
 		}
 	}
+}
+
+// requestSent says that request n of a turn of cfg goes out with input.
+func (cfg Config) requestSent(n int, input []codexapi.Item) RequestSent {
+	sent := RequestSent{N: n, Input: input, Model: cfg.ModelName, ServiceTier: cfg.ServiceTier,
+		AccessProgram: cfg.AccessProgram, ToolChoice: cfg.ToolChoice}
+	if cfg.Reasoning != nil {
+		sent.Effort, sent.Summary = cfg.Reasoning.Effort, cfg.Reasoning.Summary
+	}
+	return sent
 }
 
 // prompt is the request of a turn of cfg that carries input. A warmup is
@@ -763,7 +771,7 @@ func (r *round) take(ev codexapi.Event) {
 		r.reply.Reasoning = ev.Reasoning
 		r.reply.InputTransformations = ev.InputTransformations
 		r.reply.EndTurn = ev.EndTurn
-		if r.cfg.Process == AfterComplete {
+		if r.cfg.Process == AfterComplete && !r.cfg.readOnly {
 			r.h.Record(r.reply.Output...)
 			for _, call := range r.reply.ToolCalls() {
 				r.add(call)
@@ -772,6 +780,9 @@ func (r *round) take(ev codexapi.Event) {
 		r.whole = true
 		r.said(ev.Usage, ev.ServiceTier, ev.Searches) // Lesson 89
 		r.bill(Whole)
+		if r.cfg.readOnly { // Lesson 95: whoever asked says what became of it
+			return
+		}
 		r.cfg.notify(ReplyReceived{N: r.n, Reply: &r.reply, FollowUp: needsFollowUp(&r.reply)})
 		r.admit(r.start)
 		r.flush()
