@@ -102,7 +102,7 @@ func TestAllOfItIsSaved(t *testing.T) {
 		return `await tools.exec_command({yield_time_ms: 30000, cmd: ` + string(b) + `}); `
 	}
 	const big = "3400"
-	const showIt = `const line = "2031-05-06 07:00:00 INFO worker-7 order=48213 status=ok took=17ms"; for (let i = 0; i < ` + big + `; i++) text(line);`
+	const showIt = "for (let i = 0; i < " + big + "; i++) text(`2031-05-06 07:00:00 INFO worker-7 order=${48213 + i} status=ok took=17ms`);"
 
 	for _, tt := range []struct {
 		name    string

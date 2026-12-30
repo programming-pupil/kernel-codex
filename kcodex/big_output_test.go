@@ -22,8 +22,15 @@ import (
 	"github.com/programming-pupil/kernel-codex/tools"
 )
 
-// bigLog is 90,000 tokens or so, nine times what a model keeps.
-var bigLog = strings.Repeat("2031-05-06 07:00:00 INFO worker-7 order=48213 status=ok took=17ms\n", 3400)
+// bigLog is 90,000 tokens or so, nine times what a model keeps. No two lines of
+// it are the same: those the model would get once (Lesson 93).
+var bigLog = func() string {
+	var b strings.Builder
+	for i := range 3400 {
+		fmt.Fprintf(&b, "2031-05-06 07:00:00 INFO worker-7 order=%d status=ok took=17ms\n", 48213+i)
+	}
+	return b.String()
+}()
 
 type findsBigLog struct{}
 
