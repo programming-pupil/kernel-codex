@@ -114,6 +114,7 @@
 | 92 | `course/92-saved-output` | 截掉的放哪儿：全文存成文件，告诉模型在哪，让它自己回去翻 |
 | 93 | `course/93-clean-output` | 先洗再截：进度条只留最后一次，颜色码去掉，一模一样的行收成一行加次数 |
 | 94 | `course/94-full-screen` | 整屏程序：模型开着 vim、top、安装向导，给它看现在这一屏，标出哪一项亮着 |
+| 95 | `course/95-compact` | 压缩（一）：写一份交接，把聊过的历史换掉；没拿到像样的交接，一个字不动 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -142,71 +143,46 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 94 课 整屏程序：模型开着 vim、top，给它看现在这一屏
+## 本分支：第 95 课 压缩（一）：写一份交接，把聊过的历史换掉
 
 | | |
 |---|---|
-| 上一课 | `course/93-clean-output` |
-| 下一课 | 第 95 课 压缩（上）：摘要，三个自动触发点（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/93-clean-output..course/94-full-screen` |
+| 上一课 | `course/94-full-screen` |
+| 下一课 | 第 96 课 压缩（二）：什么时候压，三个自动触发点，压完还超线怎么办（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/94-full-screen..course/95-compact` |
 
-安装向导是个菜单，亮着第五台打印机。你要换成第十台，它按了九下 ↓：上一课把「哪台亮着」洗掉了，它只好从头数。vim、top 也一样，写出来的是「怎么画」，不是「画成什么样」。这一课给它补一块屏幕。
+聊长了，把前面的删掉？删掉的是「legacy/ 别动」。这一课请模型把前面读一遍，写一份交接，拿它换掉前面。你说过的话原样留着。
 
-- `vt` 包：一块 24 行 80 列的屏幕，不加依赖。跳、擦、滚、插、删、画框的线、中文占两格，都照终端的意思来；写满第 80 列先停住，下一个字来了才换行；认不出的码整个跳过。
-- 换到备用屏（`ESC[?1049h`）才算占满屏幕。没换的，一个字节不变，照旧先洗再截。
-- 占满屏幕时，给模型的是现在这一屏，整个给，不截。亮着的那项标在原地（`⟦…⟧`），两处都亮就说哪处是后画的，光标写它前后是什么字。
-- 打完键等画完再看：静了 50 毫秒，或者程序自己说画完了；一直在画的，最多多等 500 毫秒。
-- 程序问终端的话（光标在哪、什么终端、多大、什么底色、开关）有人答，只答给程序，不进历史。方向键照程序要的那种写法打。
-- 开在终端上的命令，`TERM` 从 `dumb` 换成 `xterm-256color`，不然 nano、`git rebase -i` 一开就退。不开终端的还是 `dumb`；你自己在 `shell_environment_policy` 里设的，听你的。
-- 存进文件的、脚本拿到的、你在界面上看的，还是原样的字节。
-
-模型以前读到的（关掉这个功能就是这样），框和字分了家，亮着的那台不亮了：
+- `kcodex exec compact -last`：压一次。压完，交接全文给你看。后面可以跟一句最想留住什么：`kcodex exec compact -last 'VLIEL 是哪儿，我问过，这个也留着'`。
+- 交接按七栏写（`compact/prompt.go`）：任务、你定的规矩、做完的、做了一半的、试过不行的、要照抄的事实、下一步。不想要，`config.toml` 里写 `compact_prompt`，整份换掉。
+- 要交接的那封请求，就是平常的下一封，最后多一条。工具表照带，`tool_choice` 写 `none`，前面聊的全认得缓存。
+- 只认这一封回信。空的、去调工具的、一个标题都没有的，不算，说清哪儿不对再问，最多三次。还不行就不压，前面的一个字不动。压完反而更长，也不换。
+- 换的时候，会话文件里加一行，旧的不删。续上、分叉从短的那份接着；`kcodex sessions rollback` 回滚这一次，长的又回来。那一行写到一半断电，不算数，接着用长的。
+- 你说过的话从最近的往回留，最多 20,000 token，也不超过窗口的四分之一。没留下的有几句，交接开头写着，压几次都接着数。
+- 工具表、环境信息、AGENTS.md 不用管：下一轮发现历史里没说过，自己会再说一遍，说的是现在的样子。
+- 每个请求带 `x-codex-window-id`：会话号加上压过几次。压缩花的钱单独记一类，叫 `compact`。
 
 ```console
-$ kcodex exec -disable terminal_screens '把打印机换成 Dorn mC-Print2'
-Till setup
-Which printer is at this till?
-lqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqk
-x                                             x
+$ kcodex exec compact -last -dangerously-bypass-approvals-and-sandbox
+makes the conversation short
+context compacted: about 7,291 tokens → about 2,765
+5 messages of yours kept word for word
+summary
+## Task
 …
- Brenner 58mm
- Brenner 80mm
- Brenner 80mm Cutter
+## Tried and dropped
 …
 ```
 
-现在读到的，回车以后：
-
-```text
-[kcodex: this program fills the screen, 24 rows of 80 columns. What is on it now:]
-                             Till setup
-
-   Which printer is at this till?
-   ┌──────────────────────────────────────────┐
-   │  Aldo T-20                               │
-   │  Aldo T-20 Wide                          │
-   │  Aldo T-88                               │
-   │  Brenner 58mm               ┌──────────────────────────────────────┐
-   │  Brenner 80mm               │                                      │
-   │  Brenner 80mm Cutter        │  Print a test page and save?         │
-   │  Caspar CT-S310             │                                      │
-   │  Caspar CT-S310 II          │      ⟦< No >⟧   < Yes >              │
-   │  Caspar CT-S310 II LAN      │                                      │
-   │ ⟦Dorn mC-Print2⟧            └──────────────────────────────────────┘
-…
-[kcodex: What is between ⟦ and ⟧ is highlighted; "< No >" was highlighted last.]
-```
-
-- 不想要：`kcodex exec -disable terminal_screens`，或者 `config.toml` 的 `[features]` 里写 `terminal_screens = false`。
-- 改文件还是用 `apply_patch`。让模型在编辑器里改字，一屏没比原样的字节做得好；光标的新说法只单试过一步，也没改对。
-- 不换屏、在原地重画的（`less -X`、`fzf --height`）照上一课那样洗，亮着哪项看不出来。
-- 和 Codex 不同：Codex v0.172 开终端也是 24×80，不画屏幕，整屏程序写的字节原样给模型；`TERM` 开不开终端都是 `dumb`；没有这个开关。
+- 会话平时带什么标志，压的时候也带上。工具表跟着标志走，少带一个，请求的开头就变了，缓存认不出来。
+- 有一轮在跑的时候不压，告诉你等它完。
+- 几点该压，本课不管：现在只有你说压才压。
+- 和 Codex 不同：Codex v0.172 从整个历史里找模型最后说的那句当交接，空回信时找到的是很久以前的一句；不重问；压完更长也换；不能指定留什么，也不给你看交接。
 
 ```bash
 make test
-go test -race -v ./vt
-go test ./vt -run xxx -fuzz FuzzTerminal -fuzztime 30s
-go test -race -v -run 'Screen' ./tools/unifiedexec ./kcodex
+go test -race -v ./compact
+go test -race -v -run 'Compact' ./session ./kcodex ./cmd/kcodex
 ```
 
 ## 环境
