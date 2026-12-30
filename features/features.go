@@ -170,10 +170,10 @@ const (
 )
 
 // All is kcodex's features. Their stages and defaults are Codex's, but
-// for SavedOutputs, WashedOutputs, TerminalScreens and UIPlugins, which Codex does
-// not have, and the defaults of ImageGeneration, and of CommandSessions and IncrementalExecTools, which Codex
-// turned on after v0.172 (PRs 65746 and 68665): its instant_interrupt is under
-// development, yet on by default.
+// for SavedOutputs, WashedOutputs, TerminalScreens and UIPlugins, which Codex
+// does not have, and the defaults of ImageGeneration, and of CommandSessions
+// and IncrementalExecTools, which Codex turned on after v0.172 (PRs 65746 and
+// 68665): its instant_interrupt is under development, yet on by default.
 var All = Registry{
 	{
 		Key: InstantInterrupt, Stage: UnderDevelopment, Default: true,

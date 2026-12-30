@@ -198,7 +198,7 @@ x                                             x
 ```
 
 - 不想要：`kcodex exec -disable terminal_screens`，或者 `config.toml` 的 `[features]` 里写 `terminal_screens = false`。
-- 改文件还是用 `apply_patch`。让模型在编辑器里改字，一屏没比原样的字节做得好，光标的新说法还没量过。
+- 改文件还是用 `apply_patch`。让模型在编辑器里改字，一屏没比原样的字节做得好；光标的新说法只单试过一步，也没改对。
 - 不换屏、在原地重画的（`less -X`、`fzf --height`）照上一课那样洗，亮着哪项看不出来。
 - 和 Codex 不同：Codex v0.172 开终端也是 24×80，不画屏幕，整屏程序写的字节原样给模型；`TERM` 开不开终端都是 `dumb`；没有这个开关。
 
