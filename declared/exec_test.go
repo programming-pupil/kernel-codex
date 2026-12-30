@@ -13,6 +13,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/fragment"
 	"github.com/programming-pupil/kernel-codex/manual"
+	"github.com/programming-pupil/kernel-codex/userinput"
 )
 
 // Lesson 86: a model that has exec alone, and the tools in it.
@@ -254,6 +255,10 @@ func TestWalkExec(t *testing.T) {
 				items = inFile(t, items)
 			case 3:
 				items = append(items, codexapi.UserMessage("<exec_tools>\n// 9\ntools.a(): string\n</exec_tools>"))
+			case 4: // Lesson 87: closed, and gone on with
+				items = inNotedFile(t, items)
+			case 5: // pasted, as a session has it
+				items = append(items, userinput.Words("<removed_exec_tools>\n- tools.a\n</removed_exec_tools>").Message())
 			}
 			list, later := "", ""
 			for _, name := range []string{"a", "t.x", "b", "t.y", "t.z"} {

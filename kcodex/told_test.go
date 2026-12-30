@@ -220,9 +220,7 @@ func TestNotesSpoiled(t *testing.T) {
 			}
 			s = opened(t)(a.ResumeID(t.Context(), s.ID()))
 			say(t, s, "还在吗")
-			m.mu.Lock()
-			resumed := m.inputs[len(m.inputs)-1]
-			m.mu.Unlock()
+			resumed := m.now()
 			var again []string
 			for _, it := range resumed[before+1:] {
 				if k, ok := fragment.KindOf(it); ok {
@@ -237,9 +235,7 @@ func TestNotesSpoiled(t *testing.T) {
 				t.Errorf("told again: %q, want %q", again, want)
 			}
 			say(t, s, "再说一遍")
-			m.mu.Lock()
-			defer m.mu.Unlock()
-			if n := len(m.inputs[len(m.inputs)-1]); n != len(resumed)+2 {
+			if n := len(m.now()); n != len(resumed)+2 {
 				t.Errorf("%d items, then %d: told a third time", len(resumed), n)
 			}
 		})

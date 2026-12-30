@@ -35,13 +35,18 @@ func (n *noting) Stream(ctx context.Context, p model.Prompt) (model.Stream, erro
 	return n.Model.Stream(ctx, p)
 }
 
-// last is the input of the last request; it fails the test if a part of a
+// now is the input of the last request.
+func (n *noting) now() []codexapi.Item {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.inputs[len(n.inputs)-1]
+}
+
+// last is the same; it fails the test if a part of a
 // message in it is not noted, but for the model's.
 func (n *noting) last(t *testing.T) []codexapi.Item {
 	t.Helper()
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	in := n.inputs[len(n.inputs)-1]
+	in := n.now()
 	for i, it := range in {
 		if it.Type == "message" && it.Role != "assistant" && len(it.Notes) != len(it.Content) {
 			t.Errorf("item %d: %d parts, %d notes: %s %q", i, len(it.Content), len(it.Notes), it.Role, it.Content[0].Text)
@@ -141,8 +146,38 @@ func TestNotesKept(t *testing.T) {
 	}
 }
 
-// TestNotesStopped: what is written when a turn is stopped, suspended, or
-// forked in the middle has its notes too.
+// TestNotesRecovered: a turn suspended as the model thinks, and gone on with
+// from the file, somewhere else: the user has said it once, and it is theirs.
+func TestNotesRecovered(t *testing.T) {
+	g := modeltest.NewGate()
+	m := &noting{Model: modeltest.New(t, modeltest.Answer("读完了。").Hold(0, g), modeltest.Answer("读完了。"))}
+	a, err := kcodex.New(kcodex.Config{Model: m, ModelName: "gpt-6-luna", SessionsDir: filepath.Join(t.TempDir(), "sessions"), DeveloperInstructions: "话要短。"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := a.Start(t.Context())
+	ended := make(chan error, 1)
+	go func() {
+		_, err := s.Run(t.Context(), "<user_shell_command>\nls\n</user_shell_command>", nil)
+		ended <- err
+	}()
+	g.Wait(t)
+	turn, err := s.Suspend(t.Context())
+	if err != nil || !errors.Is(<-ended, kcodex.ErrSuspended) {
+		t.Fatal(err)
+	}
+	_ = s.Close()
+	s = opened(t)(a.ResumeID(t.Context(), s.ID()))
+	if _, err := s.Recover(t.Context(), turn, nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := whoWrote(m.last(t)), "generic.developer_instructions:developer_instructions user.text:user"; got != want {
+		t.Errorf("noted %q, want %q", got, want)
+	}
+}
+
+// TestNotesStopped: what is written when a turn is stopped, or forked in the
+// middle, has its notes too.
 func TestNotesStopped(t *testing.T) {
 	g := modeltest.NewGate()
 	m := &noting{Model: modeltest.New(t, modeltest.Answer("一二三").Hold(0, g), modeltest.Answer("好。"), modeltest.Answer("好。"))}

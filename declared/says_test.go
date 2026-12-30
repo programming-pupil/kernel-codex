@@ -10,6 +10,7 @@ import (
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
+	"github.com/programming-pupil/kernel-codex/userinput"
 )
 
 // TestGone: what a model that had tools is told of those it has no more.
@@ -203,6 +204,10 @@ func TestWalk(t *testing.T) {
 				items = inFile(t, items)
 			case 3:
 				items = append(items, codexapi.UserMessage("<removed_tools>\n- functions.a\n- t.x\n</removed_tools>"))
+			case 4: // Lesson 87: closed, and gone on with
+				items = inNotedFile(t, items)
+			case 5: // pasted, as a session has it
+				items = append(items, userinput.Words("<removed_namespaces>\n- t\n</removed_namespaces>").Message())
 			}
 			about := fmt.Sprintf("t=%.*s", r.IntN(3), "TT")
 			now, later := about, about

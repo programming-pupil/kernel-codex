@@ -96,6 +96,24 @@ func inFile(t *testing.T, items []codexapi.Item) []codexapi.Item {
 	return out
 }
 
+// inNotedFile is inFile of a kcodex that writes the notes down. Lesson 87.
+func inNotedFile(t *testing.T, items []codexapi.Item) []codexapi.Item {
+	t.Helper()
+	var out []codexapi.Item
+	for _, it := range items {
+		b, err := json.Marshal(codexapi.Filed(it))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var back codexapi.Filed
+		if err := json.Unmarshal(b, &back); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, codexapi.Item(back))
+	}
+	return out
+}
+
 // TestFirst: a model that was told nothing is given all the tools there are, in
 // the item that was at the head of each request till now, byte for byte; none,
 // if there are none: that says that they are told of here.
