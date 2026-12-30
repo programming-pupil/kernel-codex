@@ -50,7 +50,15 @@ func keeper(t *testing.T, home string, change ...func(*kcodex.Config)) *kcodex.A
 	if err != nil {
 		t.Fatal(err)
 	}
+	closedAtEnd(t, a)
 	return a
+}
+
+// closedAtEnd closes what is open on a when the test is over, and waits for it,
+// before the test's folders are removed: a session that is still closing then
+// writes its lock file into them.
+func closedAtEnd(t *testing.T, a *kcodex.Agent) {
+	t.Cleanup(func() { a.Shutdown(context.Background()) })
 }
 
 func asked(t *testing.T, s *kcodex.Session, prompt string) string {
