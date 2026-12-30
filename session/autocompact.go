@@ -210,7 +210,7 @@ func (tc *turnContext) giveWay(ctx context.Context, m models.Info, how *shorteni
 	err := tc.sumUp(ctx, how, why)
 	// If the turn's model refuses that, too, it is its turn: it goes down step by step
 	// till one is taken (squeeze), which the one before had no reason to.
-	s.tried = s.refused == nil || was.By == ""
+	s.tried = s.refused == nil || was.By == "" || tc.absent.has(was.By)
 	s.refused, s.replies = nil, 0
 	if errors.Is(err, ErrNotShorter) {
 		s.stays, s.warned = l.now.size.Total(), true

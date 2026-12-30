@@ -373,6 +373,8 @@ type Session struct {
 	// lastTools is about what the tools took of what last counts. Written and
 	// read with it. Lesson 88.
 	lastTools int64
+	// absent are the models that cannot be asked for a summary any more. Lesson 98.
+	absent absent
 	// window counts how often a summary took the place of the conversation: 0,
 	// it did not yet; dropped, how many of the user's messages went by that.
 	// Written and read as last is. Lesson 95.
@@ -1147,6 +1149,7 @@ func (s *Session) turnContext(id string, p *permit) *turnContext {
 		pin:       &s.pin,
 		checks:    &s.checks,
 		last:      turnLast{s: s, p: p},
+		absent:    &s.absent,
 		window:    s.window,
 		terminals: s.terminals,
 		rules:     s.rules,

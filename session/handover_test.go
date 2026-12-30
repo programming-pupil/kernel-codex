@@ -482,3 +482,235 @@ func TestWordsForOneThatTakesLess(t *testing.T) {
 		})
 	}
 }
+
+// handed is the HandedOn of evs, and how many there were.
+func handed(evs []Event) (h engine.HandedOn, n int) {
+	for _, ev := range evs {
+		if te, ok := ev.Msg.(TurnEvent); ok {
+			if e, ok := te.Event.(engine.HandedOn); ok {
+				h, n = e, n+1
+			}
+		}
+	}
+	return h, n
+}
+
+// TestTheOneBeforeCannot: whatever keeps the one before from summing up that another model
+// may not have, the turn's does it, once, from as much as it can read; the user is told
+// why; and the turn goes on. Next time, the one before is not asked first, till it answers
+// again.
+func TestTheOneBeforeCannot(t *testing.T) {
+	status := func(n int, code string) error {
+		return &codexapi.APIError{StatusCode: n, Code: code, Message: "no"}
+	}
+	for _, tt := range []struct {
+		name string
+		err  error // of the server
+		no   error // of the administrator
+		asks int   // how often big is asked for the summary
+	}{
+		{"it is not there any more", notThere("big"), nil, 1},
+		{"the key may not use it", status(403, ""), nil, 1},
+		{"a gateway without it", status(400, "unsupported_model"), nil, 1},
+		{"it is too busy", status(429, "rate_limit_exceeded"), nil, 1},
+		{"it takes less than it did", status(400, "context_length_exceeded"), nil, 1},
+		{"it writes no summary", nil, nil, 3},
+		{"it is not allowed any more", nil, errors.New("big is not allowed here"), 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			pl := looked()
+			pl.windows["small"] = 25_000
+			s, path := at(t, pl, reads)
+			turn(t, s, "看看")
+			switchTo(t, s, "small")
+			pl.gone["big"] = tt.err
+			if tt.err == nil {
+				pl.summary = func(_ int, p model.Prompt) modeltest.Reply {
+					if p.Model == "big" {
+						return modeltest.Calls(modeltest.Call("call_x", "lookup", `{"q":"b"}`))
+					}
+					return modeltest.Items(modeltest.Message("final_answer", handoff))
+				}
+			}
+			if tt.no != nil {
+				cfg := *s.cfg.Load()
+				cfg.Check = func(st Settings) error {
+					if st.Model == "big" {
+						return tt.no
+					}
+					return nil
+				}
+				s.cfg.Store(&cfg)
+			}
+			evs := hears(t, s, "接着干")
+			asked := pl.asked[2:]
+			if n := len(asked); ended(evs).Err != nil || n < tt.asks+2 || asked[n-1] != "small turn" || asked[n-2] != "small summary" {
+				t.Fatalf("asked %q, %v", asked, ended(evs).Err)
+			}
+			if n := countPrefix(asked, "big"); tt.name == "it takes less than it did" {
+				if n < 1 { // it asks with less first (Lesson 97)
+					t.Errorf("asked %q", asked)
+				}
+			} else if n != tt.asks {
+				t.Errorf("asked big %d times, want %d: %q", n, tt.asks, asked)
+			}
+			h, n := handed(evs)
+			if n != 1 || h.From != "big" || h.To != "small" || h.Err == nil || tt.no != nil && !errors.Is(h.Err, tt.no) {
+				t.Errorf("handed on %d times: %+v", n, h)
+			}
+			if s.last.by.model != "small" || now(t, s) != second(fromFile(t, path)) {
+				t.Errorf("it is %s's now", s.last.by.model)
+			}
+			// Nobody tries it again; till it answers, for one reason or another.
+			if s.absent.has("big") != true {
+				t.Error("it would be asked first again")
+			}
+			pl.gone["big"], pl.summary = nil, nil
+			if tt.no != nil {
+				return
+			}
+			switchTo(t, s, "big")
+			turn(t, s, "你又在了")
+			if s.absent.has("big") {
+				t.Error("it answered, and still counts as gone")
+			}
+		})
+	}
+}
+
+func second[A, B any](_ A, b B) B { return b }
+
+func countPrefix(in []string, prefix string) (n int) {
+	for _, s := range in {
+		if strings.HasPrefix(s, prefix) {
+			n++
+		}
+	}
+	return n
+}
+
+// TestNobodyElse: what another model does not change ends the turn, with one request, and
+// no word of the conversation to the other.
+func TestNobodyElse(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		err  error
+	}{
+		{"a safety check", &codexapi.StreamError{Event: "response.failed", Code: "cyber_policy", Message: "flagged"}},
+		{"no money", &codexapi.APIError{StatusCode: 429, Code: "insufficient_quota", Message: "no"}},
+		{"the key", &codexapi.APIError{StatusCode: 401, Message: "no"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			pl := looked()
+			s, path := at(t, pl, reads)
+			turn(t, s, "看看")
+			had := strings.TrimSuffix(now(t, s), "]")
+			switchTo(t, s, "small")
+			pl.gone["big"] = tt.err
+			evs := hears(t, s, "接着干")
+			if want := []string{"big turn", "big turn", "big summary no"}; !slices.Equal(pl.asked, want) || !errors.Is(ended(evs).Err, tt.err) {
+				t.Errorf("asked %q, %v", pl.asked, ended(evs).Err)
+			}
+			if _, n := handed(evs); n != 0 || s.absent.has("big") {
+				t.Error("it was handed on")
+			}
+			if got := now(t, s); !strings.HasPrefix(got, had) || !strings.Contains(got, "接着干") || got != second(fromFile(t, path)) {
+				t.Error("the conversation is not as it was, with what the user said")
+			}
+		})
+	}
+}
+
+// TestNeitherCan: the turn ends, with what each of them said. Nothing is lost, and it was
+// tried once: the next turn asks the new one alone.
+func TestNeitherCan(t *testing.T) {
+	pl := looked()
+	s, path := at(t, pl, reads)
+	turn(t, s, "看看")
+	had := strings.TrimSuffix(now(t, s), "]")
+	switchTo(t, s, "small")
+	busy := &codexapi.APIError{StatusCode: 429, Code: "rate_limit_exceeded", Message: "small is busy"}
+	pl.gone["big"], pl.gone["small"] = notThere("big"), busy
+	evs := hears(t, s, "接着干")
+	if want := []string{"big summary no", "small summary no"}; !slices.Equal(pl.asked[2:], want) {
+		t.Errorf("asked %q", pl.asked)
+	}
+	err := ended(evs).Err
+	if !errors.Is(err, pl.gone["big"]) || !errors.Is(err, busy) || !strings.Contains(err.Error(), "is as it was") {
+		t.Errorf("it ends with %v", err)
+	}
+	if got := now(t, s); !strings.HasPrefix(got, had) || !strings.Contains(got, "接着干") || got != second(fromFile(t, path)) || s.last.by.model != "big" {
+		t.Error("the conversation is not as it was, with what the user said")
+	}
+	hears(t, s, "再试试")
+	if want := []string{"small summary no"}; !slices.Equal(pl.asked[4:], want) {
+		t.Errorf("then asked %q", pl.asked[4:])
+	}
+	delete(pl.gone, "small")
+	if evs := hears(t, s, "再试试"); ended(evs).Err != nil {
+		t.Error(ended(evs).Err)
+	}
+}
+
+// TestStoppedInTheMiddle: the user stops the one before. That is no error of its, and the
+// other is not asked: they stopped the turn.
+func TestStoppedInTheMiddle(t *testing.T) {
+	pl := looked()
+	begun := modeltest.NewGate()
+	pl.summary = func(int, model.Prompt) modeltest.Reply { return modeltest.Answer(handoff).Hold(0, begun) }
+	s, _ := at(t, pl, reads)
+	turn(t, s, "看看")
+	switchTo(t, s, "small")
+	r, err := s.StartTurn(t.Context(), "接着干")
+	if err != nil {
+		t.Fatal(err)
+	}
+	begun.Wait(t)
+	if _, err := s.Submit(t.Context(), Interrupt{}); err != nil {
+		t.Fatal(err)
+	}
+	evs := toEnd(t, s, r.TurnID)
+	if _, n := handed(evs); n != 0 || s.absent.has("big") || len(pl.asked) != 3 {
+		t.Errorf("handed on %d times; asked %q", n, pl.asked)
+	}
+}
+
+// failsAsStopped is a model that has an error to say about the request for the summary, and
+// says it as the user stops the turn: it comes, and the turn is over.
+type failsAsStopped struct {
+	model.Model
+	stop func()
+	err  error
+}
+
+func (m *failsAsStopped) Stream(ctx context.Context, p model.Prompt) (model.Stream, error) {
+	if p.Model != "big" || !asksToSum(p) {
+		return m.Model.Stream(ctx, p)
+	}
+	m.stop()
+	<-ctx.Done()
+	return nil, m.err
+}
+
+// TestStoppedAsItFails: what it says is about the one before, and still nobody else is asked,
+// nor told that anybody was.
+func TestStoppedAsItFails(t *testing.T) {
+	pl := looked()
+	both := &failsAsStopped{err: notThere("big")}
+	s, _ := at(t, pl, reads, func(c *Config) { both.Model, c.Engine.Model = c.Engine.Model, both })
+	both.stop = func() {
+		if _, err := s.Submit(t.Context(), Interrupt{}); err != nil {
+			t.Error(err)
+		}
+	}
+	turn(t, s, "看看")
+	switchTo(t, s, "small")
+	r, err := s.StartTurn(t.Context(), "接着干")
+	if err != nil {
+		t.Fatal(err)
+	}
+	evs := toEnd(t, s, r.TurnID)
+	if _, n := handed(evs); n != 0 || s.absent.has("big") || len(pl.asked) != 2 {
+		t.Errorf("handed on %d times; asked %q", n, pl.asked)
+	}
+}

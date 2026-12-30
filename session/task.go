@@ -69,6 +69,7 @@ type turnContext struct {
 	warm    *warmup       // the warmup a regular turn waits for, if any (Lesson 33)
 	checks  *sideChecks   // the session's: catalog checks on the side (Lesson 34)
 	last    turnLast      // the session's: who answered last, and the usage (Lesson 35)
+	absent  *absent       // the session's: the models it cannot ask any more (Lesson 98)
 	// window is the session's: only a turn changes it, and none beside it. Lesson
 	// 95.
 	window int64
@@ -286,6 +287,7 @@ func (tc *turnContext) leg(ctx context.Context, m models.Info, cfg engine.Config
 			// Who answers, and the usage: what the next turn checks the history
 			// against (Lesson 35).
 			tc.last.replied(by, e.Reply.Usage, tc.req)
+			tc.absent.back(by.model)
 			tc.short.replies++ // Lesson 96
 			tc.proven()        // Lesson 98
 		}

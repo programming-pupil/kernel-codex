@@ -62,6 +62,14 @@ type Compacting struct {
 	Why Handover
 }
 
+// HandedOn: From, the model that answered last, was to write the summary, and could not,
+// or may not be asked: Err says why. To, the turn's, writes it, after this. It is asked
+// once: there is nobody else. Lesson 98.
+type HandedOn struct {
+	From, To string
+	Err      error
+}
+
 // SummaryCut: the request for the summary, which goes out next, does without a part of
 // the conversation, for all of it does not fit the window. The conversation itself is as
 // it was. What is said of it in the summary may be less for it: whoever reads that should
@@ -104,5 +112,6 @@ type Compacted struct {
 
 func (Compacting) isEvent() {}
 func (SummaryCut) isEvent() {}
+func (HandedOn) isEvent()   {}
 func (NoSummary) isEvent()  {}
 func (Compacted) isEvent()  {}

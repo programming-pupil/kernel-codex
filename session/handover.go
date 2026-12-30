@@ -2,10 +2,14 @@ package session
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"slices"
+	"sync"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/engine"
+	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/models"
 )
 
@@ -115,7 +119,7 @@ func (tc *turnContext) begin(ctx context.Context, m models.Info, now, said []cod
 // that this is too much for m.
 func (tc *turnContext) handover(m models.Info, size int64, due bool) engine.Handover {
 	last, _ := tc.last.get()
-	if tc.cfg.Lookup == nil || last.by.model == "" {
+	if tc.cfg.Lookup == nil || last.by.model == "" || tc.absent.has(last.by.model) {
 		return engine.NoHandover
 	}
 	was := tc.cfg.windows.on(last.by.model, tc.cfg.Lookup(last.by.model))
@@ -125,18 +129,69 @@ func (tc *turnContext) handover(m models.Info, size int64, due bool) engine.Hand
 
 // sumUp has the conversation made short: by the model that answered last if why says so, by
 // the turn's else.
+//
+// If the one before cannot do it, the turn's does. That one cannot read all of it: it gets as
+// much as fits (Lesson 97), which is a worse summary, and the turn goes on. Codex does the
+// same only where the server makes the summary, and only with OpenAI (compact_model_fallback.
+// rs): with any other provider, a model that is gone ends every turn from then on
+// (openai/codex#70411, #54423). It is one more try, and not a chain: two models, and what
+// each of them said. And the one that could not is not asked first again, next turn.
 func (tc *turnContext) sumUp(ctx context.Context, how *shortening, why engine.Handover) error {
 	if why == engine.NoHandover {
 		return tc.makeShort(ctx, how)
 	}
 	last, _ := tc.last.get()
 	by, err := tc.as(last.by)
-	if err != nil {
+	if err == nil {
+		how.by = by
+		err = tc.makeShort(ctx, how)
+		how.by = nil
+		if err == nil || ctx.Err() != nil || errors.Is(err, ErrNotShorter) || errors.Is(err, ErrNoRoomToAsk) || !model.Elsewhere(err) {
+			return err
+		}
+	}
+	from, to := last.by.model, tc.cfg.Engine.ModelName
+	if from == to { // of another family by now, and that is all (Sealed)
 		return err
 	}
-	how.by = by
-	defer func() { how.by = nil }()
-	return tc.makeShort(ctx, how)
+	tc.absent.add(from)
+	tc.emit(TurnEvent{engine.HandedOn{From: from, To: to, Err: err}})
+	if then := tc.makeShort(ctx, how); then != nil {
+		if ctx.Err() != nil {
+			return then
+		}
+		return fmt.Errorf("%s could not sum it up (%w), nor could %s (%w)", from, err, to, then)
+	}
+	return nil
+}
+
+// absent are the models that once answered in this session, and could not be asked any more
+// for a summary. One that answers again is back. It is for this session only, and not in its
+// file: a server may have had a bad hour. Lesson 98.
+type absent struct {
+	mu    sync.Mutex
+	names map[string]bool
+}
+
+func (g *absent) add(name string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.names == nil {
+		g.names = map[string]bool{}
+	}
+	g.names[name] = true
+}
+
+func (g *absent) has(name string) bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.names[name]
+}
+
+func (g *absent) back(name string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	delete(g.names, name)
 }
 
 // as is the turn as it would be on was, the model that answered last: for one request, the
