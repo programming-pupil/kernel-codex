@@ -17,10 +17,8 @@ import (
 // model first works out whether the history fits there, and sends nothing
 // if it does not.
 //
-// Codex does not give up: it compacts the history first, with the old
-// model, which can still read all of it (maybe_run_previous_model_inline_
-// compact in core/src/session/turn.rs). kcodex makes it short by itself, too
-// (Lesson 96), but with the model the turn asks: not here yet.
+// That is with auto_compaction off. With it on, the history is made short first,
+// by the old model, which can still read all of it (Lesson 98).
 
 // lastTurn is what the session knows of the last reply: who gave it, and how big the
 // context was after it. Codex keeps the same: PreviousTurnSettings

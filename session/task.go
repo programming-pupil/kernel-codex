@@ -191,26 +191,16 @@ func (regularTask) run(ctx context.Context, tc *turnContext, _ string) (engine.R
 	// The user's message starts what the turn records; a change of effort
 	// (configuration_update) goes after it.
 	now, said := tc.opening(tc.history.ForPrompt(), tc.tooLong)
-	if tc.cfg.Lookup != nil {
-		// On another model, the history must fit its window: if not, the
-		// turn sends nothing (Lesson 35). The history keeps what the user
-		// said, for the model they go on with. That is told how things are
-		// then: it has no use for the instructions of one that was never asked
-		// (Lesson 84).
-		if err := tc.fits(m, slices.Concat(now, said)); err != nil {
-			tc.history.Record(said...)
-			return engine.Result{}, err
-		}
-	}
-	if err := tc.alone(m, tc.history.ForPrompt(), slices.Concat(now, said)); err != nil {
-		return engine.Result{}, err // Lesson 96
-	}
-	tc.history.Record(slices.Concat(now, said)...)
-	// What the user said is in the history, and in the file, whatever comes of
-	// this. Lesson 96.
-	how := shortening{phase: engine.BeforeTurn, fresh: len(now) + len(said)}
-	if how.fresh == 0 { // a turn goes on: for input that came in, or in another process
+	how := shortening{phase: engine.BeforeTurn}
+	if len(now)+len(said) == 0 { // a turn goes on: for input that came in, or in another process
 		how.phase = engine.WithinTurn
+	}
+	window := tc.window
+	if err := tc.begin(ctx, m, now, said, &how); err != nil {
+		return engine.Result{Requests: how.sent}, err
+	}
+	if tc.window != window {
+		cfg, b = tc.setUp(m, warn)
 	}
 	var from *engine.Paused
 	for {
@@ -221,7 +211,7 @@ func (regularTask) run(ctx context.Context, tc *turnContext, _ string) (engine.R
 		if tc.window != window { // the conversation is another, and what goes with it
 			cfg, b = tc.setUp(m, warn)
 		}
-		if how.sent > before {
+		if how.sent > before || from == nil && how.sent > 0 {
 			if from == nil {
 				from = &engine.Paused{}
 			}
@@ -297,6 +287,7 @@ func (tc *turnContext) leg(ctx context.Context, m models.Info, cfg engine.Config
 			// against (Lesson 35).
 			tc.last.replied(by, e.Reply.Usage, tc.req)
 			tc.short.replies++ // Lesson 96
+			tc.proven()        // Lesson 98
 		}
 		tc.emit(TurnEvent{ev})
 	}

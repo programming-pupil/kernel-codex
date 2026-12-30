@@ -41,6 +41,10 @@ type shortenings struct {
 	// refused is why the server would not take the turn's last request, that being too
 	// long; nil: it took it, or the conversation was made shorter since. Lesson 97.
 	refused *rejection
+	// unproven is what the turn's model refused before another one summed the conversation
+	// up. It says how much that model takes once it has taken a shorter one (windows.refused);
+	// till then, how much to leave for it (keeps). Lesson 98.
+	unproven *rejection
 }
 
 // look is a look at how big the turn's next request is.
@@ -66,14 +70,15 @@ func (a inRequest) parts() []Part { return partsOf(a.items, a.tools, a.size) }
 // full says that the window does not hold the request, whatever the line is.
 func (l look) full() bool { return l.at > 0 && l.at == l.now.size.Window }
 
-// look looks. fresh is shortening's.
-func (tc *turnContext) look(m models.Info, fresh int) look {
+// look looks. fresh is shortening's; coming is what the turn is about to add to the
+// history: what the user has said, and what the model is told before that.
+func (tc *turnContext) look(m models.Info, fresh int, coming ...codexapi.Item) look {
 	line := tc.cfg.AutoCompact.Line(m)
 	refused := tc.short.refused != nil // then it is too big, whatever the line says (Lesson 97)
 	if line == (compact.Line{}) && !refused {
 		return look{}
 	}
-	items := slices.Concat(tc.history.ForPrompt(), tc.waiting())
+	items := slices.Concat(tc.history.ForPrompt(), coming, tc.waiting())
 	r := tc.tools(items)
 	last, then := tc.last.get()
 	l := look{now: inRequest{items, r, last.size(then, items, r, m.UsableContextWindow())}}
@@ -82,7 +87,7 @@ func (tc *turnContext) look(m models.Info, fresh int) look {
 	if l.at == 0 && !refused {
 		return l
 	}
-	l.least = tc.least(m, fresh)
+	l.least = tc.least(m, fresh, len(coming) > 0)
 	if refused {
 		if l.at == 0 {
 			l.counted, l.at = total, total
@@ -106,15 +111,15 @@ func (tc *turnContext) warn(format string, args ...any) {
 
 // least is what the turn's next request would have in it if the conversation was made
 // short first, and the summary was as long as the last one: what no summary takes the
-// place of.
-func (tc *turnContext) least(m models.Info, fresh int) (a inRequest) {
+// place of. opening: what the user has said is not in the history yet.
+func (tc *turnContext) least(m models.Info, fresh int, opening bool) (a inRequest) {
 	items := tc.history.ForPrompt()
 	old := items[:len(items)-fresh]
-	short := compact.Replace(old, tc.startsWith(old), "", compact.Room(m.UsableContextWindow()), tc.dropped).Items
+	short := compact.Replace(old, tc.startsWith(old), "", tc.keeps(m), tc.dropped).Items
 	if i := fragment.Last(old, fragment.ConversationSummary); i >= 0 {
 		short[len(short)-1] = old[i]
 	}
-	if fresh > 0 {
+	if fresh > 0 || opening {
 		short = tc.withOpening(short)
 	}
 	tc.afresh(func() {
@@ -154,7 +159,7 @@ func (tc *turnContext) waiting() []codexapi.Item {
 // does not hold it, or if it is too long again one reply later, and that refills times
 // in a row, the turn stops, and says what takes the room.
 func (tc *turnContext) makeRoom(ctx context.Context, how *shortening) error {
-	for s := &tc.short; ; s.tried, s.replies = true, 0 {
+	for s := &tc.short; ; {
 		m := tc.cfg.model() // each time: its window may turn out to be smaller (Lesson 97)
 		l := tc.look(m, how.fresh+how.since)
 		if l.at == 0 {
@@ -179,42 +184,67 @@ func (tc *turnContext) makeRoom(ctx context.Context, how *shortening) error {
 		if s.inVain == refills {
 			return tc.noRoom(m, l.now, l.at, refills)
 		}
-		was := engine.Compacting{Phase: how.phase, Size: l.now.size, Counted: l.counted, Line: l.at}
-		if s.refused != nil {
-			was.Refused = s.refused.err
-		}
-		tc.emit(TurnEvent{was})
-		err := tc.makeShort(ctx, how)
-		s.refused = nil
-		switch {
-		case errors.Is(err, ErrNotShorter):
-			s.stays, s.warned = l.now.size.Total(), true
-			tc.warn("%v. It goes on, over the line", fmt.Errorf(notCompacted, err))
-		case err != nil:
-			return fmt.Errorf(notCompacted, err)
-		default:
-			if n := tc.goOnShort(m); how.fresh > 0 {
-				how.fresh += n
-			}
+		if err := tc.giveWay(ctx, m, how, l, tc.handover(m, l.now.size.Total(), true)); err != nil {
+			return err
 		}
 	}
+}
+
+// giveWay has the conversation made short, for l, a look at it, is too much for m, the
+// turn's model; by the one that answered last, if why says so. With an error, the turn does
+// not go on.
+func (tc *turnContext) giveWay(ctx context.Context, m models.Info, how *shortening, l look, why engine.Handover) error {
+	s := &tc.short
+	was := engine.Compacting{Phase: how.phase, Size: l.now.size, Counted: l.counted, Line: l.at, Why: why}
+	if s.refused != nil {
+		was.Refused = s.refused.err
+	}
+	if why != engine.NoHandover {
+		last, _ := tc.last.get()
+		was.By = last.by.model
+		if s.refused != nil {
+			s.unproven = s.refused
+		}
+	}
+	tc.emit(TurnEvent{was})
+	err := tc.sumUp(ctx, how, why)
+	// If the turn's model refuses that, too, it is its turn: it goes down step by step
+	// till one is taken (squeeze), which the one before had no reason to.
+	s.tried = s.refused == nil || was.By == ""
+	s.refused, s.replies = nil, 0
+	if errors.Is(err, ErrNotShorter) {
+		s.stays, s.warned = l.now.size.Total(), true
+		tc.warn("%v. It goes on, over the line", fmt.Errorf(notCompacted, err))
+	} else if err != nil {
+		return fmt.Errorf(notCompacted, err)
+	} else {
+		tc.goOnShort(m)
+	}
+	if n := tc.tellNow(); how.fresh > 0 {
+		how.fresh += n
+	}
+	return nil
 }
 
 // goOnShort has the turn go on with a conversation that was made short: with the
 // tools there are now (Lesson 67), and not with those it started with, for nothing
 // it has asked with them is in the conversation any more; and with a model that
 // knows nothing but what the summary says, and that says nothing of how things are
-// (compact.DefaultPrompt). It is told before what came in meanwhile: those are the
-// last words, and the user's. It returns of how many items that was.
-func (tc *turnContext) goOnShort(m models.Info) int {
+// (compact.DefaultPrompt): tellNow has that.
+func (tc *turnContext) goOnShort(m models.Info) {
 	if now := tc.inForce(); now.toolsets != tc.cfg.toolsets {
 		tc.cfg.Engine.SetToolset(now.Engine.Toolset())
 		tc.cfg.toolsets = now.toolsets
 		tc.given = tc.cfg.Engine.Tools
 	}
-	items := tc.history.ForPrompt()
-	tc.req = tc.cfg.requestTools(m, items)
-	now := tc.catchUp(items)
+	tc.req = tc.cfg.requestTools(m, tc.history.ForPrompt())
+}
+
+// tellNow tells the model how things are, as far as it does not know, and returns in how
+// many items. It is told before what came in meanwhile: those are the last words, and the
+// user's.
+func (tc *turnContext) tellNow() int {
+	now := tc.catchUp(tc.history.ForPrompt())
 	tc.history.Record(now...)
 	for _, it := range now {
 		tc.emit(TurnEvent{engine.InputRecorded{Item: it}})
@@ -240,7 +270,7 @@ func (tc *turnContext) tidyUp(ctx context.Context, res engine.Result) (sent int)
 	size := tc.size(m, nil)
 	last, _ := tc.last.get()
 	counted, at := line.PassedAfterTurn(size.Total(), last.first)
-	if at == 0 || tc.least(m, 0).size.Total() >= at {
+	if at == 0 || tc.least(m, 0, false).size.Total() >= at {
 		return res.Requests
 	}
 	tc.answered(&res)

@@ -1004,6 +1004,41 @@ func TestPrefix(t *testing.T) {
 			want: []string{"", "", "tool_choice, input[4]", "tool_choice, input[1]"},
 		},
 		{
+			// Lesson 98. Another model, whose window is too small. The request for
+			// the summary is the one before's next, effort and instructions and all,
+			// though the settings are others by now: it goes on from its last. What
+			// comes after is the new one's from the start, with its own instructions,
+			// once, and not a word of the other's; and the turn after that goes on
+			// from there.
+			name: "another model that takes less: made short by the one before",
+			config: func(c *kcodex.Config) {
+				all := models.BundledCatalog()
+				for i := range all.Models {
+					own := "你是 " + all.Models[i].Slug + "。"
+					all.Models[i].ModelMessages.InstructionsTemplate = &own
+				}
+				c.Instructions, c.ModelInstructions, c.Catalog = "", true, &all
+				c.ModelName, c.Effort = "gpt-6.1-sol", "high"
+			},
+			replies: []modeltest.Reply{modeltest.Calls(read("c1")), used(300_000, wordy), summary, modeltest.Answer("好。"), modeltest.Answer("好。")},
+			do: func(s *scene) {
+				s.say("一")
+				s.set(kcodex.SettingsUpdate{Model: kcodex.Value("gpt-6-luna"), Effort: kcodex.Value("low")})
+				s.say("二")
+				s.say("三")
+				if sum := s.api.Requests()[2].Body; bytes.Contains(sum, []byte("gpt-6-luna")) {
+					s.t.Error("the request for the summary speaks of the new model")
+				}
+				first := s.api.Requests()[3].Body
+				for told, times := range map[string]int{"你是 gpt-6-luna。": 1, "你是 gpt-6.1-sol。": 0} {
+					if n := bytes.Count(first, []byte(told)); n != times {
+						s.t.Errorf("the new model's first request has %q %d times", told, n)
+					}
+				}
+			},
+			want: []string{"", "tool_choice", "model, reasoning, tool_choice, input[0]", ""},
+		},
+		{
 			// What was said is taken back. What is left was sent before, and
 			// the server has it: the Trail finds it there.
 			name:    "a turn taken back",

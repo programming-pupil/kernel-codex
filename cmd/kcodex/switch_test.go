@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"regexp"
 	"strings"
 	"testing"
 
@@ -83,11 +82,12 @@ func TestDroppedLine(t *testing.T) {
 }
 
 // TestDebugQueueTooLarge: the turn on a model whose window the
-// conversation does not fit sends nothing, and says so; back on the model
-// it came from, the next turn goes out.
+// conversation does not fit: the model before is asked for a summary first, and
+// back on it, the next turn goes out (Lesson 98; in Lesson 35 the turn sent nothing).
 func TestDebugQueueTooLarge(t *testing.T) {
 	big := modeltest.Answer("一。").Completing(func(c *codexapi.Completed) { c.Usage = &codexapi.Usage{TotalTokens: 300_000} })
-	m := modeltest.New(t, big, modeltest.Answer("三。"))
+	summary := modeltest.Answer("## Task\n查端口\n## Facts\n- 端口是 8080\n## Next\n改掉它")
+	m := modeltest.New(t, big, summary, modeltest.Answer("二。"), modeltest.Answer("三。"))
 	useModel(t, m)
 	stillClock(t)
 	workDir(t)
@@ -99,16 +99,18 @@ func TestDebugQueueTooLarge(t *testing.T) {
 	var got []string
 	for line := range strings.Lines(stdout.String()) {
 		if strings.Contains(line, "TurnComplete") {
-			line = strings.TrimSpace(line[strings.Index(line, "TurnComplete"):])
-			got = append(got, regexp.MustCompile(`about 3000\d\d tokens`).ReplaceAllString(line, "about 3000NN tokens")) // an estimate
+			got = append(got, strings.TrimSpace(line[strings.Index(line, "TurnComplete"):]))
 		}
 	}
 	want := []string{
 		`TurnComplete: 1 request, last message "一。"`,
-		"TurnComplete: 0 requests, error: the conversation holds about 3000NN tokens, more than gpt-6-luna takes (258400): switch back to gpt-6.1-sol, which holds it",
+		`TurnComplete: 2 requests, last message "二。"`,
 		`TurnComplete: 1 request, last message "三。"`,
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("turns:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	if ps := m.Prompts(); len(ps) == 4 && (ps[1].Model != "gpt-6.1-sol" || ps[2].Model != "gpt-6-luna") {
+		t.Errorf("asked %s for the summary, and %s then", ps[1].Model, ps[2].Model)
 	}
 }

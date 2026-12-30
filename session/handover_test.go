@@ -26,6 +26,8 @@ type place struct {
 	gone    map[string]error
 	asked   []string // "big turn", "small summary 404"
 	prompts []model.Prompt
+	counts  int64                                       // what it says that a request had, if not 0
+	says    bool                                        // how much a model takes, when it was sent more
 	reply   func(n int, p model.Prompt) modeltest.Reply // to a turn; nil: "好。"
 	summary func(n int, p model.Prompt) modeltest.Reply // nil: one of a page
 }
@@ -53,9 +55,15 @@ func (pl *place) answer(n int, p model.Prompt) modeltest.Reply {
 	}
 	if w := pl.windows[p.Model]; size > w {
 		note("too long")
+		if pl.says {
+			return modeltest.Fail(&codexapi.APIError{StatusCode: 400, Code: "context_length_exceeded", Message: fmt.Sprintf("This model's maximum context length is %d tokens. However, your messages resulted in %d tokens.", w, size)})
+		}
 		return modeltest.Fail(&codexapi.APIError{StatusCode: 400, Code: "context_length_exceeded", Message: fmt.Sprintf("Your input exceeds the context window of this model (%d of %d).", size, w)})
 	}
 	note("")
+	if pl.counts != 0 {
+		size = pl.counts
+	}
 	switch {
 	case reply != nil:
 		return withUsage(reply(n, p), int(size))
@@ -260,24 +268,217 @@ func TestAsTheOneBefore(t *testing.T) {
 	}
 }
 
-// TestNotAllowedAnyMore: the administrator took the model before off the list since. It is
-// not asked, not even for that.
-func TestNotAllowedAnyMore(t *testing.T) {
+// looked is a place where big has read three long outputs, 36,000 tokens or so.
+func looked() *place {
 	pl := town()
-	pl.reply = func(int, model.Prompt) modeltest.Reply { return modeltest.Answer(strings.Repeat(long, 60)) }
-	s, _ := at(t, pl)
-	turn(t, s, "一")
-	switchTo(t, s, "small")
-	cfg := *s.cfg.Load()
-	cfg.Check = func(st Settings) error {
-		if st.Model == "big" {
-			return errors.New("big is not allowed here")
+	pl.reply = func(n int, p model.Prompt) modeltest.Reply {
+		if n > 1 {
+			return modeltest.Answer("好。")
 		}
-		return nil
+		var calls []codexapi.Item
+		for i := range 3 {
+			calls = append(calls, modeltest.Call(fmt.Sprintf("call_%d", i), "lookup", `{"q":"a"}`))
+		}
+		return modeltest.Calls(calls...)
 	}
-	s.cfg.Store(&cfg)
-	compactNow(t, s, "")
-	if got := pl.asked; slices.ContainsFunc(got[1:], func(a string) bool { return strings.HasPrefix(a, "big") }) {
-		t.Errorf("asked %q", got)
+	return pl
+}
+
+// reads has the tool return a long output, and tells each model what it is.
+func reads(c *Config) {
+	c.Engine.RunTool = func(context.Context, codexapi.Item) string { return strings.Repeat(long, 10) }
+	c.InstructionsNow = func(_ *Config, m models.Info) string { return "你是 " + m.Slug + "。" }
+}
+
+// TestSwitchToSmaller: the one before is asked for the summary, without what the user has
+// just said, and without a word of what the new one has to be told; the new one starts from
+// the summary, with its own instructions, once, and the user's words last. The file has
+// what the session has.
+func TestSwitchToSmaller(t *testing.T) {
+	pl := looked()
+	s, path := at(t, pl, reads)
+	turn(t, s, "看看")
+	switchTo(t, s, "small")
+	evs := hears(t, s, "接着干")
+	if want := []string{"big turn", "big turn", "big summary", "small turn"}; ended(evs).Err != nil || !slices.Equal(pl.asked, want) {
+		t.Fatalf("asked %q, %v; want %q", pl.asked, ended(evs).Err, want)
+	}
+	if got, want := happened(evs), []string{"compacting pre_turn", "request 1", "compacted pre_turn", "request 2", "complete"}; !slices.Equal(got, want) {
+		t.Errorf("reported %q, want %q", got, want)
+	}
+	for _, ev := range evs {
+		if te, ok := ev.Msg.(TurnEvent); ok {
+			if c, ok := te.Event.(engine.Compacting); ok && (c.By != "big" || c.Why != engine.SmallerWindow || c.Line != 19_000) {
+				t.Errorf("Compacting %+v", c)
+			}
+		}
+	}
+	sum, first := describeItems(pl.prompts[2].Input), describeItems(pl.prompts[3].Input)
+	for _, it := range sum {
+		if strings.Contains(it, "接着干") || strings.Contains(it, "small") {
+			t.Errorf("the request for the summary has %q", it)
+		}
+	}
+	if n := len(first); first[0] != "message developer 你是 small。" || first[1] != "message user 看看" || first[n-1] != "message user 接着干" || strings.Contains(strings.Join(first, "\n"), "你是 big") {
+		t.Errorf("the new one reads %q", first)
+	}
+	if r, saved := fromFile(t, path); saved != now(t, s) || r.last != s.last || s.last.by.model != "small" {
+		t.Errorf("the file has %+v\n%s\nthe session %+v\n%s", r.last, saved, s.last, now(t, s))
+	}
+}
+
+// TestSwitchStopped: the user stops the turn while the one before sums up. What they said
+// is there, and nothing that was for the new one; back on the one before, its next request
+// goes on from its last.
+func TestSwitchStopped(t *testing.T) {
+	pl := looked()
+	begun := modeltest.NewGate()
+	pl.summary = func(int, model.Prompt) modeltest.Reply { return modeltest.Answer(handoff).Hold(0, begun) }
+	s, path := at(t, pl, reads)
+	turn(t, s, "看看")
+	before := pl.prompts[1].Input
+	switchTo(t, s, "small")
+	r, err := s.StartTurn(t.Context(), "接着干")
+	if err != nil {
+		t.Fatal(err)
+	}
+	begun.Wait(t)
+	if _, err := s.Submit(t.Context(), Interrupt{}); err != nil {
+		t.Fatal(err)
+	}
+	toEnd(t, s, r.TurnID)
+	if s.last.by.model != "big" {
+		t.Errorf("last answered by %s", s.last.by.model)
+	}
+	if _, saved := fromFile(t, path); saved != now(t, s) {
+		t.Errorf("the file has\n%s\nthe session\n%s", saved, now(t, s))
+	}
+	switchTo(t, s, "big")
+	turn(t, s, "算了，还是你来")
+	next := describeItems(pl.prompts[len(pl.prompts)-1].Input)
+	if want := describeItems(before); !slices.Equal(next[:len(want)], want) {
+		t.Errorf("back on the one before, it reads\n%q\nand read\n%q", next, want)
+	}
+	if rest := strings.Join(next[len(before):], "\n"); strings.Contains(rest, "你是") || !strings.Contains(rest, "接着干") {
+		t.Errorf("and more: %s", rest)
+	}
+}
+
+// TestSwitchWithoutRoom: what stays in any case, the user's words, does not fit the new one:
+// no summary would help, so none is asked for, and the conversation stays whole.
+func TestSwitchWithoutRoom(t *testing.T) {
+	pl := looked()
+	pl.windows["small"] = 1_500
+	s, _ := at(t, pl, reads, func(c *Config) { c.DeveloperInstructions = strings.Repeat("注释用中文写。", 160) })
+	turn(t, s, strings.Repeat("看看。", 200))
+	had := now(t, s)
+	switchTo(t, s, "small")
+	done := turn(t, s, strings.Repeat("接着干。", 20))
+	var full *NoRoomError
+	if !errors.As(done.Err, &full) || full.Alone || len(pl.asked) != 2 {
+		t.Errorf("asked %q, %v", pl.asked, done.Err)
+	}
+	if had = strings.TrimSuffix(had, "]"); !strings.HasPrefix(now(t, s), had) || !strings.Contains(now(t, s)[len(had):], "接着干。") {
+		t.Error("the conversation is not what it was")
+	}
+}
+
+// TestSwitchNotShorter: the summary is no shorter than what was there, and the new one can
+// just hold that. It goes on with it, and is told what it has to know.
+func TestSwitchNotShorter(t *testing.T) {
+	pl := town()
+	pl.windows["small"], pl.counts = 8_000, 7_300
+	pl.summary = func(int, model.Prompt) modeltest.Reply {
+		return modeltest.Items(modeltest.Message("final_answer", handoff+strings.Repeat("还有一件。", 4_000)))
+	}
+	s, _ := at(t, pl, reads)
+	turn(t, s, "看看")
+	switchTo(t, s, "small")
+	evs := hears(t, s, "接着干")
+	if ended(evs).Err != nil || !slices.Contains(happened(evs), "warning") {
+		t.Fatalf("%q, %v", happened(evs), ended(evs).Err)
+	}
+	got := strings.Join(describeItems(pl.prompts[len(pl.prompts)-1].Input), "\n")
+	if !strings.Contains(got, "你是 small") || !strings.Contains(got, "接着干") {
+		t.Errorf("the new one reads %s", got)
+	}
+}
+
+// TestSwitchToOneThatTakesLess: the new one is thought to take as much, and its server says
+// no to the first request. The one before has read all of it: it is asked, and not the new
+// one, which could read only a part.
+func TestSwitchToOneThatTakesLess(t *testing.T) {
+	pl := looked()
+	s, _ := at(t, pl, reads, func(c *Config) {
+		c.Lookup = func(name string) models.Info {
+			m := pl.lookup(name)
+			m.ContextWindow = 100_000 // for all it knows
+			return m
+		}
+	})
+	turn(t, s, "看看")
+	switchTo(t, s, "small")
+	evs := hears(t, s, "接着干")
+	if want := []string{"big turn", "big turn", "small turn too long", "big summary", "small turn"}; ended(evs).Err != nil || !slices.Equal(pl.asked, want) {
+		t.Fatalf("asked %q, %v; want %q", pl.asked, ended(evs).Err, want)
+	}
+	first := describeItems(pl.prompts[4].Input)
+	if n := len(first); first[0] != "message developer 你是 small。" || first[n-1] != "message user 接着干" {
+		t.Errorf("the new one reads %q", first)
+	}
+	// It took the short one, so now it is known how much it takes, and the user is told once.
+	took := s.Model().ResolvedContextWindow()
+	if got := warnings(evs); took >= 100_000 || len(got) != 1 || !strings.Contains(got[0], fmt.Sprintf("put model_context_window = %d into", took)) {
+		t.Errorf("small is taken for %d; the user was told %q", took, got)
+	}
+	if got := warnings(hears(t, s, "再来")); len(got) != 0 {
+		t.Errorf("told again: %q", got)
+	}
+}
+
+// TestWordsForOneThatTakesLess: what the user said earlier is long. Beside the summary stays
+// no more of it than the new model can do with, by what its server has just let on and not
+// by the catalog; if that is still too much, the new model makes it short itself. The turn
+// is not stopped, nor the one after.
+func TestWordsForOneThatTakesLess(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		takes int64 // small
+		says  bool  // the server says so
+		words int   // of each of the five
+		want  []string
+	}{
+		{"it says how much", 20_000, true, 2_500, []string{"small turn too long", "big summary", "small turn"}},
+		{"it does not", 20_000, false, 2_500, []string{"small turn too long", "big summary", "small turn"}},
+		{"it does not, and it is a lot", 15_000, false, 7_000, []string{"small turn too long", "big summary", "small turn too long", "small summary", "small turn"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			pl := looked()
+			pl.says = tt.says
+			s, _ := at(t, pl, func(c *Config) {
+				c.Lookup = func(name string) models.Info {
+					m := pl.lookup(name)
+					m.ContextWindow = 300_000 // for all it knows
+					return m
+				}
+			})
+			pl.windows["big"], pl.windows["small"] = 300_000, tt.takes
+			for i := range 5 {
+				if err := ended(hears(t, s, fmt.Sprintf("第 %d 件。", i)+strings.Repeat("说明白 ", tt.words))).Err; err != nil {
+					t.Fatal(err)
+				}
+			}
+			switchTo(t, s, "small")
+			n := len(pl.asked)
+			if err := ended(hears(t, s, "接着干")).Err; err != nil || !slices.Equal(pl.asked[n:], tt.want) {
+				t.Errorf("asked %q, %v; want %q", pl.asked[n:], err, tt.want)
+			}
+			if took := s.Model().ResolvedContextWindow(); tt.says && took != tt.takes || took >= 300_000 {
+				t.Errorf("small is taken for %d", took)
+			}
+			if err := ended(hears(t, s, "再来")).Err; err != nil {
+				t.Errorf("the turn after: %v", err)
+			}
+		})
 	}
 }

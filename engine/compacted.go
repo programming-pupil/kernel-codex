@@ -56,6 +56,10 @@ type Compacting struct {
 	// Refused is what the server said, if that is why: it found the request too long,
 	// which kcodex had not. nil: it did not come to that. Lesson 97.
 	Refused error
+	// By is the model that is asked for the summary, if it is not the turn's, and Why is
+	// why: it is the one that answered last. Lesson 98.
+	By  string
+	Why Handover
 }
 
 // SummaryCut: the request for the summary, which goes out next, does without a part of

@@ -29,15 +29,9 @@ type windows struct {
 // what is wrong is not the length, or not only: with a window of 500 tokens on record the
 // session would be stuck once the server is well again.
 func (w *windows) refused(name string, size int64, long model.TooLong) {
-	if w == nil || long.Bytes || size <= 0 {
+	most := atMost(size, long)
+	if w == nil || most <= 0 {
 		return
-	}
-	most := size
-	switch {
-	case long.Had > 0:
-		most = size * long.Limit / long.Had // as kcodex counts
-	case long.Limit > 0:
-		most = min(size, long.Limit)
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -47,7 +41,21 @@ func (w *windows) refused(name string, size int64, long model.TooLong) {
 	if w.most == nil {
 		w.most, w.told = map[string]int64{}, map[string]int64{}
 	}
-	w.most[name] = max(most, 1)
+	w.most[name] = most
+}
+
+// atMost is how many tokens a model takes at most, as kcodex counts, if its server found a
+// request of size tokens too long, and what it said of it; 0: that says nothing of tokens.
+func atMost(size int64, long model.TooLong) int64 {
+	switch {
+	case long.Bytes || size <= 0:
+		return 0
+	case long.Had > 0:
+		size = size * long.Limit / long.Had
+	case long.Limit > 0:
+		size = min(size, long.Limit)
+	}
+	return max(size, 1)
 }
 
 // on is m, the entry of a model, with a window that is no larger than the server lets on.

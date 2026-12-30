@@ -71,6 +71,45 @@ func sealed(items []codexapi.Item) bool {
 	})
 }
 
+// begin puts what starts the turn into the history: now, what m, the turn's model, has to be
+// told, and said, what the user has said. If the conversation is too long for m, and the
+// model that answered last is to sum it up, that comes first. What the user said is in the
+// history and in the file by then, whatever becomes of it (Lesson 96), and the model that
+// sums up does not see it: nobody has answered it.
+//
+// What m is to be told goes in only when the conversation is m's. The user may stop this,
+// and go back to the other model: that one has no use for the instructions of one that was
+// never asked (Lesson 84), and it would have to be told its own again.
+func (tc *turnContext) begin(ctx context.Context, m models.Info, now, said []codexapi.Item, how *shortening) error {
+	coming := slices.Concat(now, said)
+	if err := tc.alone(m, tc.history.ForPrompt(), coming); err != nil {
+		return err // Lesson 96: it is not recorded
+	}
+	if tc.cfg.AutoCompact.Off {
+		// Nobody makes it short unasked: if it does not fit, the turn sends nothing
+		// (Lesson 35).
+		if err := tc.fits(m, coming); err != nil {
+			tc.history.Record(said...)
+			return err
+		}
+	}
+	l := tc.look(m, 0, coming...)
+	why := tc.handover(m, l.now.size.Total(), l.at > 0)
+	least := l.least.size.Total()
+	switch {
+	case why == engine.NoHandover, why != engine.Sealed && least >= l.now.size.Total():
+		tc.history.Record(coming...) // makeRoom has the rest
+		how.fresh = len(coming)
+		return nil
+	case l.full() && least >= l.at: // no summary helps: the conversation stays as it is
+		tc.history.Record(said...)
+		return tc.noRoom(m, l.least, l.at, 0)
+	}
+	tc.history.Record(said...)
+	how.fresh = len(said)
+	return tc.giveWay(ctx, m, how, l, why)
+}
+
 // handover says why the model that answered last is to sum the conversation up, if it is,
 // for the turn to go on with m. size is about how big the turn's next request is, and due
 // that this is too much for m.

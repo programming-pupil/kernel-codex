@@ -184,7 +184,7 @@ func (tc *turnContext) makeShort(ctx context.Context, how *shortening) error {
 	if n, long := sq.tooMuch(); n > 0 {
 		tc.cfg.windows.refused(cfg.ModelName, n, long)
 	}
-	short := compact.Replace(old, tc.startsWith(old), summary, compact.Room(tc.cfg.model().UsableContextWindow()), tc.dropped)
+	short := compact.Replace(old, tc.startsWith(old), summary, tc.keeps(tc.cfg.model()), tc.dropped)
 	fresh := how.fresh
 	if fresh > 0 {
 		all := tc.withOpening(short.Items)
