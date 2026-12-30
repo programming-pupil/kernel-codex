@@ -48,7 +48,7 @@ func queued(s *Session) []Event {
 	cancel()
 	var evs []Event
 	for {
-		ev, err := s.NextEvent(ctx)
+		ev, err := unspent(ctx, s)
 		if err != nil {
 			return evs
 		}

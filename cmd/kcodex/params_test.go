@@ -124,6 +124,7 @@ func TestDebugQueueCatalog(t *testing.T) {
   0.000s ← id="1" TurnStarted
   0.000s ← id="1" InputRecorded: configuration_update, effort low
   0.000s ← id="1" RequestSent: request 1, 3 items, asks for gpt-6.1-terra low
+  0.000s ← id="1" Spent: 1200 in, 0 out
   0.000s ← id="1" ReplyReceived: reply 1, 1 item, done, cached 0 of 1200 input tokens, 20 reasoning tokens
   0.000s ← id="1" TurnComplete: 1 request, last message "一。"
   0.000s → UpdateSettings effort=high summary=auto
@@ -134,6 +135,7 @@ func TestDebugQueueCatalog(t *testing.T) {
   0.000s ← id="3" TurnStarted
   0.000s ← id="3" InputRecorded: configuration_update, effort high
   0.000s ← id="3" RequestSent: request 1, 6 items, asks for gpt-6.1-terra low, summary auto
+  0.000s ← id="3" Spent: 1300 in, 0 out
   0.000s ← id="3" ReplyReceived: reply 1, 1 item, done, cached 1152 of 1300 input tokens, 300 reasoning tokens
   0.000s ← id="3" TurnComplete: 1 request, last message "二。"
   0.000s → Shutdown, id 4

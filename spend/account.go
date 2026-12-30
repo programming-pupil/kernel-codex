@@ -70,6 +70,7 @@ func Of(u *codexapi.Usage) *Counts {
 		Output:    int64(max(u.OutputTokens, 0)),
 		Reasoning: int64(max(u.OutputTokensDetails.ReasoningTokens, 0)),
 	}
+	c.Written12 = min(int64(max(u.InputTokensDetails.CacheWriteDetails.TTL12h, 0)), c.Written)
 	if c.Total() == 0 {
 		return nil
 	}
@@ -84,7 +85,8 @@ type Entry struct {
 	Tier    string // the service tier that served it: "default", "fast", "flex"… "": not said
 	Counts  *Counts
 	Unsaid  string // why Counts is nil: "stopped", "cut off"…
-	AtLeast Counts // when Counts is nil: about what is sure to have been used
+	Guess   Counts // when Counts is nil: about what was sent, and what came back
+	Dropped bool   // its turn was dropped since (a rollback, Lesson 46): it is paid for all the same
 }
 
 // Kind is what requests are added up by: those of one Kind have one price.
@@ -107,10 +109,10 @@ type Account struct {
 	Kinds map[Kind]Counts
 	// Billed is how many those are.
 	Billed int
-	// Unsaid is how many it gave none of, by why; AtLeast, about what they
-	// used, at least: not in Kinds, for it is a guess.
-	Unsaid  map[string]int
-	AtLeast Counts
+	// Unsaid is how many it gave none of, by why; Guess, about what those
+	// used: not in Kinds, for nobody has counted it.
+	Unsaid map[string]int
+	Guess  Counts
 }
 
 // Add puts e in the account.
@@ -120,7 +122,7 @@ func (a *Account) Add(e Entry) {
 			a.Unsaid = map[string]int{}
 		}
 		a.Unsaid[cmp.Or(e.Unsaid, "not said")]++
-		a.AtLeast.add(e.AtLeast)
+		a.Guess.add(e.Guess)
 		return
 	}
 	if a.Kinds == nil {

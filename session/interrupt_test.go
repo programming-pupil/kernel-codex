@@ -266,7 +266,7 @@ func TestInterruptStubbornTask(t *testing.T) {
 	// anything, shows now.
 	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 	defer cancel()
-	if ev, err := s.NextEvent(ctx); err == nil {
+	if ev, err := unspent(ctx, s); err == nil {
 		t.Errorf("while turn 3 waits for the model: %s, want no event", describe(ev))
 	}
 	if r, err := s.StartTurn(t.Context(), "再来"); err != nil || r.NotStarted != NotIdle {

@@ -55,8 +55,8 @@ func TestSessionsDir(t *testing.T) {
 				types = append(types, line.Type)
 			}
 			// The session, the turn's start and settings, the user's words,
-			// the answer, the turn's end.
-			if got, want := strings.Join(types, " "), "session_meta event_msg turn_context response_item response_item event_msg"; got != want {
+			// the answer, what it cost (Lesson 89), the turn's end.
+			if got, want := strings.Join(types, " "), "session_meta event_msg turn_context response_item response_item token_usage_record event_msg"; got != want {
 				t.Errorf("lines: %s, want %s", got, want)
 			}
 			m := first.Payload

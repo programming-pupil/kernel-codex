@@ -75,11 +75,22 @@ func next(t *testing.T, s *Session) Event {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
-	ev, err := s.NextEvent(ctx)
+	ev, err := unspent(ctx, s)
 	if err != nil {
 		t.Fatalf("NextEvent: %v", err)
 	}
 	return ev
+}
+
+// unspent is the next event that is not a Spent: what a request cost is for the
+// tests of Lesson 89.
+func unspent(ctx context.Context, s *Session) (Event, error) {
+	for {
+		ev, err := s.NextEvent(ctx)
+		if _, spent := ev.Msg.(Spent); err != nil || !spent {
+			return ev, err
+		}
+	}
 }
 
 // complete reads events up to the TurnComplete of turn id, and returns it.

@@ -16,6 +16,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/models"
+	"github.com/programming-pupil/kernel-codex/spend"
 	"github.com/programming-pupil/kernel-codex/tools/unifiedexec"
 	"github.com/programming-pupil/kernel-codex/userinput"
 	"github.com/programming-pupil/kernel-codex/websearch"
@@ -60,6 +61,7 @@ type turnSearch struct {
 	model  string // the turn's
 	policy models.TruncationPolicy
 	header http.Header
+	book   func(spend.Entry) // Lesson 89
 	// today is the day where the user is: the one the model is told, if it is
 	// told where it works (Lesson 80). nil: this computer's.
 	today func() string
@@ -78,7 +80,7 @@ func (tc *turnContext) newSearch(m models.Info, meta *model.Metadata) *turnSearc
 	h := http.Header{} // who asks, as Codex sends it: the session's id is in the body
 	h.Set(codexapi.TurnMetadataHeader, meta.TurnMetadata())
 	return &turnSearch{server: tc.cfg.Searcher, how: tc.cfg.WebSearch, id: tc.sessionID, model: tc.cfg.Engine.ModelName,
-		policy: m.TruncationPolicy, header: h, today: tc.cfg.today}
+		policy: m.TruncationPolicy, header: h, today: tc.cfg.today, book: tc.bookIn()}
 }
 
 // asked notes what the turn asks the model with.
@@ -120,6 +122,7 @@ func (s *turnSearch) search(ctx context.Context, cmds codexapi.SearchCommands) (
 func (s *turnSearch) ask(ctx context.Context, req codexapi.SearchRequest) (*codexapi.SearchReply, error) {
 	for n := 1; ; n++ {
 		reply, err := s.server.Search(ctx, req)
+		s.searched(ctx, err) // Lesson 89
 		if err == nil || n > searchRetries {
 			return reply, err
 		}

@@ -7,16 +7,18 @@ import (
 	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/history"
 	"github.com/programming-pupil/kernel-codex/rollout"
+	"github.com/programming-pupil/kernel-codex/spend"
 	"github.com/programming-pupil/kernel-codex/threadstore"
 )
 
 // Lesson 38: a session with a rollout.Recorder (Config.Rollout) writes
-// itself down as it goes. Two things go to the file:
+// itself down as it goes. Three things go to the file:
 //
 //   - every item of the history, as it is recorded: what the model reads,
 //     in its order;
 //   - a few of the events, as they are sent: a turn started, ended, was
-//     stopped, its settings and the usage of each reply.
+//     stopped, its settings and the usage of each reply;
+//   - since Lesson 89, a line for each request sent, and what it cost (book).
 //
 // Write first, then tell: an item is in the file before the event that
 // says it was recorded, an event before a client can read it. Whatever a
@@ -81,6 +83,12 @@ func (s *Session) record(items ...codexapi.Item) {
 func (s *Session) deliver(ev Event) {
 	if s.rec != nil {
 		if it, ok := persisted(ev); ok {
+			if p, ok := it.Payload.(tokenCount); ok { // Lesson 89
+				all := s.Spent()
+				total := all.Sum().Usage()
+				p.Info.Total = &total
+				it.Payload = p
+			}
 			_ = s.rec.Append(it)
 			switch ev.Msg.(type) {
 			case TurnComplete, TurnAborted: // Lesson 42
@@ -162,7 +170,11 @@ type (
 		Info tokenInfo `json:"info"`
 	}
 	tokenInfo struct {
-		Last tokenUsage `json:"last_token_usage"`
+		// Total is what all the session's requests used, those without a
+		// token_count too: more than what the ones before it add up to.
+		// Lesson 89.
+		Total *spend.Usage `json:"total_token_usage,omitempty"`
+		Last  tokenUsage   `json:"last_token_usage"`
 	}
 	tokenUsage struct {
 		Input     int `json:"input_tokens"`
@@ -216,7 +228,7 @@ func persisted(ev Event) (rollout.Item, bool) {
 			return rollout.Item{}, false
 		}
 		u := r.Reply.Usage
-		p = tokenCount{"token_count", tokenInfo{tokenUsage{u.InputTokens, u.InputTokensDetails.CachedTokens,
+		p = tokenCount{"token_count", tokenInfo{Last: tokenUsage{u.InputTokens, u.InputTokensDetails.CachedTokens,
 			u.InputTokensDetails.CacheWriteTokens, u.OutputTokens, u.OutputTokensDetails.ReasoningTokens, u.Total()}}}
 	default:
 		return rollout.Item{}, false

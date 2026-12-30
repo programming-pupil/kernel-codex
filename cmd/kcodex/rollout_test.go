@@ -143,6 +143,7 @@ func TestExecProcessKilled(t *testing.T) {
 		"response_item message user",
 		"response_item message assistant",
 		"response_item function_call  call_1",
+		"token_usage_record", // Lesson 89
 		"response_item function_call_output  call_1",
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {

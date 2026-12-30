@@ -16,6 +16,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/imagegen"
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/models"
+	"github.com/programming-pupil/kernel-codex/spend"
 	"github.com/programming-pupil/kernel-codex/tools"
 	"github.com/programming-pupil/kernel-codex/userinput"
 )
@@ -49,6 +50,7 @@ type turnDrawing struct {
 	id     string // the session's
 	header http.Header
 	emit   func(engine.Event)
+	book   func(spend.Entry) // Lesson 89
 	// shown are the pictures of the conversation: taken as a request for
 	// the model goes out, before the reply that calls, as turnSearch's tail
 	// is. They are the ones the model has seen when it says "the last 2",
@@ -65,7 +67,7 @@ func (tc *turnContext) newDrawing(meta *model.Metadata) *turnDrawing {
 	h := http.Header{}
 	h.Set(codexapi.TurnMetadataHeader, meta.TurnMetadata())
 	return &turnDrawing{server: tc.cfg.Drawer, how: tc.cfg.ImageGen, id: tc.sessionID, header: h,
-		emit: func(ev engine.Event) { tc.emit(TurnEvent{ev}) }}
+		emit: func(ev engine.Event) { tc.emit(TurnEvent{ev}) }, book: tc.bookIn()}
 }
 
 // draws says whether a turn may have pictures made whose model takes no
@@ -144,6 +146,7 @@ func (d *turnDrawing) ask(ctx context.Context, req codexapi.ImageRequest) (*code
 			return nil, last
 		}
 		reply, err := d.server.DrawImage(ctx, req)
+		d.drew(ctx, req, reply, err) // Lesson 89
 		if err == nil && imagegen.Extension(reply.Image) == "" {
 			return nil, errors.New("what the server sent is not an image")
 		}

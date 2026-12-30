@@ -14,6 +14,8 @@ import (
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/plan"
 	"github.com/programming-pupil/kernel-codex/rollout"
+	"github.com/programming-pupil/kernel-codex/spend"
+	"github.com/programming-pupil/kernel-codex/tokencount"
 	"github.com/programming-pupil/kernel-codex/tools"
 	"github.com/programming-pupil/kernel-codex/tools/unifiedexec"
 	"github.com/programming-pupil/kernel-codex/turndiff"
@@ -65,6 +67,9 @@ type turnContext struct {
 	// persist writes lines to the session's file, if it has one, through
 	// the permit: a turn left behind writes nothing more (Lesson 38).
 	persist func(...rollout.Item)
+	// book puts a request in the session's account, and not through the
+	// permit: what a turn left behind has sent is paid for too. Lesson 89.
+	book func(spend.Entry)
 	// program, if not nil, is the access program the turn asks for, by
 	// name, "" for none: the one it started with, as it goes on (Lesson
 	// 40). nil: Config.Access works it out.
@@ -197,10 +202,13 @@ func (regularTask) run(ctx context.Context, tc *turnContext, _ string) (engine.R
 	tc.last.asked(cfg.ModelName)
 	search := tc.newSearch(m, cfg.Meta) // Lesson 64
 	drawing := tc.newDrawing(cfg.Meta)  // Lesson 69
+	var sent tokencount.Size
+	cfg.Billed = func(b engine.Bill) { tc.billed(b, sent) } // Lesson 89
 	cfg.Notify = func(ev engine.Event) {
 		switch e := ev.(type) {
 		case engine.RequestSent:
-			e.Context = tc.size(m, nil) // Lesson 88
+			sent = tc.size(m, nil)
+			e.Context = sent // Lesson 88
 			if search != nil {
 				search.asked(e.Input)
 			}

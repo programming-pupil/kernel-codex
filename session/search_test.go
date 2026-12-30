@@ -153,7 +153,7 @@ func TestWebRunTurn(t *testing.T) {
 	// Another id, as a fork has: the server does not know the reference,
 	// and says so with a 200 OK. That is a failure, and the model reads
 	// what to do. With something that was found beside it, it is none.
-	other := &turnSearch{server: web, how: cfg.WebSearch, id: "another"}
+	other := &turnSearch{book: noAccount, server: web, how: cfg.WebSearch, id: "another"}
 	out, err := other.search(t.Context(), codexapi.SearchCommands{Open: []codexapi.OpenPage{{RefID: "turn0search0"}}})
 	const hint = "(A reference such as turn0search0 is known only in the session that found it. Open the page by its address instead.)"
 	if err == nil || out != "" || !strings.HasPrefix(err.Error(), "the web search failed: Internal Error ()\n") || !strings.HasSuffix(err.Error(), "invalid ref_id argument\n\n"+hint) {
@@ -293,7 +293,7 @@ func TestSearchAgain(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
 			web := failing(tt.errs...)
 			start := time.Now()
-			out, err := (&turnSearch{server: web, id: "s"}).search(t.Context(), codexapi.SearchCommands{})
+			out, err := (&turnSearch{book: noAccount, server: web, id: "s"}).search(t.Context(), codexapi.SearchCommands{})
 			if n := len(web.asked()); n != tt.requests {
 				t.Errorf("%s: %d requests, want %d", name, n, tt.requests)
 			}
@@ -314,12 +314,12 @@ func TestSearchAgain(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		start := time.Now()
 		web := failing(&codexapi.APIError{StatusCode: 429, RetryAt: start.Add(20 * time.Second)})
-		if _, err := (&turnSearch{server: web}).search(t.Context(), codexapi.SearchCommands{}); err != nil || time.Since(start) != 20*time.Second {
+		if _, err := (&turnSearch{book: noAccount, server: web}).search(t.Context(), codexapi.SearchCommands{}); err != nil || time.Since(start) != 20*time.Second {
 			t.Errorf("told to wait: %v after %v", err, time.Since(start))
 		}
 		start = time.Now()
 		web = failing(&codexapi.APIError{StatusCode: 429, RetryAt: start.Add(time.Hour), Message: "slow down"})
-		if _, err := (&turnSearch{server: web}).search(t.Context(), codexapi.SearchCommands{}); err == nil || time.Since(start) != 0 || !strings.Contains(err.Error(), "slow down") {
+		if _, err := (&turnSearch{book: noAccount, server: web}).search(t.Context(), codexapi.SearchCommands{}); err == nil || time.Since(start) != 0 || !strings.Contains(err.Error(), "slow down") {
 			t.Errorf("told to wait an hour: %v after %v", err, time.Since(start))
 		}
 	})
@@ -334,14 +334,14 @@ func TestSearchTimeoutAndLongError(t *testing.T) {
 			return "", &url.Error{Op: "Post", URL: "https://api.test/v1/alpha/search", Err: ctx.Err()}
 		}}
 		start := time.Now()
-		_, err := (&turnSearch{server: silent}).search(t.Context(), codexapi.SearchCommands{})
+		_, err := (&turnSearch{book: noAccount, server: silent}).search(t.Context(), codexapi.SearchCommands{})
 		if err == nil || err.Error() != "the web search failed: no answer within 1m0s" || time.Since(start) != time.Minute || len(silent.asked()) != 1 {
 			t.Errorf("%v after %v, %d requests", err, time.Since(start), len(silent.asked()))
 		}
 	})
 	for i := range 3 { // so that the cut falls everywhere in a character
 		page := &codexapi.APIError{StatusCode: http.StatusBadRequest, Message: strings.Repeat("a", i) + strings.Repeat("页", 5000)}
-		_, err := (&turnSearch{server: failing(page)}).search(t.Context(), codexapi.SearchCommands{})
+		_, err := (&turnSearch{book: noAccount, server: failing(page)}).search(t.Context(), codexapi.SearchCommands{})
 		if msg := err.Error(); len(msg) > 1024+len("the web search failed: ") || !utf8.ValidString(msg) || !strings.HasSuffix(msg, "页… [truncated]") {
 			t.Errorf("%d bytes: …%s", len(msg), msg[max(0, len(msg)-40):])
 		}
@@ -397,7 +397,7 @@ func TestSearchesRunTogether(t *testing.T) {
 // the filters go with every search.
 func TestSearchAllowedSites(t *testing.T) {
 	web := overWeb()
-	s := &turnSearch{server: web, how: websearch.Config{Mode: websearch.Live, AllowedDomains: []string{"sqlite.test"}}}
+	s := &turnSearch{book: noAccount, server: web, how: websearch.Config{Mode: websearch.Live, AllowedDomains: []string{"sqlite.test"}}}
 	if _, err := s.search(t.Context(), codexapi.SearchCommands{Open: []codexapi.OpenPage{{RefID: "https://go.dev/doc/"}}}); err == nil || len(web.asked()) != 0 {
 		t.Errorf("another site: %v, %d requests", err, len(web.asked()))
 	}

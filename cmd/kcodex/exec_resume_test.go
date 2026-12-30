@@ -39,6 +39,9 @@ func execRun(t *testing.T, args ...string) (id, workdir string) {
 func lastTurn(t *testing.T, path string) string {
 	t.Helper()
 	lines := readLines(t, path)
+	for lines[len(lines)-1].Type == "token_usage_record" { // what a request cost, one stopped too: Lesson 89
+		lines = lines[:len(lines)-1]
+	}
 	var p struct {
 		Type   string `json:"type"`
 		TurnID string `json:"turn_id"`

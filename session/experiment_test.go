@@ -372,7 +372,7 @@ func TestInterruptTimes(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 	defer cancel()
 	late := "its late report: no event"
-	if ev, err := s.NextEvent(ctx); err == nil {
+	if ev, err := unspent(ctx, s); err == nil {
 		late = "its late report: " + describe(ev)
 		t.Errorf("after the turn left behind reports: %s, want no event", describe(ev))
 	}

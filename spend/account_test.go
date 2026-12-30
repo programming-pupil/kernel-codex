@@ -42,8 +42,8 @@ func TestAccountAddsEveryRequest(t *testing.T) {
 func TestAccountUnsaid(t *testing.T) {
 	var a Account
 	a.Add(Entry{For: Turn, Model: "m", Counts: Of(usage(1000, 0, 0, 50, 0))})
-	a.Add(Entry{For: Turn, Model: "m", Unsaid: "stopped", AtLeast: Counts{Input: 1100, Output: 30}})
-	a.Add(Entry{For: Turn, Model: "m", Unsaid: "stopped", AtLeast: Counts{Input: 1200}})
+	a.Add(Entry{For: Turn, Model: "m", Unsaid: "stopped", Guess: Counts{Input: 1100, Output: 30}})
+	a.Add(Entry{For: Turn, Model: "m", Unsaid: "stopped", Guess: Counts{Input: 1200}})
 	a.Add(Entry{For: Search})
 	if got := a.Sum().Total(); got != 1050 {
 		t.Errorf("sum: %d, want 1,050: only what the server said", got)
@@ -51,8 +51,8 @@ func TestAccountUnsaid(t *testing.T) {
 	if want := map[string]int{"stopped": 2, "not said": 1}; !maps.Equal(a.Unsaid, want) {
 		t.Errorf("unsaid: %v, want %v", a.Unsaid, want)
 	}
-	if a.AtLeast != (Counts{Input: 2300, Output: 30}) || a.Requests() != 4 || a.Billed != 1 {
-		t.Errorf("at least %+v, %d requests, %d billed", a.AtLeast, a.Requests(), a.Billed)
+	if a.Guess != (Counts{Input: 2300, Output: 30}) || a.Requests() != 4 || a.Billed != 1 {
+		t.Errorf("guess %+v, %d requests, %d billed", a.Guess, a.Requests(), a.Billed)
 	}
 }
 
@@ -89,6 +89,11 @@ func TestAccountKinds(t *testing.T) {
 func TestOf(t *testing.T) {
 	if Of(nil) != nil || Of(&codexapi.Usage{}) != nil {
 		t.Error("no usage, or one of zeros, is not a count of 0")
+	}
+	u := usage(10, 0, 8, 1, 0)
+	u.InputTokensDetails.CacheWriteDetails.TTL12h = 3
+	if got := Of(u); got == nil || *got != (Counts{Input: 10, Written: 8, Written12: 3, Output: 1}) {
+		t.Errorf("kept for twelve hours: %+v", got)
 	}
 	if got := Of(usage(-5, -1, 0, 10, 0)); got == nil || *got != (Counts{Output: 10}) {
 		t.Errorf("counts below zero: %+v", got)

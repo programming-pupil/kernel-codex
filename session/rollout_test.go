@@ -14,6 +14,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
 	"github.com/programming-pupil/kernel-codex/rollout"
+	"github.com/programming-pupil/kernel-codex/spend"
 )
 
 // slowDisk is a Recorder's clock that takes d to tell the time: each line
@@ -97,6 +98,9 @@ func readRollout(t *testing.T, path string) []fileLine {
 		var f fileLine
 		if err := json.Unmarshal([]byte(s), &l); err != nil {
 			t.Fatalf("not a line: %q", s)
+		}
+		if l.Type == spend.RecordLine {
+			continue // what each request cost: TestSpentFile
 		}
 		f.Type = l.Type
 		if err := json.Unmarshal(l.Payload, &f.Payload); err != nil {

@@ -326,6 +326,8 @@ type Session struct {
 	// history fits. Only the turn running touches it, through its permit,
 	// as the history. Lesson 35.
 	last lastTurn
+	// account is what the session has used. Lesson 89.
+	account account
 	// lastTools is about what the tools took of what last counts. Written and
 	// read with it. Lesson 88.
 	lastTools int64
@@ -1066,6 +1068,7 @@ func (s *Session) turnContext(id string, p *permit) *turnContext {
 		noImages:  refused,
 		emit:      func(m Msg) { p.do(func() { s.deliver(Event{ID: id, Msg: m}) }) },
 		persist:   func(items ...rollout.Item) { p.do(func() { s.persist(items...) }) },
+		book:      s.book, // Lesson 89: with no permit
 		pin:       &s.pin,
 		checks:    &s.checks,
 		last:      turnLast{s: s, p: p},

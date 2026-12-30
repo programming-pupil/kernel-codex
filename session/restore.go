@@ -9,6 +9,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/dynamic"
 	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/rollout"
+	"github.com/programming-pupil/kernel-codex/spend"
 )
 
 // Lesson 39: a session goes on from its file. Its history is the items
@@ -51,6 +52,8 @@ type Restored struct {
 	// hosted are the tools the file says its host had, those it took away
 	// since among them. Lesson 67.
 	hosted []dynamic.Tool
+	// spent is what the session has used. Lesson 89.
+	spent spend.Account
 }
 
 // Restore reads a session's file, read back already (rollout.Load), into
@@ -59,6 +62,7 @@ type Restored struct {
 // not one: Codex skips both alike.
 func Restore(saved *rollout.Saved) *Restored {
 	r := &Restored{id: saved.Meta.ID}
+	r.spent = spend.Sum(spend.In(r.id, saved.Lines))
 	var items []codexapi.Item
 	answered := map[string]bool{}
 	tokensAt := -1 // the item count when the last usage was written; -1: none
@@ -190,6 +194,7 @@ const resumedWithOtherModel = "This session was recorded with model `%s` but is 
 func (s *Session) restore(r *Restored) {
 	s.history.Record(r.items...)
 	s.last = r.last
+	s.account.a = r.spent.Clone()
 	s.lastTools = s.toolsCounted() // Lesson 88
 	s.ids.Store(r.turns)           // the next turn is the one after the last one written
 	s.resumed = r.last.model

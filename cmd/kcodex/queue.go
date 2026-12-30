@@ -656,6 +656,11 @@ func describeMsg(msg session.Msg) string {
 		return "ShellStarted: " + m.Command
 	case session.ShellDone:
 		return fmt.Sprintf("ShellDone: exit %d, %s", m.ExitCode, plural(lines(m.Output), "line"))
+	case session.Spent: // Lesson 89
+		if m.Entry.Counts == nil {
+			return fmt.Sprintf("Spent: not said (%s)", m.Entry.Unsaid)
+		}
+		return fmt.Sprintf("Spent: %d in, %d out", m.Entry.Counts.Input, m.Entry.Counts.Output)
 	case session.Error:
 		return fmt.Sprintf("Error: %v", m.Err)
 	case session.SettingsApplied:
