@@ -7,6 +7,7 @@ import (
 	"io"
 
 	"github.com/programming-pupil/kernel-codex/ids"
+	"github.com/programming-pupil/kernel-codex/rollout"
 	"github.com/programming-pupil/kernel-codex/state"
 	"github.com/programming-pupil/kernel-codex/threadstore"
 )
@@ -85,7 +86,7 @@ func runSessionsRollback(store *threadstore.Local, args []string, stdout, stderr
 		if i+1 < len(starts) {
 			end = starts[i+1].At
 		}
-		dropped = append(dropped, fmt.Sprintf("  turn %s  %s", t.ID, state.RowOf(saved.Lines[t.At:end]).Title))
+		dropped = append(dropped, fmt.Sprintf("  turn %s  %s", t.ID, titleOf(saved.Lines[t.At:end])))
 	}
 	fmt.Fprintf(stdout, "Rolled back session %s: dropped %d of its %d turns.\n", label, len(dropped), len(starts))
 	for _, d := range dropped {
@@ -93,4 +94,15 @@ func runSessionsRollback(store *threadstore.Local, args []string, stdout, stderr
 	}
 	fmt.Fprintln(stdout, "What they did to your files stays done.")
 	return 0
+}
+
+// titleOf is what turn, its lines, was about: what the user said to it, or that
+// it made the conversation short, which brings the long one back (Lesson 95).
+func titleOf(turn []rollout.Line) string {
+	for _, l := range turn {
+		if _, ok := rollout.CompactedIn(l); ok {
+			return "(made the conversation short: it is long again)"
+		}
+	}
+	return state.RowOf(turn).Title
 }

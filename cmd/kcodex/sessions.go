@@ -53,7 +53,8 @@ rollback drops the last turns of a session, the last one unless -turns
 says how many, or turn TURN and every one after it, -before: exec resume
 goes on from the turn before them, as if they had never been. It says
 which it dropped. What they did to your files stays done. Its files are
-kept as they were: a fork of it keeps all it took.
+kept as they were: a fork of it keeps all it took. A kcodex exec compact is a
+turn too: with it dropped, the conversation is as long as it was.
 
 usage says what a session has cost so far: how many requests it sent, what
 each model counted for them, and what that comes to at the provider's prices;

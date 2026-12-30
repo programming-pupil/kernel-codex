@@ -91,6 +91,7 @@ import (
 const execUsage = `Usage: kcodex exec [-m model] [-e effort] [-p profile] [-c key=value]... [-enable NAME]... [-disable NAME]... [-strict-config] [-trust] [-oss [-local-provider ollama|lmstudio]] [-cyber-access-program PROGRAM] [-color auto|always|never] [-ephemeral] [-diff FILE] [-dangerously-bypass-approvals-and-sandbox] [-ask-wait DURATION] [-i FILE]... [PROMPT | -]
        kcodex exec resume [those flags, but -ephemeral] [-last [-all] | [-all] NAME | SESSION_ID] [PROMPT | -]
        kcodex exec fork [those flags] [-copy] [-through TURN | -before TURN] (NAME | SESSION_ID) [PROMPT | -]
+       kcodex exec compact [the flags of resume] [-last [-all] | [-all] NAME | SESSION_ID] [WHAT TO KEEP | -]
 
 Run one turn: kcodex sends the prompt, runs the tools the model calls
 (read_file, list_dir, view_image, below the working directory), and goes
@@ -251,6 +252,18 @@ one is there; -copy copies the history into it instead. With no prompt,
 exec only forks: it writes the new session's id on stdout. -ephemeral
 writes nothing, and needs a prompt.
 
+kcodex exec compact SESSION_ID makes that session's conversation short: the
+model reads all of it once more, and writes down what whoever goes on needs to
+know. That summary then takes its place, with the latest messages of yours,
+word for word, up to 20,000 tokens. Each request carries the whole conversation,
+and costs by its length; what the summary leaves out, the model does not know any
+more. So read it: it is what goes to stdout. Say after the session what is to be
+kept above all ("the port numbers"). With no summary, whatever the reason, the
+session stays as it was. Give the flags the session runs with (-m, -yolo): with
+others, the model reads all of it at the full price. Nothing is deleted: the file
+keeps every line, and kcodex sessions rollback SESSION_ID, right after, brings
+the long conversation back.
+
 Asked to quit in the middle of a turn (SIGTERM), as a service manager or
 a container's stop asks, kcodex suspends it: the turn stops where it is,
 written down as it was, with no end, and kcodex exits with 75. kcodex
@@ -362,8 +375,13 @@ wrong; 75 the turn was suspended (SIGTERM), for exec resume to go on with.
 
 // runExec runs "kcodex exec".
 func runExec(args []string, stdout, stderr io.Writer) int {
-	resume := len(args) > 0 && args[0] == "resume" // Lesson 39: exec_resume.go
-	fork := len(args) > 0 && args[0] == "fork"     // Lesson 45: exec_fork.go
+	compact := len(args) > 0 && args[0] == "compact"          // Lesson 95: exec_compact.go
+	resume := len(args) > 0 && args[0] == "resume" || compact // Lesson 39: exec_resume.go
+	fork := len(args) > 0 && args[0] == "fork"                // Lesson 45: exec_fork.go
+	cmd := "exec resume"
+	if compact {
+		cmd = "exec compact"
+	}
 	if resume || fork {
 		args = args[1:]
 	}
@@ -419,17 +437,21 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	if resume {
 		switch {
 		case *ephemeral:
-			fmt.Fprintln(stderr, "kcodex: exec resume: -ephemeral: a session resumed goes on in its file")
+			fmt.Fprintf(stderr, "kcodex: %s: -ephemeral: a session resumed goes on in its file\n", cmd)
 			return 2
 		case all && !last && (len(words) == 0 || ids.Valid(words[0])):
-			fmt.Fprintln(stderr, "kcodex: exec resume: -all goes with -last, or a session's name")
+			fmt.Fprintf(stderr, "kcodex: %s: -all goes with -last, or a session's name\n", cmd)
 			return 2
 		case !last && len(words) == 0:
-			fmt.Fprintf(stderr, "kcodex: exec resume: give the session's id, or -last\n\n%s", execUsage)
+			fmt.Fprintf(stderr, "kcodex: %s: give the session's id, or -last\n\n%s", cmd, execUsage)
 			return 2
 		case !last:
 			resumeID, words = words[0], words[1:]
 		}
+	}
+	if compact && len(files) > 0 {
+		fmt.Fprintln(stderr, "kcodex: exec compact: -i: a picture goes with a prompt, and this is none")
+		return 2
 	}
 	if *program != "" && !slices.Contains(codexapi.Programs, *program) {
 		fmt.Fprintf(stderr, "kcodex: -cyber-access-program %s: want one of %s\n", *program, strings.Join(codexapi.Programs, ", "))
@@ -475,10 +497,14 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	}
 	arg := strings.Join(words, " ")
 	// typed: the user types the prompt now, at the terminal (Lesson 33).
-	typed := arg == "-" && isTerminal(stdin)
+	typed := arg == "-" && isTerminal(stdin) && !compact
 	var prompt string
 	var noPrompt error // exec resume with none: it may go on with a turn suspended (Lesson 40)
-	if !typed {
+	switch {
+	case typed:
+	case compact && arg != "-": // what to keep, if anything: a pipe that is there anyway is not asked
+		prompt = arg
+	default:
 		if prompt, err = readPrompt(arg, stdin, stderr); err != nil {
 			none := errors.Is(err, errNoPrompt) || errors.Is(err, errEmptyStdin)
 			if !resume && !fork || !none {
@@ -520,7 +546,10 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	if resume {
 		home, err := config.Home(os.Getenv("KCODEX_HOME"))
 		if err == nil {
-			saved, err = openSession(home, index, resumeID, last, all, providerID)
+			saved, err = openSession(cmd, home, index, resumeID, last, all, providerID)
+		}
+		if err == nil && compact {
+			err = mayCompact(filepath.Join(home, rollout.SubDir), saved, stderr)
 		}
 		if err != nil {
 			fmt.Fprintln(stderr, "kcodex:", err)
@@ -531,7 +560,9 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 			resumeConfig(&cfg, saved, c.overrides)
 			// The note of a turn suspended, taken holding the lock: no
 			// other kcodex goes on with it.
-			goOn = suspendedTurn(filepath.Join(home, rollout.SubDir), saved, noPrompt == nil, stderr)
+			if !compact {
+				goOn = suspendedTurn(filepath.Join(home, rollout.SubDir), saved, noPrompt == nil, stderr)
+			}
 		}
 	}
 	var src *forkSource // the session exec fork forks (Lesson 45)
@@ -807,7 +838,7 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 			return 2
 		}
 	}
-	p.goOn, p.attached, p.open = goOn, attached(pictures), len(open)
+	p.goOn, p.attached, p.open, p.compact = goOn, attached(pictures), len(open), compact
 	given, _ := agent.ToolsFor(cfg.Model) // what is wrong with the entry's words, the turn says
 	p.header(cfg.Model, cmp.Or(params.Effort, "none"), given, prompt)
 	p.startPlugins(plugins, cwd, cfg.Model, params.Effort)
@@ -836,6 +867,11 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		turns++
 	}
 	switch {
+	case compact:
+		run(func() (kc.Result, error) {
+			c, err := sess.Compact(ctx, prompt, on)
+			return kc.Result{LastMessage: c.Summary}, err
+		})
 	case goOn != "":
 		if asker != nil {
 			asker.post(open)
@@ -881,7 +917,10 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		if errors.Is(err, kc.ErrInterrupted) || errors.Is(err, context.Canceled) {
 			p.interrupted()
 		} else {
-			p.failed(fmt.Errorf("request %d: %w", res.Requests, err), limits.Explain(err, placeOf(providerID, prov), time.Now()))
+			if !compact { // that says itself what it did not do
+				err = fmt.Errorf("request %d: %w", res.Requests, err)
+			}
+			p.failed(err, limits.Explain(err, placeOf(providerID, prov), time.Now()))
 		}
 	}
 	p.spent(sess.SpentHere(), sess.Spent(), prices)

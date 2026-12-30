@@ -701,3 +701,28 @@ func TestCompactOnAnother(t *testing.T) {
 		t.Errorf("last answered by %+v, and by the file %+v", s.last, r.last)
 	}
 }
+
+// TestCompactToSwitch: the conversation does not fit the model chosen (Lesson
+// 35), and that model cannot sum it up either: nothing is sent. The one before
+// can, and what is left fits.
+func TestCompactToSwitch(t *testing.T) {
+	m := modeltest.New(t, using(modeltest.Answer("一。"), 300_000), modeltest.Items(modeltest.Message("final_answer", handoff)), modeltest.Answer("三。"))
+	cfg := catalogConfig(m)
+	cfg.Engine.ModelName = "gpt-6.1-sol"
+	s := Start(t.Context(), cfg)
+	defer func() { _ = s.ShutdownAndWait(context.Background()) }()
+	runTurn(t, s, "第一轮")
+	switchTo(t, s, "gpt-6-luna")
+	var tooLarge *TooLargeError
+	if _, done := compactNow(t, s, ""); !errors.As(done.Err, &tooLarge) || done.Result.Requests != 0 {
+		t.Fatalf("on gpt-6-luna: %+v", done)
+	}
+	switchTo(t, s, "gpt-6.1-sol")
+	if _, done := compactNow(t, s, ""); done.Err != nil || done.Result.Requests != 1 {
+		t.Fatalf("on gpt-6.1-sol: %+v", done)
+	}
+	switchTo(t, s, "gpt-6-luna")
+	if done := turn(t, s, "第二轮"); done.Err != nil {
+		t.Errorf("short, on gpt-6-luna: %v", done.Err)
+	}
+}

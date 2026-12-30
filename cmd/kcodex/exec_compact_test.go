@@ -1,0 +1,196 @@
+package main
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/model/modeltest"
+	"github.com/programming-pupil/kernel-codex/rollout"
+	"github.com/programming-pupil/kernel-codex/userinput"
+)
+
+// Lesson 95: kcodex exec compact.
+
+// said is what the user and the model said in items, and what a summary says,
+// each cut to its first 40 characters.
+func said(items []codexapi.Item) string {
+	var got []string
+	for _, it := range items {
+		if it.Type != "message" || it.Role == "developer" {
+			continue
+		}
+		text := it.Content[0].Text
+		switch {
+		case strings.HasPrefix(text, "<conversation_summary>"):
+			_, text, _ = strings.Cut(text, "\n\n")
+			text = strings.TrimSuffix(text, "\n</conversation_summary>")
+		case it.Role == "user" && userinput.ByKcodex(it.Content): // where it runs
+			continue
+		}
+		got = append(got, string([]rune(text)[:min(40, len([]rune(text)))]))
+	}
+	return strings.ReplaceAll(strings.Join(got, " | "), "\n", " ")
+}
+
+func exec0(t *testing.T, args ...string) (stdout, stderr string) {
+	t.Helper()
+	var out, errs bytes.Buffer
+	if code := run(args, &out, &errs); code != 0 {
+		t.Fatalf("%q: exit code %d, stderr:\n%s", args, code, errs.String())
+	}
+	return out.String(), errs.String()
+}
+
+// TestExecCompact: the session's conversation gives way to the summary, which is
+// what stdout gets; exec resume goes on from it; the rollback brings the long one
+// back; and it is a turn like others for the search, and for what it cost.
+func TestExecCompact(t *testing.T) {
+	configHome(t, "", "")
+	long := strings.Repeat("三号桥的端口是 7311。", 60)
+	m := modeltest.New(t, modeltest.Answer(long),
+		modeltest.Answer("## Task\n查端口"), modeltest.Answer("7311。"), modeltest.Answer("7311，没错。"))
+	useModel(t, m)
+	workDir(t)
+	id, _ := execRun(t, "三号桥的端口是多少？")
+	stdout, stderr := exec0(t, "exec", "compact", id, "端口", "一个别丢")
+	if stdout != "## Task\n查端口\n" {
+		t.Errorf("stdout %q", stdout)
+	}
+	for _, want := range []string{"makes the conversation short\nto keep above all:\n端口 一个别丢\n", "context compacted: about ", " tokens → about ",
+		"\n1 message of yours kept word for word\nsummary\n## Task\n查端口\n"} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("stderr has no %q:\n%s", want, stderr)
+		}
+	}
+	if in := m.Prompts()[1].Input; !strings.Contains(in[len(in)-1].Content[0].Text, "\n端口 一个别丢\n") {
+		t.Errorf("the request says %q", in[len(in)-1].Content[0].Text)
+	}
+	execRun(t, "resume", id, "再说一遍？")
+	if got, want := said(m.Prompts()[2].Input), "三号桥的端口是多少？ | ## Task 查端口 | 再说一遍？"; got != want {
+		t.Errorf("resumed, the model reads %q, want %q", got, want)
+	}
+
+	if out, _ := exec0(t, "sessions", "usage", "-requests", id); strings.Count(out, "compact") != 1 {
+		t.Errorf("sessions usage:\n%s", out)
+	}
+	// Each was said once, whatever holds it now.
+	if out, _ := exec0(t, "sessions", "search", "7311"); strings.Count(out, "7311") < 1 || strings.Count(out, id) != 1 {
+		t.Errorf("sessions search:\n%s", out)
+	}
+	if out, _ := exec0(t, "sessions", "rollback", "-turns", "2", id); !strings.Contains(out, "turn 2  (made the conversation short") || !strings.Contains(out, "turn 3  再说一遍？") {
+		t.Errorf("sessions rollback:\n%s", out)
+	}
+	execRun(t, "resume", id, "是吗？")
+	if got, want := said(m.Prompts()[3].Input), "三号桥的端口是多少？ | "+string([]rune(long)[:40])+" | 是吗？"; got != want {
+		t.Errorf("rolled back and resumed, the model reads %q, want %q", got, want)
+	}
+}
+
+// TestExecCompactForked: a fork takes the conversation as it is at the turn it
+// is cut at: short after it, long before.
+func TestExecCompactForked(t *testing.T) {
+	configHome(t, "", "")
+	long := strings.Repeat("端口是 7311。", 100)
+	m := modeltest.New(t, modeltest.Answer(long), modeltest.Answer("## Task\n查端口"), modeltest.Answer("好。"), modeltest.Answer("好。"), modeltest.Answer("好。"))
+	useModel(t, m)
+	workDir(t)
+	id, _ := execRun(t, "端口？")
+	exec0(t, "exec", "compact", "-last")
+	execRun(t, "fork", id, "压过的")
+	execRun(t, "fork", "-before", "2", id, "没压的")
+	execRun(t, "fork", "-copy", id, "压过的，抄一份")
+	for i, want := range []string{"端口？ | ## Task 查端口 | 压过的", "端口？ | " + string([]rune(long)[:40]) + " | 没压的", "端口？ | ## Task 查端口 | 压过的，抄一份"} {
+		if got := said(m.Prompts()[2+i].Input); got != want {
+			t.Errorf("fork %d: the model reads %q, want %q", i+1, got, want)
+		}
+	}
+}
+
+// TestExecCompactNot: no summary, and what else can stand in the way: exit 1, the
+// session as it was.
+func TestExecCompactNot(t *testing.T) {
+	configHome(t, "", "")
+	calls := modeltest.Calls(modeltest.Call("c1", "read_file", `{"path":"go.mod"}`))
+	m := modeltest.New(t, modeltest.Answer(strings.Repeat("端口是 7311。", 100)), calls, calls, calls, modeltest.Answer("好。"))
+	useModel(t, m)
+	workDir(t)
+	id, _ := execRun(t, "端口？")
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"exec", "compact", id}, &stdout, &stderr); code != 1 || stdout.Len() > 0 {
+		t.Errorf("exit code %d, stdout %q", code, stdout.String())
+	}
+	if want := "no summary: it called read_file; asking again\nno summary: it called read_file; asking again\nno summary: it called read_file\n" +
+		"ERROR: the conversation was not compacted, and is as it was: the model wrote no summary: it called read_file\n"; !strings.Contains(stderr.String(), want) {
+		t.Errorf("stderr:\n%s\nwant in it:\n%s", stderr.String(), want)
+	}
+	execRun(t, "resume", id, "接着来")
+	if got := said(m.Prompts()[4].Input); !strings.HasPrefix(got, "端口？ | 端口是 7311。") {
+		t.Errorf("the model reads %q", got)
+	}
+
+	for _, tt := range []struct {
+		args []string
+		code int
+		want string
+	}{
+		{[]string{}, 2, "exec compact: give the session's id, or -last"},
+		{[]string{"-ephemeral", id}, 2, "exec compact: -ephemeral"},
+		{[]string{"-all", id}, 2, "exec compact: -all goes with -last"},
+		{[]string{"-i", "a.png", id}, 2, "exec compact: -i"},
+		{[]string{"nobody"}, 1, `exec compact: "nobody" is no session id`},
+	} {
+		stderr.Reset()
+		if code := run(append([]string{"exec", "compact"}, tt.args...), &stdout, &stderr); code != tt.code || !strings.Contains(stderr.String(), tt.want) {
+			t.Errorf("exec compact %q: exit code %d, stderr:\n%s", tt.args, code, stderr.String())
+		}
+	}
+	t.Chdir(t.TempDir())
+	stderr.Reset()
+	if code := run([]string{"exec", "compact", "-last"}, &stdout, &stderr); code != 1 || !strings.Contains(stderr.String(), "no session ran here") {
+		t.Errorf("-last where none ran: exit code %d, stderr:\n%s", code, stderr.String())
+	}
+}
+
+// TestExecCompactSuspended: a turn in the middle of its work is gone on with
+// first: its note stays for exec resume.
+func TestExecCompactSuspended(t *testing.T) {
+	home, id, path := suspendedExec(t)
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	useModel(t, modeltest.New(t))
+	t.Setenv("KCODEX_HOME", home)
+	var stdout, stderr bytes.Buffer
+	if code := run([]string{"exec", "compact", id}, &stdout, &stderr); code != 1 || !strings.Contains(stderr.String(), "turn 1 is suspended: kcodex exec resume "+id) {
+		t.Errorf("exit code %d, stderr:\n%s", code, stderr.String())
+	}
+	if after, err := os.ReadFile(path); err != nil || !bytes.Equal(before, after) {
+		t.Errorf("the session's file changed: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(home, rollout.SuspendedSubDir, id+".json")); err != nil {
+		t.Errorf("the note is gone: %v", err)
+	}
+}
+
+// TestExecCompactQuestions: a question of the model's that was not answered goes
+// with the rest, and the user is told before it does.
+func TestExecCompactQuestions(t *testing.T) {
+	useModel(t, modeltest.New(t, modeltest.Calls(asyncCall("c1", whichAsync)), modeltest.Answer(strings.Repeat("没删，等你定。", 100)),
+		modeltest.Answer("## Task\n删过期的笔记")))
+	home := configHome(t, "", "")
+	workDir(t)
+	runs(t, "exec", "-yolo", "-ask-wait", "1ms", "把过期的笔记删掉").ends()
+	paths, err := filepath.Glob(filepath.Join(home, rollout.SubDir, "*", "*", "*", "*.jsonl"))
+	if err != nil || len(paths) != 1 {
+		t.Fatalf("sessions: %v, %v", paths, err)
+	}
+	_, stderr := exec0(t, "exec", "compact", "-yolo", rollout.IDFromPath(paths[0]))
+	if want := "kcodex: warning: the session has 1 question not answered: once the conversation is short, kcodex does not ask again\n"; !strings.Contains(stderr, want) {
+		t.Errorf("stderr:\n%s\nwant in it %q", stderr, want)
+	}
+}

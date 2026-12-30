@@ -108,13 +108,13 @@ func byName(cmd, dir string, index *state.Index, name string, all bool) (string,
 	return page.Items[0].Path, nil
 }
 
-// openSession finds the session exec resume goes on with (findSession),
+// openSession finds the session cmd, exec resume, goes on with (findSession),
 // below home, and reads it back with its writer lock (rollout.Open), and
 // a fork's history it points at first (rollout.OpenHistory, Lesson 45).
 // nil, nil: -last found none.
-func openSession(home string, index *state.Index, id string, last, all bool, provider string) (*rollout.Saved, error) {
+func openSession(cmd, home string, index *state.Index, id string, last, all bool, provider string) (*rollout.Saved, error) {
 	dir := filepath.Join(home, rollout.SubDir)
-	path, err := findSession("exec resume", dir, index, id, last, all, provider)
+	path, err := findSession(cmd, dir, index, id, last, all, provider)
 	if err != nil || path == "" {
 		return nil, err
 	}

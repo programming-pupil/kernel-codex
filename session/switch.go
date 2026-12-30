@@ -19,8 +19,8 @@ import (
 //
 // Codex does not give up: it compacts the history first, with the old
 // model, which can still read all of it (maybe_run_previous_model_inline_
-// compact in core/src/session/turn.rs). kcodex compacts nothing yet; the
-// lessons on compaction add it here.
+// compact in core/src/session/turn.rs). kcodex does so only when it is told to
+// (Lesson 95): not here yet.
 
 // lastTurn is what the session knows of the last regular turn: the model
 // it asked for, and how big the context was after its last reply. Codex
@@ -88,7 +88,7 @@ func (e *TooLargeError) Error() string {
 // bigger), a *TooLargeError if not. Codex checks the same case, a model that
 // changed to a smaller window; it compacts already at the new model's
 // compaction line (auto_compact_token_limit), since it would soon anyway,
-// where kcodex, which cannot, stops only at what the window holds.
+// where kcodex, which does not by itself, stops only at what the window holds.
 func (tc *turnContext) fits(m models.Info, more []codexapi.Item) error {
 	last, _ := tc.last.get()
 	if last.model == "" || last.model == m.Slug {

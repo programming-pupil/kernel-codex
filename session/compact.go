@@ -88,6 +88,13 @@ func (t compactTask) compact(ctx context.Context, tc *turnContext) (sent int, _ 
 	}
 	cfg, input := tc.summaryRequest()
 	cfg.AccessProgram = program
+	// A model that cannot hold the conversation cannot sum it up: the one before
+	// can (Lesson 35).
+	if tc.cfg.Lookup != nil {
+		if err := tc.fits(m, nil); err != nil {
+			return 0, err
+		}
+	}
 	before := tc.size(m, nil)
 	cfg.Billed = func(b engine.Bill) { tc.billed(spend.Compact, b, before) }
 	cfg.Notify = func(ev engine.Event) {

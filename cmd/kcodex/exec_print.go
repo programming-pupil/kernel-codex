@@ -80,8 +80,10 @@ type execPrinter struct {
 	since       time.Time
 	used        func() kc.Account // what exec has used so far: Session.SpentHere
 
-	open int           // the questions exec resume asks again, in place of a prompt. Lesson 62
-	diff turndiff.Diff // what the turn has changed so far. Lesson 57
+	open int // the questions exec resume asks again, in place of a prompt. Lesson 62
+	// compact: the prompt is what exec compact is to keep. Lesson 95.
+	compact bool
+	diff    turndiff.Diff // what the turn has changed so far. Lesson 57
 
 	// buffering is whether the safety buffering has been said: the server
 	// says it again and again while its checks go on. Lesson 36.
@@ -161,6 +163,14 @@ func (p *execPrinter) header(model, effort string, tools []codexapi.Tool, prompt
 	}
 	if p.open > 0 { // no prompt either: questions to answer (Lesson 62)
 		fmt.Fprintf(p.w, "--------\n%s\n", p.style(plural(p.open, "question")+" of the model's not answered yet", dim))
+		return
+	}
+	if p.compact { // Lesson 95
+		fmt.Fprintf(p.w, "--------\n%s\n", p.style("makes the conversation short", dim))
+		if prompt != "" {
+			fmt.Fprintln(p.w, p.style("to keep above all:", bold))
+			p.lines(prompt, 10)
+		}
 		return
 	}
 	fmt.Fprintf(p.w, "--------\n%s\n", p.style("user", cyan))
@@ -289,6 +299,10 @@ func (p *execPrinter) print(ev engine.Event) {
 		p.lines(readable(ev), 3, dim)
 	case engine.Retrying: // Lesson 15
 		fmt.Fprintln(p.w, p.style(retrying(ev), yellow))
+	case engine.NoSummary: // Lesson 95
+		fmt.Fprintln(p.w, p.style(noSummary(ev), yellow))
+	case engine.Compacted:
+		p.compacted(ev)
 	case engine.FellBack: // Lesson 32
 		fmt.Fprintln(p.w, p.style(fmt.Sprintf("falling back from WebSocket to HTTP: %v", ev.Err), yellow))
 	case engine.Rerouted: // Lesson 36: Codex exec says it in the same words
