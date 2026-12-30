@@ -137,8 +137,7 @@ func (tc *turnContext) waiting() []codexapi.Item {
 }
 
 // makeRoom makes the conversation short, if the turn's next request would be too
-// long. It returns how many requests the turn has sent by then: how.sent, if that
-// was not needed. With an error, the turn does not go on.
+// long. how is as it is by then (makeShort). With an error, the turn does not go on.
 //
 // What the user said to start the turn is recorded before, not after as in Codex
 // (how.fresh). So what is measured is what will be sent, all of it: what the model
@@ -154,23 +153,23 @@ func (tc *turnContext) waiting() []codexapi.Item {
 // would change nothing. So it is if there is nothing to make shorter. If the window
 // does not hold it, or if it is too long again one reply later, and that refills times
 // in a row, the turn stops, and says what takes the room.
-func (tc *turnContext) makeRoom(ctx context.Context, how shortening) (sent int, _ error) {
+func (tc *turnContext) makeRoom(ctx context.Context, how *shortening) error {
 	for s := &tc.short; ; s.tried, s.replies = true, 0 {
 		m := tc.cfg.model() // each time: its window may turn out to be smaller (Lesson 97)
 		l := tc.look(m, how.fresh+how.since)
 		if l.at == 0 {
-			return how.sent, nil
+			return nil
 		}
 		asShort := s.tried && s.replies == 0 // as it gets
 		switch least := l.least.size.Total(); {
 		case s.refused != nil && (asShort || least >= l.now.size.Total()):
-			return how.sent, s.refused.stop(l.now.parts())
+			return s.refused.stop(l.now.parts())
 		case l.full() && asShort:
-			return how.sent, tc.noRoom(m, l.now, l.at, 0)
+			return tc.noRoom(m, l.now, l.at, 0)
 		case l.full() && least >= l.at:
-			return how.sent, tc.noRoom(m, l.least, l.at, 0)
+			return tc.noRoom(m, l.least, l.at, 0)
 		case asShort, least >= l.now.size.Total():
-			return how.sent, nil
+			return nil
 		}
 		if s.tried && s.replies == 1 {
 			s.inVain++
@@ -178,24 +177,25 @@ func (tc *turnContext) makeRoom(ctx context.Context, how shortening) (sent int, 
 			s.inVain = 0
 		}
 		if s.inVain == refills {
-			return how.sent, tc.noRoom(m, l.now, l.at, refills)
+			return tc.noRoom(m, l.now, l.at, refills)
 		}
 		was := engine.Compacting{Phase: how.phase, Size: l.now.size, Counted: l.counted, Line: l.at}
 		if s.refused != nil {
 			was.Refused = s.refused.err
 		}
 		tc.emit(TurnEvent{was})
-		var err error
-		how.sent, err = tc.makeShort(ctx, how)
+		err := tc.makeShort(ctx, how)
 		s.refused = nil
 		switch {
 		case errors.Is(err, ErrNotShorter):
 			s.stays, s.warned = l.now.size.Total(), true
 			tc.warn("%v. It goes on, over the line", fmt.Errorf(notCompacted, err))
 		case err != nil:
-			return how.sent, fmt.Errorf(notCompacted, err)
+			return fmt.Errorf(notCompacted, err)
 		default:
-			tc.goOnShort(m)
+			if n := tc.goOnShort(m); how.fresh > 0 {
+				how.fresh += n
+			}
 		}
 	}
 }
@@ -205,8 +205,8 @@ func (tc *turnContext) makeRoom(ctx context.Context, how shortening) (sent int, 
 // it has asked with them is in the conversation any more; and with a model that
 // knows nothing but what the summary says, and that says nothing of how things are
 // (compact.DefaultPrompt). It is told before what came in meanwhile: those are the
-// last words, and the user's.
-func (tc *turnContext) goOnShort(m models.Info) {
+// last words, and the user's. It returns of how many items that was.
+func (tc *turnContext) goOnShort(m models.Info) int {
 	if now := tc.inForce(); now.toolsets != tc.cfg.toolsets {
 		tc.cfg.Engine.SetToolset(now.Engine.Toolset())
 		tc.cfg.toolsets = now.toolsets
@@ -219,6 +219,7 @@ func (tc *turnContext) goOnShort(m models.Info) {
 	for _, it := range now {
 		tc.emit(TurnEvent{engine.InputRecorded{Item: it}})
 	}
+	return len(now)
 }
 
 // tidyUp makes the conversation short once the turn has its answer, res, and nobody has
@@ -244,11 +245,11 @@ func (tc *turnContext) tidyUp(ctx context.Context, res engine.Result) (sent int)
 	}
 	tc.answered(&res)
 	tc.emit(TurnEvent{engine.Compacting{Phase: engine.AfterTurn, Size: size, Counted: counted, Line: at}})
-	sent, err := tc.makeShort(ctx, shortening{phase: engine.AfterTurn, sent: res.Requests})
-	if err != nil && ctx.Err() == nil {
+	how := shortening{phase: engine.AfterTurn, sent: res.Requests}
+	if err := tc.makeShort(ctx, &how); err != nil && ctx.Err() == nil {
 		tc.warn("%v", fmt.Errorf(notCompacted, err))
 	}
-	return sent
+	return how.sent
 }
 
 // tidying is the result of a turn that is done, but for making the conversation short

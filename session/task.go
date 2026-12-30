@@ -60,12 +60,15 @@ type turnContext struct {
 	sessionID string // the session's (Lesson 30)
 	cfg       Config
 	history   engine.History // the session's, through the turn's permit
-	emit      func(Msg)      // puts an event with the turn's id on the queue, through the permit
-	pending   *pendingInput  // the input steered into the turn (Lesson 12)
-	pin       *effortPin     // the session's: the effort its requests send (Lesson 24)
-	warm      *warmup        // the warmup a regular turn waits for, if any (Lesson 33)
-	checks    *sideChecks    // the session's: catalog checks on the side (Lesson 34)
-	last      turnLast       // the session's: who answered last, and the usage (Lesson 35)
+	// whole is history with the pictures in it that the turn's model does not take:
+	// another may (as). Lesson 98.
+	whole   engine.History
+	emit    func(Msg)     // puts an event with the turn's id on the queue, through the permit
+	pending *pendingInput // the input steered into the turn (Lesson 12)
+	pin     *effortPin    // the session's: the effort its requests send (Lesson 24)
+	warm    *warmup       // the warmup a regular turn waits for, if any (Lesson 33)
+	checks  *sideChecks   // the session's: catalog checks on the side (Lesson 34)
+	last    turnLast      // the session's: who answered last, and the usage (Lesson 35)
 	// window is the session's: only a turn changes it, and none beside it. Lesson
 	// 95.
 	window int64
@@ -211,19 +214,18 @@ func (regularTask) run(ctx context.Context, tc *turnContext, _ string) (engine.R
 	}
 	var from *engine.Paused
 	for {
-		window := tc.window
-		sent, err := tc.makeRoom(ctx, how)
-		if err != nil {
-			return engine.Result{Requests: sent}, err
+		window, before := tc.window, how.sent
+		if err := tc.makeRoom(ctx, &how); err != nil {
+			return engine.Result{Requests: how.sent}, err
 		}
 		if tc.window != window { // the conversation is another, and what goes with it
 			cfg, b = tc.setUp(m, warn)
 		}
-		if sent > how.sent {
+		if how.sent > before {
 			if from == nil {
 				from = &engine.Paused{}
 			}
-			from.Requests = sent
+			from.Requests = how.sent
 		}
 		cfg.From = from
 		began, replies := len(tc.history.ForPrompt()), tc.short.replies

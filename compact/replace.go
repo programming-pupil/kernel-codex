@@ -80,12 +80,13 @@ func Replace(items []codexapi.Item, instructions, summary string, room int64, dr
 }
 
 // introduction is what the summary starts with: what it is, and what the messages
-// before it are. Without that they look like questions nobody answered yet.
+// before it are. Without that they look like questions nobody answered yet. Who
+// wrote it, it does not say: that may have been another model (Lesson 98).
 // (Codex's issue 42611 is about a model that answered them again. In eight tries
 // gpt-6-luna did not, with this or with Codex's own words, which do not mention
 // them.)
 func introduction(said, left int) string {
-	s := "The conversation up to here got long, and this summary, which you wrote, has taken its place."
+	s := "The conversation up to here got long, and this summary has taken its place."
 	if said > 0 {
 		s += " The user's messages above are from before it, oldest first, and are here for their exact words: they have been dealt with as far as the summary says, so do not answer them again."
 	}

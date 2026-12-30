@@ -86,16 +86,16 @@ func (t compactTask) compact(ctx context.Context, tc *turnContext) (sent int, _ 
 	if err != nil {
 		return 0, err
 	}
-	// A model that cannot hold the conversation cannot sum it up: the one before
-	// can (Lesson 35).
-	if tc.cfg.Lookup != nil {
-		tc.req = tc.tools(tc.history.ForPrompt()) // for the size
-		if err := tc.fits(m, nil); err != nil {
-			return 0, err
-		}
-	}
 	tc.asks = program
-	return tc.makeShort(ctx, shortening{keep: t.keep})
+	// A model that cannot hold the conversation cannot sum it up: the one before
+	// can (Lesson 98). That auto_compaction is off is no matter: this was asked for.
+	tc.req = tc.tools(tc.history.ForPrompt()) // for the size
+	size := tc.size(m, nil).Total()
+	last, _ := tc.last.get()
+	_, at := compact.When{Counts: tc.cfg.AutoCompact.Counts}.Line(m).Passed(size, last.first)
+	how := shortening{keep: t.keep}
+	err = tc.sumUp(ctx, &how, tc.handover(m, size, at > 0))
+	return how.sent, err
 }
 
 // shortening is one time a conversation is made short.
@@ -111,23 +111,39 @@ type shortening struct {
 	// since is how many items after those came in before the model was asked: they stay
 	// as they are. Lesson 97.
 	since int
+	// by is who is asked, if not the turn's model: the turn as it would be on the one that
+	// answered last. Lesson 98.
+	by *turnContext
 }
 
 // makeShort asks the model for a summary, and puts that in the place of all that
-// was said. It returns how many requests the turn has sent by then. An error: the
-// conversation is what it was, item for item.
-func (tc *turnContext) makeShort(ctx context.Context, how shortening) (sent int, _ error) {
-	defer tc.tellWindow() // Lesson 97
-	m := tc.cfg.model()
+// was said. how is as it is by then: how many requests the turn has sent, and how
+// much of the history is what the user has just said. An error: the conversation is
+// what it was, item for item.
+//
+// Two may be at work here (Lesson 98). by is who writes the summary: the request is all
+// its own, its name, its tools, its window, for it is to be the next one the server had
+// from it. tc is who goes on with it: the conversation is made for that.
+func (tc *turnContext) makeShort(ctx context.Context, how *shortening) error {
+	by := how.by
+	if by == nil {
+		by = tc
+	}
+	defer by.tellWindow() // Lesson 97
+	m := by.cfg.model()
 	items := tc.history.ForPrompt()
-	old := items[:len(items)-how.fresh-how.since]
+	end := len(items) - how.fresh - how.since
+	old := items[:end]
 	tc.req = tc.tools(items)
-	cfg, input := tc.summaryRequest(old)
-	cfg.AccessProgram = tc.asks
-	before, asked := tc.size(m, nil), tc.sizeOf(m, old)
+	before := tc.size(tc.cfg.model(), nil)
+	read := by.history.ForPrompt()[:end]
+	by.req = by.tools(read)
+	cfg, input := by.summaryRequest(read)
+	cfg.AccessProgram = by.asks
+	asked := by.sizeOf(m, read)
 	ask := compact.Request{Prompt: tc.cfg.CompactPrompt, Keep: how.keep}
-	sq := newSqueeze(m, input, tc.req.beside(), ask, asked) // Lesson 97
-	if r := tc.short.refused; r != nil {
+	sq := newSqueeze(m, input, by.req.beside(), ask, asked) // Lesson 97
+	if r := tc.short.refused; r != nil && by == tc {
 		sq.after(r)
 	}
 	cfg.Billed = func(b engine.Bill) { tc.billed(spend.Compact, b, sq.size) }
@@ -138,50 +154,53 @@ func (tc *turnContext) makeShort(ctx context.Context, how shortening) (sent int,
 		}
 		tc.emit(TurnEvent{ev})
 	}
-	sent = how.sent
 	var summary string
 	var none *compact.NoSummary
 	for try := 1; ; try++ {
 		fitted, err := sq.fit()
 		if err != nil {
-			return sent, err
+			return err
 		}
 		if ask.Left = sq.left; sq.news {
 			tc.emit(TurnEvent{engine.SummaryCut{Left: sq.left, Size: sq.size.Total(), Room: sq.room, Refused: sq.err}})
 		}
 		var reply *codexapi.Response
-		reply, sent, err = engine.Ask(ctx, cfg, sent, append(fitted[:len(fitted):len(fitted)], ask.Message(none)))
+		reply, how.sent, err = engine.Ask(ctx, cfg, how.sent, append(fitted[:len(fitted):len(fitted)], ask.Message(none)))
 		if err != nil {
 			if sq.shorter(err) {
 				try-- // it was no reply
 				continue
 			}
-			return sent, sq.failed(err)
+			return sq.failed(err)
 		}
 		if summary, none = ask.Summary(reply); none == nil {
 			break
 		}
-		tc.emit(TurnEvent{engine.NoSummary{N: sent, Why: none.Why, Again: try < summaryTries}})
+		tc.emit(TurnEvent{engine.NoSummary{N: how.sent, Why: none.Why, Again: try < summaryTries}})
 		if try == summaryTries {
-			return sent, none
+			return none
 		}
 	}
 	if n, long := sq.tooMuch(); n > 0 {
 		tc.cfg.windows.refused(cfg.ModelName, n, long)
 	}
 	short := compact.Replace(old, tc.startsWith(old), summary, compact.Room(tc.cfg.model().UsableContextWindow()), tc.dropped)
-	if how.fresh > 0 {
-		short.Items = append(tc.withOpening(short.Items), items[len(items)-how.since:]...)
+	fresh := how.fresh
+	if fresh > 0 {
+		all := tc.withOpening(short.Items)
+		fresh = len(all) - len(short.Items) // it is told more, or less, than it was in the long one
+		short.Items = append(all, items[len(items)-how.since:]...)
 	}
 	after := tc.sizeAfter(short.Items)
 	if after.Total() >= before.Total() {
-		return sent, ErrNotShorter
+		return ErrNotShorter
 	}
 	done := engine.Compacted{Phase: how.phase, Summary: summary, Said: short.Said, Left: short.Left, Before: before, After: after}
 	if ctx.Err() != nil || !tc.replace(short, done, tc.contextLine(tc.asks)) {
-		return sent, context.Cause(ctx)
+		return context.Cause(ctx)
 	}
-	return sent, nil
+	how.fresh = fresh
+	return nil
 }
 
 // summaryRequest is the request that asks for the summary, but for what asks for

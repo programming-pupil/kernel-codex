@@ -1137,6 +1137,7 @@ func (s *Session) turnContext(id string, p *permit) *turnContext {
 		sessionID: s.id,
 		cfg:       cfg,
 		history:   cfg.pictures(h, cfg.model()), // Lesson 60
+		whole:     h,
 		images:    budget,
 		noImages:  refused,
 		saving:    h.saving, // Lesson 92

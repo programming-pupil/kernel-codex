@@ -2,7 +2,9 @@ package session
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -12,6 +14,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
 	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/tokencount"
+	"github.com/programming-pupil/kernel-codex/userinput"
 )
 
 // Lesson 98: the model changes, and the conversation is too long for the new one.
@@ -175,5 +178,106 @@ func TestHandover(t *testing.T) {
 	}
 	if sealed([]codexapi.Item{codexapi.UserMessage("一"), {Type: "reasoning"}}) || !sealed([]codexapi.Item{codexapi.UserMessage("一"), {Type: "compaction"}}) {
 		t.Error("sealed")
+	}
+}
+
+// TestAsTheOneBefore: the request for the summary is the next one that the model before
+// would have been sent, whatever else has changed with the model: its effort and summary,
+// its tools as it writes them, the pictures it sees, its access program. After it, all is
+// the new one's.
+func TestAsTheOneBefore(t *testing.T) {
+	pl := town()
+	pl.reply = func(n int, _ model.Prompt) modeltest.Reply {
+		if n == 1 {
+			return modeltest.Calls(modeltest.Call("call_1", "lookup", `{"q":"a"}`))
+		}
+		return modeltest.Answer(long)
+	}
+	custom := codexapi.CustomTool("apply_patch", "", nil)
+	daybreak := func(standard, more string) *models.AccessPrograms {
+		return &models.AccessPrograms{Cyber: []string{standard, more}}
+	}
+	s, path := at(t, pl, func(c *Config) {
+		c.Lookup = func(name string) models.Info {
+			m := pl.lookup(name)
+			m.SupportedReasoningLevels = []models.ReasoningLevel{{Effort: "low"}, {Effort: "medium"}, {Effort: "high"}}
+			m.SupportsReasoningSummaryParameter, m.DefaultReasoningLevel = true, "medium"
+			switch name {
+			case "big":
+				m.InputModalities, m.ApplyPatchToolType, m.SupportsReasoningEffortUpdates = []string{"text", "image"}, models.ApplyPatchFreeform, true
+				m.AvailableAccessPrograms = daybreak(codexapi.ProgramStandard, codexapi.ProgramDaybreakBlue)
+			case "small":
+				m.InputModalities, m.UseResponsesLite, m.ShellType = []string{"text"}, true, models.ShellDisabled
+				m.AvailableAccessPrograms = daybreak(codexapi.ProgramStandard, codexapi.ProgramDaybreakRed)
+			}
+			return m
+		}
+		c.Engine.Tools = append(c.Engine.Tools, codexapi.Tool{Type: "function", Name: "apply_patch", Parameters: []byte(`{"type":"object","properties":{}}`),
+			Freeform: &custom})
+		c.IncrementalTools = true
+		c.Access = AccessPrograms{Auto: true, Daybreak: true, Provider: ProgramsEnabled}
+	})
+	set := func(u SettingsUpdate) {
+		t.Helper()
+		if _, err := s.UpdateSettings(t.Context(), u); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set(SettingsUpdate{Effort: Value("low"), Summary: Value("detailed")})
+	r, err := s.StartTurnInput(t.Context(), userinput.Input{userinput.Text("看这张图"), userinput.Image(flat(t, 64, 64))}, SettingsUpdate{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	complete(t, s, r.TurnID)
+	set(SettingsUpdate{Effort: Value("high")})
+	turn(t, s, "再看看")
+	set(SettingsUpdate{Model: Value("small"), Effort: Value("medium"), Summary: Value("concise")})
+	pl.windows["small"] = 700 // less than is there
+	if _, done := compactNow(t, s, ""); done.Err != nil {
+		t.Fatal(done.Err)
+	}
+	was, sum := pl.prompts[2], pl.prompts[3]
+	n := len(was.Input)
+	if got, want := describeItems(sum.Input[:n]), describeItems(was.Input); !slices.Equal(got, want) {
+		t.Errorf("the request for the summary starts\n%q\nand the one before was\n%q", got, want)
+	}
+	if !strings.Contains(fmt.Sprintf("%+v", sum.Input[:n]), "input_image") {
+		t.Error("the picture is not in it")
+	}
+	was.Input, sum.Input, was.Meta, sum.Meta, was.TurnState, sum.TurnState, sum.ToolChoice = nil, nil, nil, nil, nil, nil, was.ToolChoice
+	if a, b := asJSON(t, was), asJSON(t, sum); a != b {
+		t.Errorf("beside the conversation it says\n%s\nand the one before said\n%s", b, a)
+	}
+	pl.windows["small"] = 20_000
+	turn(t, s, "接着干")
+	next := pl.prompts[4]
+	if next.Model != "small" || next.Reasoning.Effort != "medium" || next.Reasoning.Summary != "concise" || next.AccessProgram != codexapi.ProgramDaybreakRed || !next.ResponsesLite {
+		t.Errorf("the turn after it asks %+v", next)
+	}
+	want := answerer{model: "small", effort: "medium", summary: "concise", program: codexapi.ProgramDaybreakRed, compHash: "h-small"}
+	if r, _ := fromFile(t, path); s.last.by != want || r.last.by != want {
+		t.Errorf("last answered by %+v, and by the file %+v", s.last.by, r.last.by)
+	}
+}
+
+// TestNotAllowedAnyMore: the administrator took the model before off the list since. It is
+// not asked, not even for that.
+func TestNotAllowedAnyMore(t *testing.T) {
+	pl := town()
+	pl.reply = func(int, model.Prompt) modeltest.Reply { return modeltest.Answer(strings.Repeat(long, 60)) }
+	s, _ := at(t, pl)
+	turn(t, s, "一")
+	switchTo(t, s, "small")
+	cfg := *s.cfg.Load()
+	cfg.Check = func(st Settings) error {
+		if st.Model == "big" {
+			return errors.New("big is not allowed here")
+		}
+		return nil
+	}
+	s.cfg.Store(&cfg)
+	compactNow(t, s, "")
+	if got := pl.asked; slices.ContainsFunc(got[1:], func(a string) bool { return strings.HasPrefix(a, "big") }) {
+		t.Errorf("asked %q", got)
 	}
 }

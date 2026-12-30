@@ -1,6 +1,7 @@
 package session
 
 import (
+	"context"
 	"slices"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
@@ -68,4 +69,71 @@ func sealed(items []codexapi.Item) bool {
 	return slices.ContainsFunc(items, func(it codexapi.Item) bool {
 		return it.Type == "compaction" || it.Type == "context_compaction"
 	})
+}
+
+// handover says why the model that answered last is to sum the conversation up, if it is,
+// for the turn to go on with m. size is about how big the turn's next request is, and due
+// that this is too much for m.
+func (tc *turnContext) handover(m models.Info, size int64, due bool) engine.Handover {
+	last, _ := tc.last.get()
+	if tc.cfg.Lookup == nil || last.by.model == "" {
+		return engine.NoHandover
+	}
+	was := tc.cfg.windows.on(last.by.model, tc.cfg.Lookup(last.by.model))
+	was.CompHash = last.by.compHash
+	return handing{was: was, now: m, due: due, refused: tc.short.refused != nil, size: size, sealed: sealed(tc.history.ForPrompt())}.why()
+}
+
+// sumUp has the conversation made short: by the model that answered last if why says so, by
+// the turn's else.
+func (tc *turnContext) sumUp(ctx context.Context, how *shortening, why engine.Handover) error {
+	if why == engine.NoHandover {
+		return tc.makeShort(ctx, how)
+	}
+	last, _ := tc.last.get()
+	by, err := tc.as(last.by)
+	if err != nil {
+		return err
+	}
+	how.by = by
+	defer func() { how.by = nil }()
+	return tc.makeShort(ctx, how)
+}
+
+// as is the turn as it would be on was, the model that answered last: for one request, the
+// next that the server would have had from it. Its name, what it was asked to think and
+// under which access program, and all that follows from its catalog entry (Lesson 24): how
+// its tools are written, whether they are in the conversation, what pictures it takes. If
+// one of them is another, so is the start of the request, and the server reads all of it at
+// the price of new input, just when there is most of it.
+//
+// The rest is the turn's: the directory, the tools there are, the tier, which is how fast
+// the user wants it now.
+//
+// An error: the session may not ask it any more, by what the administrator allows by now, or
+// by what the host requires.
+//
+// Codex: with_model (core/src/session/turn_context.rs). It has the effort of this turn, if
+// the old model knows that one. A user who changes the model and the effort at once pays for
+// all of the conversation anew.
+func (tc *turnContext) as(was answerer) (*turnContext, error) {
+	st := tc.cfg.Settings()
+	st.Model, st.Effort, st.Summary = was.model, was.effort, was.summary
+	if check := tc.cfg.Check; check != nil {
+		if err := check(st); err != nil {
+			return nil, err
+		}
+	}
+	by := *tc
+	by.cfg = tc.cfg.withSettings(st)
+	m := by.cfg.model()
+	access := tc.cfg.Access
+	access.Program, access.Auto = was.program, false
+	program, err := access.For(m)
+	if err != nil {
+		return nil, err
+	}
+	by.asks, by.req, by.prompt = program, nil, nil
+	by.history = by.cfg.pictures(tc.whole, m)
+	return &by, nil
 }

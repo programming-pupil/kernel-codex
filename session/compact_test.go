@@ -726,27 +726,28 @@ func TestCompactOnAnother(t *testing.T) {
 	}
 }
 
-// TestCompactToSwitch: the conversation does not fit the model chosen (Lesson
-// 35), and that model cannot sum it up either: nothing is sent. The one before
-// can, and what is left fits.
+// TestCompactToSwitch: the conversation does not fit the model chosen (Lesson 35), and that
+// one cannot sum it up either. The one before can, and is asked, also if nothing is made
+// short unasked; what is left is the chosen one's, and fits (Lesson 98).
 func TestCompactToSwitch(t *testing.T) {
 	m := modeltest.New(t, using(modeltest.Answer("一。"), 300_000), modeltest.Items(modeltest.Message("final_answer", handoff)), modeltest.Answer("三。"))
 	cfg := catalogConfig(m)
+	cfg.AutoCompact.Off = true
 	cfg.Engine.ModelName = "gpt-6.1-sol"
 	s := Start(t.Context(), cfg)
 	defer func() { _ = s.ShutdownAndWait(context.Background()) }()
 	runTurn(t, s, "第一轮")
 	switchTo(t, s, "gpt-6-luna")
-	var tooLarge *TooLargeError
-	if _, done := compactNow(t, s, ""); !errors.As(done.Err, &tooLarge) || done.Result.Requests != 0 {
+	if _, done := compactNow(t, s, ""); done.Err != nil || done.Result.Requests != 1 {
 		t.Fatalf("on gpt-6-luna: %+v", done)
 	}
-	switchTo(t, s, "gpt-6.1-sol")
-	if _, done := compactNow(t, s, ""); done.Err != nil || done.Result.Requests != 1 {
-		t.Fatalf("on gpt-6.1-sol: %+v", done)
+	if s.last.by.model != "gpt-6-luna" {
+		t.Errorf("it is %s's", s.last.by.model)
 	}
-	switchTo(t, s, "gpt-6-luna")
 	if done := turn(t, s, "第二轮"); done.Err != nil {
 		t.Errorf("short, on gpt-6-luna: %v", done.Err)
+	}
+	if ps := m.Prompts(); ps[1].Model != "gpt-6.1-sol" || ps[2].Model != "gpt-6-luna" {
+		t.Errorf("asked %s for the summary, and %s then", ps[1].Model, ps[2].Model)
 	}
 }

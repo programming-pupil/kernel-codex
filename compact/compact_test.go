@@ -159,7 +159,7 @@ func TestReplace(t *testing.T) {
 	last := got[len(got)-1]
 	body, ok := fragment.Body(fragment.ConversationSummary, last.Content[0].Text)
 	if k, _ := fragment.KindOf(last); k != fragment.ConversationSummary || !ok || !strings.HasSuffix(body, "\n\n## Task\n改名\n") ||
-		!strings.Contains(body, "do not answer them again") || strings.Contains(body, "There were more") {
+		!strings.Contains(body, "do not answer them again") || strings.Contains(body, "There were more") || strings.Contains(body, "you wrote") {
 		t.Errorf("the summary is %+v", last)
 	}
 	if items[7].Content[1].Type != "input_image" { // the picture of the caller's
