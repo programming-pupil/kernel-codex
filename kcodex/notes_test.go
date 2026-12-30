@@ -42,7 +42,14 @@ func (n *noting) now() []codexapi.Item {
 	return n.inputs[len(n.inputs)-1]
 }
 
-// last is the same; it fails the test if a part of a
+// all are the inputs of the requests there were.
+func (n *noting) all() [][]codexapi.Item {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return slices.Clone(n.inputs)
+}
+
+// last is the same as now; it fails the test if a part of a
 // message in it is not noted, but for the model's.
 func (n *noting) last(t *testing.T) []codexapi.Item {
 	t.Helper()

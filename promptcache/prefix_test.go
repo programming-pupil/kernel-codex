@@ -1039,6 +1039,40 @@ func TestPrefix(t *testing.T) {
 			want: []string{"", "tool_choice", "model, reasoning, tool_choice, input[0]", ""},
 		},
 		{
+			// Lesson 99. A command runs on when its call is gone, a question waits: both
+			// are told in the place where the conversation is another anyway. That the
+			// session was resumed since, and the command is no more, comes at the end; so
+			// it is all there for the next one, and the turn after that goes on from it.
+			name: "the conversation made short, with a command and a question left; resumed",
+			config: func(c *kcodex.Config) {
+				c.AskAsync = true
+				c.Tools = append(c.Tools, kcodex.ExecCommand(), kcodex.WriteStdin())
+				c.Features = map[string]bool{"command_sessions_world_state": true}
+			},
+			replies: []modeltest.Reply{
+				modeltest.Calls(modeltest.Call("c1", "exec_command", `{"cmd":"read line","tty":true,"yield_time_ms":250}`)),
+				modeltest.Calls(modeltest.Call("c2", "request_user_input_async", `{"questions":[{"title":"几位？","options":["2","4"]}]}`)),
+				wordy, summary, modeltest.Answer("好。"), modeltest.Answer("好。"), modeltest.Answer("好。"),
+			},
+			do: func(s *scene) {
+				s.say("一")
+				if _, err := s.session.Compact(s.t.Context(), "", nil); err != nil {
+					s.t.Fatal(err)
+				}
+				q := kcodex.PostedQuestion{ID: `["request_user_input_async","c2",0]`, Title: "几位？", Options: []string{"2", "4"}}
+				s.say(kcodex.ReplyMessage(q.Reply("4")))
+				s.reopen(func(*kcodex.Config) {})
+				s.say("二")
+				s.say("三")
+				for i, want := range []int{0, 0, 0, 0, 1, 2, 2} {
+					if n := bytes.Count(s.api.Requests()[i].Body, []byte(`"started_earlier"`)); n != want {
+						s.t.Errorf("request %d has %d notes of what was started, want %d", i+1, n, want)
+					}
+				}
+			},
+			want: []string{"", "", "tool_choice", "tool_choice, input[1]", "", ""},
+		},
+		{
 			// What was said is taken back. What is left was sent before, and
 			// the server has it: the Trail finds it there.
 			name:    "a turn taken back",
