@@ -201,6 +201,13 @@ func TestPreemptLetsCallsRun(t *testing.T) {
 	box.put("只看 A 就行。")
 	expect(t, events, "preempted 1 kept 1")
 	closedSoon(t, stream1, "stream 1") // while call_1 still runs
+	// Its reader may not have seen that yet, and would take what comes: once
+	// it has, only one that reads on would.
+	select {
+	case <-f.gone:
+	case <-time.After(time.Second):
+		t.Fatal("stream 1 is still read a second after it was closed")
+	}
 	select {
 	case r1 <- item(open("call_2", "B")): // the stream is closed: nobody takes it
 		t.Error("call_2 was read after the input came in")

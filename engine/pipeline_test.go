@@ -28,11 +28,14 @@ import (
 // what the test sends, io.EOF once the test closes the channel.
 type fed struct {
 	replies chan chan codexapi.Event
+	gone    chan struct{} // a stream's reader has seen that it is closed
 	mu      sync.Mutex
 	prompts []model.Prompt
 }
 
-func newFed() *fed { return &fed{replies: make(chan chan codexapi.Event, 10)} }
+func newFed() *fed {
+	return &fed{replies: make(chan chan codexapi.Event, 10), gone: make(chan struct{}, 10)}
+}
 
 // reply opens the stream of the next request.
 func (f *fed) reply() chan codexapi.Event {
@@ -50,15 +53,16 @@ func (f *fed) Stream(ctx context.Context, p model.Prompt) (model.Stream, error) 
 	f.mu.Unlock()
 	select {
 	case ch := <-f.replies:
-		return &fedStream{ctx: ctx, ch: ch}, nil
+		return &fedStream{ctx: ctx, ch: ch, gone: f.gone}, nil
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
 }
 
 type fedStream struct {
-	ctx context.Context
-	ch  chan codexapi.Event
+	ctx  context.Context
+	ch   chan codexapi.Event
+	gone chan struct{}
 }
 
 func (s *fedStream) Recv() (codexapi.Event, error) {
@@ -69,6 +73,10 @@ func (s *fedStream) Recv() (codexapi.Event, error) {
 		}
 		return ev, nil
 	case <-s.ctx.Done():
+		select {
+		case s.gone <- struct{}{}:
+		default:
+		}
 		return nil, s.ctx.Err()
 	}
 }
