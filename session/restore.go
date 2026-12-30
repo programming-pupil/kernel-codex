@@ -15,7 +15,7 @@ import (
 // Lesson 39: a session goes on from its file. Its history is the items
 // of the file, in their order: the model reads on from where it was. The
 // rest it goes on from is in the events written beside them: the model
-// of the last turn and the usage of its last reply (Lesson 35), the last
+// that answered last and the usage of its reply (Lesson 35), the last
 // settings written, the ids its turns were given. Codex reads the same
 // back as it resumes a thread (record_initial_history and
 // apply_rollout_reconstruction, core/src/session/).
@@ -70,6 +70,16 @@ func Restore(saved *rollout.Saved) *Restored {
 	var items []codexapi.Item
 	answered := map[string]bool{}
 	tokensAt := -1 // the item count when the last usage was written; -1: none
+	// asked is who the lines say is asked, and short that a summary took the place of
+	// what was said: then the next of those lines says whose the conversation is now
+	// (Session.replace). Lesson 98.
+	var asked answerer
+	short := false
+	answers := func() {
+		if asked.model != "" {
+			r.last.by = asked
+		}
+	}
 	for _, l := range saved.Lines {
 		r.hosted = append(r.hosted, rollout.ToolsIn(l)...) // Lesson 67
 		switch l.Type {
@@ -83,6 +93,9 @@ func Restore(saved *rollout.Saved) *Restored {
 			if it.IsToolOutput() {
 				answered[it.CallID] = true
 			}
+			if fromModel(it) {
+				answers()
+			}
 			items = append(items, it)
 		case rollout.CompactedLine: // Lesson 95
 			c, ok := rollout.CompactedIn(l)
@@ -93,6 +106,7 @@ func Restore(saved *rollout.Saved) *Restored {
 			items, r.window, r.dropped = c.Items(), c.Window, c.Dropped
 			// What was counted before was the conversation that is gone.
 			r.last.tokens, r.last.first, tokensAt = 0, 0, -1
+			short = true
 		case rollout.TurnContextLine:
 			var tc turnContextLine
 			if json.Unmarshal(l.Payload, &tc) != nil {
@@ -100,8 +114,10 @@ func Restore(saved *rollout.Saved) *Restored {
 				continue
 			}
 			r.turn(tc.TurnID)
-			if tc.Model != "" {
-				r.last.model = tc.Model
+			asked = answerer{model: tc.Model, effort: tc.Effort, summary: tc.Summary, program: tc.AccessProgram, compHash: tc.CompHash}
+			if short {
+				short = false
+				answers()
 			}
 			if tc.TurnID == r.open {
 				r.program = tc.AccessProgram
@@ -124,6 +140,7 @@ func Restore(saved *rollout.Saved) *Restored {
 			case (ev.Type == "task_complete" || ev.Type == "turn_aborted") && ev.TurnID == r.open:
 				r.open = ""
 			case ev.Type == "token_count" && ev.Info != nil && ev.Info.Last.Total > 0: // Lesson 88
+				answers()
 				r.last.tokens, tokensAt = int64(ev.Info.Last.Total), len(items)
 				if r.last.first == 0 { // Lesson 96
 					r.last.first = int64(ev.Info.Last.Input)
@@ -166,9 +183,9 @@ func (r *Restored) turn(id string) {
 // ID is the session's id, its file's.
 func (r *Restored) ID() string { return r.id }
 
-// Model is the model the session's last turn asked for: "" if no turn
-// has started.
-func (r *Restored) Model() string { return r.last.model }
+// Model is the model that answered last in the session: "" if none has. One that was
+// asked, and did not answer, has read nothing of it (answerer).
+func (r *Restored) Model() string { return r.last.by.model }
 
 // Settings are the settings the file last wrote (thread_settings_applied),
 // if it wrote any: the ones the session last ran with, or was set to.
@@ -194,7 +211,7 @@ func (r *Restored) Skipped() int { return r.skipped }
 func (r *Restored) Open() string { return r.open }
 
 // resumedWithOtherModel is the warning the first turn after a resume
-// starts with, when its model is not the one the last turn asked for:
+// starts with, when its model is not the one that answered last:
 // Codex's words, but for the name. Another model reads the history the
 // last one built less well: its reasoning, say, it cannot read (Lesson
 // 35).
@@ -213,7 +230,7 @@ func (s *Session) restore(r *Restored) {
 	s.account.a = r.spent.Clone()
 	s.lastTools = s.toolsCounted() // Lesson 88
 	s.ids.Store(r.turns)           // the next turn is the one after the last one written
-	s.resumed = r.last.model
+	s.resumed = r.last.by.model
 	s.open = &openTurn{id: r.open, program: r.program} // Lesson 40
 	s.host.add(r.hosted)                               // Lesson 67
 	if st := s.cfg.Load().Settings(); r.set == nil || *r.set != st {
@@ -223,7 +240,7 @@ func (s *Session) restore(r *Restored) {
 }
 
 // resumeWarning warns, as the first regular turn after a resume starts,
-// if it asks another model than the last turn written did. Codex warns as
+// if it asks another model than the one that answered last. Codex warns as
 // it resumes; kcodex warns with the turn, which is where a client reads
 // (Run), and with the model the turn asks for, a change it starts with
 // counted.

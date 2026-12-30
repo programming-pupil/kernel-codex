@@ -98,8 +98,8 @@ func itemTokens(it codexapi.Item) int64 { return tokencount.Item(it) }
 func (s *Session) toolsCounted() int64 {
 	cfg := s.cfg.Load()
 	m := cfg.model()
-	if cfg.Lookup != nil && s.last.model != "" {
-		m = cfg.Lookup(s.last.model)
+	if cfg.Lookup != nil && s.last.by.model != "" {
+		m = cfg.Lookup(s.last.by.model)
 	}
 	items := s.history.ForPrompt()
 	items = items[:min(s.last.items, len(items))]

@@ -272,7 +272,7 @@ func (tc *turnContext) afresh(f func()) {
 func (s *Session) replace(tc *turnContext, short compact.Short, ev engine.Compacted, settings rollout.Item) {
 	s.history.Replace(short.Items...)
 	s.window, s.dropped = s.window+1, short.Left
-	s.last, s.lastTools = lastTurn{model: tc.cfg.Engine.ModelName}, 0
+	s.last, s.lastTools = lastTurn{by: tc.answerer(tc.cfg.model())}, 0
 	s.pin.pinned(Pinned{})
 	s.persist(rollout.Replaced(ev.Summary, short.Items, s.window, s.dropped), settings)
 	s.deliver(Event{ID: tc.id, Msg: TurnEvent{ev}})

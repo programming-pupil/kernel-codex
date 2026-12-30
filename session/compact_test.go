@@ -721,7 +721,7 @@ func TestCompactOnAnother(t *testing.T) {
 	if _, done := compactNow(t, s, ""); done.Err != nil {
 		t.Fatal(done.Err)
 	}
-	if r, _ := fromFile(t, path); s.last.model != "gpt-6.2-sol" || r.last != s.last {
+	if r, _ := fromFile(t, path); s.last.by.model != "gpt-6.2-sol" || r.last != s.last {
 		t.Errorf("last answered by %+v, and by the file %+v", s.last, r.last)
 	}
 }

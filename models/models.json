@@ -9,6 +9,7 @@
       "context_window": 500000,
       "max_context_window": 872000,
       "auto_compact_token_limit": null,
+      "comp_hash": "3000",
       "truncation_policy": {
         "mode": "tokens",
         "limit": 10000
@@ -80,6 +81,7 @@
       "context_window": 272000,
       "max_context_window": 872000,
       "auto_compact_token_limit": null,
+      "comp_hash": "3000",
       "truncation_policy": {
         "mode": "tokens",
         "limit": 10000
@@ -151,6 +153,7 @@
       "context_window": 272000,
       "max_context_window": 872000,
       "auto_compact_token_limit": null,
+      "comp_hash": "3000",
       "truncation_policy": {
         "mode": "tokens",
         "limit": 10000
@@ -219,6 +222,7 @@
       "context_window": 500000,
       "max_context_window": 872000,
       "auto_compact_token_limit": null,
+      "comp_hash": "3000",
       "truncation_policy": {
         "mode": "tokens",
         "limit": 10000
@@ -287,6 +291,7 @@
       "context_window": 500000,
       "max_context_window": 872000,
       "auto_compact_token_limit": null,
+      "comp_hash": "3000",
       "truncation_policy": {
         "limit": 10000,
         "mode": "tokens"
@@ -355,6 +360,7 @@
       "context_window": 272000,
       "max_context_window": 872000,
       "auto_compact_token_limit": null,
+      "comp_hash": "3000",
       "truncation_policy": {
         "mode": "tokens",
         "limit": 10000
@@ -422,6 +428,7 @@
       "context_window": 272000,
       "max_context_window": 872000,
       "auto_compact_token_limit": null,
+      "comp_hash": "3000",
       "truncation_policy": {
         "mode": "tokens",
         "limit": 10000
@@ -485,6 +492,7 @@
       "context_window": 272000,
       "max_context_window": 872000,
       "auto_compact_token_limit": null,
+      "comp_hash": "3000",
       "truncation_policy": {
         "mode": "tokens",
         "limit": 10000
@@ -550,6 +558,7 @@
       "context_window": 272000,
       "max_context_window": 872000,
       "auto_compact_token_limit": null,
+      "comp_hash": "3000",
       "truncation_policy": {
         "mode": "tokens",
         "limit": 10000
@@ -615,6 +624,7 @@
       "context_window": 272000,
       "max_context_window": 872000,
       "auto_compact_token_limit": null,
+      "comp_hash": "3000",
       "truncation_policy": {
         "mode": "tokens",
         "limit": 10000
@@ -676,6 +686,7 @@
       "context_window": 272000,
       "max_context_window": 872000,
       "auto_compact_token_limit": null,
+      "comp_hash": "3000",
       "truncation_policy": {
         "mode": "tokens",
         "limit": 10000
@@ -733,6 +744,7 @@
       "context_window": 372000,
       "max_context_window": 372000,
       "auto_compact_token_limit": null,
+      "comp_hash": "3000",
       "truncation_policy": {
         "mode": "tokens",
         "limit": 10000
@@ -790,6 +802,7 @@
       "context_window": 272000,
       "max_context_window": 272000,
       "auto_compact_token_limit": null,
+      "comp_hash": "2911",
       "truncation_policy": {
         "mode": "tokens",
         "limit": 10000
@@ -847,6 +860,7 @@
       "context_window": 272000,
       "max_context_window": 872000,
       "auto_compact_token_limit": null,
+      "comp_hash": "3000",
       "truncation_policy": {
         "mode": "tokens",
         "limit": 10000

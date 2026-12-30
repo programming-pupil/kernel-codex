@@ -197,6 +197,7 @@ type (
 		Effort        string `json:"effort,omitempty"`
 		Summary       string `json:"summary,omitempty"`
 		AccessProgram string `json:"cyber_access_program,omitempty"`
+		CompHash      string `json:"comp_hash,omitempty"` // Lesson 98
 	}
 )
 
@@ -244,6 +245,6 @@ func (tc *turnContext) contextLine(program string) rollout.Item {
 	st := tc.cfg.Settings()
 	return rollout.Item{Type: rollout.TurnContextLine, Payload: turnContextLine{
 		TurnID: tc.id, Cwd: st.Cwd, Approval: st.Approval, Model: st.Model,
-		Effort: st.Effort, Summary: st.Summary, AccessProgram: program,
+		Effort: st.Effort, Summary: st.Summary, AccessProgram: program, CompHash: tc.cfg.model().CompHash,
 	}}
 }

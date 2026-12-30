@@ -65,7 +65,7 @@ type turnContext struct {
 	pin       *effortPin     // the session's: the effort its requests send (Lesson 24)
 	warm      *warmup        // the warmup a regular turn waits for, if any (Lesson 33)
 	checks    *sideChecks    // the session's: catalog checks on the side (Lesson 34)
-	last      turnLast       // the session's: the model and usage of the last turn (Lesson 35)
+	last      turnLast       // the session's: who answered last, and the usage (Lesson 35)
 	// window is the session's: only a turn changes it, and none beside it. Lesson
 	// 95.
 	window int64
@@ -273,11 +273,9 @@ func (tc *turnContext) leg(ctx context.Context, m models.Info, cfg engine.Config
 	h = forTools{History: h, req: tc.req} // Lessons 63 and 65
 	cfg.Retool = tc.retool(tc.req, warn)  // Lesson 67
 	cfg.Meta = tc.metadata()
-	// The model this turn asks, and the usage of its replies: what the
-	// next turn checks the history against (Lesson 35).
-	tc.last.asked(cfg.ModelName)
 	search := tc.newSearch(m, cfg.Meta) // Lesson 64
 	drawing := tc.newDrawing(cfg.Meta)  // Lesson 69
+	by := tc.answerer(m)
 	var sent tokencount.Size
 	cfg.Billed = func(b engine.Bill) { tc.billed(spend.Turn, b, sent) } // Lesson 89
 	cfg.Notify = func(ev engine.Event) {
@@ -293,7 +291,9 @@ func (tc *turnContext) leg(ctx context.Context, m models.Info, cfg engine.Config
 			}
 			ev = e
 		case engine.ReplyReceived:
-			tc.last.replied(e.Reply.Usage, tc.req)
+			// Who answers, and the usage: what the next turn checks the history
+			// against (Lesson 35).
+			tc.last.replied(by, e.Reply.Usage, tc.req)
 			tc.short.replies++ // Lesson 96
 		}
 		tc.emit(TurnEvent{ev})

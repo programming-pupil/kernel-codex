@@ -47,6 +47,10 @@ type Info struct {
 	// AutoCompactTokenLimit is when the history is compacted, in tokens;
 	// 0: at 90% of the window (AutoCompactThreshold).
 	AutoCompactTokenLimit int64 `json:"auto_compact_token_limit,omitempty"`
+	// CompHash names a family of models that can read what the server made of a
+	// conversation for one of them, sealed ("Opaque identifier for
+	// compaction-compatible model configurations"). "": not known. Lesson 98.
+	CompHash string `json:"comp_hash,omitempty"`
 	// EffectiveContextWindowPercent is the part of the window left for
 	// the input, once room is kept for the reply: 95 unless said.
 	EffectiveContextWindowPercent int64 `json:"effective_context_window_percent"`

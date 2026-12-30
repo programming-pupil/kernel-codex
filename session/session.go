@@ -363,8 +363,8 @@ type Session struct {
 	// Only the loop touches besides. Lesson 52.
 	besides    []*beside
 	besideDone chan besideResult
-	// last is the model the last regular turn asked for, and the usage of
-	// its last reply: the next turn on another model checks that the
+	// last is the model that answered last, and the usage of its
+	// reply: the next turn on another model checks that the
 	// history fits. Only the turn running touches it, through its permit,
 	// as the history. Lesson 35.
 	last lastTurn
@@ -382,7 +382,7 @@ type Session struct {
 	// what closing it said, for ShutdownAndWait. Lesson 38.
 	rec      threadstore.Thread
 	closeErr error
-	// resumed is the model the last turn of the file asked for, until the
+	// resumed is the model that answered last in the file, until the
 	// first regular turn after the resume starts: if it asks another, it
 	// warns. Only the loop touches it. Lesson 39.
 	resumed string
