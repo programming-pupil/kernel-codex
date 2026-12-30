@@ -26,8 +26,8 @@ import (
 // until somebody stops it.
 type ledgered struct {
 	r     *rand.Rand
-	held  chan struct{} // it writes, and will not end by itself
-	hurry string        // the session it always comes to an end for
+	held  chan string // it writes, and will not end by itself: a turn, or compact
+	hurry string      // the session it always comes to an end for
 
 	mu     sync.Mutex
 	ledger map[string][]string // by session: a line for each request, in order
@@ -88,7 +88,7 @@ func (m *ledgered) Stream(ctx context.Context, p model.Prompt) (model.Stream, er
 		s.events = []codexapi.Event{created, codexapi.OutputItemDone{Item: call}, codexapi.Completed{Usage: take(true)}}
 	case 7:
 		take(false)
-		s.events, s.held = []codexapi.Event{created, text}, m.held
+		s.events, s.held, s.what = []codexapi.Event{created, text}, m.held, what
 	default:
 		s.events = []codexapi.Event{created, done, codexapi.Completed{Usage: take(true)}}
 	}
@@ -109,7 +109,8 @@ type ledgeredStream struct {
 	ctx    context.Context
 	events []codexapi.Event
 	end    error
-	held   chan struct{}
+	held   chan string // gets what
+	what   string
 }
 
 func (s *ledgeredStream) Recv() (codexapi.Event, error) {
@@ -120,7 +121,7 @@ func (s *ledgeredStream) Recv() (codexapi.Event, error) {
 		return ev, nil
 	case s.held != nil:
 		select {
-		case s.held <- struct{}{}:
+		case s.held <- s.what:
 		case <-s.ctx.Done():
 		}
 		<-s.ctx.Done()
@@ -148,7 +149,7 @@ func booked(es []spend.Entry) []string {
 
 // TestSpentWalk: a session runs for a while, its turns spoken over and stopped,
 // its model changed, and is made short, or not, for the model may do anything
-// then too, and is resumed, forked and rolled back, all by chance; now and then
+// then too, in every other session by itself (Lesson 96), and is resumed, forked and rolled back, all by chance; now and then
 // another session of the Agent runs a turn next to it. After each step
 // both have booked what the model has in its ledger for them, request by
 // request, however it ended: none twice, none left out, none of the other's.
@@ -160,15 +161,24 @@ func TestSpentWalk(t *testing.T) {
 
 func spentWalk(t *testing.T, seed uint64) {
 	r := rand.New(rand.NewPCG(seed, 89))
-	m := &ledgered{r: rand.New(rand.NewPCG(seed, 98)), held: make(chan struct{}), ledger: map[string][]string{},
+	m := &ledgered{r: rand.New(rand.NewPCG(seed, 98)), held: make(chan string), ledger: map[string][]string{},
 		n: 5000} // more than a summary takes: it is always shorter
-	a := forkAgent(t, filepath.Join(t.TempDir(), "sessions"), m, "low")
+	cfg := kcodex.Config{Model: m, ModelName: "gpt-6.2-sol", Effort: "low", Instructions: "回答只用一句话。",
+		SessionsDir: filepath.Join(t.TempDir(), "sessions"), Features: toolsAtHead}
+	if seed%2 == 1 {
+		cfg.ModelOverrides.AutoCompactTokenLimit = 5010 // the ledger's count is there soon
+		cfg.AutoCompact.AfterTurn = int(seed % 3)
+	}
+	a, err := kcodex.New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
 	s, other := a.Start(t.Context()), a.Start(t.Context())
 	m.hurry = other.ID()
 	t.Cleanup(func() { a.Shutdown(context.Background()) })
 	turns, did, written := 0, "", map[string]bool{} // which sessions have a file
-	short := 0
-	defer func() { t.Logf("made short %d times", short) }()
+	short, bySelf := 0, 0
+	defer func() { t.Logf("made short %d times, and %d by itself", short, bySelf) }()
 	check := func(s *kcodex.Session) {
 		t.Helper()
 		m.mu.Lock()
@@ -215,14 +225,20 @@ func spentWalk(t *testing.T, seed uint64) {
 			over := make(chan struct{})
 			go func() {
 				defer close(over)
-				_, _ = s.Run(ctx, "接着说", nil)
+				_, _ = s.Run(ctx, "接着说", func(ev kcodex.Event) {
+					if _, ok := ev.(kcodex.Compacted); ok {
+						bySelf++
+					}
+				})
 			}()
 			for running := true; running; {
 				select {
 				case <-over:
 					running = false
-				case <-m.held:
-					if r.IntN(2) == 0 {
+				case what := <-m.held:
+					// What the user says does not cut a summary short: that one would
+					// go on for ever.
+					if r.IntN(2) == 0 || what == "compact" {
 						did += ", stopped"
 						stop()
 					} else if err := s.Steer(t.Context(), "等等"); err != nil {

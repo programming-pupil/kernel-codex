@@ -29,16 +29,22 @@ const unseen = 100
 type meter struct {
 	*modeltest.Model
 	script []modeltest.Reply
+	sums   func() modeltest.Reply // the reply to a request for a summary; nil: the next in script
 }
 
 func newMeter(t *testing.T) *meter {
 	m := &meter{}
 	m.Model = modeltest.NewFunc(t, func(_ int, p model.Prompt) modeltest.Reply {
-		if len(m.script) == 0 {
+		var r modeltest.Reply
+		switch {
+		case m.sums != nil && p.Meta.Kind == model.KindCompaction:
+			r = m.sums()
+		case len(m.script) == 0:
 			return modeltest.Fail(errors.New("no reply"))
+		default:
+			r = m.script[0]
+			m.script = m.script[1:]
 		}
-		r := m.script[0]
-		m.script = m.script[1:]
 		wrote := 0
 		for _, ev := range r.Events {
 			switch ev := ev.(type) {
@@ -72,13 +78,14 @@ func uncounted(r modeltest.Reply) modeltest.Reply {
 
 // TestWalkSize: a session is gone on with, closed and resumed by a program with
 // other tools and instructions, forked, taken back a turn, put on another model; its replies call a tool that puts out a
-// lot, or a little, and some come without a usage; it is made short. How big each request is said
+// lot, or a little, and some come without a usage; it is made short, some sessions by
+// themselves (Lesson 96). How big each request is said
 // to be is what it is, to the token, however it came to be: from the first count
 // on. Until the first reply after a change of the model, or of the program, it
 // may be said to be bigger, never smaller.
 func TestWalkSize(t *testing.T) {
-	counts, guesses, searching, shorts := 0, 0, 0, 0
-	for seed := range uint64(20) {
+	counts, guesses, searching, shorts, bySelf := 0, 0, 0, 0, 0
+	for seed := range uint64(30) {
 		r := rand.New(rand.NewPCG(seed, 88))
 		m := newMeter(t)
 		look := kcodex.NewTool(kcodex.ToolSpec{Type: "function", Name: "look", Description: "Looks into the till.",
@@ -92,6 +99,10 @@ func TestWalkSize(t *testing.T) {
 			Parameters: []byte(`{"type":"object","properties":{}}`)}, func(context.Context, struct{}) (string, error) { return "no", nil })
 		cfg := kcodex.Config{Model: m, ModelName: "gpt-6-luna", Instructions: "你是跑堂。", Tools: []kcodex.Tool{look},
 			SessionsDir: filepath.Join(t.TempDir(), "sessions"), Cwd: t.TempDir()}
+		if seed >= 20 {
+			cfg.ModelOverrides.AutoCompactTokenLimit = 12_000
+			m.sums = func() modeltest.Reply { return modeltest.Answer("## Task\n" + strings.Repeat("好。", 1+r.IntN(200))) }
+		}
 		a, err := kcodex.New(cfg)
 		if err != nil {
 			t.Fatal(err)
@@ -181,16 +192,21 @@ func TestWalkSize(t *testing.T) {
 			before := len(m.Prompts())
 			words := fmt.Sprintf("第 %d 句", step)
 			var sizes []kcodex.ContextSize
+			fresh := map[int]bool{} // which requests are the first after it was made short
 			_, err = s.Run(t.Context(), words, func(ev kcodex.Event) {
-				if sent, ok := ev.(kcodex.RequestSent); ok {
-					sizes = append(sizes, sent.Context)
+				switch ev := ev.(type) {
+				case kcodex.RequestSent:
+					sizes = append(sizes, ev.Context)
+				case kcodex.Compacted:
+					bySelf++
+					fresh[len(sizes)] = true
 				}
 			})
 			if err != nil {
 				fail("%v", err)
 			}
 			turns++
-			ps := m.Prompts()[before:]
+			ps, metas := m.Prompts()[before:], m.Metas()[before:]
 			if len(ps) != len(sizes) {
 				fail("%d requests, %d sizes", len(ps), len(sizes))
 			}
@@ -201,6 +217,12 @@ func TestWalkSize(t *testing.T) {
 			}
 			for i, n := range sizes {
 				is := held(ps[i])
+				if metas[i].Kind == model.KindCompaction { // but for what asks for it
+					is -= tokencount.Item(ps[i].Input[len(ps[i].Input)-1])
+				}
+				if fresh[i] {
+					moved = false // all of it is estimated now, on this model
+				}
 				if slices.ContainsFunc(ps[i].Tools, codexapi.Tool.Hosted) {
 					searching++
 				}
@@ -228,8 +250,8 @@ func TestWalkSize(t *testing.T) {
 		}
 		_ = s.Close()
 	}
-	t.Logf("%d requests went by a count, %d by a guess at all of it; %d had web_search; made short %d times", counts, guesses, searching, shorts)
-	if guesses < 10 || counts < 3*guesses || searching < 50 || shorts < 5 {
+	t.Logf("%d requests went by a count, %d by a guess at all of it; %d had web_search; made short %d times, and %d by itself", counts, guesses, searching, shorts, bySelf)
+	if guesses < 10 || counts < 3*guesses || searching < 50 || shorts < 5 || bySelf < 10 {
 		t.Error("too few to say")
 	}
 }

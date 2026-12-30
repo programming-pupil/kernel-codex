@@ -67,7 +67,8 @@ func TestPastedEach(t *testing.T) {
 }
 
 // TestWalkPasted: a session is gone on with, closed and resumed, forked, taken
-// back a turn, opened by a kcodex that finds no notes, made short (Lesson 95);
+// back a turn, opened by a kcodex that finds no notes, made short (Lesson 95), in every
+// other session by itself, too (Lesson 96);
 // the user goes to another directory, the rules change, the program brings a ticket, another or none;
 // and at any time the user pastes any of it. After each turn the user's words
 // are all there and noted as theirs, the last that is said of where they are is
@@ -75,7 +76,7 @@ func TestPastedEach(t *testing.T) {
 // taken back nothing that it did not say.
 func TestWalkPasted(t *testing.T) {
 	cwds := regexp.MustCompile(`<cwd>([^<]*)</cwd>`)
-	turns, shorts := 0, 0
+	turns, shorts, bySelf := 0, 0, 0
 	for seed := range uint64(40) {
 		r := rand.New(rand.NewPCG(seed, 87))
 		top := twoProjects(t)
@@ -91,6 +92,9 @@ func TestWalkPasted(t *testing.T) {
 		cfg.AgentsMD = &kcodex.AgentsMD{Home: filepath.Join(top, "nobody")}
 		cfg.SessionsDir, cfg.Environment = dir, &kcodex.Environment{NoTime: true}
 		cfg.Features = map[string]bool{"untrusted_as_tool_output": false, "incremental_tools": false}
+		if seed%2 == 1 {
+			cfg.ModelOverrides.AutoCompactTokenLimit = 2_000
+		}
 		a, err := kcodex.New(cfg)
 		if err != nil {
 			t.Fatal(err)
@@ -164,7 +168,11 @@ func TestWalkPasted(t *testing.T) {
 				before = len(m.now())
 			}
 			if _, err := s.RunInput(t.Context(), kcodex.Input{kcodex.InputText(text), kcodex.InputContext(kcodex.Context{Key: "ticket", Text: ticket})},
-				kcodex.SettingsUpdate{}, nil); err != nil {
+				kcodex.SettingsUpdate{}, func(ev kcodex.Event) {
+					if _, ok := ev.(kcodex.Compacted); ok {
+						bySelf++
+					}
+				}); err != nil {
 				fail("%v", err)
 			}
 			words = append(words, text)
@@ -228,8 +236,8 @@ func TestWalkPasted(t *testing.T) {
 		}
 		_ = s.Close()
 	}
-	if turns != 40*14 || shorts < 20 {
-		t.Errorf("%d turns, made short %d times", turns, shorts)
+	if turns != 40*14 || shorts < 20 || bySelf < 20 {
+		t.Errorf("%d turns, made short %d times, and %d times by itself", turns, shorts, bySelf)
 	}
 }
 

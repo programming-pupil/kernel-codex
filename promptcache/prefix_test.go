@@ -149,6 +149,13 @@ func read(id string) codexapi.Item {
 	return modeltest.Call(id, "read_file", `{"path":"menu.txt"}`)
 }
 
+// used is r, which says that the conversation has n tokens by now.
+func used(n int, r modeltest.Reply) modeltest.Reply {
+	return r.Completing(func(c *codexapi.Completed) {
+		c.Usage = &codexapi.Usage{InputTokens: n - 10, OutputTokens: 10, TotalTokens: n}
+	})
+}
+
 func answers(n int) []modeltest.Reply {
 	var out []modeltest.Reply
 	for range n {
@@ -960,6 +967,24 @@ func TestPrefix(t *testing.T) {
 				s.say("五")
 			},
 			want: []string{"", "tool_choice", "tool_choice, input[1]", "", "tool_choice", "tool_choice, input[2]", ""},
+		},
+		{
+			// Lesson 96. By itself: before a turn, and in the middle of one. The
+			// request for the summary goes on from the one before, but for the words
+			// the turn started with, which are not in it: nobody has
+			// answered them. In the middle there are none. After the second
+			// one the first message is where it was: what is said stays in its place.
+			name: "the conversation made short by itself, before a turn and within it",
+			config: func(cfg *kcodex.Config) {
+				cfg.ModelOverrides.AutoCompactTokenLimit = 9_000
+			},
+			replies: []modeltest.Reply{used(9_000, modeltest.Answer("好。")), summary, used(9_000, modeltest.Calls(read("c1"))), summary, modeltest.Calls(read("c2")), modeltest.Answer("好。"), modeltest.Answer("好。")},
+			do: func(s *scene) {
+				s.say("一")
+				s.say("二")
+				s.say("三")
+			},
+			want: []string{"tool_choice", "tool_choice, input[1]", "tool_choice", "tool_choice, input[2]", "", ""},
 		},
 		{
 			// What was said is taken back. What is left was sent before, and
