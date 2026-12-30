@@ -43,7 +43,7 @@ func (userShellTask) kind() taskKind { return kindUserShell }
 // records it: exit code -1, "command aborted by user".
 func (t userShellTask) run(ctx context.Context, tc *turnContext, _ string) (engine.Result, error) {
 	tc.emit(ShellStarted{Command: t.command, Submission: tc.id})
-	r := runShell(ctx, tc.cfg.Cwd, t, tc.shell, tc.cfg.CommandEnv, tc.sessionID)
+	r := runShell(ctx, tc.cfg.Cwd, t, tc.shell, tc.cfg.CommandEnv, tc.sessionID, tc.saving)
 	tc.history.Record(r.item(t.command, tc.cfg.model().TruncationPolicy))
 	tc.emit(r.done(t.command, tc.id))
 	return engine.Result{}, ctx.Err()
@@ -62,6 +62,7 @@ type shellResult struct {
 // model is told so. Codex: user_shell_command_fragment (core/src/
 // user_shell_command.rs).
 func (r shellResult) item(command string, policy models.TruncationPolicy) codexapi.Item {
+	defer r.out.Done() // Lesson 92
 	return fragment.ShellCommand(command, r.exitCode, r.took, r.out.Cut(r.notice, policy))
 }
 
@@ -119,7 +120,10 @@ var errTimedOut = errors.New("user shell command timed out")
 // Its environment is env's, by the same policy as the model's commands,
 // with the session's id, threadID; but not what kcodex sets for those
 // (no colors, no pager): it is the user's. Codex does the same. Lesson 53.
-func runShell(ctx context.Context, dir string, t userShellTask, sh usershell.Commands, env shellenv.Env, threadID string) shellResult {
+//
+// All of the output is saved, as v says, if the model gets a part of it. Lesson
+// 92.
+func runShell(ctx context.Context, dir string, t userShellTask, sh usershell.Commands, env shellenv.Env, threadID string, v saving) shellResult {
 	timeout := t.timeout
 	if timeout <= 0 {
 		timeout = userShellTimeout
@@ -130,6 +134,7 @@ func runShell(ctx context.Context, dir string, t userShellTask, sh usershell.Com
 	ctx, cancel := context.WithTimeoutCause(ctx, timeout, errTimedOut)
 	defer cancel()
 	out := unifiedexec.NewCapture()
+	out.Save(v.log(), v.how)
 	args := sh.ForUser(t.command, dir)
 	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
 	cmd.Dir = dir
@@ -149,6 +154,7 @@ func runShell(ctx context.Context, dir string, t userShellTask, sh usershell.Com
 		return shellResult{exitCode: timeoutExitCode, took: took, out: out,
 			notice: fmt.Sprintf("command timed out after %d milliseconds\n", took.Milliseconds())}
 	case ctx.Err() != nil: // the turn was stopped, or the session
+		out.Done()
 		return shellResult{exitCode: -1, notice: "command aborted by user", out: unifiedexec.NewCapture()}
 	case err == nil, errors.Is(err, exec.ErrWaitDelay):
 		// ErrWaitDelay: the shell exited 0, but something it started

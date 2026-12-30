@@ -24,6 +24,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/quota"
 	"github.com/programming-pupil/kernel-codex/rollout"
 	"github.com/programming-pupil/kernel-codex/shellenv"
+	"github.com/programming-pupil/kernel-codex/spill"
 	"github.com/programming-pupil/kernel-codex/threadstore"
 	"github.com/programming-pupil/kernel-codex/tools"
 	"github.com/programming-pupil/kernel-codex/tools/unifiedexec"
@@ -105,6 +106,15 @@ type Config struct {
 	// instead of reading the files each time. Codex's shell_snapshot
 	// feature. Lesson 54.
 	SnapshotDir string
+
+	// OutputsDir, if not "", is where the session saves the outputs its model
+	// gets a part of, in a folder of its own (spill.Folder), OutputLimits how
+	// much of them. OutputsFrom are the folders of the sessions it was forked
+	// from: what those saved it may read too. They stay as the session ends, for
+	// whoever resumes it; without a Rollout nobody can, and they go. Lesson 92.
+	OutputsDir   string
+	OutputLimits spill.Limits
+	OutputsFrom  []string
 	// AskTimeout is how long a question of the model's waits for the
 	// user's answer (UserInputRequested); past it the turn goes on, and
 	// the model reads that nobody answered. 0: as long as it takes, which
@@ -377,6 +387,9 @@ type Session struct {
 	rules *agentsmd.Reader
 	// host is what calls to the host's tools have to pass. Lesson 67.
 	host hostGate
+	// outputs are the ones the model got a part of. nil: they are not saved.
+	// Lesson 92.
+	outputs *spill.Folder
 	// cells are the scripts the model started (exec) that may run past
 	// their call, and their turn, and floor is what keeps their calls and
 	// the model's from running together when they must not: both are the
@@ -554,6 +567,8 @@ type activeTurn struct {
 	env    shellenv.Env
 	// shell is how that command starts (Lesson 54).
 	shell usershell.Commands
+	// saving is where all it writes goes (Lesson 92).
+	saving saving
 	// waits are what the turn waits for the client to answer (Lesson 61).
 	waits *waits
 	// reported is true once the loop has the turn's report: abortTurn has
@@ -606,6 +621,7 @@ func Start(ctx context.Context, cfg Config) *Session {
 	if cfg.CacheKey != nil {
 		cfg.Engine.CacheKey = cfg.CacheKey(s.id)
 	}
+	s.outputs = spill.Open(cfg.OutputsDir, s.id, cfg.OutputsFrom, cfg.OutputLimits) // Lesson 92
 	s.cfg.Store(&cfg)
 	s.host.add(cfg.HostTools) // Lesson 67
 	s.host.told(before)       // Lesson 85
@@ -1005,6 +1021,7 @@ func (s *Session) startTaskWith(ctx context.Context, id string, t task, input ut
 	// A command the user types while the turn runs runs where it does, for
 	// the model it asks (Lesson 52).
 	s.active.cwd, s.active.policy, s.active.env = tc.cfg.Cwd, tc.cfg.model().TruncationPolicy, tc.cfg.CommandEnv
+	s.active.saving = tc.saving    // Lesson 92
 	tc.shell = s.commands(&tc.cfg) // Lesson 54
 	s.active.shell = tc.shell
 	s.active.waits = tc.waits // Lesson 61
@@ -1077,7 +1094,7 @@ func (s *Session) turnContext(id string, p *permit) *turnContext {
 	budget, refused := cfg.toolImages(cfg.model()) // Lesson 59
 	emit := func(m Msg) { p.do(func() { s.deliver(Event{ID: id, Msg: m}) }) }
 	h := turnHistory{h: &s.history, p: p, rec: s.rec, images: cfg.pictureBudget(cfg.model()),
-		policy: cfg.model().TruncationPolicy, cut: func(c engine.OutputCut) { emit(TurnEvent{c}) }}
+		policy: cfg.model().TruncationPolicy, cut: func(c engine.OutputCut) { emit(TurnEvent{c}) }, saving: s.saving(&cfg)}
 	tc := &turnContext{
 		id:        id,
 		sessionID: s.id,
@@ -1085,6 +1102,7 @@ func (s *Session) turnContext(id string, p *permit) *turnContext {
 		history:   cfg.pictures(h, cfg.model()), // Lesson 60
 		images:    budget,
 		noImages:  refused,
+		saving:    h.saving, // Lesson 92
 		emit:      emit,
 		persist:   func(items ...rollout.Item) { p.do(func() { s.persist(items...) }) },
 		book:      s.book, // Lesson 89: with no permit

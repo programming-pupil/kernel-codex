@@ -44,6 +44,10 @@ type Cut struct {
 	// Lines is how many lines there were; 0 if some were gone before anybody
 	// counted.
 	Lines int
+	// File has all of it, or the start if there was too much to save: the model
+	// is told, and can look there. NotSaved says why there is none, or why not
+	// all is in it; "" with no File: it was not to be saved. Lesson 92.
+	File, NotSaved string
 }
 
 // TextPart is a piece of text in a Result.

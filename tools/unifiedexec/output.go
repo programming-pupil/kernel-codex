@@ -22,6 +22,7 @@ import (
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/excerpt"
+	"github.com/programming-pupil/kernel-codex/spill"
 )
 
 // maxOutputBytes is the most of a command's output kept between two
@@ -40,6 +41,7 @@ type headTail struct {
 	head    []byte
 	tail    []byte
 	omitted int
+	lines   spill.Part // which lines of all a command wrote (command.take). Lesson 92
 }
 
 func newHeadTail(max int) *headTail { return &headTail{max: max} }
@@ -144,8 +146,43 @@ type Output struct {
 	// last read, the bytes headTail dropped included.
 	OriginalTokens int
 
+	// Reader is how whoever reads the answer can look up what is left out of
+	// it: "", not at all, and then nothing is saved. Lesson 92.
+	Reader spill.Reader
+
 	text    string // what was kept of it, marked where bytes were dropped
 	omitted int
+
+	log       *spill.File // all the command wrote, if it is saved
+	lines     spill.Part  // which lines of that text is
+	fromSaved bool        // it was read out of a saved output
+	gone      func() bool // whether a command that runs on has left the table
+}
+
+// Done says that all that is wanted of the answer was read: what was saved goes,
+// if nobody was told of it, and there is no other answer to come: the command
+// is over, or was stopped since. Lesson 92.
+func (o Output) Done() {
+	if o.SessionID == 0 || o.gone != nil && o.gone() {
+		o.log.Drop()
+	}
+}
+
+// saved makes sure that all the command wrote is in a file, and is the note
+// that says so; "" if it is not. cut gets where the file is, or why there is
+// none. Lesson 92.
+func (o Output) saved(cut *codexapi.Cut) string {
+	switch {
+	case o.Reader == "":
+		return ""
+	case o.fromSaved:
+		return spill.NotAgain
+	case o.log == nil:
+		return ""
+	}
+	k := o.log.Keep()
+	k.On(cut)
+	return k.Note(o.lines, o.Reader)
 }
 
 // Data is the answer for a script (Lesson 70): what Text says in its
@@ -158,8 +195,14 @@ func (o Output) Data(maxTokens *int) Data {
 	if o.SessionID == 0 {
 		d.ExitCode = &o.ExitCode
 	}
+	if o.omitted > 0 { // Lesson 92: the script can have the file read, too
+		if note := o.saved(&codexapi.Cut{}); note != "" {
+			marker := omissionMarker(o.omitted)
+			d.Output = strings.Replace(o.text, marker, marker+" "+note, 1)
+		}
+	}
 	if maxTokens != nil {
-		d.Output = excerpt.Middle(o.text, excerpt.InTokens(int64(*maxTokens)))
+		d.Output = excerpt.Middle(d.Output, excerpt.InTokens(int64(*maxTokens)))
 	}
 	return d
 }
@@ -217,6 +260,19 @@ func (o Output) Read(maxTokens int, model excerpt.Limit) (string, codexapi.Cut) 
 	}
 	fmt.Fprintf(&h, "Original token count: %d\n", o.OriginalTokens)
 	h.WriteString("Output:\n")
-	s, cut := render(o.text, o.omitted, excerpt.Least(maxTokens, model), o.OriginalTokens)
+	l := excerpt.Least(maxTokens, model)
+	s, cut := render(o.text, o.omitted, l, o.OriginalTokens)
+	if cut.Of == 0 {
+		return h.String() + s, cut
+	}
+	var where codexapi.Cut
+	if note := o.saved(&where); note != "" { // Lesson 92
+		s, cut = render(o.text, o.omitted, excerpt.Room(l, model, h.String(), warningRoom, note), o.OriginalTokens)
+		s = spill.After(s, note)
+	}
+	cut.File, cut.NotSaved = where.File, where.NotSaved
 	return h.String() + s, cut
 }
+
+// warningRoom is as long as the warnings render puts before what it cut.
+var warningRoom = excerpt.Warning(1<<40) + "Total output lines: 1000000000\n\n" + omissionMarker(1<<40)

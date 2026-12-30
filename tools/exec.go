@@ -21,6 +21,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/patch"
 	"github.com/programming-pupil/kernel-codex/plan"
 	"github.com/programming-pupil/kernel-codex/shellenv"
+	"github.com/programming-pupil/kernel-codex/spill"
 	"github.com/programming-pupil/kernel-codex/tools/unifiedexec"
 	"github.com/programming-pupil/kernel-codex/turndiff"
 	"github.com/programming-pupil/kernel-codex/usershell"
@@ -107,6 +108,11 @@ type Turn struct {
 	// Clock is what the turn's tools tell the time by. nil: the system's.
 	// Lesson 68.
 	Clock clock.Clock
+	// Outputs is where the outputs go that the model gets a part of, and Reader
+	// how it can look up the rest. "": they are not saved; what is in Outputs
+	// from before can be read. Lesson 92.
+	Outputs *spill.Folder
+	Reader  spill.Reader
 	// Came returns a channel that is closed once something waits for the
 	// turn's next request, what the user steered in, say; closed already,
 	// if something does now. nil: nothing ever comes. Lesson 68.
@@ -292,8 +298,15 @@ func (execCommand) HandleParts(ctx context.Context, call Call) (codexapi.Result,
 	if login {
 		c.Snapshot = call.Turn.Shell.Snapshots.Ready(dir)
 	}
+	// All it writes is saved, for the answer may have only a part of it. But not
+	// what it reads out of a saved output: that is there already, and running the
+	// command again, for less of it, costs nothing. Lesson 92.
+	if c.FromSaved = call.Turn.Outputs.Named(args.Cmd) || call.Turn.Outputs.Has(dir); !c.FromSaved {
+		c.Log = call.Turn.log()
+	}
 	done := call.Turn.Diff.Command(dir, args.Cmd) // Lesson 57: what it changes
 	out, err := m.Run(ctx, c, yieldOf(args.YieldTimeMS, unifiedexec.DefaultExecYield))
+	defer out.Done()
 	done(out.SessionID != 0)
 	if ctx.Err() != nil {
 		return codexapi.Result{Text: stopped(time.Since(start), out.SessionID)}, nil
@@ -301,18 +314,26 @@ func (execCommand) HandleParts(ctx context.Context, call Call) (codexapi.Result,
 	if err != nil {
 		return none, fmt.Errorf("exec_command failed: %w", err)
 	}
-	return answer(out, args.MaxOutputTokens, call.Turn), nil
+	return answer(ctx, out, args.MaxOutputTokens, call.Turn), nil
 }
 
-// answer is out for the model, and for a script.
-func answer(out unifiedexec.Output, maxTokens *uint, turn Turn) codexapi.Result {
+// answer is out for the model, and for a script. Whoever asked is told of a file
+// with all of it, in what it gets; the other is not there to read it (Lesson
+// 92).
+func answer(ctx context.Context, out unifiedexec.Output, maxTokens *uint, turn Turn) codexapi.Result {
 	limit := maxTokensOf(maxTokens)
 	var r codexapi.Result
-	r.Text, r.Cut = out.Read(limit, turn.Truncation)
-	if maxTokens == nil {
-		r.Data = out.Data(nil)
+	text, data := out, out
+	if forScript(ctx) {
+		data.Reader = turn.Reader
 	} else {
-		r.Data = out.Data(&limit)
+		text.Reader = turn.Reader
+	}
+	r.Text, r.Cut = text.Read(limit, turn.Truncation)
+	if maxTokens == nil {
+		r.Data = data.Data(nil)
+	} else {
+		r.Data = data.Data(&limit)
 	}
 	return r
 }
@@ -376,7 +397,8 @@ func (writeStdin) HandleParts(ctx context.Context, call Call) (codexapi.Result, 
 	if err != nil {
 		return none, fmt.Errorf("write_stdin failed: %w", err)
 	}
-	return answer(out, args.MaxOutputTokens, call.Turn), nil
+	defer out.Done()
+	return answer(ctx, out, args.MaxOutputTokens, call.Turn), nil
 }
 
 // yieldOf is ms milliseconds, or def if the model did not say.

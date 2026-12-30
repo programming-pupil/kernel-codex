@@ -3,7 +3,9 @@ package spill
 import (
 	"fmt"
 	"strconv"
+	"strings"
 
+	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/excerpt"
 )
 
@@ -58,6 +60,23 @@ func lines(n int) string {
 		return "1 line"
 	}
 	return Thousands(int64(n)) + " lines"
+}
+
+// On writes on cut where the file is, or why there is none, or not all of it:
+// for whoever watches.
+func (k Kept) On(cut *codexapi.Cut) {
+	cut.File = k.Path
+	if k.Why != nil {
+		cut.NotSaved = k.Why.Error()
+	}
+}
+
+// After is text with note after it, on a line of its own.
+func After(text, note string) string {
+	if text != "" && !strings.HasSuffix(text, "\n") {
+		text += "\n"
+	}
+	return text + "\n" + note
 }
 
 // NotAgain is what the model is told of an output that was read out of a saved

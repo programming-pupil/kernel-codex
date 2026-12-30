@@ -47,12 +47,12 @@ func (s *Session) runBeside(ctx context.Context, id string, t userShellTask) {
 	b := &beside{id: id, turn: a.id, command: t.command, policy: a.policy, cancel: cancel}
 	s.besides = append(s.besides, b)
 	s.deliver(Event{ID: b.turn, Msg: ShellStarted{Command: t.command, Submission: id}})
-	go func(cwd string, sh usershell.Commands, env shellenv.Env) {
-		r := runShell(ctx, cwd, t, sh, env, s.id)
+	go func(cwd string, sh usershell.Commands, env shellenv.Env, v saving) {
+		r := runShell(ctx, cwd, t, sh, env, s.id, v)
 		// The loop takes every result before it stops: abortTurn waits for
 		// the turn's commands, closeDown for the rest.
 		s.besideDone <- besideResult{b: b, shellResult: r}
-	}(a.cwd, a.shell, a.env)
+	}(a.cwd, a.shell, a.env, a.saving)
 }
 
 // besideOver hands what a command did to the turn running, for its next

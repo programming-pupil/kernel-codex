@@ -84,6 +84,8 @@ type turnContext struct {
 	// Lesson 72.
 	cells *tools.Cells
 	floor *engine.Floor
+	// saving is how the outputs the model gets a part of are saved. Lesson 92.
+	saving saving
 	// shell is how the turn's commands start, the model's and the user's.
 	// Lesson 54.
 	shell usershell.Commands
@@ -240,13 +242,15 @@ func (regularTask) run(ctx context.Context, tc *turnContext, _ string) (engine.R
 	// call the host's (Lesson 66), which of those there were (Lesson 67),
 	// what time it is, and when something comes in (Lesson 68), who draws,
 	// and which pictures there are (Lesson 69), what a script may call, and
-	// how (Lesson 70), and which scripts run on (Lesson 72).
+	// how (Lesson 70), which scripts run on (Lesson 72), and where the outputs
+	// go that are too long for the model (Lesson 92).
 	turn := tools.Turn{Cwd: tc.cfg.Cwd, Terminals: tc.terminals, Truncation: m.TruncationPolicy,
 		NoTTY: tc.cfg.NoTTY, Env: tc.cfg.CommandEnv, ThreadID: tc.sessionID, Shell: tc.shell, Diff: tc.diff,
 		Plan:   func(u plan.Update) { tc.emit(TurnEvent{engine.PlanUpdate{Update: u}}) },
 		Images: tc.images, NoImages: tc.noImages, Ask: tc.ask, Deferred: b.later, Dynamic: tc.callHost, Gone: tc.gone,
 		Scriptable: b.scripts, Nested: engine.Nested, Cells: tc.cells, Outlive: engine.Outlive,
 		Clock: tc.cfg.Clock, Came: tc.pending.came,
+		Outputs: tc.saving.folder, Reader: tc.saving.how,
 		Post: func(callID string, qs []ask.Posted) {
 			tc.emit(TurnEvent{engine.QuestionsPosted{CallID: callID, Questions: qs}})
 		}}

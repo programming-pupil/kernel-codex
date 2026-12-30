@@ -239,7 +239,7 @@ func (f scriptFn) call(ctx context.Context, turn Turn, input string, fns []scrip
 	case codexapi.ToolSearchTool:
 		it.Type, it.Name, it.Execution = "tool_search_call", "", "client"
 	}
-	wait, err := turn.Nested(ctx, it)
+	wait, err := turn.Nested(context.WithValue(ctx, scriptKey{}, true), it)
 	if err != nil {
 		return func() codemode.Reply { return codemode.Reply{Text: err.Error(), Failed: true} }
 	}

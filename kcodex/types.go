@@ -26,6 +26,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/session"
 	"github.com/programming-pupil/kernel-codex/shellenv"
 	"github.com/programming-pupil/kernel-codex/spend"
+	"github.com/programming-pupil/kernel-codex/spill"
 	"github.com/programming-pupil/kernel-codex/tokencount"
 	"github.com/programming-pupil/kernel-codex/tools"
 	"github.com/programming-pupil/kernel-codex/tools/unifiedexec"
@@ -150,6 +151,10 @@ type (
 	// Shell is a shell the commands run in (usershell.Shell):
 	// Config.Shell. UserShell makes one of $SHELL. Lesson 54.
 	Shell = usershell.Shell
+
+	// OutputLimits are how much is saved of the outputs that are too long for
+	// the model. Lesson 92.
+	OutputLimits = spill.Limits
 )
 
 // UserShell is the shell of a user whose $SHELL is path

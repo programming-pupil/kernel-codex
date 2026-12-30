@@ -109,6 +109,8 @@ type session struct {
 	// handed is whether an answer has given its ID: the call that started it
 	// is over. Until then it is that call's. Lesson 83.
 	handed bool
+	// fromSaved is the Command's.
+	fromSaved bool
 }
 
 // NewManager returns a Manager with no sessions.
@@ -154,30 +156,37 @@ func (m *Manager) Run(ctx context.Context, c Command, yield time.Duration) (Outp
 	}
 	cmd, err := m.startCommand(c)
 	if err != nil {
+		c.Log.Drop()
 		return Output{}, err
 	}
+	answered := false // else nobody will ever ask what it wrote (letGo)
 	begin := time.Now()
 	var s *session
 	if !cmd.hasExited() {
 		// In the table before the wait, as in Codex: if the turn is
 		// stopped while it waits, the command is still there, to poll or
 		// to stop with the rest.
-		if s, err = m.add(c.Line, cmd, begin); err != nil {
+		if s, err = m.add(c, cmd, begin); err != nil {
+			cmd.log.Drop()
 			return Output{}, err
 		}
 		defer func() {
 			m.hand(s)
-			<-s.busy
+			m.letGo(s, answered)
 		}()
 	}
 	err = wait(ctx, cmd, begin.Add(yield))
-	out := Output{Wall: time.Since(begin)}
+	out := Output{Wall: time.Since(begin), fromSaved: c.FromSaved}
 	if err != nil {
+		if s == nil {
+			cmd.log.Drop()
+		}
 		if s != nil && !cmd.hasExited() {
 			out.SessionID = s.id
 		}
 		return out, err
 	}
+	answered = true
 	return m.finish(out, s, cmd), nil
 }
 
@@ -192,6 +201,19 @@ func (m *Manager) startCommand(c Command) (*command, error) {
 		return m.start(c.Line, c.Dir)
 	}
 	return c.start()
+}
+
+// letGo ends a call's hold on s. If the call has no answer, and the session has
+// left the table meanwhile, there is no other to come: what was saved of it, and
+// nobody was told of, goes; if it has one, Output.Done sees to that. Whoever
+// takes a session out of the table looks whether a call holds it after that,
+// this looks at the table after it let go: one of the two sees the other.
+// Lesson 92.
+func (m *Manager) letGo(s *session, answered bool) {
+	<-s.busy
+	if !answered && m.lookup(s.id) != s {
+		s.cmd.log.Drop()
+	}
 }
 
 // Write writes chars to session id, waits for it, and returns what it
@@ -217,7 +239,8 @@ func (m *Manager) Write(ctx context.Context, id int, chars string, yield time.Du
 	case <-ctx.Done():
 		return Output{}, ctx.Err()
 	}
-	defer func() { <-s.busy }()
+	answered := false
+	defer func() { m.letGo(s, answered) }()
 	if !m.touch(s) { // stopped, or collected, while this call waited its turn
 		return Output{}, UnknownSessionError{id}
 	}
@@ -255,6 +278,7 @@ func (m *Manager) Write(ctx context.Context, id int, chars string, yield time.Du
 		}
 		return out, err
 	}
+	answered = true
 	return m.finish(out, s, c), nil
 }
 
@@ -295,12 +319,16 @@ func wait(ctx context.Context, c *command, deadline time.Time) error {
 func (m *Manager) finish(out Output, s *session, c *command) Output {
 	b := c.take()
 	out.text, out.omitted = b.text(), b.omitted
+	out.log, out.lines = c.log, b.lines
+	out.fromSaved = out.fromSaved || s != nil && s.fromSaved
 	out.OriginalTokens = b.tokens("")
 	out.ChunkID = chunkID()
 	if !c.hasExited() {
-		out.SessionID = s.id
+		out.SessionID, out.lines.More = s.id, true
+		out.gone = func() bool { return m.lookup(s.id) != s }
 		return out
 	}
+	c.log.Close()
 	out.ExitCode = c.exitCode()
 	if s != nil {
 		m.remove(s)
@@ -316,7 +344,7 @@ func chunkID() string { return fmt.Sprintf("%06x", rand.IntN(1<<24)) }
 // add puts c in the table, in a new session, held busy by the caller,
 // who lets go of s.busy when done. If the table is full, it stops a
 // session to make room (evict).
-func (m *Manager) add(line string, c *command, now time.Time) (*session, error) {
+func (m *Manager) add(run Command, c *command, now time.Time) (*session, error) {
 	m.mu.Lock()
 	if m.closed {
 		m.mu.Unlock()
@@ -329,13 +357,14 @@ func (m *Manager) add(line string, c *command, now time.Time) (*session, error) 
 			delete(m.sessions, evicted.id)
 		}
 	}
-	s := &session{id: m.next, line: line, cmd: c, lastUsed: now, busy: make(chan struct{}, 1)}
+	s := &session{id: m.next, line: run.Line, fromSaved: run.FromSaved, cmd: c, lastUsed: now, busy: make(chan struct{}, 1)}
 	s.busy <- struct{}{}
 	m.next++
 	m.sessions[s.id] = s
 	m.mu.Unlock()
 	if evicted != nil {
 		evicted.cmd.stop(false)
+		evicted.cmd.log.Drop()
 	}
 	return s, nil
 }
@@ -445,7 +474,12 @@ func (m *Manager) TerminateAll() {
 	m.mu.Unlock()
 	var wg sync.WaitGroup
 	for _, s := range ss {
-		wg.Go(func() { s.cmd.stop(true) })
+		wg.Go(func() {
+			s.cmd.stop(true)
+			if len(s.busy) == 0 { // else the call that holds it has the rest (letGo)
+				s.cmd.log.Drop()
+			}
+		})
 	}
 	wg.Wait()
 }

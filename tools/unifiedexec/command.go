@@ -1,6 +1,7 @@
 package unifiedexec
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"os/exec"
@@ -8,6 +9,7 @@ import (
 	"time"
 
 	"github.com/programming-pupil/kernel-codex/shellenv"
+	"github.com/programming-pupil/kernel-codex/spill"
 	"github.com/programming-pupil/kernel-codex/usershell"
 )
 
@@ -19,6 +21,14 @@ type command struct {
 	mu      sync.Mutex
 	pending *headTail // what it wrote since it was last read
 	code    int       // its exit code, once exited is closed
+
+	// log gets all it writes, before pending drops any of it. nil: it is not
+	// saved. Lesson 92.
+	log *spill.File
+	// ends is how many lines it has ended, midLine whether it is in the middle
+	// of the next, and read how many it had ended when it was last read.
+	ends, read int
+	midLine    bool
 
 	exited chan struct{} // closed once it exited
 	closed chan struct{} // closed once its output is closed: no more comes
@@ -43,10 +53,18 @@ func newCommand() *command {
 	}
 }
 
+// write takes what the command wrote. The file gets it first, and nobody waits
+// for a slow disk but the command: whatever is read of it, the file has. Lesson
+// 92.
 func (c *command) write(p []byte) {
+	_, _ = c.log.Write(p) // never fails
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	_, _ = c.pending.Write(p) // never fails
+	if len(p) > 0 {
+		c.ends += bytes.Count(p, []byte("\n"))
+		c.midLine = p[len(p)-1] != '\n'
+	}
 }
 
 // take returns what the command wrote since it was last read, and starts
@@ -55,7 +73,11 @@ func (c *command) take() *headTail {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	b := c.pending
-	c.pending = newHeadTail(maxOutputBytes)
+	b.lines = spill.Part{From: c.read + 1, To: c.ends}
+	if c.midLine {
+		b.lines.To++
+	}
+	c.pending, c.read = newHeadTail(maxOutputBytes), c.ends
 	return b
 }
 
@@ -158,6 +180,12 @@ type Command struct {
 	Shell    usershell.Shell
 	Login    bool
 	Snapshot *usershell.Snapshot
+
+	// Log, if not nil, gets all it writes, for the model to look up what an
+	// answer leaves out; the Manager sees to it that it is closed. FromSaved
+	// says that there is none because the command reads one. Lesson 92.
+	Log       *spill.File
+	FromSaved bool
 }
 
 // start runs c's line in its shell, in its dir, as the command of a session.
@@ -181,7 +209,7 @@ func (c Command) start() (*command, error) {
 		_ = r.Close()
 		return nil, err
 	}
-	started := follow(cmd, r)
+	started := follow(cmd, r, c.Log)
 	started.stopReading = func() { _ = r.Close() } // a Read waiting on r returns
 	return started, nil
 }
@@ -203,7 +231,7 @@ func (c Command) startTTY() (*command, error) {
 		_ = master.Close()
 		return nil, err
 	}
-	started := follow(cmd, master)
+	started := follow(cmd, master, c.Log)
 	started.typeIn = func(ctx context.Context, s string, deadline time.Time) error {
 		return typeIn(ctx, master, s, deadline)
 	}
@@ -263,9 +291,11 @@ func (c Command) labels() shellenv.Command {
 	return shellenv.Command{ThreadID: c.ThreadID, ToolCallID: c.CallID, Defaults: execEnv}
 }
 
-// follow makes a command of cmd, started, which writes to what out reads.
-func follow(cmd *exec.Cmd, out *os.File) *command {
+// follow makes a command of cmd, started, which writes to what out reads; log
+// gets it too.
+func follow(cmd *exec.Cmd, out *os.File, log *spill.File) *command {
 	c := newCommand()
+	c.log = log
 	c.interrupt, c.kill = groupSignals(cmd.Process)
 	go func() {
 		buf := make([]byte, 32<<10)

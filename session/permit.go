@@ -62,6 +62,8 @@ type turnHistory struct {
 	// cut is told of each result the model gets a part of, once it is
 	// recorded. Lesson 91.
 	cut func(engine.OutputCut)
+	// saving is where all of such a result goes. Lesson 92.
+	saving saving
 }
 
 // Record records items, unless the permit is revoked: the pictures in

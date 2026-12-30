@@ -159,6 +159,21 @@ type Config struct {
 	// kcodex exec's is shell_snapshots in the kcodex home. The feature
 	// shell_snapshot, off, takes none. Lesson 54.
 	SnapshotDir string
+	// OutputsDir, if not "", is the folder where each session, in a folder of
+	// its own, by its id, saves the outputs that are too long for the model: the
+	// model gets the start and the end, and is told where the file with all of
+	// it is, to search it or read a part. Without, the middle is gone, and the
+	// model runs the command again, for ten minutes, or twice, or in vain. The
+	// files hold what the commands printed, whatever it was: only the user can
+	// read them. They stay until the session is deleted: the paths are in its
+	// history, and the model may read on when it is resumed. Choose a folder that
+	// stays where it is, outside what is worked on: git would see it there.
+	// OutputLimits is how much is saved; what is beyond is not, the zero value 64
+	// MiB of an output, and 256 MiB of a session's. When nothing can be written,
+	// no turn fails for it. kcodex exec's is tool_outputs in the kcodex home.
+	// Lesson 92.
+	OutputsDir   string
+	OutputLimits OutputLimits
 	// Instructions, if not "", is a developer message each session starts
 	// with. One that started with others, and is resumed or forked, is told
 	// that these take their place (Lesson 84); resumed without any, it goes by
@@ -863,6 +878,8 @@ func New(cfg Config) (*Agent, error) {
 			TimeReminder:       cfg.TimeReminder,
 			Environment:        cloneEnvironment(cfg.Environment), // Lesson 80
 			AgentsMD:           cloneAgentsMD(cfg.AgentsMD),       // Lesson 81
+			OutputsDir:         cfg.OutputsDir,                    // Lesson 92
+			OutputLimits:       cfg.OutputLimits,
 		},
 		specs:            slices.DeleteFunc(reg.Specs(), isToolSearch),
 		maxRetries:       cfg.MaxRetries,
