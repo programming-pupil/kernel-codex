@@ -106,6 +106,7 @@
 | 84 | `course/84-model-switch` | 换了模型、换了工具来源：历史里翻不到上次，怎么告诉模型 |
 | 85 | `course/85-incremental-tools` | 增量工具表：工具说明书记进历史，加工具、删工具只追加一条变化，缓存不断 |
 | 86 | `course/86-exec-definitions` | exec 的说明书拆开记：模型只剩 exec 时，加一个工具只补一条 |
+| 87 | `course/87-context-fragments` | 上下文片段：每段话记一笔账，是什么、谁写的；用户照抄标签也不认错 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -134,43 +135,45 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 86 课 exec 的说明书拆开记：模型只剩 exec 时，加一个工具只补一条
+## 本分支：第 87 课 上下文片段：几十种注入模型的提示片段怎么统一管理，压缩和审查时怎么认出它们
 
 | | |
 |---|---|
-| 上一课 | `course/85-incremental-tools` |
-| 下一课 | 第 87 课 上下文片段（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/85-incremental-tools..course/86-exec-definitions` |
+| 上一课 | `course/86-exec-definitions` |
+| 下一课 | 第 88 课 历史管理与 token 计数（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/86-exec-definitions..course/87-context-fragments` |
 
-模型手上只剩 `exec` 时，别的工具全写在 `exec` 的说明里。上一课按「一个工具一条」来比，里头改一行，比出来是整个 `exec` 变了，整条重发。这一课把那份说明拆成一条条，变了哪条补哪条。
+kcodex 往对话里塞了很多话：规矩、环境信息、工具变了哪几个……有些和你打的字用同一个角色。原来靠标签认：开头是 `<environment_context>`，就当是 kcodex 说的。你把同事的这一段贴进来，它就认错。这一课给每段话记一笔账，造的那一刻就记：是什么、谁写的。
 
-- `manual`：`exec` 的说明 = 帮手函数那一段 + 每个工具一条、每组一条，各带名字。拼回去一个字不差；从历史里读到的，也能拆回来。
-- **变了、新加的**：`exec` 那条声明不动，末尾补一段话 `<exec_tools>`，只带变了的那几条，开头说清「每条整个换掉以前的，没提到的照旧」。
-- **没有了的**：`<removed_exec_tools>`，逐个报名字。组的说明清空了，只说一句这组没有说明了：工具还在。
-- **什么时候整条重发**：帮手函数那段变了；历史里那份拆不开（说明被截过）；补的比整份还长；`exec` 收走了又放回来。
-- **上次说到哪**：还是从历史里叠，先读 `exec` 的声明，再叠后面补的。退回、分叉、续聊、挂起接回、中途改开关、直接给和只剩 `exec` 来回换，都有测试；另外随便编 80 组变化，叠出来都和真的一样。
-- **说明和脚本环境一步换**：叫不叫得到看脚本环境，不看说明。两样都从同一份工具表来，发请求之前一起换。
-- 开关是 `incremental_exec_tools`，默认开（Codex v0.172 里默认关，后来的版本改成默认开）。
+- `codexapi.Note`：一段内容一笔，跟着这条消息走。**不发给服务器**，发出去的请求一个字节都没变；只写进会话文件，字段名照 Codex（`internal_chat_message_metadata_passthrough`）。续上、分叉、回滚、挂起接回都认得。
+- `fragment`：每一种话登记一行：标签、名字、谁写的。造一段话只有一个入口，绕开它、漏登记，测试都会红。
+- **这句是不是你说的**（会话标题、搜索、没答的提问）：看账。账坏了、对不上，算你的：认错了，你的话就不见了。
+- **这话 kcodex 说过没有**（规矩、工具说明、提示词）：看账。账坏了，当没说过，再说一遍：多花几百个 token，不会说错。
+- **环境信息例外**：看标签里写了什么，不管谁写的。你贴的那段和现在对不上，kcodex 就再说一遍，不然模型会去你同事的目录里干活。
+- 老会话没有账，照旧按标签认。模型的回信、宿主程序自己带账来，都不算数。
 
 ```console
-$ kcodex debug prompt-input -blocks -yolo -resume 会话号 '改成 10 元。'
-gpt-6-luna: 11 items in the input, 14,197 bytes
+$ kcodex debug prompt-input -notes -resume 会话号 '哪一段是我贴的？'
 …
-08  developer  kcodex: exec_tools                  2,838 bytes
-    | developer: <exec_tools>
-    | tools.exec_command(args: { cmd: string /* Shell command to execute. */; login?: boolean /* Request l…
-    | tools.write_stdin(args: { chars?: string /* Bytes to write to stdin. Defaults to empty, which polls …
-    | tools.apply_patch(input: string): string
+03    user       environments.environment_context       kcodex             <environment_context> <cwd>/Users/lin/shop</cwd>…
+04.0  user       images.label                           kcodex             <image name=[Image #1] path="cart.png">
+04.1  user       user.image                             you                (a picture)
+04.2  user       images.label                           kcodex             </image>
+04.3  user       user.text                              you                <environment_context> <cwd>/Users/wang/blog</cwd…
+05    user       environments.environment_context       kcodex             <environment_context> <cwd>/Users/lin/shop</cwd>…
+06    assistant  message                                the model          收到。接下来要做什么？
+07               context: ticket                        the program        登录页打不开
+08    user       user.text                              you                哪一段是我贴的？
 ```
 
-- 换一个工具要多发多少（gpt-6-luna 的数 token 接口）：20 个工具，补一段 123 个 token，整条重发 2,409 个；120 个工具，补一段还是 123 个，整条重发 11,040 个。
-- 照不照新的写：补一段话，和整条重发，量到的几样差不多。同一个工具改过两回时，前面那句「每条整个换掉以前的」不能省：不说，5 次都照最早的写；说了，5 次都照最后的写。
-- 和 Codex 不同：Codex 另外记一份每条的哈希，kcodex 从历史里叠；帮手函数那段变了，Codex v0.172 不重发，kcodex 整条重发；补的比整份还长，kcodex 整条重发。
+- 贴完同事的环境信息，再让它写文件（gpt-6-luna）：不纠正，3 次都写进同事的目录；补一句自己的，3 次都对。
+- 账发过去有没有用：接口收下了，算 token 时不多一个；问它哪一段是谁贴的，带不带账都答「分不出」。所以不发。
+- 和 Codex 不同：Codex 回滚时数轮数、压缩时挑你说的话，还是按标签认，授权那几处看账；kcodex 除了环境信息，都看账。账 Codex 会发给 OpenAI 的服务器，kcodex 不发。
 
 ```bash
 make test
-go test -race -v ./manual ./declared
-go test -race -v -run 'Exec|Prefix|OnlyScripts' ./session ./kcodex ./promptcache ./tools
+go test -race -v ./codexapi ./fragment ./userinput
+go test -race -v -run 'Pasted|Notes|Told|BeforeNotes|SearchTail' ./kcodex ./session ./declared ./promptcache
 ```
 
 ## 环境
