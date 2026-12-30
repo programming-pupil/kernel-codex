@@ -341,3 +341,28 @@ func TestRealPrograms(t *testing.T) {
 		checkOnPaper(t, string(in), term, "")
 	}
 }
+
+// TestLast: which of what stands out was drawn last, and only if that says something.
+func TestLast(t *testing.T) {
+	const list = "\x1b[2;3H\x1b[7mtwo\x1b[m\x1b[3;3Hthree"
+	for _, c := range []struct{ name, in, want string }{
+		{"nothing stands out", "one\r\ntwo", ""},
+		{"only one does", list, ""},
+		{"a question on top of a list, further up", list + "\x1b[1;9H\x1b[7mNo\x1b[m Yes", "No"},
+		{"further down", list + "\x1b[1;9HSure?\x1b[5;9H\x1b[7mNo\x1b[m Yes", "No"},
+		{"with a character of two columns", list + "\x1b[1;9H\x1b[7m不 好\x1b[m", "不 好"},
+		{"then the list goes on", list + "\x1b[1;9H\x1b[7mNo\x1b[m\x1b[2;3Htwo\x1b[3;3H\x1b[7mthree\x1b[m\x1b[1;1H-\x1b[3;3H\x1b[7mthree", "three"},
+		{"all of it drawn from the top down", "\x1b[7mtitle\x1b[m\r\n  one\r\n  \x1b[7mtwo\x1b[m\r\n\x1b[7m^X\x1b[m quit", ""},
+		{"two of them in the last sweep", list + "\x1b[1;1H\x1b[7mtitle\x1b[m\x1b[5;1H\x1b[7m^X\x1b[m quit", ""},
+		{"in the same row", list + "\x1b[1;1H\x1b[7mtitle\x1b[m    \x1b[7m^X\x1b[m", ""},
+		{"written over since", list + "\x1b[1;9H\x1b[7mNo\x1b[m\x1b[1;9Hno", ""},
+		{"moved by what scrolls", "\x1b[7mone\x1b[m\x1b[24;1H\r\n\x1b[2;1H\x1b[7mtwo\x1b[m\x1b[1;1H\x1b[7mthree\x1b[m\x1b[24;1H", "three"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			term, _ := write(t, fill+c.in)
+			if got := term.Look(); got.Last != c.want {
+				t.Errorf("%q\ngot  %q, want %q, of %q", c.in, got.Last, c.want, got.Lines)
+			}
+		})
+	}
+}

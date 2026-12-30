@@ -49,6 +49,8 @@ type Terminal struct {
 	appKeys     bool   // arrow keys are "\x1bOA", not "\x1b[A"
 	painting    bool   // it said that it is in the middle of drawing
 	last        rune   // the last character written, to be repeated
+	wrote       int    // the row it is in
+	sweep       uint64 // how often what was written went on in a row further up
 
 	state  state
 	held   []byte // what came of a code, as it came: not passed on yet

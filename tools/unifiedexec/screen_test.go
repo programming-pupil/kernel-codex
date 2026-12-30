@@ -116,6 +116,7 @@ func TestScreenNotes(t *testing.T) {
 		{"at the start of one", "\x1b[?1049hyes\r", open + ":]\nyes\n[kcodex: The cursor is in row 1, before \"yes\".]"},
 		{"in an empty one", "\x1b[?1049hyes\r\n", open + ":]\nyes\n[kcodex: The cursor is in row 2, which is empty.]"},
 		{"with something chosen", "\x1b[?1049hYes \x1b[7mNo\x1b[m\r", open + ":]\nYes⟦No⟧\n[kcodex: What is between ⟦ and ⟧ is highlighted. The cursor is in row 1, before \"Yes No\".]"},
+		{"with a question on top of it", "\x1b[?1049h\x1b[?25l\x1b[2;1H\x1b[7mtwo\x1b[m\x1b[1;9H\x1b[7mNo\x1b[m Yes", open + ":]\n       ⟦No⟧Yes\n⟦two⟧\n[kcodex: What is between ⟦ and ⟧ is highlighted; \"No\" was highlighted last.]"},
 		{"after output in color", "\x1b[31mred\x1b[m\r\n\x1b[?1049h\x1b[Hyes\x1b[?25l", "red\r\n\n" + wash.InColor + "\n\n" + open + ":]\nyes"},
 		{"its colors are no output", "\x1b[?1049h\x1b[31myes\x1b[?25l", open + ":]\nyes"},
 		{"it left", "a\r\n\x1b[?1049h\x1b[31myes\x1b[?1049lb\r\n", "a\r\nb\r\n"},

@@ -8,6 +8,10 @@ type Picture struct {
 	// the end. What stands out in one is between Open and Close.
 	Lines  []string
 	Marked bool // whether anything stands out
+	// Last is what stands out and was written after all else that does, if there is
+	// any telling: of a list with the chosen item in it, and a question on top with its
+	// button, that is the button, and the one that a key goes to.
+	Last string
 
 	// Where the cursor is, if it is shown: in Row, counted from 1, else 0; and what
 	// of that row is before it, "" if that is blank, and what after. No marks.
@@ -28,10 +32,27 @@ const (
 func (t *Terminal) Look() Picture {
 	var p Picture
 	g := t.grounds()
+	var last uint64
+	n := 0 // how many stand out
 	for y, row := range t.on.rows {
-		l, marked := markedLine(row, func(x int) bool { return row[x].look.reverse || g.standOut(y, x) })
-		p.Lines = append(p.Lines, l)
-		p.Marked = p.Marked || marked
+		p.Lines = append(p.Lines, markedLine(row, func(x int) bool { return row[x].look.reverse || g.standOut(y, x) }, func(piece []cell) {
+			// A program that draws the whole screen anew goes from the top down, and
+			// what is further down is no news. Only where it went up again in between
+			// was the one drawn after the other.
+			var at uint64
+			for _, c := range piece {
+				at = max(at, c.sweep)
+			}
+			switch n++; {
+			case n == 1 || at > last:
+				p.Last, last = text(piece), at
+			case at == last:
+				p.Last = ""
+			}
+		}))
+	}
+	if p.Marked = n > 0; n == 1 {
+		p.Last = ""
 	}
 	for n := len(p.Lines); n > 0 && p.Lines[n-1] == ""; n-- {
 		p.Lines = p.Lines[:n-1]
@@ -51,8 +72,8 @@ func (t *Terminal) Look() Picture {
 
 // markedLine is line, with marks around the pieces of it that stand out, but for the
 // blanks at their ends. A mark takes the place of a blank, if there is one, and what
-// is after it stays in its column.
-func markedLine(row []cell, out func(x int) bool) (l string, marked bool) {
+// is after it stays in its column. each gets the pieces.
+func markedLine(row []cell, out func(x int) bool, each func([]cell)) string {
 	written := func(x int) bool { return row[x].w < 0 || row[x].r != 0 && row[x].r != ' ' }
 	var b strings.Builder
 	from := 0 // what is before is in b
@@ -77,13 +98,14 @@ func markedLine(row []cell, out func(x int) bool) (l string, marked bool) {
 			before--
 		}
 		b.WriteString(text(row[from:before]) + Open + text(row[start:end]) + Close)
+		each(row[start:end])
 		if from = end; end < len(row) && !written(end) {
 			from++
 		}
-		x, marked = max(x, from), true
+		x = max(x, from)
 	}
 	b.WriteString(line(row[from:]))
-	return strings.TrimRight(b.String(), " "), marked
+	return strings.TrimRight(b.String(), " ")
 }
 
 // grounds is what the colors of the ground say on a page.

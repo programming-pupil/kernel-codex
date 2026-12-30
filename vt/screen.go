@@ -9,10 +9,11 @@ import (
 // cell is one place on the screen. A character of two columns is in the first,
 // and w is 2; the second has w -1.
 type cell struct {
-	r    rune // 0: nothing was written there
-	w    int8
-	look look
-	more string // what goes on top of it: an accent
+	r     rune // 0: nothing was written there
+	w     int8
+	look  look
+	sweep uint64 // when it was written: Terminal.sweep
+	more  string // what goes on top of it: an accent
 }
 
 // look is what of the look of a character says something: whether it is there the
@@ -54,15 +55,19 @@ func (t *Terminal) char(r rune) {
 		}
 		t.at.full = false
 	}
+	if t.at.y < t.wrote {
+		t.sweep++
+	}
+	t.wrote = t.at.y
 	row := t.on.rows[t.at.y]
 	if t.insert {
 		t.shift(t.at.x, w)
 	}
 	part(row, t.at.x)
 	part(row, t.at.x+w)
-	row[t.at.x] = cell{r: r, w: int8(w), look: t.at.look}
+	row[t.at.x] = cell{r: r, w: int8(w), look: t.at.look, sweep: t.sweep}
 	if w == 2 {
-		row[t.at.x+1] = cell{w: -1, look: t.at.look}
+		row[t.at.x+1] = cell{w: -1, look: t.at.look, sweep: t.sweep}
 	}
 	// In the last column the cursor stays where it is. Only if one more
 	// character comes does the row end: so a program can fill the last column,

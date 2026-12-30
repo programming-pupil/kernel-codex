@@ -129,7 +129,9 @@ func (p *piece) since(before *drawn) {
 // on its characters ever is.
 //
 // What stands out is marked where it is. Told below, by its row, the model looked for
-// it in the wrong place.
+// it in the wrong place. Of two places, it is told which was drawn last: that is all
+// there is to say that a question is open on top of a list, and not told, the model
+// pressed Enter on its < No >, three times of three.
 func (s *drawn) text(l excerpt.Limit) string {
 	what := fmt.Sprintf("this program fills the screen, %d rows of %d columns. What is on it now", termRows, termCols)
 	switch {
@@ -143,7 +145,11 @@ func (s *drawn) text(l excerpt.Limit) string {
 	}
 	var notes []string
 	if s.Marked {
-		notes = append(notes, "What is between "+vt.Open+" and "+vt.Close+" is highlighted.")
+		last := ""
+		if s.Last != "" {
+			last = fmt.Sprintf(`; "%s" was highlighted last`, s.Last)
+		}
+		notes = append(notes, "What is between "+vt.Open+" and "+vt.Close+" is highlighted"+last+".")
 	}
 	if s.Row > 0 && !s.over {
 		notes = append(notes, fmt.Sprintf("The cursor is in row %d%s.", s.Row, s.around()))
