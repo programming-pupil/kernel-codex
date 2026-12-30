@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/programming-pupil/kernel-codex/shellenv"
+	"github.com/programming-pupil/kernel-codex/wash"
 )
 
 // asker is a program that fills the screen, as short as can be: it reads keys as they
@@ -52,6 +53,36 @@ func TestRealProgramThatAsks(t *testing.T) {
 	out, err = m.Write(t.Context(), out.SessionID, "q", 10*time.Second)
 	if err != nil || out.SessionID != 0 || body(t, out) != "bye\r\n" {
 		t.Errorf("it left: %+v, %v: %q", out, err, body(t, out))
+	}
+}
+
+// TestRealOutputIsNoScreen: what a command without a terminal writes is no screen, though
+// it looks like one, a recording it copies, say; and nobody answers it.
+func TestRealOutputIsNoScreen(t *testing.T) {
+	out, err := realManager(t).Run(t.Context(), Command{Line: `printf 'one\033[?1049h\033[6n\033[5;5Htwo\n'`, Dir: t.TempDir(), Wash: true, Screen: true}, DefaultExecYield)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, want := body(t, out), wash.String("one\x1b[?1049h\x1b[6n\x1b[5;5Htwo\n"); got != want || !strings.Contains(got, "one") {
+		t.Errorf("the model reads %q, want %q", got, want)
+	}
+}
+
+// TestRealLastScreen: a program that draws and draws, and ends without a pause, or leaves the
+// screen as it is: the model sees the last of it, also if whoever reads it is behind.
+func TestRealLastScreen(t *testing.T) {
+	const draws = `printf '\033[?1049h'; i=0; while [ $i -lt 3000 ]; do printf '\033[H\033[2J%60s\033[3;3Hframe %d' x $i; i=$((i+1)); done`
+	for _, c := range []struct{ line, want string }{
+		{draws, "What was on it:]\n" + strings.Repeat(" ", 59) + "x\n\n  frame 2999"},
+		{draws + `; printf '\033[?1049lbye'`, "bye"},
+	} {
+		out, err := realManager(t).Run(t.Context(), Command{Line: c.line, Dir: t.TempDir(), TTY: true, Wash: true, Screen: true}, 20*time.Second)
+		if err != nil || out.SessionID != 0 {
+			t.Fatalf("%+v, %v", out, err)
+		}
+		if got := body(t, out); !strings.HasSuffix(got, c.want) {
+			t.Errorf("the model reads %q, want it to end with %q", got, c.want)
+		}
 	}
 }
 

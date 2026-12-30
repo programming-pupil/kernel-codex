@@ -83,6 +83,10 @@ func TestScreenOfAMenu(t *testing.T) {
 			if got, want := body(t, out), "till setup\r\n\n"+top+":]\n"+page("⟦north door⟧", " south door", " cellar")+marks; got != want {
 				t.Errorf("washed %v: the model reads %q\nwant %q", washed, got, want)
 			}
+			_, drawn, _ := strings.Cut(body(t, out), "\r\n\n") // how much it was: what is on the screen counts
+			if got, want := report(out), fmt.Sprintf("Original token count: %d\n", excerpt.Tokens("till setup\r\n")+excerpt.Tokens(drawn)); !strings.Contains(got, want) {
+				t.Errorf("washed %v: the model reads %q, want %q in it", washed, got, want)
+			}
 			if d := out.Data(nil).Output; !strings.HasPrefix(d, "till setup\r\n\x1b[?1049h") || !strings.HasSuffix(d, "\x1b[m") {
 				t.Errorf("a script gets %q", d)
 			}
@@ -104,6 +108,38 @@ func TestScreenOfAMenu(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestScreenCursorMoves: a key that moves nothing but the cursor has changed the screen; one
+// that brings it back where it was has not.
+func TestScreenCursorMoves(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m, fs := fakeManager(t)
+		m.startTTY = m.start
+		f := fs.onScreen(true, func(f *fake, s string) { f.say(s) })
+		go f.say("\x1b[?1049h\x1b[Hcoffee 560\r\ntea 420\x1b[1;8H")
+		out, err := m.ExecTTY(t.Context(), "jot", "/w", minYield)
+		if err != nil {
+			t.Fatal(err)
+		}
+		const page = ":]\ncoffee 560\ntea 420\n[kcodex: The cursor is in row "
+		if got := body(t, out); !strings.HasSuffix(got, "now"+page+`1, after "coffee ", before "560".]`) {
+			t.Errorf("the model reads %q", got)
+		}
+		for _, c := range []struct{ keys, want string }{
+			{"\x1b[C", "now" + page + `1, after "coffee 5", before "60".]`},
+			{"\x1b[B", "now" + page + `2, after "tea 420 ", at the end.]`},
+			{"\x1b[A\x1b[D\x1b[C", "now" + page + `1, after "coffee 5", before "60".]`},
+			{"\x1b[D\x1b[C", "now, the same as before this call" + page + `1, after "coffee 5", before "60".]`},
+		} {
+			if out, err = m.Write(t.Context(), 1000, c.keys, minYield); err != nil {
+				t.Fatal(err)
+			}
+			if got := body(t, out); !strings.HasSuffix(got, c.want) {
+				t.Errorf("%q: the model reads %q, want it to end with %q", c.keys, got, c.want)
+			}
+		}
+	})
 }
 
 // TestScreenNotes: what is said of a screen, and where it goes among the rest.

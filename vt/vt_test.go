@@ -99,6 +99,7 @@ func TestOrdinaryOutputGoesOn(t *testing.T) {
 		"make: done\r\n", "10%\r\x1b[K20%\r\n", "\x1b[1;31mred\x1b[0m\n", "\x1b[3;5Hthere\x1b[2J\x1b[H", "\x1b]0;title\x07x\x1b]8;;http://a.test\x1b\\link",
 		"\x00\xff\xc3(\x80", "a\x1b[12\x18b", "\x1b", "\x1b[12;", "\x1b(", "\x1b]0;never ends", "\x1b[" + strings.Repeat("1;", 200) + "H", "\x1b[?25l\x1b[6n\x1b[c",
 		"半个\xe4\xbd", "\x1b[?1049l", "\x1b[?104", "\x1bc",
+		"\x1b[3\x1b[31mred", "\x1b\x1b[A", "\x1b(\x1b]0;t\x07", "\x1b[3é", "\x1b[12\r3m", // one is broken off by the next
 	} {
 		var out bytes.Buffer
 		term := vt.New(24, 80, &out)
