@@ -215,8 +215,14 @@ func (r *Restored) Open() string { return r.open }
 // Codex's words, but for the name. Another model reads the history the
 // last one built less well: its reasoning, say, it cannot read (Lesson
 // 35).
-const resumedWithOtherModel = "This session was recorded with model `%s` but is resuming with `%s`. " +
-	"Consider switching back to `%s` as it may affect kcodex performance."
+//
+// The second sentence is only for a model there is, as far as kcodex knows: one the catalog
+// has not, or the administrator does not allow, nobody can switch back to. Codex says it
+// whatever became of the model. Lesson 98.
+const (
+	resumedWithOtherModel = "This session was recorded with model `%s` but is resuming with `%s`."
+	considerSwitchingBack = " Consider switching back to `%s` as it may affect kcodex performance."
+)
 
 // restore makes the session, which has r's id already, go on from r, as it
 // starts: the history, the last turn, the turn ids. Nothing of it is written again: the file has
@@ -247,8 +253,12 @@ func (s *Session) restore(r *Restored) {
 func (s *Session) resumeWarning(id string) {
 	prev := s.resumed
 	s.resumed = ""
-	if cur := s.cfg.Load().Settings().Model; prev != "" && cur != prev {
-		s.deliver(Event{ID: id, Msg: TurnEvent{engine.Warning{
-			Message: fmt.Sprintf(resumedWithOtherModel, prev, cur, prev)}}})
+	cfg := s.cfg.Load()
+	if cur := cfg.Settings().Model; prev != "" && cur != prev {
+		w := fmt.Sprintf(resumedWithOtherModel, prev, cur)
+		if cfg.mayAsk(prev) {
+			w += fmt.Sprintf(considerSwitchingBack, prev)
+		}
+		s.deliver(Event{ID: id, Msg: TurnEvent{engine.Warning{Message: w}}})
 	}
 }

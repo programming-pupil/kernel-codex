@@ -91,19 +91,24 @@ func (t turnLast) replied(by answerer, u *codexapi.Usage, tools *requestTools) {
 // TooLargeError is why a turn sent nothing: the model changed to one with
 // a smaller window, and the conversation, as the last reply counted it
 // and with what came after, does not fit in what that window leaves for
-// the input (models.Info.UsableContextWindow). The turn recorded the
-// user's input and ended; nothing else changed. Back on Previous, it
-// fits.
+// the input (models.Info.UsableContextWindow); and nobody makes it
+// short unasked, for auto_compaction is off (Lesson 98). The turn recorded the
+// user's input and ended; nothing else changed.
 type TooLargeError struct {
 	Model    string // the model the turn asked for
 	Previous string // the model that answered last
 	Tokens   int64  // about how many tokens the conversation holds
 	Limit    int64  // how many Model takes
+	// Gone: Previous could not be asked any more, when it was tried last. Lesson 98.
+	Gone bool
 }
 
 func (e *TooLargeError) Error() string {
-	return fmt.Sprintf("the conversation holds about %d tokens, more than %s takes (%d): "+
-		"switch back to %s, which holds it", e.Tokens, e.Model, e.Limit, e.Previous)
+	s := fmt.Sprintf("the conversation holds about %d tokens, more than %s takes (%d), and auto_compaction is off: ", e.Tokens, e.Model, e.Limit)
+	if e.Gone {
+		return s + fmt.Sprintf("make it short (kcodex exec compact); %s, which has read all of it, does not answer any more", e.Previous)
+	}
+	return s + fmt.Sprintf("make it short (kcodex exec compact: %s, which has read all of it, sums it up), or switch back to %[1]s", e.Previous)
 }
 
 // fits says whether the history, with more, which the turn is about to add to
@@ -129,5 +134,5 @@ func (tc *turnContext) fits(m models.Info, more []codexapi.Item) error {
 	if tokens < limit {
 		return nil
 	}
-	return &TooLargeError{Model: m.Slug, Previous: last.by.model, Tokens: tokens, Limit: limit}
+	return &TooLargeError{Model: m.Slug, Previous: last.by.model, Tokens: tokens, Limit: limit, Gone: tc.absent.has(last.by.model)}
 }

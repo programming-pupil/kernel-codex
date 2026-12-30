@@ -165,6 +165,13 @@ func (tc *turnContext) sumUp(ctx context.Context, how *shortening, why engine.Ha
 	return nil
 }
 
+// mayAsk says whether the session could be on the model called name, as far as kcodex knows.
+func (c *Config) mayAsk(name string) bool {
+	st := c.Settings()
+	st.Model = name
+	return (c.Lookup == nil || c.Lookup(name).Origin != models.Synthetic) && (c.Check == nil || c.Check(st) == nil)
+}
+
 // absent are the models that once answered in this session, and could not be asked any more
 // for a summary. One that answers again is back. It is for this session only, and not in its
 // file: a server may have had a bad hour. Lesson 98.

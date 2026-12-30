@@ -714,3 +714,74 @@ func TestStoppedAsItFails(t *testing.T) {
 		t.Errorf("handed on %d times; asked %q", n, pl.asked)
 	}
 }
+
+// TestTooLargeSaysWhatHelps: with auto_compaction off, the turn sends nothing, and says what
+// there is to do; not to switch back to a model that does not answer any more.
+func TestTooLargeSaysWhatHelps(t *testing.T) {
+	pl := looked()
+	s, _ := at(t, pl, reads, func(c *Config) { c.AutoCompact.Off = true })
+	turn(t, s, "看看")
+	switchTo(t, s, "small")
+	err := turn(t, s, "接着干").Err
+	if e := new(TooLargeError); !errors.As(err, &e) || e.Gone || !strings.Contains(err.Error(), "big, which has read all of it, sums it up), or switch back to big") {
+		t.Errorf("%v", err)
+	}
+	pl.gone["big"], pl.gone["small"] = notThere("big"), notThere("small")
+	if _, done := compactNow(t, s, ""); done.Err == nil {
+		t.Fatal("it was made short")
+	}
+	err = turn(t, s, "接着干").Err
+	if e := new(TooLargeError); !errors.As(err, &e) || !e.Gone || strings.Contains(err.Error(), "switch back") {
+		t.Errorf("%v", err)
+	}
+	delete(pl.gone, "small")
+	if _, done := compactNow(t, s, ""); done.Err != nil {
+		t.Fatal(done.Err)
+	}
+	if err := turn(t, s, "接着干").Err; err != nil {
+		t.Error(err)
+	}
+}
+
+// TestWhatToSwitchBackTo: a session resumed on another model is told so; and to go back, if
+// there is where to.
+func TestWhatToSwitchBackTo(t *testing.T) {
+	pl := town()
+	for _, tt := range []struct {
+		name string
+		look func(string) models.Info
+		no   error
+		back bool
+	}{
+		{"it is in the catalog", pl.lookup, nil, true},
+		{"no catalog knows it", models.Fallback, nil, false},
+		{"it is not allowed", pl.lookup, errors.New("no"), false},
+	} {
+		s, path := at(t, pl)
+		turn(t, s, "一")
+		if err := s.ShutdownAndWait(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		cfg := config(modeltest.NewFunc(t, pl.answer))
+		cfg.Engine.ModelName, cfg.Lookup = "huge", tt.look
+		cfg.Check = func(st Settings) error {
+			if st.Model == "big" {
+				return tt.no
+			}
+			return nil
+		}
+		s2, _ := resume(t, path, cfg)
+		t.Cleanup(func() { _ = s2.ShutdownAndWait(context.Background()) })
+		var got string
+		for _, ev := range hears(t, s2, "二") {
+			if te, ok := ev.Msg.(TurnEvent); ok {
+				if w, ok := te.Event.(engine.Warning); ok {
+					got += w.Message
+				}
+			}
+		}
+		if !strings.Contains(got, "recorded with model `big`") || strings.Contains(got, "Consider") != tt.back {
+			t.Errorf("%s: warns %q", tt.name, got)
+		}
+	}
+}
