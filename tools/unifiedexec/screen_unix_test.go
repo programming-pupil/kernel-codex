@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/programming-pupil/kernel-codex/shellenv"
 )
 
 // asker is a program that fills the screen, as short as can be: it reads keys as they
@@ -72,6 +74,43 @@ func TestRealTerminalNobodyAnswers(t *testing.T) {
 		out, err := m.Run(t.Context(), Command{Line: line, Dir: t.TempDir(), TTY: true, Wash: true, Screen: screen}, 20*time.Second)
 		if want := map[bool]string{false: "0", true: "6"}[screen]; err != nil || !strings.HasSuffix(strings.TrimSpace(body(t, out)), want) {
 			t.Errorf("screen %v: %v, %q", screen, err, body(t, out))
+		}
+	}
+}
+
+// TestRealTerminalKind: only a command whose screen is kept is told that it can draw on it,
+// also after a snapshot of the shell's; and what the user sets stands.
+func TestRealTerminalKind(t *testing.T) {
+	m := realManager(t)
+	const show = `printf '%s|%s|%s\n' "$TERM" "$PAGER" "$NO_COLOR"`
+	for _, c := range []struct {
+		name string
+		c    Command
+		want string
+	}{
+		{"on a terminal, its screen kept", Command{TTY: true, Screen: true}, "xterm-256color|cat|1"},
+		{"on a terminal", Command{TTY: true}, "dumb|cat|1"},
+		{"on none", Command{Screen: true}, "dumb|cat|1"},
+		{"the user says what it is", Command{TTY: true, Screen: true, Env: shellenv.Env{Policy: shellenv.Policy{Set: map[string]string{"TERM": "vt100"}}}}, "vt100|cat|1"},
+		{"kcodex runs on another", Command{TTY: true, Screen: true, Env: shellenv.Env{Base: []string{"PATH=/usr/bin:/bin", "TERM=screen", "PAGER=less"}}}, "xterm-256color|cat|1"},
+	} {
+		c.c.Line, c.c.Dir = show, t.TempDir()
+		out, err := m.Run(t.Context(), c.c, 10*time.Second)
+		if got := strings.TrimSpace(out.text); err != nil || got != c.want {
+			t.Errorf("%s: %v, %q, want %q", c.name, err, got, c.want)
+		}
+		again := map[string]string{}
+		for _, v := range c.c.again() {
+			again[v[0]] = v[1]
+		}
+		want, _, _ := strings.Cut(c.want, "|")
+		if got, set := again["TERM"]; set == (c.c.Env.Policy.Set != nil) || set && got != want {
+			t.Errorf("%s: after a snapshot %q, %v", c.name, got, set)
+		}
+	}
+	for _, v := range execEnv {
+		if v[0] == "TERM" && v[1] != "dumb" {
+			t.Error("the others got it too")
 		}
 	}
 }

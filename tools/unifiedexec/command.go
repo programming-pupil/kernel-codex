@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"os/exec"
+	"slices"
 	"sync"
 	"time"
 
@@ -321,7 +322,7 @@ func (c Command) cmd() *exec.Cmd {
 // is not among them, nor in the snapshot. Lesson 54.
 func (c Command) again() [][2]string {
 	var again [][2]string
-	for _, v := range execEnv {
+	for _, v := range c.execEnv() {
 		if _, set := c.Env.Policy.Set[v[0]]; !set {
 			again = append(again, v)
 		}
@@ -339,7 +340,7 @@ func (c Command) Environment() []shellenv.Var {
 
 // labels is c as its environment is to know it.
 func (c Command) labels() shellenv.Command {
-	return shellenv.Command{ThreadID: c.ThreadID, ToolCallID: c.CallID, Defaults: execEnv}
+	return shellenv.Command{ThreadID: c.ThreadID, ToolCallID: c.CallID, Defaults: c.execEnv()}
 }
 
 // follow makes a command of cmd, which run is, started, and which writes to what out
@@ -398,4 +399,22 @@ var execEnv = [][2]string{
 	{"GIT_PAGER", "cat"},
 	{"GH_PAGER", "cat"},
 	{"KCODEX_CI", "1"},
+}
+
+// execEnv is what is set for c: execEnv, and in it what terminal it has.
+//
+// TERM is what kind of terminal it is, and "dumb" one that cannot even go up a
+// line: a program that reads it has no way to fill the screen. less warns, and
+// shows plain lines; pico, which is what macOS has for nano, ends at once. So
+// a command whose screen is kept (Lesson 94) is told that it is an xterm: what
+// these programs use of one, vt does. The rest stays: no pager starts that
+// nobody asked for, and little is in color. git is, which looks at TERM alone;
+// that is washed off (Lesson 93). Without a terminal it stays "dumb", and a git
+// commit with no message ends at once, and says so.
+func (c Command) execEnv() [][2]string {
+	env := slices.Clone(execEnv)
+	if c.TTY && c.Screen {
+		env[slices.IndexFunc(env, func(v [2]string) bool { return v[0] == "TERM" })][1] = "xterm-256color"
+	}
+	return env
 }
