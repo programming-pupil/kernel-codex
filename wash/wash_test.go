@@ -205,6 +205,16 @@ func TestReadOnTheWay(t *testing.T) {
 		{"\x1b[2A\x1b[J", "x"},
 		{"q", "q"},
 		{"wer\n", "wer\n"},
+		// Its end was read, and then there is more of it: all of it again, or it
+		// would run into the next.
+		{"get b.zip ...\nget c.zip ...\n", "get b.zip ...\nget c.zip ...\n"},
+		{"\x1b[2A\x1b[13C ok\n", "get b.zip ... ok\n"},
+		{"\x1b[13C ok\nall", "get c.zip ... ok\nall"},
+		// Another line came in between: it does not go on where it stopped.
+		{"\x1b[A\x1b[10D\x1b[16C.\x1b[B\r\x1b[3C done", "get c.zip ... ok.\nall done"},
+		// Only its end is wiped, which was read: that does not make it new.
+		{"\x1b[A\x1b[30C\x1b[J", ""},
+		{"\r\nbye\n", "bye\n"},
 	} {
 		_, _ = w.Write([]byte(c.write))
 		w.Flush()
@@ -216,6 +226,43 @@ func TestReadOnTheWay(t *testing.T) {
 	w.Close()
 	if b.Len() > 0 {
 		t.Errorf("at the end came %q", b.String())
+	}
+}
+
+// However often somebody reads it on the way, each line there is in the end was
+// whole in what they read: it has not run into another one, and no half of it
+// stands alone.
+func TestReadOnTheWayLikeOnPaper(t *testing.T) {
+	r := rand.New(rand.NewPCG(3, 93))
+	for i := range 4000 {
+		in := drawing(r, 1+r.IntN(80))
+		var b bytes.Buffer
+		var reads []string
+		w := wash.New(&b)
+		for rest := in; rest != ""; {
+			n := min(1+r.IntN(60), len(rest))
+			_, _ = io.WriteString(w, rest[:n])
+			rest = rest[n:]
+			w.Flush()
+			reads = append(reads, b.String())
+			b.Reset()
+		}
+		w.Close()
+		reads = append(reads, b.String())
+
+		whole := map[string]bool{"": true}
+		for k := range reads {
+			for m := range reads[k:] {
+				for l := range strings.Lines(strings.Join(reads[k:k+m+1], "")) {
+					whole[strings.TrimRight(l, "\r\n")] = true
+				}
+			}
+		}
+		for l := range strings.Lines(onPaper(in)) {
+			if l = strings.TrimRight(l, "\r\n"); !whole[l] {
+				t.Fatalf("%d: %q\nread as %q\nnowhere is %q", i, in, reads, l)
+			}
+		}
 	}
 }
 

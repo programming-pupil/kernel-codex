@@ -37,6 +37,7 @@ type screen struct {
 	lines *runs
 	spare []*row
 	color bool // there was some, since somebody asked
+	open  *row // the one whose text is the last that was written out, with no end
 }
 
 // row is a line.
@@ -286,7 +287,10 @@ func (s *screen) flush() {
 	s.lines.settle()
 }
 
-// emit writes out what is new of r: all of it if it was drawn anew.
+// emit writes out what is new of r: what was added to it, if that can stand
+// right behind what was written of it last, or all of it. It can not, if it was
+// drawn anew; nor if its end was written, or another line since: it would run
+// into that.
 func (s *screen) emit(r *row) {
 	if r.overlong {
 		if r.end != "" && !r.wasEnd {
@@ -295,21 +299,21 @@ func (s *screen) emit(r *row) {
 		return
 	}
 	t := r.look()
-	if r.told && !r.redrawn {
-		t = t[len(r.was):]
-	} else if !r.told || !bytes.Equal(t, r.was) {
-		if r.end == "" {
-			s.lines.piece(t)
-		} else {
-			s.lines.line(t, r.end)
-		}
+	same := r.told && bytes.Equal(t, r.was)
+	if same && (r.wasEnd || r.end == "") {
 		return
-	} else {
-		t = nil
 	}
-	s.lines.piece(t)
-	if r.end != "" && !r.wasEnd {
+	switch {
+	case r.told && (same || !r.redrawn) && s.open == r:
+		s.lines.piece(t[len(r.was):])
 		s.lines.piece([]byte(r.end))
+	case r.end == "":
+		s.lines.piece(t)
+	default:
+		s.lines.line(t, r.end)
+	}
+	if s.open = nil; r.end == "" {
+		s.open = r
 	}
 }
 
@@ -319,7 +323,9 @@ func (s *screen) remember(r *row) {
 	if len(t) == 0 && r.end == "" && !r.told {
 		return
 	}
-	r.told, r.was, r.wasEnd, r.redrawn = true, append(r.was[:0], t...), r.end != "", false
+	same := r.told && bytes.Equal(t, r.was)
+	r.wasEnd = same && r.wasEnd || r.end != "" // its end may be wiped, but was read
+	r.told, r.was, r.redrawn = true, append(r.was[:0], t...), false
 	r.wasCols = len(r.cells)
 }
 
