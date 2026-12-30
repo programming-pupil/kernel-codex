@@ -11,9 +11,9 @@ const (
 	// as the terminals of commands have (unifiedexec.ExecTTY): a line that has
 	// left the screen at the top is out of reach there too.
 	height = 24
-	// long is how long a line may be, in bytes and in columns, to be drawn over.
-	// A longer one, a bundle of JavaScript, goes on as it comes, and is not
-	// held.
+	// long is how long a line may be, in bytes and in columns, to be drawn over,
+	// and to be known again (runs). A longer one, a bundle of JavaScript, goes
+	// on as it comes, and is not held.
 	long = 8 << 10
 )
 

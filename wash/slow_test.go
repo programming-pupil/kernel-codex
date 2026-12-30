@@ -11,6 +11,9 @@ import (
 // A terminal, the way one would explain it on squared paper: slow, everything at
 // once, all lines kept, one string to a square. The washer has to come to the
 // same, whatever is written to it, in whatever pieces.
+//
+// It knows nothing of lines that come again: wide lines and runs are for other
+// tests.
 
 // token is one thing a terminal reads: a code, or a character.
 var token = regexp.MustCompile(`(?s)` +

@@ -9,8 +9,13 @@
 // came in between.
 //
 // So the output is washed before it is cut. What may go is what costs the
-// reader nothing: what is not to be seen. What was written over, colors, titles,
-// links (screen).
+// reader nothing:
+//
+//   - what is not to be seen: what was written over, colors, titles, links
+//     (screen);
+//   - what is to be seen, but is the same line again, fifty times and more. It
+//     is there once, and after it how many times (runs), and that is enough to
+//     write all of it out again.
 //
 // What takes knowing the command stays: which tests of a run matter is not for
 // this package to say.

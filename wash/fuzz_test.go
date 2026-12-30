@@ -25,7 +25,7 @@ func strange(s string) bool {
 // out the same, and is clean; washed again, it stays as it is; and it is what
 // squared paper says. go test -fuzz FuzzWash ./wash
 func FuzzWash(f *testing.F) {
-	for _, s := range []string{"", "a\rb\x1b[K\n", "\x1b]0;t\a\x1b[2A\x1b[J", "一\b\b\xe5\x1b[1;3", "a\tb\r\tc\x1b[9C\x1b[1K!", "\x1b[?1049h\x1b[H\x1bP1\n\x1b\\"} {
+	for _, s := range []string{"", "a\rb\x1b[K\n", "\x1b]0;t\a\x1b[2A\x1b[J", "一\b\b\xe5\x1b[1;3", "a\tb\r\tc\x1b[9C\x1b[1K!", strings.Repeat("no\n", 60), strings.Repeat("a\nb\r\n", 30) + "c\x1b[2Ad", "\x1b[?1049h\x1b[H\x1bP1\n\x1b\\"} {
 		f.Add([]byte(s), 3)
 	}
 	far := regexp.MustCompile("[0-9]{4}")
@@ -47,10 +47,10 @@ func FuzzWash(f *testing.F) {
 		if again := wash.String(got); again != got {
 			t.Fatalf("%q washed again\n got %q\nnot %q", in, again, got)
 		}
-		if len(in) > 4000 || far.Match(in) || strange(string(in)) { // there is not that much paper
+		if len(in) > 4000 || far.Match(in) || bytes.Contains(in, []byte("[kcodex: ")) || strange(string(in)) { // there is not that much paper
 			return
 		}
-		if want := onPaper(string(in)); got != want {
+		if want := onPaper(string(in)); written(t, got) != want {
 			t.Fatalf("%q\n got %q\nwant %q", in, got, want)
 		}
 	})
