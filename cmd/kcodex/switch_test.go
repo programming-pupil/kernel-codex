@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -98,12 +99,13 @@ func TestDebugQueueTooLarge(t *testing.T) {
 	var got []string
 	for line := range strings.Lines(stdout.String()) {
 		if strings.Contains(line, "TurnComplete") {
-			got = append(got, strings.TrimSpace(line[strings.Index(line, "TurnComplete"):]))
+			line = strings.TrimSpace(line[strings.Index(line, "TurnComplete"):])
+			got = append(got, regexp.MustCompile(`about 3000\d\d tokens`).ReplaceAllString(line, "about 3000NN tokens")) // an estimate
 		}
 	}
 	want := []string{
 		`TurnComplete: 1 request, last message "一。"`,
-		"TurnComplete: 0 requests, error: the conversation holds about 300022 tokens, more than gpt-6-luna takes (258400): switch back to gpt-6.1-sol, which holds it",
+		"TurnComplete: 0 requests, error: the conversation holds about 3000NN tokens, more than gpt-6-luna takes (258400): switch back to gpt-6.1-sol, which holds it",
 		`TurnComplete: 1 request, last message "三。"`,
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
