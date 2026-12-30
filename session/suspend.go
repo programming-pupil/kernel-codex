@@ -98,7 +98,12 @@ func (s *Session) Suspend(ctx context.Context) (SuspendOutcome, error) {
 //  3. Its input, if the turn never wrote it, goes into the file: a turn
 //     goes on from the file, and must find there what the user said.
 //     Input steered in on the way is dropped, as an interrupt drops it.
-//     Codex: record_pending_initial_input, then clear_pending.
+//     Codex: record_pending_initial_input, then clear_pending. But where
+//     the turn had given its answer, what was steered in is all it goes
+//     on for: that goes into the file, too, or whoever goes on would find
+//     nothing to do. Such a turn made the conversation short for the next
+//     meanwhile, say (Lesson 96); with nothing steered in, it is over, not
+//     suspended.
 //  4. Close the file, which lets go of the writer lock, and only then
 //     answer: whoever goes on with the turn writes the file alone.
 //     Codex: "Announce completion only after extension cleanup and writer
@@ -124,19 +129,32 @@ func (s *Session) suspend(id string) (SuspendOutcome, bool, error) {
 	if err := s.rec.Flush(); err != nil {
 		return SuspendOutcome{}, false, fmt.Errorf("session: write before suspending: %w", err)
 	}
+	if done := a.tidying(); done != nil { // over, but for what is for the next turn (Lesson 96)
+		s.stopTidying(a, *done)
+		return SuspendOutcome{NotSuspended: NotActive}, false, nil
+	}
 	a.cancel()
 	r, ok := s.waitTurn(a.id, interruptGrace)
 	if ok && r.err == nil { // done before it heard: nothing to go on with
 		s.finishTurn(r)
 		return SuspendOutcome{NotSuspended: NotActive}, false, nil
 	}
+	// Steered in, never sent: dropped, unless the turn goes on for that alone. It may
+	// have been left behind before it could look (finish). What a script said is kept
+	// for closeDown.
+	only := a.pending.goesOnForThis() || a.answered.Load() != nil
+	came := s.notices.detach(a.pending)
 	a.permit.revoke()    // stopped or left behind, it writes nothing more
 	if !a.permit.wrote { // Lesson 82: what the program brought as well; that it was cut, nobody is there to hear
 		for _, it := range a.input.after(s.history.ForPrompt(), s.cfg.Load().UntrustedAsMessages, func(string) {}) {
 			s.record(it)
 		}
 	}
-	s.notices.detach(a.pending) // steered in, never sent: dropped; what a script said is not (closeDown)
+	if only {
+		for _, it := range came {
+			s.record(it)
+		}
+	}
 	s.active = nil
 	s.deliver(Event{ID: a.id, Msg: TurnSuspended{}})
 	err := s.closeDown(id)

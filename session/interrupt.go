@@ -33,6 +33,10 @@ const interruptGrace = 100 * time.Millisecond
 // after Interrupt finds the turn over.
 func (s *Session) abortTurn(reason AbortReason) {
 	a := s.active
+	if res := a.tidying(); res != nil {
+		s.stopTidying(a, *res)
+		return
+	}
 	a.cancel()
 	start := time.Now()
 	// To make the conversation short is no part of it: stopped, that leaves it

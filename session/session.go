@@ -596,6 +596,9 @@ type activeTurn struct {
 	// reported is true once the loop has the turn's report: abortTurn has
 	// nothing more to wait for.
 	reported bool
+	// answered is the turn's result once the answer is there and the turn is only
+	// making the conversation short for the next; else nil. Lesson 96.
+	answered atomic.Pointer[engine.Result]
 }
 
 type turnResult struct {
@@ -1048,6 +1051,7 @@ func (s *Session) startTaskWith(ctx context.Context, id string, t task, input ut
 	tc.shell = s.commands(&tc.cfg) // Lesson 54
 	s.active.shell = tc.shell
 	s.active.waits = tc.waits // Lesson 61
+	tc.answered = s.active.answered.Store
 	if t.kind() == kindRegular || t.kind() == kindCompact {
 		tc.warm, s.warm = s.warm, nil // the warmup is the turn's to wait for (Lesson 33)
 	}
@@ -1097,12 +1101,19 @@ func (s *Session) admitAndRun(ctx context.Context, tc *turnContext, t task) (eng
 	}
 	var res engine.Result
 	for {
+		tc.answered(nil)
 		words, _ := userinput.SaidIn(tc.said.Item)
 		r, err := t.run(ctx, tc, strings.Join(words, "\n"))
 		res.Requests += r.Requests
 		res.LastMessage = r.LastMessage
+		if err == nil && t.kind() == kindRegular {
+			res.Requests = tc.tidyUp(ctx, res) // Lesson 96
+		}
 		if err != nil || t.kind() != kindRegular || tc.pending.finish() {
 			return res, err
+		}
+		if ctx.Err() != nil { // what came in is not taken any more: abortTurn drops it, suspend keeps it
+			return res, context.Cause(ctx)
 		}
 		tc.said = utterance{} // something came in after the engine's last look: go on
 	}

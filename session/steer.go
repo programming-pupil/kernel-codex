@@ -34,7 +34,10 @@ type pendingInput struct {
 	mu     sync.Mutex
 	items  []utterance
 	closed bool
-	told   func([]utterance) []codexapi.Item // set before the first put
+	// only says that the turn goes on for what waits, and for nothing else: it has
+	// answered all before (finish), and did not take this yet. Lesson 96.
+	only bool
+	told func([]utterance) []codexapi.Item // set before the first put
 
 	// arrived holds a value while items wait that came in after the last
 	// take, but for those put in quietly (Lesson 73). put sends it, take takes it back, both under mu: a value never
@@ -114,7 +117,7 @@ func (p *pendingInput) takeAll() []utterance {
 	default:
 	}
 	items := p.items
-	p.items = nil
+	p.items, p.only = nil, false
 	if len(items) > 0 {
 		p.waiting = make(chan struct{})
 	}
@@ -126,6 +129,13 @@ func (p *pendingInput) waitingNow() []utterance {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return slices.Clone(p.items)
+}
+
+// goesOnForThis is only.
+func (p *pendingInput) goesOnForThis() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.only
 }
 
 // came returns a channel that is closed once something waits for the turn's
@@ -155,6 +165,7 @@ func (p *pendingInput) finish() bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if len(p.items) > 0 {
+		p.only = true
 		return false
 	}
 	p.closed = true

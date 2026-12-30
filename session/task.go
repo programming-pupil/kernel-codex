@@ -125,6 +125,9 @@ type turnContext struct {
 	// req are the tools of the request the turn is at; nil: it has come to
 	// none (tools).
 	req *requestTools
+	// answered says that the turn's work is done, with what result, and that what it
+	// does now is for the next; nil: it is at work (again). Lesson 96.
+	answered func(*engine.Result)
 	// short is how the turn fared with making the conversation short. Lesson 96.
 	short shortenings
 }

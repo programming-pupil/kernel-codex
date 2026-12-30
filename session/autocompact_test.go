@@ -956,6 +956,379 @@ func TestLineTooLow(t *testing.T) {
 	}
 }
 
+// TestAfterTurn: the answer is there, the user has said nothing more, and the
+// conversation is over the line for that. As it comes, that is not looked at.
+func TestAfterTurn(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		percent int
+		used    int
+		want    []string
+	}{
+		{"as it comes", 0, 80_000, []string{"request 1", "complete"}},
+		{"under", 50, 47_499, []string{"request 1", "complete"}},
+		{"over", 50, 47_500, []string{"request 1", "compacting post_turn", "request 2", "compacted post_turn", "complete"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			replies := []modeltest.Reply{withUsage(modeltest.Answer("好。"), tt.used)}
+			if len(tt.want) > 2 {
+				replies = append(replies, sums(tt.used))
+			}
+			s, _, path := worked(t, func(c *Config) { window(100_000, 0)(c); c.AutoCompact.AfterTurn = tt.percent }, replies...)
+			evs := hears(t, s, "再来")
+			if got := happened(evs); !slices.Equal(got, tt.want) {
+				t.Errorf("events %q, want %q", got, tt.want)
+			}
+			if done := ended(evs); done.Err != nil || done.Result.LastMessage != "好。" || done.Result.Requests != len(replies) {
+				t.Errorf("TurnComplete %+v", done)
+			}
+			if _, saved := fromFile(t, path); saved != now(t, s) || int(s.window) != len(replies)-1 {
+				t.Errorf("the file has\n%s\nwindow %d", saved, s.window)
+			}
+		})
+	}
+}
+
+// tidied is a session in a turn whose answer, "好。", came with used tokens: over the line
+// for a turn's end, at 47,500. The replies are those to what comes then, to the request
+// for a summary first. The model never answers "还有就停", until it is stopped; hard gets
+// a value when it is asked that.
+func tidied(t *testing.T, used int, replies ...modeltest.Reply) (s *Session, m *modeltest.Model, path, id string, hard chan struct{}) {
+	t.Helper()
+	hard = make(chan struct{}, 9)
+	s, m, path = worked(t, func(c *Config) {
+		window(100_000, 0)(c)
+		c.AutoCompact.AfterTurn = 50
+		c.Engine.Model = thinksOf{c.Engine.Model, "还有就停", hard}
+	}, append([]modeltest.Reply{withUsage(modeltest.Answer("好。"), used)}, replies...)...)
+	r, err := s.StartTurn(t.Context(), "再来")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s, m, path, r.TurnID, hard
+}
+
+// TestAfterTurnStands: the answer was given, and stays given, whatever becomes of the
+// conversation afterwards.
+func TestAfterTurnStands(t *testing.T) {
+	const used = 92_000 // over the line for any request, too
+	start := func(t *testing.T, replies ...modeltest.Reply) (*Session, *modeltest.Model, string, string) {
+		s, m, path, id, _ := tidied(t, used, replies...)
+		return s, m, path, id
+	}
+	kept := func(t *testing.T, s *Session, path string) {
+		t.Helper()
+		items := s.history.ForPrompt()
+		if textOf(items[len(items)-1]) != "好。" || s.window != 0 {
+			t.Errorf("the conversation is %q, window %d", describeItems(items), s.window)
+		}
+		if _, saved := fromFile(t, path); saved != now(t, s) {
+			t.Errorf("the file has\n%s", saved)
+		}
+	}
+	for _, tt := range []struct {
+		name     string
+		reply    modeltest.Reply
+		requests int
+		says     string
+	}{
+		{"nothing in the summary", modeltest.Items(), 3, "nothing"},
+		{"only a call", modeltest.Calls(modeltest.Call("call_9", "lookup", `{}`)), 3, "called"},
+		{"the quota is used up", modeltest.Fail(&codexapi.APIError{StatusCode: 429, Code: "insufficient_quota", Message: "no money"}), 1, "no money"},
+		{"no network", modeltest.Fail(errors.New("connection refused")), 3, "refused"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s, _, path, id := start(t, slices.Repeat([]modeltest.Reply{tt.reply}, tt.requests)...)
+			evs := toEnd(t, s, id)
+			if done := ended(evs); done.Err != nil || done.Result.LastMessage != "好。" || done.Result.Requests != 1+tt.requests {
+				t.Errorf("TurnComplete %+v", done)
+			}
+			if w := of[engine.Warning](evs); len(w) != 1 || !strings.Contains(w[0].Message, tt.says) || !strings.Contains(w[0].Message, "is as it was") {
+				t.Errorf("warnings %q", w)
+			}
+			kept(t, s, path)
+		})
+	}
+	t.Run("stopped", func(t *testing.T) {
+		g := modeltest.NewGate()
+		s, _, path, id := start(t, sums(used).Hold(1, g))
+		g.Wait(t)
+		submit(t, s, Interrupt{})
+		evs := toEnd(t, s, id)
+		if done := ended(evs); done.Err != nil || done.Result.LastMessage != "好。" || done.Result.Requests != 2 || len(of[engine.Warning](evs)) != 0 {
+			t.Errorf("events %q, TurnComplete %+v", happened(evs), done)
+		}
+		kept(t, s, path)
+	})
+	t.Run("suspended", func(t *testing.T) {
+		g := modeltest.NewGate()
+		s, _, path, id := start(t, sums(used).Hold(1, g))
+		g.Wait(t)
+		out, err := s.Suspend(t.Context())
+		if err != nil || out.NotSuspended != NotActive {
+			t.Errorf("Suspend = %+v, %v", out, err)
+		}
+		if done := ended(toEnd(t, s, id)); done.Err != nil || done.Result.LastMessage != "好。" {
+			t.Errorf("TurnComplete %+v", done)
+		}
+		kept(t, s, path)
+	})
+	t.Run("the user says something, and stops it", func(t *testing.T) {
+		// Now it is at work again: what they said has no answer, and "好。" is not one.
+		for _, when := range []string{"at once", "as the summary comes", "as the model thinks of it"} {
+			g := modeltest.NewGate()
+			s, _, path, id, thinks := tidied(t, used, sums(used).Hold(1, g))
+			g.Wait(t)
+			if _, err := s.Steer(t.Context(), "还有就停", id); err != nil {
+				t.Fatal(err)
+			}
+			if when != "at once" { // the turn takes up what they said, or is about to
+				g.Open()
+			}
+			if when == "as the model thinks of it" {
+				within(t, "the model is asked", func() struct{} { return <-thinks })
+			}
+			submit(t, s, Interrupt{})
+			evs := toEnd(t, s, id)
+			if _, ok := evs[len(evs)-1].Msg.(TurnAborted); !ok {
+				t.Fatalf("%s: the turn ended with %+v", when, evs[len(evs)-1])
+			}
+			if n := len(of[engine.Compacting](evs)); n != 1 {
+				t.Errorf("%s: made short %d times: events %q", when, n, happened(evs))
+			}
+			items := s.history.ForPrompt()
+			if k, _ := fragment.KindOf(items[len(items)-1]); k != fragment.TurnAborted {
+				t.Errorf("%s: no marker: %q", when, describeItems(items))
+			}
+			// In the history if the client heard that it went there, and only then:
+			// else it puts the words back where they were typed.
+			told := slices.Contains(happened(evs), "input 还有就停")
+			if has := slices.ContainsFunc(items, func(it codexapi.Item) bool { return textOf(it) == "还有就停" }); has != told || told && when == "at once" {
+				t.Errorf("%s: what they said is in the history: %t; the client was told so: %t", when, has, told)
+			}
+			if _, saved := fromFile(t, path); saved != now(t, s) {
+				t.Errorf("%s: the file has\n%s", when, saved)
+			}
+		}
+	})
+	t.Run("the user says something, and it is suspended", func(t *testing.T) {
+		// It goes on for what they said, in another process: that is in the file.
+		g := modeltest.NewGate()
+		s, _, path, id, _ := tidied(t, 60_000, sums(60_000).Hold(1, g))
+		g.Wait(t)
+		if _, err := s.Steer(t.Context(), "还有", id); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := s.Suspend(t.Context()); err != nil || out.TurnID != id {
+			t.Fatalf("Suspend = %+v, %v", out, err)
+		}
+		m := modeltest.New(t, withUsage(modeltest.Answer("也好。"), 500))
+		cfg := config(m)
+		window(100_000, 0)(&cfg)
+		s, _ = resume(t, path, cfg)
+		defer func() { _ = s.ShutdownAndWait(context.Background()) }()
+		if _, err := s.RecoverTurn(t.Context(), id); err != nil {
+			t.Fatal(err)
+		}
+		if done := ended(toEnd(t, s, id)); done.Err != nil || done.Result.LastMessage != "也好。" {
+			t.Errorf("TurnComplete %+v", done)
+		}
+		in := m.Prompts()[0].Input
+		if n := len(in); textOf(in[n-1]) != "还有" || textOf(in[n-2]) != "好。" {
+			t.Errorf("it is asked with %q", describeItems(in))
+		}
+	})
+	t.Run("the user says something", func(t *testing.T) {
+		g := modeltest.NewGate()
+		s, m, _, id := start(t, sums(used).Hold(1, g), withUsage(modeltest.Answer("也好。"), 500))
+		g.Wait(t)
+		if _, err := s.Steer(t.Context(), "还有", id); err != nil {
+			t.Fatal(err)
+		}
+		g.Open()
+		evs := toEnd(t, s, id)
+		if done := ended(evs); done.Err != nil || done.Result.LastMessage != "也好。" || done.Result.Requests != 3 {
+			t.Errorf("events %q, TurnComplete %+v", happened(evs), done)
+		}
+		in := m.Prompts()[4].Input
+		if at := fragment.Last(in, fragment.ConversationSummary); at != len(in)-2 || textOf(in[len(in)-1]) != "还有" {
+			t.Errorf("it is asked with %q", describeItems(in))
+		}
+	})
+}
+
+// TestSuspendedForWords: the turn goes on for what the user said while it made the
+// conversation short, and is suspended. What they said is in the file as long as nobody
+// answered it, wherever the turn is; and what they say after that is dropped, as in any
+// turn.
+func TestSuspendedForWords(t *testing.T) {
+	last := func(t *testing.T, path string) string {
+		saved, _ := fromFile(t, path)
+		return textOf(saved.items[len(saved.items)-1])
+	}
+	t.Run("making room for them", func(t *testing.T) { // no summary after the turn, and so again before the request
+		g, again := modeltest.NewGate(), modeltest.NewGate()
+		s, _, path, id, _ := tidied(t, 92_000, modeltest.Items().Hold(1, g), modeltest.Items(), modeltest.Items(), sums(92_000).Hold(1, again))
+		g.Wait(t)
+		if _, err := s.Steer(t.Context(), "还有就停", id); err != nil {
+			t.Fatal(err)
+		}
+		g.Open()
+		again.Wait(t)
+		if out, err := s.Suspend(t.Context()); err != nil || out.TurnID != id {
+			t.Fatalf("Suspend = %+v, %v", out, err)
+		}
+		if got := last(t, path); got != "还有就停" {
+			t.Errorf("the file ends with %q", got)
+		}
+	})
+	t.Run("something more", func(t *testing.T) {
+		g := modeltest.NewGate()
+		s, _, path, id, thinks := tidied(t, 92_000, sums(92_000).Hold(1, g))
+		g.Wait(t)
+		if _, err := s.Steer(t.Context(), "还有就停", id); err != nil {
+			t.Fatal(err)
+		}
+		g.Open()
+		within(t, "the model is asked", func() struct{} { return <-thinks })
+		if _, err := s.Steer(t.Context(), "再一句", id); err != nil {
+			t.Fatal(err)
+		}
+		if out, err := s.Suspend(t.Context()); err != nil || out.TurnID != id {
+			t.Fatalf("Suspend = %+v, %v", out, err)
+		}
+		if got := last(t, path); got != "还有就停" {
+			t.Errorf("the file ends with %q", got)
+		}
+	})
+}
+
+// TestNothingToTidy: the user has said something by the time the turn is done, and waits;
+// or what stays in any case is over the line for a turn's end. No summary is asked for.
+func TestNothingToTidy(t *testing.T) {
+	for _, waits := range []bool{true, false} {
+		m := modeltest.New(t, withUsage(modeltest.Answer("好。"), 60_000))
+		cfg := config(m)
+		window(100_000, 0)(&cfg)
+		s := Start(t.Context(), cfg)
+		hears(t, s, about(1_000))
+		tc := s.turnContext("9", &permit{})
+		tc.pending = newPendingInput()
+		tc.setUp(tc.cfg.model(), func(error) {})
+		tc.cfg.AutoCompact.AfterTurn = 1 // 950 tokens: less than what they said
+		tc.answered = func(*engine.Result) { t.Errorf("waits %t: a summary is asked for", waits) }
+		if waits {
+			tc.cfg.AutoCompact.AfterTurn = 50
+			tc.pending.putAll(utterance{Item: codexapi.UserMessage("还有")})
+		}
+		if sent := tc.tidyUp(t.Context(), engine.Result{Requests: 1}); sent != 1 { // the script has no reply for another
+			t.Errorf("waits %t: %d requests", waits, sent)
+		}
+		if err := s.ShutdownAndWait(context.Background()); err != nil {
+			t.Error(err)
+		}
+	}
+}
+
+// thinksOf is a model that never answers those words, until it is stopped.
+type thinksOf struct {
+	model.Model
+	words string
+	asked chan<- struct{}
+}
+
+func (m thinksOf) Stream(ctx context.Context, p model.Prompt) (model.Stream, error) {
+	if textOf(p.Input[len(p.Input)-1]) != m.words {
+		return m.Model.Stream(ctx, p)
+	}
+	m.asked <- struct{}{}
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+// deafSummary is a model that does not heed ctx when it is asked for a summary.
+type deafSummary struct {
+	model.Model
+	arrived, release chan struct{}
+}
+
+func (d *deafSummary) Stream(ctx context.Context, p model.Prompt) (model.Stream, error) {
+	if !asksToSum(p) {
+		return d.Model.Stream(ctx, p)
+	}
+	close(d.arrived)
+	<-d.release
+	return nil, errors.New("too late")
+}
+
+// TestAfterTurnLeftBehind: stopped or suspended after its answer, a turn that does not
+// stop in time is left behind, and ends as one that does: with that answer, or, if the
+// user has said something since, for that.
+func TestAfterTurnLeftBehind(t *testing.T) {
+	for _, tt := range []struct {
+		name            string
+		steer, suspends bool
+		// how it ends, and what the conversation ends with
+		want, last string
+	}{
+		{"stopped", false, false, "complete", "好。"},
+		{"suspended", false, true, "complete", "好。"},
+		{"the user says something, and stops it", true, false, "aborted", string(fragment.TurnAborted)},
+		{"the user says something, and it is suspended", true, true, "suspended", "还有"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			d := &deafSummary{arrived: make(chan struct{}), release: make(chan struct{})}
+			s, _, path := worked(t, func(c *Config) {
+				window(100_000, 0)(c)
+				c.AutoCompact.AfterTurn = 50
+				d.Model, c.Engine.Model = c.Engine.Model, d
+			}, withUsage(modeltest.Answer("好。"), 60_000))
+			t.Cleanup(func() { close(d.release) })
+			r, err := s.StartTurn(t.Context(), "再来")
+			if err != nil {
+				t.Fatal(err)
+			}
+			within(t, "the summary is asked for", func() struct{} { return <-d.arrived })
+			if tt.steer {
+				if _, err := s.Steer(t.Context(), "还有", r.TurnID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if tt.suspends {
+				if _, err := s.Suspend(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				submit(t, s, Interrupt{})
+			}
+			got := ""
+			for got == "" {
+				switch m := next(t, s).Msg.(type) {
+				case TurnComplete:
+					if m.Result.LastMessage == "好。" && m.Err == nil {
+						got = "complete"
+					} else if len(m.Result.LastMessage)+m.Result.Requests == 0 || m.Err != nil {
+						got = fmt.Sprintf("%+v", m)
+					}
+				case TurnAborted:
+					got = "aborted"
+				case TurnSuspended:
+					got = "suspended"
+				}
+			}
+			saved, _ := fromFile(t, path)
+			items := saved.items
+			last := textOf(items[len(items)-1])
+			if k, _ := fragment.KindOf(items[len(items)-1]); k == fragment.TurnAborted {
+				last = string(k)
+			}
+			if got != tt.want || last != tt.last {
+				t.Errorf("it ends with %s, the file with %q; want %s, %q", got, last, tt.want, tt.last)
+			}
+		})
+	}
+}
+
 // TestOverTurns: any server, any outputs, a line anywhere: a turn never has the
 // conversation made short twice with no reply in between, nor four times with only one
 // in between each; every request fits the window as kcodex sees it; and what the user
@@ -987,7 +1360,7 @@ func TestOverTurns(t *testing.T) {
 			cfg := config(m)
 			cfg.Engine.RunTool = func(context.Context, codexapi.Item) string { return strings.Repeat("一行\n", r.IntN(3000)) }
 			window(20_000, r.Int64N(20_000))(&cfg)
-			cfg.AutoCompact = compact.When{Counts: []compact.Scope{compact.Everything, compact.Since}[r.IntN(2)]}
+			cfg.AutoCompact = compact.When{Counts: []compact.Scope{compact.Everything, compact.Since}[r.IntN(2)], AfterTurn: r.IntN(2) * r.IntN(100)}
 			cfg.Rollout = newRollout(t, t.TempDir(), nil)
 			s := Start(t.Context(), cfg)
 			defer func() { _ = s.ShutdownAndWait(context.Background()) }()

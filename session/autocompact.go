@@ -203,6 +203,64 @@ func (tc *turnContext) goOnShort(m models.Info) {
 	}
 }
 
+// tidyUp makes the conversation short once the turn has its answer, res, and nobody has
+// said anything more, if it is over the line for that (compact.When.AfterTurn). The
+// next turn need not wait for it then. It returns how many requests the turn has sent
+// by then.
+//
+// The answer stands, whatever comes of this. A summary that fails is a warning, and
+// the next turn finds the conversation as it was. Stopped, the turn is not aborted: it
+// was done (stopTidying). That is, unless the user has said something meanwhile: then
+// it was to go on for that (activeTurn.tidying).
+func (tc *turnContext) tidyUp(ctx context.Context, res engine.Result) (sent int) {
+	m := tc.cfg.model()
+	line := tc.cfg.AutoCompact.Line(m)
+	if line.AfterTurn <= 0 || ctx.Err() != nil || len(tc.pending.waitingNow()) > 0 {
+		return res.Requests
+	}
+	size := tc.size(m, nil)
+	last, _ := tc.last.get()
+	counted, at := line.PassedAfterTurn(size.Total(), last.first)
+	if at == 0 || tc.least(m, 0).size.Total() >= at {
+		return res.Requests
+	}
+	tc.answered(&res)
+	tc.emit(TurnEvent{engine.Compacting{Phase: engine.AfterTurn, Size: size, Counted: counted, Line: at}})
+	sent, err := tc.makeShort(ctx, shortening{phase: engine.AfterTurn, sent: res.Requests})
+	if err != nil && ctx.Err() == nil {
+		tc.warn("%v", fmt.Errorf(notCompacted, err))
+	}
+	return sent
+}
+
+// tidying is the result of a turn that is done, but for making the conversation short
+// for the next (tidyUp); nil: it is at work, or will be, for something waits that came
+// in meanwhile, and nobody has answered that.
+//
+// It looks at what waits first. The turn takes it only once it says that it is at work
+// again (admitAndRun): the other way round, it could do both between the two looks, and
+// what the user said would pass for answered. The loop calls this, and what the user
+// says comes through the loop: none of it comes in after the look.
+func (a *activeTurn) tidying() *engine.Result {
+	if len(a.pending.waitingNow()) > 0 {
+		return nil
+	}
+	return a.answered.Load()
+}
+
+// stopTidying stops turn a, which is only making the conversation short: that stays as
+// it was, or is short already. The turn ends as it would have, with its answer, res.
+func (s *Session) stopTidying(a *activeTurn, res engine.Result) {
+	a.cancel()
+	if !a.reported {
+		if r, ok := s.waitTurn(a.id, interruptGrace); ok {
+			res.Requests = r.res.Requests
+		}
+	}
+	a.permit.revoke()
+	s.finishTurn(turnResult{id: a.id, res: res})
+}
+
 // noRoom is the error for a request with what a says it has, times NoRoomError's.
 func (tc *turnContext) noRoom(m models.Info, a inRequest, at int64, times int) *NoRoomError {
 	return &NoRoomError{Model: m.Slug, Size: a.size, Line: at, Times: times, Parts: a.parts()}
