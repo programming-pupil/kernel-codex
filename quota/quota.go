@@ -41,6 +41,9 @@ type Window struct {
 	// Resets is when the window is over, and the next one starts at 0, by
 	// this computer's clock, not the server's (Skew). Zero: not said.
 	Resets time.Time `json:"resets,omitzero"`
+	// Told is how high it was when the user was last told of it, one of
+	// levels: 0, not yet.
+	Told int `json:"told,omitempty"`
 	Span
 }
 

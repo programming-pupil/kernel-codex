@@ -157,18 +157,24 @@ func (c *Credits) Say(now time.Time) string {
 	return s
 }
 
+// of says which limit it is of, " of Other models"; "" for the one that
+// everybody has.
+func (g Group) of() string {
+	switch {
+	case g.Model != "":
+		return " of " + g.Model
+	case g.ID != "" && g.ID != "codex":
+		return " of " + cmp.Or(g.Name, g.ID)
+	}
+	return ""
+}
+
 // Line is one limit in words.
 type Line struct{ Label, Words string }
 
 // Lines is all that may be said of the limits in g at now.
 func (g Group) Lines(now time.Time) []Line {
-	of := ""
-	if g.ID != "" && g.ID != "codex" {
-		of = " of " + cmp.Or(g.Name, g.ID)
-	}
-	if g.Model != "" {
-		of = " of " + g.Model
-	}
+	of := g.of()
 	var all []Line
 	if g.Primary != nil {
 		all = append(all, Line{g.Primary.Label("first") + of, g.Primary.Say(now)})

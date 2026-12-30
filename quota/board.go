@@ -24,18 +24,22 @@ const maxBoard = 64
 // without a word on them, any over HTTP that went through a proxy that drops
 // the headers, wipes out the two it had. Here they stay, each with its own
 // time, until they are over.
-func (b *Board) Take(g Group, now time.Time) {
+//
+// What it returns is what the user is to be told now.
+func (b *Board) Take(g Group, now time.Time) []Notice {
 	i := slices.IndexFunc(b.Groups, func(had Group) bool { return had.ID == g.ID && had.Model == g.Model })
 	if i < 0 {
 		b.Groups = append(b.Groups, Group{ID: g.ID, Model: g.Model})
 		i = len(b.Groups) - 1
 	}
 	had := &b.Groups[i]
+	g.Primary, g.Secondary = own(g.Primary), own(g.Secondary)
 	had.Name, had.Plan = cmp.Or(g.Name, had.Name), cmp.Or(g.Plan, had.Plan)
 	had.Primary, had.Secondary = mergeWindow(had.Primary, g.Primary, g.Secondary, now), mergeWindow(had.Secondary, g.Secondary, g.Primary, now)
 	had.Credits = latest(had.Credits, g.Credits, now)
 	had.Requests, had.Tokens = latest(had.Requests, g.Requests, now), latest(had.Tokens, g.Tokens, now)
 	had.ProjectTokens = latest(had.ProjectTokens, g.ProjectTokens, now)
+	news := had.remind(now)
 	if len(b.Groups) > maxBoard {
 		oldest := 0
 		for i, g := range b.Groups {
@@ -45,6 +49,16 @@ func (b *Board) Take(g Group, now time.Time) {
 		}
 		b.Groups = slices.Delete(b.Groups, oldest, oldest+1)
 	}
+	return news
+}
+
+// own is a copy of w, to note in what was told.
+func own(w *Window) *Window {
+	if w == nil {
+		return nil
+	}
+	c := *w
+	return &c
 }
 
 // heard is when g was last spoken of.
@@ -117,11 +131,11 @@ func mergeWindow(had, new, other *Window, now time.Time) *Window {
 	case unlikely(had.Span, now):
 		return new
 	case new == nil:
-		if had.State(now) == Over || other != nil && had.Minutes != 0 && had.Minutes == other.Minutes {
+		if had.State(now) == Over || other != nil && had.Minutes != 0 && near(had.Minutes, other.Minutes) {
 			return nil // it is over; or it is not gone but has moved next door
 		}
 		return had
-	case had.Minutes != 0 && new.Minutes != 0 && had.Minutes != new.Minutes:
+	case had.Minutes != 0 && new.Minutes != 0 && !near(had.Minutes, new.Minutes):
 		if new.Before(had.Span) { // another window in the same place: the plan is another
 			return had
 		}
@@ -136,6 +150,7 @@ func mergeWindow(had, new, other *Window, now time.Time) *Window {
 	if w.Resets.IsZero() && w.Used >= had.Used && had.Resets.After(new.Got) {
 		w.Resets = had.Resets
 	}
+	w.Told = told(had, &w)
 	return &w
 }
 
