@@ -66,11 +66,12 @@ func Restore(saved *rollout.Saved) *Restored {
 		r.hosted = append(r.hosted, rollout.ToolsIn(l)...) // Lesson 67
 		switch l.Type {
 		case rollout.ResponseItemLine:
-			var it codexapi.Item
-			if json.Unmarshal(l.Payload, &it) != nil || it.Type == "" {
+			var line codexapi.Filed // Lesson 87
+			if json.Unmarshal(l.Payload, &line) != nil || line.Type == "" {
 				r.skipped++
 				continue
 			}
+			it := codexapi.Item(line)
 			if it.IsToolOutput() {
 				answered[it.CallID] = true
 			}

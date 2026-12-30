@@ -711,6 +711,7 @@ func (r *round) take(ev codexapi.Event) {
 			}
 		}
 	case codexapi.OutputItemDone:
+		ev.Item.Notes = nil // who wrote what is not for a Model to say, whoever made it (Lesson 87)
 		r.reply.Output = append(r.reply.Output, ev.Item)
 		if r.cfg.Process == Streaming {
 			r.h.Record(ev.Item) // first the call, then, later, its result

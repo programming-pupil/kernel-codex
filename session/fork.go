@@ -40,7 +40,7 @@ func (r *Restored) Interrupt() []rollout.Item {
 	r.items = append(r.items, marker)
 	aborted, _ := persisted(Event{ID: r.open, Msg: TurnAborted{Reason: Interrupted}})
 	r.open, r.program = "", ""
-	return []rollout.Item{{Type: rollout.ResponseItemLine, Payload: marker}, aborted}
+	return []rollout.Item{filed(marker), aborted}
 }
 
 // Pinned is the effort a conversation's requests send at the top level,

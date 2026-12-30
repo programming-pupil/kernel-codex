@@ -39,11 +39,18 @@ func recordItems(h *history.History, rec threadstore.Thread, items ...codexapi.I
 	}
 	lines := make([]rollout.Item, len(items))
 	for i, it := range items {
-		lines[i] = rollout.Item{Type: rollout.ResponseItemLine, Payload: it}
+		lines[i] = filed(it)
 	}
 	// An error leaves the lines waiting in the Recorder: the turn says so
 	// as it ends (finishTurn). Codex too only logs a failed append.
 	_ = rec.Append(lines...)
+}
+
+// filed is the line of the session's file that has it, its notes too: what an
+// item is must be as well known to who reads the file as to who wrote it.
+// Lesson 87.
+func filed(it codexapi.Item) rollout.Item {
+	return rollout.Item{Type: rollout.ResponseItemLine, Payload: codexapi.Filed(it)}
 }
 
 // record is record for the loop: it writes the history while no turn does.

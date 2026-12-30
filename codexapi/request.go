@@ -246,8 +246,8 @@ type Item struct {
 
 	// Notes say of each part of Content what it is and who wrote it: one for
 	// each, in the same order. nil: nobody noted anything, as for what the
-	// model wrote. They are not sent, and not read from what a server sends.
-	// Lesson 87.
+	// model wrote. They are not sent, and not read from what a server sends;
+	// they are in the session's file (Filed). Lesson 87.
 	Notes []Note `json:"-"`
 }
 
