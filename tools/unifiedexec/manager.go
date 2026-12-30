@@ -295,7 +295,7 @@ func wait(ctx context.Context, c *command, deadline time.Time) error {
 func (m *Manager) finish(out Output, s *session, c *command) Output {
 	b := c.take()
 	out.text, out.omitted = b.text(), b.omitted
-	out.OriginalTokens = approxTokens(b.total())
+	out.OriginalTokens = b.tokens(0)
 	out.ChunkID = chunkID()
 	if !c.hasExited() {
 		out.SessionID = s.id

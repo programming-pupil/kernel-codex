@@ -1,6 +1,6 @@
 package unifiedexec
 
-import "github.com/programming-pupil/kernel-codex/models"
+import "github.com/programming-pupil/kernel-codex/excerpt"
 
 // Capture keeps what a command writes, for a command run to its end, with
 // no session to poll: one the user types (Lesson 52). It keeps as much of
@@ -26,10 +26,9 @@ func (c *Capture) String() string { return c.kept.text() }
 // String, the two cut together to what policy, the model's, keeps of a
 // tool's output, 10,000 tokens if it is not set. The words are those of
 // Output.Text. Codex: format_exec_output_str (core/src/tools/mod.rs).
-func (c *Capture) Cut(before string, policy models.TruncationPolicy) string {
-	b := budget{tokens: true, limit: DefaultMaxOutputTokens}
-	if policy.Limit > 0 {
-		b = budget{tokens: policy.Mode == models.Tokens, limit: int(policy.Limit)}
+func (c *Capture) Cut(before string, policy excerpt.Limit) string {
+	if policy.Limit <= 0 {
+		policy = excerpt.InTokens(DefaultMaxOutputTokens)
 	}
-	return render(before+c.String(), c.kept.omitted, b, approxTokens(len(before)+c.kept.total()))
+	return render(before+c.String(), c.kept.omitted, policy, c.kept.tokens(len(before)))
 }

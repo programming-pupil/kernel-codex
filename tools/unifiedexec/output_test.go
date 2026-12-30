@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/programming-pupil/kernel-codex/excerpt"
 	"github.com/programming-pupil/kernel-codex/models"
 )
 
@@ -60,38 +61,15 @@ func TestHeadTailSplitRuneReadsAsReplacement(t *testing.T) {
 	}
 }
 
-func TestTruncateTokensKeepsBothEnds(t *testing.T) {
-	s := "token one token two token three token four token five" // 53 bytes
-	got := truncate(s, budget{tokens: true, limit: 4})           // 16 bytes
-	if want := "token on…10 tokens truncated…ken five"; got != want {
-		t.Errorf("got %q, want %q", got, want)
-	}
-	if truncate(s, budget{tokens: true, limit: 14}) != s {
-		t.Error("cut what fits")
-	}
-}
-
-func TestTruncateCutsBetweenRunes(t *testing.T) {
-	s := strings.Repeat("中", 10)                       // 30 bytes
-	got := truncate(s, budget{tokens: true, limit: 2}) // 8 bytes: 4 floors to 3, 30-4 ceils to 27
-	if want := "中…6 tokens truncated…中"; got != want {
-		t.Errorf("tokens: got %q, want %q", got, want)
-	}
-	got = truncate(s, budget{limit: 8})
-	if want := "中…8 chars truncated…中"; got != want {
-		t.Errorf("bytes: got %q, want %q", got, want)
-	}
-}
-
 func TestRenderWarnsWhenCut(t *testing.T) {
 	s := "token one token two token three token four token five"
-	got := render(s, 0, budget{tokens: true, limit: 4}, 10)
+	got := render(s, 0, excerpt.InTokens(4), 10)
 	want := "Warning: truncated output (original token count: 14)\nTotal output lines: 1\n\n" +
 		"token on…10 tokens truncated…ken five"
 	if got != want {
 		t.Errorf("got %q\nwant %q", got, want)
 	}
-	if got := render("a\nb\n", 0, budget{tokens: true, limit: 4}, 1); got != "a\nb\n" {
+	if got := render("a\nb\n", 0, excerpt.InTokens(4), 1); got != "a\nb\n" {
 		t.Errorf("not cut: %q", got)
 	}
 }
@@ -101,7 +79,7 @@ func TestRenderWarnsWhenCut(t *testing.T) {
 func TestRenderKeepsTheOmissionMarkerOnce(t *testing.T) {
 	marker := omissionMarker(123_456)
 	text := "HEAD-" + strings.Repeat("a", 100) + "\n" + marker + "\nTAIL-" + strings.Repeat("z", 100)
-	got := render(text, 123_456, budget{tokens: true, limit: 4}, 42_000)
+	got := render(text, 123_456, excerpt.InTokens(4), 42_000)
 	if !strings.HasPrefix(got, "Warning: truncated output (original token count: 42000)\n"+marker+"\n\n") {
 		t.Errorf("got %q", got)
 	}
@@ -110,29 +88,8 @@ func TestRenderKeepsTheOmissionMarkerOnce(t *testing.T) {
 	}
 	// Not cut, but bytes were dropped before: the marker goes first if
 	// the text lost it.
-	if got := render("remaining output", 123_456, budget{tokens: true, limit: 100}, 42_000); got != marker+"\nremaining output" {
+	if got := render("remaining output", 123_456, excerpt.InTokens(100), 42_000); got != marker+"\nremaining output" {
 		t.Errorf("got %q", got)
-	}
-}
-
-func TestOutputBudgetIsTheSmaller(t *testing.T) {
-	tokens := models.TruncationPolicy{Mode: models.Tokens, Limit: 10_000}
-	bytes := models.TruncationPolicy{Mode: models.Bytes, Limit: 10_000}
-	for _, c := range []struct {
-		max   int
-		model models.TruncationPolicy
-		want  budget
-	}{
-		{4, tokens, budget{true, 4}},
-		{DefaultMaxOutputTokens, tokens, budget{true, 10_000}},
-		{50_000, tokens, budget{true, 10_000}}, // asked for more than the policy: capped
-		{1_000, bytes, budget{true, 1_000}},    // 4000 bytes < 10000
-		{10_000, bytes, budget{false, 10_000}},
-		{50_000, models.TruncationPolicy{}, budget{true, 50_000}}, // no policy: no cap
-	} {
-		if got := outputBudget(c.max, c.model); got != c.want {
-			t.Errorf("outputBudget(%d, %v) = %v, want %v", c.max, c.model, got, c.want)
-		}
 	}
 }
 
@@ -152,13 +109,5 @@ func TestOutputTextHeader(t *testing.T) {
 	want = "Chunk ID: 0f9e8d\nWall time: 10.0000 seconds\nProcess running with session ID 1000\nOriginal token count: 2\nOutput:\nhi\n"
 	if got != want {
 		t.Errorf("got %q\nwant %q", got, want)
-	}
-}
-
-func TestLineCount(t *testing.T) {
-	for s, want := range map[string]int{"": 0, "a": 1, "a\n": 1, "a\nb": 2, "\n\n": 2} {
-		if got := lineCount(s); got != want {
-			t.Errorf("lineCount(%q) = %d, want %d", s, got, want)
-		}
 	}
 }

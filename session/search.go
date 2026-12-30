@@ -14,6 +14,7 @@ import (
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/engine"
+	"github.com/programming-pupil/kernel-codex/excerpt"
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/spend"
@@ -214,7 +215,7 @@ func forModel(day, found string, tokens int64) (string, error) {
 	c := unifiedexec.NewCapture()
 	_, _ = c.Write([]byte(found))
 	return c.Cut("Fetched on "+day+`; "today" and "ago" below count from that day.`+"\n\n",
-		models.TruncationPolicy{Mode: models.Tokens, Limit: tokens * 6 / 5}), nil
+		excerpt.InTokens(tokens*6/5)), nil
 }
 
 // tokensOf is how much of a tool's output policy keeps, in tokens.
@@ -282,5 +283,5 @@ func searchTail(input []codexapi.Item) []codexapi.Item {
 
 // toTokens is text cut in its middle to about n tokens.
 func toTokens(text string, n int) string {
-	return unifiedexec.Truncate(text, models.TruncationPolicy{Mode: models.Tokens, Limit: int64(n)})
+	return excerpt.Middle(text, excerpt.InTokens(int64(n)))
 }

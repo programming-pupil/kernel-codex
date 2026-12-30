@@ -12,8 +12,7 @@ import (
 
 	"github.com/programming-pupil/kernel-codex/codemode"
 	"github.com/programming-pupil/kernel-codex/codexapi"
-	"github.com/programming-pupil/kernel-codex/models"
-	"github.com/programming-pupil/kernel-codex/tools/unifiedexec"
+	"github.com/programming-pupil/kernel-codex/excerpt"
 )
 
 // Lesson 72: a script that takes long hands back what it has, and runs on.
@@ -136,7 +135,7 @@ func (turn Turn) yields() bool {
 // runsOn is what the model reads of a script that is not over: what it has
 // shown since the model last looked, and, for that is often nothing, what it
 // has done and does. The first line is Codex's; Codex says no more.
-func runsOn(id int, out codemode.Outcome, took time.Duration, policy models.TruncationPolicy, kept string) codexapi.Result {
+func runsOn(id int, out codemode.Outcome, took time.Duration, policy excerpt.Limit, kept string) codexapi.Result {
 	r := newReport(fmt.Sprintf("%s%d", runningCell, id), took)
 	r.show(out, policy)
 	if len(out.Shown) == 0 {
@@ -179,9 +178,9 @@ func LastCell(items []codexapi.Item) int {
 }
 
 // atMost is policy, or maxTokens, whichever is less.
-func atMost(policy models.TruncationPolicy, maxTokens *uint) models.TruncationPolicy {
+func atMost(policy excerpt.Limit, maxTokens *uint) excerpt.Limit {
 	if maxTokens == nil {
 		return policy
 	}
-	return unifiedexec.Budget(max(maxTokensOf(maxTokens), 1), policy) // 0 would be: not said
+	return excerpt.Least(max(maxTokensOf(maxTokens), 1), policy) // 0 would be: not said
 }

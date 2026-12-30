@@ -13,8 +13,8 @@ import (
 	"github.com/programming-pupil/kernel-codex/ask"
 	"github.com/programming-pupil/kernel-codex/codemode"
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/excerpt"
 	"github.com/programming-pupil/kernel-codex/manual"
-	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/tools/unifiedexec"
 )
 
@@ -323,7 +323,7 @@ func (f *Failure) Error() string { return f.Result.String() }
 //
 // noSuch says which tools the script called that there are none of, and kept
 // what it stored (Cells.kept).
-func told(out codemode.Outcome, took time.Duration, policy models.TruncationPolicy, noSuch, kept string) codexapi.Result {
+func told(out codemode.Outcome, took time.Duration, policy excerpt.Limit, noSuch, kept string) codexapi.Result {
 	stopped := true
 	status := "Script completed"
 	switch {
@@ -386,7 +386,7 @@ func (r *report) say(text string) {
 }
 
 // show adds what the script showed, cut to policy, and what is missing.
-func (r *report) show(out codemode.Outcome, policy models.TruncationPolicy) {
+func (r *report) show(out codemode.Outcome, policy excerpt.Limit) {
 	for _, p := range fit(out.Shown, policy) {
 		if p.Type == "input_text" {
 			r.say(p.Text)
@@ -419,7 +419,7 @@ func (r *report) result() codexapi.Result {
 
 // fit is shown with its text cut to policy, what the model keeps of a
 // tool's output, all of it together: the pictures between do not count.
-func fit(shown []codexapi.ContentPart, policy models.TruncationPolicy) []codexapi.ContentPart {
+func fit(shown []codexapi.ContentPart, policy excerpt.Limit) []codexapi.ContentPart {
 	var parts []codexapi.ContentPart
 	for _, p := range shown { // texts that follow each other are one
 		if n := len(parts); n > 0 && p.Type == "input_text" && parts[n-1].Type == "input_text" {
@@ -429,7 +429,7 @@ func fit(shown []codexapi.ContentPart, policy models.TruncationPolicy) []codexap
 		}
 	}
 	if policy.Limit <= 0 {
-		policy = models.TruncationPolicy{Mode: models.Tokens, Limit: unifiedexec.DefaultMaxOutputTokens}
+		policy = excerpt.InTokens(unifiedexec.DefaultMaxOutputTokens)
 	}
 	texts := int64(0)
 	for _, p := range parts {
@@ -440,7 +440,7 @@ func fit(shown []codexapi.ContentPart, policy models.TruncationPolicy) []codexap
 	policy.Limit /= max(texts, 1)
 	for i, p := range parts {
 		if p.Type == "input_text" {
-			parts[i].Text = unifiedexec.Truncate(p.Text, policy)
+			parts[i].Text = excerpt.Middle(p.Text, policy)
 		}
 	}
 	return parts

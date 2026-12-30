@@ -15,9 +15,8 @@ import (
 	"strings"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/excerpt"
 	"github.com/programming-pupil/kernel-codex/fragment"
-	"github.com/programming-pupil/kernel-codex/models"
-	"github.com/programming-pupil/kernel-codex/tools/unifiedexec"
 )
 
 // Limit is how much of a Context's Text the model is told, in tokens, at 4
@@ -87,7 +86,7 @@ func Tell(items []codexapi.Item, cs []Context, asMessages bool) (told []codexapi
 		// before that is not what it goes by any more.
 		last, how := lastOf(items, c.Key, func(codexapi.Item) bool { return true })
 		text := strings.ToValidUTF8(c.Text, "\uFFFD")
-		short := unifiedexec.Truncate(text, models.TruncationPolicy{Mode: models.Tokens, Limit: Limit})
+		short := excerpt.Middle(text, excerpt.InTokens(Limit))
 		as := output
 		switch {
 		case c.Trusted:
