@@ -153,6 +153,11 @@ const (
 	// a file, and the model is told where. kcodex's own flag: Codex saves only
 	// what hooks put out, and has none for that. Lesson 92.
 	SavedOutputs = "saved_outputs"
+	// WashedOutputs: the model reads what a command wrote the way a person would
+	// have seen it in the end: without the progress that was drawn over, without
+	// colors, and lines that are the same once. kcodex's own flag: Codex hands the
+	// model the bytes. Lesson 93.
+	WashedOutputs = "washed_outputs"
 	// UIPlugins: the programs of the config's [ui_plugins] may write a line
 	// into kcodex's screen. kcodex's own flag: Codex's plugin host has none,
 	// for nothing starts it yet. Lesson 75.
@@ -160,7 +165,8 @@ const (
 )
 
 // All is kcodex's features. Their stages and defaults are Codex's, but
-// for SavedOutputs and UIPlugins, which Codex does not have, and the defaults of
+// for SavedOutputs, WashedOutputs and UIPlugins, which Codex does not have, and
+// the defaults of
 // ImageGeneration, and of CommandSessions and IncrementalExecTools, which Codex
 // turned on after v0.172 (PRs 65746 and 68665): its instant_interrupt is under
 // development, yet on by default.
@@ -228,6 +234,10 @@ var All = Registry{
 	{
 		Key: SavedOutputs, Stage: Stable, Default: true,
 		Doc: "save the outputs that are too long for the model, and tell it where to find all of it",
+	},
+	{
+		Key: WashedOutputs, Stage: Stable, Default: true,
+		Doc: "of what commands write, give the model what is to be seen in the end, and lines that are the same once",
 	},
 	{
 		Key: ImageGeneration, Stage: Stable, Default: false,

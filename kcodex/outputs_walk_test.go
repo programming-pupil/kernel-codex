@@ -23,11 +23,12 @@ import (
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
 	"github.com/programming-pupil/kernel-codex/threadstore"
 	"github.com/programming-pupil/kernel-codex/tools"
+	"github.com/programming-pupil/kernel-codex/wash"
 )
 
 // savedIn is what the model is told of a file: how many bytes are in it, and
 // where it is. Group 1 is set if they are the first ones only.
-var savedIn = regexp.MustCompile(`(?:All|(Only the start)) of it \([0-9,]+ lines?, ([0-9,]+) bytes\) is in (/\S+/([0-9a-f-]{36})/[0-9]+\.txt)[:,]`)
+var savedIn = regexp.MustCompile(`(?:All|(Only the start)) of it (?:as it was written )?\([0-9,]+ lines?, ([0-9,]+) bytes\) is in (/\S+/([0-9a-f-]{36})/[0-9]+\.txt)[:,]`)
 
 // strolled is a session of TestWalkOutputs.
 type strolled struct {
@@ -53,13 +54,15 @@ type strolled struct {
 //     reason, unless nothing is to be saved;
 //   - the model finds in the files what is in them, and nothing in those of a
 //     session that has nothing to do with its own;
+//   - what a command wrote it reads washed, unless that is turned off, and nothing
+//     that another tool returned (Lesson 93);
 //   - what was sent once is sent the same from then on.
 func TestWalkOutputs(t *testing.T) {
 	seeds := uint64(12)
 	if testing.Short() {
 		seeds = 3
 	}
-	saved, looked, partly, failed := 0, 0, 0, 0
+	saved, looked, partly, failed, washed := 0, 0, 0, 0, 0
 	for seed := range seeds {
 		r := rand.New(rand.NewPCG(92, seed))
 		home, files := t.TempDir(), t.TempDir()
@@ -72,7 +75,8 @@ func TestWalkOutputs(t *testing.T) {
 		t.Cleanup(func() { _ = root.Close() })
 
 		returned := map[string]string{} // by call
-		pieces := []string{"the ", "ok\n", "2031-05-06T07:00:00 ", "\n", `{"id": 48213}`, "夜里开店", "👨‍👩‍👧", "é", strings.Repeat("a", 90), "\r\n", "\x1b[32m", "\u2028", "<tag>"}
+		commands := map[string]bool{}   // those of them that a command wrote
+		pieces := []string{"the ", "ok\n", "2031-05-06T07:00:00 ", "\n", `{"id": 48213}`, "夜里开店", "👨‍👩‍👧", "é", strings.Repeat("a", 90), "\r\n", "\x1b[32m", "\u2028", "<tag>", "\r", "\r\x1b[K", "\b"}
 		some := func(id string, text bool) string {
 			var b strings.Builder
 			most := []int{200, 20_000, 300_000}[r.IntN(3)]
@@ -82,6 +86,9 @@ func TestWalkOutputs(t *testing.T) {
 					at = most
 				}
 				b.WriteString(pieces[r.IntN(len(pieces))])
+				if r.IntN(300) == 0 {
+					b.WriteString(strings.Repeat("\nretry\nrefused", 1+r.IntN(90)))
+				}
 				if !text && r.IntN(50) == 0 {
 					b.WriteString([]string{"\x00", "\xff", "\xe5\xa4"}[r.IntN(3)])
 				}
@@ -115,7 +122,8 @@ func TestWalkOutputs(t *testing.T) {
 		s := a.Start(t.Context())
 		all := map[string]*strolled{s.ID(): {kin: map[string]bool{s.ID(): true}}}
 		has := map[string]string{} // by path: what must be in it
-		calls, off := 0, false
+		read := map[string]bool{}  // the calls whose results were looked at
+		calls, off, asItCame := 0, false, false
 		var log []string
 		fail := func(format string, args ...any) {
 			t.Helper()
@@ -141,7 +149,7 @@ func TestWalkOutputs(t *testing.T) {
 					id := fmt.Sprintf("call_%d", calls)
 					switch n := r.IntN(8); {
 					case n < 2:
-						returned[id] = some(id, false)
+						returned[id], commands[id] = some(id, false), true
 						if err := os.WriteFile(filepath.Join(files, id), []byte(returned[id]), 0o600); err != nil {
 							t.Fatal(err)
 						}
@@ -221,6 +229,20 @@ func TestWalkOutputs(t *testing.T) {
 					cut && (c.File != "") != (said != nil) || !cut && said != nil && !slices.Contains(st.names, said[3]) {
 					fail("%s: the client is told %+v, the model %q", it.CallID, c, said)
 				}
+				if raw, ok := returned[it.CallID]; ok && !cut && !read[it.CallID] && !strings.HasPrefix(text, "Script ") {
+					want, got := raw, text
+					if commands[it.CallID] {
+						_, got, _ = strings.Cut(text, "Output:\n")
+						if !asItCame {
+							want, washed = wash.String(raw), washed+1
+							got, _, _ = strings.Cut(got, "\n"+wash.InColor)
+						}
+					}
+					if want = strings.ToValidUTF8(want, "\uFFFD"); strings.TrimSuffix(got, "\n") != strings.TrimSuffix(want, "\n") {
+						fail("%s returned %.300q, and the model reads %.300q", it.CallID, want, got)
+					}
+				}
+				read[it.CallID] = true
 				if !cut || said == nil {
 					if cut && !off {
 						failed++
@@ -337,8 +359,8 @@ func TestWalkOutputs(t *testing.T) {
 					break
 				}
 				_ = s.Close()
-				off = r.IntN(4) == 0
-				cfg.Features = map[string]bool{"saved_outputs": !off}
+				off, asItCame = r.IntN(4) == 0, r.IntN(4) == 0
+				cfg.Features = map[string]bool{"saved_outputs": !off, "washed_outputs": !asItCame}
 				if a, err = kcodex.New(cfg); err != nil {
 					t.Fatal(err)
 				}
@@ -350,8 +372,8 @@ func TestWalkOutputs(t *testing.T) {
 		}
 		_ = s.Close()
 	}
-	t.Logf("%d outputs saved, %d of them in part, %d not; %d looks", saved, partly, failed, looked)
-	if !testing.Short() && (saved < 50 || partly < 5 || failed < 5 || looked < 20) {
+	t.Logf("%d outputs saved, %d of them in part, %d not; %d looks; %d washed", saved, partly, failed, looked, washed)
+	if !testing.Short() && (saved < 50 || partly < 5 || failed < 5 || looked < 20 || washed < 10) {
 		t.Error("too little happened")
 	}
 }

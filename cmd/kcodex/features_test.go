@@ -37,6 +37,7 @@ unbounded_connection_retries    stable             true
 unified_exec_tty                stable             true
 untrusted_as_tool_output        stable             true
 view_image                      stable             true
+washed_outputs                  stable             true
 `},
 		{"files", "[features]\nunbounded_connection_retries = false\n", "features.instant_interrupt = false\n",
 			[]string{"-p", "deep"}, `api_key_cyber_access_programs   stable             true
@@ -59,6 +60,7 @@ unbounded_connection_retries    stable             false
 unified_exec_tty                stable             true
 untrusted_as_tool_output        stable             true
 view_image                      stable             true
+washed_outputs                  stable             true
 `},
 		{"flags", "[features]\ninstant_interrupt = false\n", "",
 			[]string{"-enable", "instant_interrupt", "-c", "features.unbounded_connection_retries=false"},
@@ -82,6 +84,7 @@ unbounded_connection_retries    stable             false
 unified_exec_tty                stable             true
 untrusted_as_tool_output        stable             true
 view_image                      stable             true
+washed_outputs                  stable             true
 `},
 		{"last wins", "", "", []string{"-disable", "instant_interrupt", "-enable", "instant_interrupt"}, `api_key_cyber_access_programs   stable             true
 cli_daybreak                    stable             true
@@ -103,6 +106,7 @@ unbounded_connection_retries    stable             true
 unified_exec_tty                stable             true
 untrusted_as_tool_output        stable             true
 view_image                      stable             true
+washed_outputs                  stable             true
 `},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

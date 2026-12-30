@@ -105,7 +105,8 @@ func TestFeaturesListPinned(t *testing.T) {
 		"unbounded_connection_retries    stable             true\n" +
 		"unified_exec_tty                stable             true\n" +
 		"untrusted_as_tool_output        stable             true\n" +
-		"view_image                      stable             true\n"
+		"view_image                      stable             true\n" +
+		"washed_outputs                  stable             true\n"
 	if stdout.String() != want {
 		t.Errorf("stdout =\n%s\nwant\n%s", stdout.String(), want)
 	}

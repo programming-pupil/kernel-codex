@@ -93,6 +93,10 @@
         "view_image": {
           "description": "Let the model look at an image file. Stable; on by default.",
           "type": "boolean"
+        },
+        "washed_outputs": {
+          "description": "Of what commands write, give the model what is to be seen in the end, and lines that are the same once. Stable; on by default.",
+          "type": "boolean"
         }
       },
       "type": "object"

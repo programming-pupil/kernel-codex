@@ -4,6 +4,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -16,6 +17,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
 	"github.com/programming-pupil/kernel-codex/rollout"
 	"github.com/programming-pupil/kernel-codex/spill"
+	"github.com/programming-pupil/kernel-codex/wash"
 )
 
 // counts is a model that has a command count to 20,000 when it is asked to, and
@@ -171,6 +173,45 @@ func TestExecPrinterSaved(t *testing.T) {
 		p.cut(engine.OutputCut{CallID: "c", Cut: tt.cut}, "")
 		if !strings.HasSuffix(buf.String(), tt.want) {
 			t.Errorf("%s, want %s", buf.String(), tt.want)
+		}
+	}
+}
+
+// TestExecWashes: the model reads the progress as it was last drawn, and lines
+// that are the same once, unless the feature washed_outputs is off. What the run
+// saves is what the command wrote.
+func TestExecWashes(t *testing.T) {
+	const command = `i=0; while [ $i -lt 90 ]; do printf '\r%d of 90' $i; i=$((i+1)); done; echo; i=0; while [ $i -lt 6000 ]; do echo refused; i=$((i+1)); done; seq 1 20000`
+	b, _ := json.Marshal(map[string]any{"cmd": command, "yield_time_ms": 30000})
+	for _, off := range []bool{false, true} {
+		configHome(t, "", "")
+		read := ""
+		useModel(t, modeltest.NewFunc(t, func(_ int, p model.Prompt) modeltest.Reply {
+			if last := p.Input[len(p.Input)-1]; last.IsToolOutput() {
+				read = last.Output
+				return modeltest.Answer("好。")
+			}
+			return modeltest.Calls(modeltest.Call("c1", "exec_command", string(b)))
+		}))
+		workDir(t)
+		args := []string{"-yolo", "跑"}
+		if off {
+			args = append([]string{"-disable", "washed_outputs"}, args...)
+		}
+		out := execSays(t, args...)
+		start, say := "\n89 of 90\nrefused\n"+wash.Note(1, 6000)+"1\n2\n", "all of it as it was written (26,001 lines, "
+		if off {
+			start, say = "\n\r0 of 90\r1 of 90\r2 of 90", "all of it (26,001 lines, "
+		}
+		if !strings.Contains(read, start) || !strings.Contains(strings.ToLower(read), say) {
+			t.Errorf("off %v: the model reads\n%.600s\n…\n%s", off, read, read[max(0, len(read)-400):])
+		}
+		m := inFile.FindStringSubmatch(out)
+		if m == nil {
+			t.Fatalf("off %v: %s", off, out)
+		}
+		if b, err := os.ReadFile(m[1]); err != nil || !strings.HasPrefix(string(b), "\r0 of 90\r1 of 90") || strings.Count(string(b), "refused\n") != 6000 {
+			t.Errorf("off %v: %v, %d bytes in the file", off, err, len(b))
 		}
 	}
 }

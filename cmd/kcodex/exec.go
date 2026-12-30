@@ -206,6 +206,12 @@ what the commands printed, whatever it was, and go when the session is deleted
 (kcodex sessions delete); those of an ephemeral run, as it ends. The feature
 saved_outputs, off, saves none.
 
+What a command writes, the model reads the way you would have seen it in the
+end: a progress bar as it was last drawn, no colors, and where a line comes fifty
+times and more in a row, or a few that do so together, once, with a line that says
+how often. You get what the command wrote, and so do the saved outputs. The
+feature washed_outputs, off, has the model read the bytes.
+
 An index of the sessions, state_1.json in the kcodex home, is read from
 their files as they are written: exec resume finds a session by it, and
 -last reads only the files it needs to, not all of them. Each file it

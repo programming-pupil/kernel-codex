@@ -157,6 +157,10 @@ func answers(n int) []modeltest.Reply {
 	return out
 }
 
+// drawsProgress has exec_command run what draws its progress over and over, and
+// then says the same 60 times.
+const drawsProgress = `{"cmd":"i=1; while [ $i -le 70 ]; do printf '\\r%d of 70' $i; i=$((i+1)); done; echo; i=0; while [ $i -lt 60 ]; do echo bye; i=$((i+1)); done","yield_time_ms":30000}`
+
 // TestPrefix: what happens between two requests of a session, and where the
 // second stops being what the first was (apitest's Breaks). "" is what is
 // wanted; a row with another says why it is so.
@@ -645,6 +649,35 @@ func TestPrefix(t *testing.T) {
 				}
 			},
 			want: []string{"", "", "", "", ""},
+		},
+		{
+			// Lesson 93: what a command wrote is washed once, as it is read, and
+			// stays as it was read: in a session gone on with where nothing is
+			// washed, and in a fork.
+			name: "a command draws its progress, and is washed; resumed, nothing is washed; forked",
+			config: func(c *kcodex.Config) {
+				c.Tools = append(c.Tools, kcodex.ExecCommand(), kcodex.WriteStdin())
+			},
+			replies: []modeltest.Reply{
+				modeltest.Calls(modeltest.Call("c1", "exec_command", drawsProgress)), modeltest.Answer("好。"),
+				modeltest.Calls(modeltest.Call("c2", "exec_command", drawsProgress)), modeltest.Answer("好。"), modeltest.Answer("好。"),
+			},
+			do: func(s *scene) {
+				s.say("一")
+				s.reopen(func(c *kcodex.Config) { c.Features = map[string]bool{"washed_outputs": false} })
+				s.say("二")
+				s.reopen(func(c *kcodex.Config) { c.Features = nil })
+				s.goOn(s.agent.Fork(s.t.Context(), s.session.ID(), kcodex.ForkParams{SameCache: true}))
+				s.say("三")
+				last := s.api.Requests()[4].Body
+				for said, times := range map[string]int{`Output:\n70 of 70\nbye\n[kcodex: the line above is there 60 times in a row, shown once]\n`: 1,
+					`Output:\n\r1 of 70\r2 of 70\r3 of 70`: 1} {
+					if n := bytes.Count(last, []byte(said)); n != times {
+						s.t.Errorf("the last request has %s %d times, want %d", said, n, times)
+					}
+				}
+			},
+			want: []string{"", "", "", ""},
 		},
 		{
 			// It says how hard to think in words of its own, before
