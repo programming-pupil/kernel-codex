@@ -932,7 +932,7 @@ func (s *Session) handle(ctx context.Context, sub submission) (exit bool) {
 			s.abortTurn(Interrupted)
 		}
 	case RunUserShellCommand:
-		s.runUserShellCommand(ctx, sub.id, userShellTask{command: op.Command, timeout: op.Timeout})
+		s.runUserShellCommand(ctx, sub.id, userShellTask{command: op.Command, timeout: op.Timeout, wash: s.cfg.Load().WashOutputs})
 	case CleanBackgroundTerminals:
 		s.stopScripts()            // Lesson 72: first, or one starts the next command
 		s.terminals.TerminateAll() // Lesson 50

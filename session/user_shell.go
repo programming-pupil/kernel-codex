@@ -30,9 +30,13 @@ const kindUserShell taskKind = "user_shell"
 //
 // timeout is how long the command may run; 0 means userShellTimeout
 // (Lesson 52).
+//
+// wash has the model read the output washed (Config.WashOutputs); the client gets
+// it as it came. Lesson 93.
 type userShellTask struct {
 	command string
 	timeout time.Duration
+	wash    bool
 }
 
 func (userShellTask) kind() taskKind { return kindUserShell }
@@ -134,6 +138,9 @@ func runShell(ctx context.Context, dir string, t userShellTask, sh usershell.Com
 	ctx, cancel := context.WithTimeoutCause(ctx, timeout, errTimedOut)
 	defer cancel()
 	out := unifiedexec.NewCapture()
+	if t.wash {
+		out.Wash()
+	}
 	out.Save(v.log(), v.how)
 	args := sh.ForUser(t.command, dir)
 	cmd := exec.CommandContext(ctx, args[0], args[1:]...)

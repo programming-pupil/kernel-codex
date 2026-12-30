@@ -33,6 +33,9 @@ type Script struct {
 	// one text() and the next, none of it left out. It is written to while the
 	// script stands still; its errors are not looked at. Lesson 92.
 	Log io.Writer
+	// Wash has the text the script shows washed (package wash), but for Log's:
+	// mostly it is what a command wrote. Lesson 93.
+	Wash bool
 }
 
 // Outcome is what came of a script.
@@ -44,6 +47,9 @@ type Outcome struct {
 	// are not in Shown, where a line says so: what is, is the start and the
 	// end (Lesson 72). Unkept is how many pictures are not, beyond twenty.
 	Omitted, Unkept int
+	// Washed says that Shown is not what it gave text(), to the byte (Script.Wash),
+	// and Colored that some of that was in color. Lesson 93.
+	Washed, Colored bool
 	// Calls are the calls it made, in order.
 	Calls []Called
 	// Unseen are the errors nobody looked at: a call that failed, or

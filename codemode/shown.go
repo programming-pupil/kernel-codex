@@ -3,10 +3,12 @@ package codemode
 import (
 	"bytes"
 	"fmt"
+	"hash/crc32"
 	"io"
 	"unicode/utf8"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/wash"
 )
 
 // Lesson 72: a script that runs on may show a lot before anybody looks. Its
@@ -31,6 +33,24 @@ type shown struct {
 	omitted int     // bytes of text
 
 	pictures, unkept int
+
+	// washer is what the text goes through before it is kept, nil if through
+	// nothing; log has it as the script showed it. given is the checksum of
+	// what went in, and clean of what came out. Lesson 93.
+	washer       *wash.Washer
+	given, clean uint32
+	colored      bool
+}
+
+// wash has the text washed (package wash). A script gets what a command wrote as
+// it is, and mostly shows it as it is. s stays where it is from now on.
+func (s *shown) wash() { s.washer = wash.New(toShown{s}) }
+
+type toShown struct{ s *shown }
+
+func (t toShown) Write(p []byte) (int, error) {
+	t.s.keep(p)
+	return len(p), nil
 }
 
 // piece is a picture, or text: what was shown up to the next picture, a line
@@ -42,11 +62,12 @@ type piece struct {
 }
 
 func (s *shown) text(t string) {
-	if n := len(s.rest); n == 0 || s.rest[n-1].picture != "" {
-		s.rest = append(s.rest, piece{})
-	} else {
-		s.rest[n-1].text = append(s.rest[n-1].text, '\n')
-		s.bytes++
+	n := len(s.rest)
+	if n == 0 || s.rest[n-1].picture != "" {
+		s.settled(true) // the text before was taken, and is over
+	}
+	if s.open(); len(s.rest) == n || len(s.rest[n].text) > 0 {
+		s.put("\n")
 	}
 	if s.log != nil && s.any {
 		_, _ = io.WriteString(s.log, "\n")
@@ -57,21 +78,61 @@ func (s *shown) text(t string) {
 
 // more adds the rest of a text that comes in pieces. Lesson 74.
 func (s *shown) more(t string) {
-	if n := len(s.rest); n == 0 || s.rest[n-1].picture != "" {
-		s.rest = append(s.rest, piece{}) // it was taken in between
-	}
+	s.open() // it may have been taken in between
 	if s.log != nil {
 		_, _ = io.WriteString(s.log, t)
 	}
+	s.put(t)
+}
+
+// open has a piece of text come last, for more of it.
+func (s *shown) open() {
+	if n := len(s.rest); n == 0 || s.rest[n-1].picture != "" {
+		s.rest = append(s.rest, piece{})
+	}
+}
+
+// put is where text goes: into what is kept, or first through the washer.
+func (s *shown) put(t string) {
+	if s.washer == nil {
+		s.keep([]byte(t))
+		return
+	}
+	b := []byte(t)
+	s.given = crc32.Update(s.given, crc32.IEEETable, b)
+	_, _ = s.washer.Write(b) // never fails
+}
+
+func (s *shown) keep(t []byte) {
+	s.open()
 	last := &s.rest[len(s.rest)-1]
 	last.text = append(last.text, t...)
 	s.bytes += len(t)
+	s.clean = crc32.Update(s.clean, crc32.IEEETable, t)
 	if s.bytes > 2*s.limit { // not each time: that would be a million times
 		s.squeeze()
 	}
 }
 
+// settled is before something else than text comes, or somebody looks: over says
+// that the text is over, for a picture comes next, or the script has ended.
+func (s *shown) settled(over bool) {
+	switch {
+	case s.washer == nil:
+		return
+	case over:
+		s.washer.Close()
+	default:
+		s.washer.Flush()
+	}
+	s.colored = s.washer.Colored() || s.colored
+	if over {
+		s.wash()
+	}
+}
+
 func (s *shown) picture(dataURL string) {
+	s.settled(true)
 	if s.pictures++; s.pictures > maxPictures {
 		s.unkept++
 		return
@@ -123,8 +184,10 @@ func cut(text []byte, n, step int) int {
 	return n
 }
 
-// take returns what is there, and starts again with nothing.
-func (s *shown) take() (parts []codexapi.ContentPart, omitted, unkept int) {
+// take puts what is there into out, and starts again with nothing. over says that
+// the script has ended.
+func (s *shown) take(out *Outcome, over bool) {
+	s.settled(over)
 	s.squeeze()
 	all := s.rest
 	if s.omitted > 0 {
@@ -133,12 +196,12 @@ func (s *shown) take() (parts []codexapi.ContentPart, omitted, unkept int) {
 	}
 	for _, p := range all {
 		if p.picture != "" {
-			parts = append(parts, codexapi.ImagePart(p.picture))
+			out.Shown = append(out.Shown, codexapi.ImagePart(p.picture))
 		} else {
-			parts = append(parts, codexapi.TextPart(string(p.text)))
+			out.Shown = append(out.Shown, codexapi.TextPart(string(p.text)))
 		}
 	}
-	omitted, unkept = s.omitted, s.unkept
-	*s = shown{limit: s.limit, log: s.log, any: s.any}
-	return parts, omitted, unkept
+	out.Omitted, out.Unkept = s.omitted, s.unkept
+	out.Washed, out.Colored = s.given != s.clean && s.washer != nil, s.colored
+	*s = shown{limit: s.limit, log: s.log, any: s.any, washer: s.washer}
 }

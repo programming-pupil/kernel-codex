@@ -16,6 +16,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/excerpt"
 	"github.com/programming-pupil/kernel-codex/manual"
 	"github.com/programming-pupil/kernel-codex/spill"
+	"github.com/programming-pupil/kernel-codex/wash"
 )
 
 // Lesson 70: code mode. The model writes a script that calls the other
@@ -216,6 +217,7 @@ func (codeMode) HandleParts(ctx context.Context, call Call) (codexapi.Result, er
 	if w.log != nil {
 		s.Log = w.log
 	}
+	s.Wash = call.Turn.Wash // Lesson 93
 	if call.Turn.yields() { // Lesson 72
 		c, err := call.Turn.Cells.start(call.Turn.Outlive(ctx), s, w, call, missing(source, fns))
 		if err != nil {
@@ -383,6 +385,8 @@ type report struct {
 	whole   whole
 	more    bool
 	omitted string
+	// washed says that shown is not what the script showed, to the byte. Lesson 93.
+	washed bool
 }
 
 // saved says that w has all that was shown.
@@ -408,8 +412,9 @@ func (turn Turn) whole(source string) whole {
 	return whole{log: turn.log(), reader: turn.Reader}
 }
 
-// note tells the model where all of it is; more: the script runs on.
-func (w whole) note(more bool, cut *codexapi.Cut) string {
+// note tells the model where all of it is; more: the script runs on; washed: what
+// the model gets of it is (Lesson 93).
+func (w whole) note(more, washed bool, cut *codexapi.Cut) string {
 	switch {
 	case w.again:
 		return spill.NotAgain
@@ -418,11 +423,14 @@ func (w whole) note(more bool, cut *codexapi.Cut) string {
 	}
 	k := w.log.Keep()
 	k.On(cut)
-	return k.Note(spill.Part{More: more}, w.reader)
+	return k.Note(spill.Part{More: more, Washed: washed}, w.reader)
 }
 
 func newReport(status string, took time.Duration, out codemode.Outcome) *report {
-	r := &report{status: fmt.Sprintf("%s\nWall time %.1f seconds\nOutput:", status, took.Seconds()), shown: joined(out.Shown)}
+	r := &report{status: fmt.Sprintf("%s\nWall time %.1f seconds\nOutput:", status, took.Seconds()), shown: joined(out.Shown), washed: out.Washed}
+	if out.Colored && len(r.shown) > 0 { // Lesson 93
+		r.say(wash.InColor)
+	}
 	if out.Omitted > 0 {
 		r.omitted = fmt.Sprintf("(%d bytes in the middle of what was shown are left out, too many to keep: show less.)", out.Omitted)
 		r.say(r.omitted)
@@ -487,7 +495,7 @@ func (r *report) result(policy excerpt.Limit, maxTokens *uint) codexapi.Result {
 	shown, cut := excerpt.Parts(r.shown, excerpt.Room(atMost(policy, maxTokens), policy, r.status, notes))
 	if cut.Of > 0 || r.omitted != "" {
 		var where codexapi.Cut
-		if note := r.whole.note(r.more, &where); note != "" {
+		if note := r.whole.note(r.more, r.washed, &where); note != "" {
 			if where.File != "" { // what was too much to keep is there
 				notes = strings.TrimPrefix(strings.Replace(notes, r.omitted, "", 1), "\n")
 			}

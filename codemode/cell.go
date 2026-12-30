@@ -30,6 +30,9 @@ func Start(ctx context.Context, s Script) *Cell {
 	r := &run{ctx: ctx, tools: s.Tools, limits: s.Limits.orDefault(), kept: cmp.Or(s.Store, &Store{}), tell: s.Notify,
 		stuck: make(chan struct{}), yield: make(chan bool, 1), looked: true} // whoever starts it looks first
 	r.shown.limit, r.shown.log = r.limits.Shown, s.Log
+	if s.Wash { // Lesson 93
+		r.shown.wash()
+	}
 	c := &Cell{r: r, stop: stop, over: make(chan struct{}), gone: make(chan struct{})}
 	done := make(chan error, 1)
 	if h := cmp.Or(s.Host, everyScript); h != nil { // Lesson 74
@@ -122,7 +125,7 @@ func (c *Cell) Take() (out Outcome, over bool) {
 	r := c.r
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	out.Shown, out.Omitted, out.Unkept = r.shown.take()
+	r.shown.take(&out, r.final)
 	out.Stored, out.Missed = r.keeps()
 	out.Quiet, r.quiet = r.quiet, 0
 	r.looked = false // and whoever wants more, waits
