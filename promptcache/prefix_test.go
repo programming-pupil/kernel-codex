@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image/color"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -187,6 +188,9 @@ func TestPrefix(t *testing.T) {
 
 	shop := t.TempDir() // a project with rules
 	write(t, filepath.Join(shop, "AGENTS.md"), "只收现金。")
+
+	inKitchen := modeltest.Call("c2", "stock", "{}")
+	inKitchen.Namespace = "kitchen"
 
 	seen := map[fragment.Kind]bool{}
 	for _, tt := range []struct {
@@ -1071,6 +1075,58 @@ func TestPrefix(t *testing.T) {
 				}
 			},
 			want: []string{"", "", "tool_choice", "tool_choice, input[1]", "", ""},
+		},
+		{
+			// Lesson 100. What the model was given is there again after the summary, a tool
+			// it found, what the program said, where a picture and a long output are. All of
+			// it is in the place where the conversation is another anyway; nothing of it
+			// comes later, or again, as the turns go on from there.
+			name: "the conversation made short, with what the model was given; resumed",
+			config: func(c *kcodex.Config) {
+				c.Cwd, c.ToolSearchFrom, c.OutputsDir = shop, 1, filepath.Join(shop, "outputs")
+				c.Tools = append(c.Tools, kcodex.ExecCommand(), kcodex.ViewImage(nil), kcodex.CodeMode())
+				c.RunDynamicTool = func(context.Context, kcodex.DynamicToolCall) (kcodex.ToolResult, error) {
+					return kcodex.ToolResult{Text: "3"}, nil
+				}
+			},
+			start: kcodex.StartOptions{DynamicTools: []kcodex.DynamicTool{toLookFor("kitchen"), toLookFor("cellar")}},
+			replies: []modeltest.Reply{
+				modeltest.Calls(modeltest.ToolSearchCall("c1", `{"query":"kitchen"}`)), modeltest.Calls(inKitchen),
+				modeltest.Calls(modeltest.Call("c3", "exec_command", `{"cmd":"seq 1 30000"}`)), modeltest.Calls(modeltest.Call("c4", "view_image", `{"path":"a.png"}`)),
+				modeltest.Calls(modeltest.Call("c5", "exec", `{"code":"await tools.cellar__stock();"}`)),
+				wordy, summary, modeltest.Answer("好。"), modeltest.Answer("好。"), modeltest.Answer("好。"), summary, modeltest.Answer("好。"),
+			},
+			do: func(s *scene) {
+				write(s.t, filepath.Join(shop, "a.png"), string(apitest.Picture(8, 8, color.White)))
+				in := kcodex.Input{kcodex.InputContext(kcodex.Context{Key: "ticket", Text: "少一只"}), kcodex.InputText("一")}
+				if _, err := s.session.RunInput(s.t.Context(), in, kcodex.SettingsUpdate{}, nil); err != nil {
+					s.t.Fatal(err)
+				}
+				compact := func() {
+					if _, err := s.session.Compact(s.t.Context(), "", nil); err != nil {
+						s.t.Fatal(err)
+					}
+				}
+				compact()
+				s.say("二")
+				s.say("三")
+				s.reopen(func(*kcodex.Config) {})
+				s.say("四")
+				compact()
+				s.say("五")
+				for i, b := range s.api.Requests() {
+					want := 1
+					if i < 7 {
+						want = 0
+					}
+					for _, what := range []string{`"had_earlier"`, `picture: \"a.png\"`, "all 30,000 lines of ", `\ntools.cellar__stock(`} {
+						if n := bytes.Count(b.Body, []byte(what)); n != want {
+							s.t.Errorf("request %d has %s %d times, want %d", i+1, what, n, want)
+						}
+					}
+				}
+			},
+			want: []string{"", "", "", "", "", "tool_choice", "tool_choice, input[1]", "", "", "tool_choice", "tool_choice, input[5]"},
 		},
 		{
 			// What was said is taken back. What is left was sent before, and

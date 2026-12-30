@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -158,7 +159,9 @@ func TestHadMost(t *testing.T) {
 	say(t, s, `view_image {"path":"1.png"}`)
 	check := func(outputs, pictures int, of []int, at []int) {
 		t.Helper()
-		compacts(t, s)
+		if got, want := compacts(t, s).Still, (&kcodex.Still{Outputs: 5, Pictures: 5}); !reflect.DeepEqual(got, want) {
+			t.Errorf("the user is told of %+v, want %+v", got, want)
+		}
 		say(t, s, "好")
 		want := []string{fmt.Sprintf("%d saved outputs from before these, not listed", outputs)}
 		for _, i := range of {
@@ -250,7 +253,9 @@ func TestScriptToolsOutliveSummary(t *testing.T) {
 			s := opened(t)(a.Start(t.Context()), nil)
 			told := func() []string { return hadIn(t, m.now(), home) }
 			say(t, s, `exec {"code":"text(await tools.tool_search({query: \"refund invoice\"})); await tools.note({});"}`)
-			compacts(t, s)
+			if still := compacts(t, s).Still; still != nil {
+				t.Errorf("the user is told of %+v", still)
+			}
 			say(t, s, "好")
 			if got := told(); got != nil {
 				t.Errorf("it has called none, and is told %q", got)
@@ -275,7 +280,9 @@ func TestScriptToolsOutliveSummary(t *testing.T) {
 			if mode == kcodex.ToolModeCodeMode {
 				m.Model = modeltest.New(t, modeltest.Calls(lookForRefund("c1")), modeltest.Calls(refundCall("c2")), modeltest.Answer(wordy), modeltest.Answer(summary), modeltest.Answer("好。"))
 				say(t, s, "O-2 也退")
-				compacts(t, s)
+				if got, want := compacts(t, s).Still, (&kcodex.Still{Tools: []string{"billing.create_refund", "parcels__track", "parcels__lost"}}); !reflect.DeepEqual(got, want) {
+					t.Errorf("the user is told of %+v, want %+v", got, want)
+				}
 				say(t, s, "好")
 				if got := toolsIn(told()); !slices.Equal(got, []string{"parcels__track", "parcels__lost"}) {
 					t.Errorf("one it has as it found it: told of %q", got)

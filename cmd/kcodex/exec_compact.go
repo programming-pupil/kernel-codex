@@ -109,6 +109,9 @@ func (p *execPrinter) compacted(ev engine.Compacted) {
 	if ev.Going != nil {
 		fmt.Fprintln(p.w, p.style(goingOn(*ev.Going), dim))
 	}
+	if ev.Still != nil {
+		fmt.Fprintln(p.w, p.style(stillHas(*ev.Still), dim))
+	}
 	summary := harmless(strings.TrimSpace(ev.Summary))
 	fmt.Fprintln(p.w, p.style("summary", italic, magenta))
 	if ev.Phase == engine.Asked {
@@ -136,6 +139,25 @@ func goingOn(g engine.Going) string {
 		s = append(s, "not answered yet: "+plural(g.Questions, "question"))
 	}
 	return "goes on, and the model is told of it: " + strings.Join(s, "; ")
+}
+
+// stillHas says what the model need not ask for, or look for, again: the summary, which
+// is all there is to read otherwise, may have nothing of it. Lesson 100.
+func stillHas(st engine.Still) string {
+	var s []string
+	if n := len(st.Tools); n > 0 {
+		s = append(s, plural(n, "tool")+" it found ("+strings.Join(st.Tools, ", ")+")")
+	}
+	if st.Brought > 0 {
+		s = append(s, plural(st.Brought, "thing")+" the program told it")
+	}
+	if st.Outputs > 0 {
+		s = append(s, "where to find "+plural(st.Outputs, "saved output"))
+	}
+	if st.Pictures > 0 {
+		s = append(s, "where to find "+plural(st.Pictures, "picture"))
+	}
+	return "the model still has: " + strings.Join(s, "; ")
 }
 
 func numbers(ids []int) string {

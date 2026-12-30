@@ -195,7 +195,8 @@ func (tc *turnContext) makeShort(ctx context.Context, how *shortening) error {
 	if n, long := sq.tooMuch(); n > 0 {
 		tc.cfg.windows.refused(cfg.ModelName, n, long)
 	}
-	short, now := tc.shortOf(old, summary, tc.cfg.model())
+	short := tc.shortOf(old, summary, tc.cfg.model())
+	still := short.still()
 	fresh := how.fresh
 	if fresh > 0 {
 		all := tc.withOpening(short.Items)
@@ -206,24 +207,32 @@ func (tc *turnContext) makeShort(ctx context.Context, how *shortening) error {
 	if after.Total() >= before.Total() && !how.longer {
 		return ErrNotShorter
 	}
-	done := engine.Compacted{Phase: how.phase, Summary: summary, Said: short.Said, Left: short.Left, Going: goingOn(now, short.Items), Before: before, After: after}
-	if ctx.Err() != nil || !tc.replace(short, done, tc.contextLine(tc.asks)) {
+	done := engine.Compacted{Phase: how.phase, Summary: summary, Said: short.Said, Left: short.Left, Going: goingOn(short.started, short.Items), Still: still, Before: before, After: after}
+	if ctx.Err() != nil || !tc.replace(short.Short, done, tc.contextLine(tc.asks)) {
 		return context.Cause(ctx)
 	}
 	how.fresh = fresh
 	return nil
 }
 
+// madeShort is a short conversation, and what it says of itself.
+type madeShort struct {
+	compact.Short
+	started worldstate.Started
+	had     worldstate.Had
+	found   []string // the tools the model has as tool_search gave them
+}
+
 // shortOf is the conversation that takes the place of old, for m to go on with: the
-// summary, what the model has going, which it returns too (Lesson 99), and what it had,
-// and can have again (Lesson 100).
-func (tc *turnContext) shortOf(old []codexapi.Item, summary string, m models.Info) (compact.Short, worldstate.Started) {
+// summary, what the model has going (Lesson 99), and what it had, and can have again
+// (Lesson 100).
+func (tc *turnContext) shortOf(old []codexapi.Item, summary string, m models.Info) madeShort {
 	old = tc.asRead(old)
-	short := compact.Replace(tc.asGoesOn(m, old), tc.startsWith(old), summary, tc.keeps(m), tc.dropped)
-	now, had := tc.started(), tc.had(old, short.Items)
-	had.Tools = tc.hadTools(m, old, short.Items)
-	short.Items = slices.Concat(short.Items, tc.tellStarted(now), tc.tellHad(had))
-	return short, now
+	short := madeShort{Short: compact.Replace(tc.asGoesOn(m, old), tc.startsWith(old), summary, tc.keeps(m), tc.dropped), started: tc.started()}
+	short.had = tc.had(old, short.Items)
+	short.found, short.had.Tools = tc.hadTools(m, old, short.Items)
+	short.Items = slices.Concat(short.Items, tc.tellStarted(short.started), tc.tellHad(short.had))
+	return short
 }
 
 // summaryRequest is the request that asks for the summary, but for what asks for

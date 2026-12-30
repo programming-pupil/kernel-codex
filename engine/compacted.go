@@ -108,6 +108,9 @@ type Compacted struct {
 	// Going is what goes on: the calls that started it are gone, and the model was told
 	// anew what it is. nil: nothing does. Lesson 99.
 	Going *Going
+	// Still is what the model was given before and has, or knows where to find. nil:
+	// nothing. Lesson 100.
+	Still *Still
 	// Before is about how big the next request would have been, and After about
 	// how big it is now: with what the user has said, if that is what it is for
 	// (BeforeTurn), else but for what they will say.
@@ -121,6 +124,17 @@ type Going struct {
 	// Stored is how many values the scripts keep, Questions how many questions wait for
 	// an answer of the user's (request_user_input_async).
 	Stored, Questions int
+}
+
+// Still is what of the things the model was given a summary did not take from it.
+type Still struct {
+	// Tools are the names of those it had to look for, called, and can call now. A script
+	// calls them by another name than the model does: billing__refund, billing.refund.
+	Tools []string
+	// Brought is how much of what the program brought along is there as it was.
+	Brought int
+	// Outputs and Pictures are how many it was told the files of.
+	Outputs, Pictures int
 }
 
 func (Compacting) isEvent() {}

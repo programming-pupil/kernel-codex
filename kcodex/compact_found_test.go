@@ -146,7 +146,9 @@ func TestBroughtOutlivesSummary(t *testing.T) {
 	}
 	cart, tax := kcodex.Context{Key: "open_file", Text: "cart.py"}, kcodex.Context{Key: "open_file", Text: "tax.py"}
 	brings("一", cart, kcodex.Context{Key: "ticket", Text: "打不开"})
-	compacts(t, s)
+	if still := compacts(t, s).Still; still == nil || still.Brought != 2 {
+		t.Errorf("the user is told of %+v", still)
+	}
 	brings("二")
 	check("after a summary", "open_file: cart.py", "ticket: 打不开")
 	if in := m.now(); slices.ContainsFunc(in[fragment.Last(in, fragment.ConversationSummary):], func(it kcodex.Item) bool { return it.IsContextOutput() }) {

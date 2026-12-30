@@ -9,6 +9,7 @@ import (
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/compact"
+	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/fragment"
 	"github.com/programming-pupil/kernel-codex/hostcontext"
 	"github.com/programming-pupil/kernel-codex/manual"
@@ -217,26 +218,27 @@ func argument(call codexapi.Item, name string) string {
 
 // hadTools are the tools that scripts in old called, and that m would have to look for
 // again: how it calls them, as they are now, the last called at the end. One that is gone is
-// not among them, and one that is in m's request anyway is not, nor one that short has as
-// tool_search gave it, if m has that (compact.Replace).
+// not among them, and one that is in m's request anyway is not, nor one of found: those that
+// short has as tool_search gave them (compact.Replace), if m has that.
 //
 // gpt-6-luna, with nothing but exec and that before it, looked up the refund it was asked
 // for with the first script. Without, it was looking for a tool still after two, once in
 // Chinese among descriptions in English.
-func (tc *turnContext) hadTools(m models.Info, old, short []codexapi.Item) (had []worldstate.HadTool) {
+func (tc *turnContext) hadTools(m models.Info, old, short []codexapi.Item) (found []string, had []worldstate.HadTool) {
 	cfg, b := tc.requestsNow(m)
-	if len(b.later) == 0 || !tools.WritesScripts(b.scripts) {
-		return nil
-	}
-	has := map[string]bool{}
 	if slices.ContainsFunc(cfg.Tools, func(t codexapi.Tool) bool { return t.Type == codexapi.ToolSearchTool }) {
 		for _, it := range short {
 			for _, t := range it.LoadedTools() {
-				for _, name := range t.QualifiedNames() {
-					has[name] = true
-				}
+				found = append(found, t.QualifiedNames()...)
 			}
 		}
+	}
+	if len(b.later) == 0 || !tools.WritesScripts(b.scripts) {
+		return found, nil
+	}
+	has := map[string]bool{}
+	for _, name := range found {
+		has[name] = true
 	}
 	var called []string // the first first
 	last := fragment.Last(old, fragment.ConversationSummary)
@@ -269,7 +271,7 @@ func (tc *turnContext) hadTools(m models.Info, old, short []codexapi.Item) (had 
 		}
 	}
 	slices.Reverse(had)
-	return had
+	return found, had
 }
 
 // looking finds the calls of view_image in a script that have the path written out.
@@ -288,6 +290,18 @@ func looksAt(script string) (paths []string) {
 // looks says whether there is a tool that takes the path of a picture.
 func (c *Config) looks() bool {
 	return toolOf(c.Engine.Tools, "", "view_image") != nil || toolOf(c.Engine.Tools, tools.ImageGenNamespace, tools.ImageGenName) != nil
+}
+
+// still is what of it the model has, for the user. nil: nothing.
+func (s madeShort) still() *engine.Still {
+	still := &engine.Still{Tools: s.found, Brought: len(hostcontext.InForce(s.Items)), Outputs: len(s.had.Outputs), Pictures: len(s.had.Pictures)}
+	for _, t := range s.had.Tools {
+		still.Tools = append(still.Tools, t.Name)
+	}
+	if len(still.Tools)+still.Brought+still.Outputs+still.Pictures == 0 {
+		return nil
+	}
+	return still
 }
 
 // tellHad is what to put after a summary for h. No item: nothing.

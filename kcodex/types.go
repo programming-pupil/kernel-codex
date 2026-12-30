@@ -71,6 +71,7 @@ type (
 	Compacting  = engine.Compacting
 	Compacted   = engine.Compacted
 	Going       = engine.Going // Lesson 99
+	Still       = engine.Still // Lesson 100
 	SummaryCut  = engine.SummaryCut
 	Handover    = engine.Handover
 	HandedOn    = engine.HandedOn

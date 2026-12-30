@@ -373,3 +373,19 @@ func TestGoingOn(t *testing.T) {
 		}
 	}
 }
+
+// TestStillHas: what the user reads of what the model has still.
+func TestStillHas(t *testing.T) {
+	for _, tt := range []struct {
+		s    kc.Still
+		want string
+	}{
+		{kc.Still{Outputs: 1}, "the model still has: where to find 1 saved output"},
+		{kc.Still{Tools: []string{"billing.refund", "crm__find"}, Brought: 1, Outputs: 2, Pictures: 3},
+			"the model still has: 2 tools it found (billing.refund, crm__find); 1 thing the program told it; where to find 2 saved outputs; where to find 3 pictures"},
+	} {
+		if got := stillHas(tt.s); got != tt.want {
+			t.Errorf("%+v: %q, want %q", tt.s, got, tt.want)
+		}
+	}
+}
