@@ -37,9 +37,10 @@ func ScriptNotice(call Item, cell int, text string) Item {
 	return ToolOutput(call, fmt.Sprintf("%s%d. %s\n%s", noticeHead, cell, noticeRule, text))
 }
 
-// Notice is what a script said, and which, if it is a ScriptNotice.
+// Notice is what a script said, and which, if it is a ScriptNotice; also one whose
+// call is not there any more, and that is a ContextOutput therefore (Lesson 99).
 func (it Item) Notice() (cell int, text string, ok bool) {
-	if !it.IsToolOutput() {
+	if !it.IsToolOutput() && !it.IsContextOutput() {
 		return 0, "", false
 	}
 	head, text, _ := strings.Cut(it.Result().String(), ". "+noticeRule+"\n")

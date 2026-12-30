@@ -138,7 +138,7 @@ func (tc *turnContext) waiting() []codexapi.Item {
 		return nil
 	}
 	items := tc.history.ForPrompt()
-	return withCalls(allAfter(us, items, tc.cfg.UntrustedAsMessages, func(string) {}), items)
+	return withCalls(allAfter(us, items, tc.cfg.UntrustedAsMessages, func(string) {}), items, tc.cfg.UntrustedAsMessages)
 }
 
 // makeRoom makes the conversation short, if the turn's next request would be too

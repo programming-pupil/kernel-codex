@@ -198,7 +198,7 @@ func (tc *turnContext) makeShort(ctx context.Context, how *shortening) error {
 	if fresh > 0 {
 		all := tc.withOpening(short.Items)
 		fresh = len(all) - len(short.Items) // it is told more, or less, than it was in the long one
-		short.Items = append(all, items[len(items)-how.since:]...)
+		short.Items = append(all, withCalls(items[len(items)-how.since:], all, tc.cfg.UntrustedAsMessages)...)
 	}
 	after := tc.sizeAfter(short.Items)
 	if after.Total() >= before.Total() && !how.longer {

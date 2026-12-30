@@ -522,7 +522,8 @@ func TestCompactDropped(t *testing.T) {
 }
 
 // TestCompactForgets: what was true of the long conversation: the effort pinned
-// for its start, and what the script of a call that is gone says now.
+// for its start. What the script of a call that is gone says now comes without one
+// (Lesson 99).
 func TestCompactForgets(t *testing.T) {
 	m := modeltest.New(t, modeltest.Calls(modeltest.Call("a", "lookup", `{}`)), modeltest.Answer(long), modeltest.Items(modeltest.Message("final_answer", handoff)), modeltest.Answer("好。"), modeltest.Answer("好。"))
 	cfg := catalogConfig(m)
@@ -543,7 +544,7 @@ func TestCompactForgets(t *testing.T) {
 		t.Errorf("sent %q,\nwant %q: the pinned effort for the summary, then the new one", got, want)
 	}
 	ps := m.Prompts()
-	if got, want := kinds(ps[3].Input), "developer user user user update:high"; got != want {
+	if got, want := kinds(ps[3].Input), "developer user user function_call_output user update:high"; got != want {
 		t.Errorf("the turn after: %s, want %s", got, want)
 	}
 	if !hasPrefix(t, ps[4].Input, ps[3].Input) {

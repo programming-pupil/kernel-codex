@@ -6,6 +6,8 @@ import (
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/engine"
+	"github.com/programming-pupil/kernel-codex/fragment"
+	"github.com/programming-pupil/kernel-codex/hostcontext"
 )
 
 // Lesson 73: what a script says while nobody waits for it (notify) goes to
@@ -79,14 +81,12 @@ func (n *notices) takeLocked() []codexapi.Item {
 // none: then the session is closing, and no event says so. The loop calls it
 // when no turn writes there.
 //
-// Only behind the output its call has: a turn that was left behind may never
-// have recorded the call (Lesson 11), or a summary has taken its place since
-// (Lesson 95), and the API refuses an output without one.
+// Only behind the output its call has (withCalls).
 func (s *Session) recordNotices(id string, said []codexapi.Item) {
 	if len(said) == 0 {
 		return
 	}
-	for _, it := range withCalls(said, s.history.ForPrompt()) {
+	for _, it := range withCalls(said, s.history.ForPrompt(), s.cfg.Load().UntrustedAsMessages) {
 		s.record(it)
 		if id != "" {
 			s.deliver(Event{ID: id, Msg: TurnEvent{engine.InputRecorded{Item: it}}})
@@ -94,22 +94,40 @@ func (s *Session) recordNotices(id string, said []codexapi.Item) {
 	}
 }
 
-// withCalls is came without what a script said whose call items does not have.
-func withCalls(came, items []codexapi.Item) []codexapi.Item {
-	return slices.DeleteFunc(came, func(it codexapi.Item) bool {
-		return it.IsToolOutput() && !slices.ContainsFunc(items, func(o codexapi.Item) bool { return o.IsToolOutput() && o.CallID == it.CallID })
-	})
+// withCalls is came for a conversation that has items: what a script said is one more
+// output of the call that started it, and the API refuses an output without its call,
+// then and in every request after it.
+//
+// If the conversation was made short, that call may be gone, and the script goes on
+// (Lesson 99). The model knows it by its number (worldstate.Started), which is in
+// what it said too (codexapi.ScriptNotice). So that comes as the output of a tool that
+// nobody called, or as a message (asMessages, Config.UntrustedAsMessages). Until then
+// it was dropped, and the last line of a script that says it is done is often all
+// there is to go by. Codex drops it (remove_orphan_outputs, core/src/context_manager/
+// normalize.rs).
+//
+// Else a turn that was left behind never recorded the call (Lesson 11): the model
+// knows of no such script, and is not told of it.
+func withCalls(came, items []codexapi.Item, asMessages bool) []codexapi.Item {
+	short := fragment.Last(items, fragment.ConversationSummary) >= 0
+	var out []codexapi.Item
+	for _, it := range came {
+		if it.IsToolOutput() && !slices.ContainsFunc(items, func(o codexapi.Item) bool { return o.IsToolOutput() && o.CallID == it.CallID }) {
+			if _, _, ok := it.Notice(); !ok || !short {
+				continue
+			}
+			it = hostcontext.Untrusted(fragment.ScriptSays, it.Result().String(), asMessages)
+		}
+		out = append(out, it)
+	}
+	return out
 }
 
-// came is what came in while the turn ran, for its next request. A script may
-// say something whose call went when the conversation was made short: the API
-// refuses an output without one, and would refuse every request from then on. So
-// the model does not hear of it. Codex takes such an output out of each request
-// (core/src/context_manager/normalize.rs). Lesson 95.
+// came is what came in while the turn ran, for its next request.
 func (tc *turnContext) came() []codexapi.Item {
 	came := tc.pending.take()
 	if !slices.ContainsFunc(came, codexapi.Item.IsToolOutput) {
 		return came
 	}
-	return withCalls(came, tc.history.ForPrompt())
+	return withCalls(came, tc.history.ForPrompt(), tc.cfg.UntrustedAsMessages)
 }

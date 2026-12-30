@@ -38,14 +38,10 @@ func openIn(t *testing.T, s *kcodex.Session) (titles []string) {
 // next time.
 func TestQuestionOutlivesSummary(t *testing.T) {
 	m := &noting{Model: modeltest.New(t, asyncCall("c1", "1 号删吗？"),
-		modeltest.Calls(modeltest.Call("c2", "look", `{}`)),
+		modeltest.Calls(modeltest.Call("c2", "big", `{}`)),
 		modeltest.Answer(summary), modeltest.Answer("别的都弄完了，1 号等你定。"),
 		modeltest.Answer("1 号删了。"), modeltest.Answer(wordy), modeltest.Answer(summary), modeltest.Answer("好。"))}
-	look := kcodex.NewTool(kcodex.ToolSpec{Type: "function", Name: "look", Description: "Looks into the till.", Parameters: json.RawMessage(`{"type":"object","properties":{}}`)},
-		func(context.Context, struct{}) (string, error) {
-			return strings.Repeat("2031-05-05 17:02:00 id=50231 store=S02 fen=4747\n", 500), nil
-		})
-	cfg := kcodex.Config{Model: m, ModelName: "gpt-6-luna", AskAsync: true, Tools: []kcodex.Tool{look}, SessionsDir: filepath.Join(t.TempDir(), "sessions")}
+	cfg := kcodex.Config{Model: m, ModelName: "gpt-6-luna", AskAsync: true, Tools: []kcodex.Tool{big()}, SessionsDir: filepath.Join(t.TempDir(), "sessions")}
 	cfg.ModelOverrides.ContextWindow = 8_000
 	a, err := kcodex.New(cfg)
 	if err != nil {
@@ -107,4 +103,13 @@ func TestQuestionOutlivesSummary(t *testing.T) {
 			t.Errorf("it was answered, and %s is there still", short(it))
 		}
 	}
+}
+
+// big is a tool with a lot to say: more than a window of 8,000 tokens has room for
+// beside the rest.
+func big() kcodex.Tool {
+	return kcodex.NewTool(kcodex.ToolSpec{Type: "function", Name: "big", Description: "Reads the till.", Parameters: json.RawMessage(`{"type":"object","properties":{}}`)},
+		func(context.Context, struct{}) (string, error) {
+			return strings.Repeat("2031-05-05 17:02:00 id=50231 store=S02 fen=4747\n", 500), nil
+		})
 }
