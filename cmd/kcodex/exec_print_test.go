@@ -10,6 +10,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
+	"github.com/programming-pupil/kernel-codex/spend"
 )
 
 // TestExecPrinterSteps feeds the printer a turn's events and checks what a
@@ -40,7 +41,8 @@ func TestExecPrinterSteps(t *testing.T) {
 	} {
 		p.print(ev)
 	}
-	p.tokens()
+	here := spend.Sum([]spend.Entry{{Model: "gpt-6-luna", Counts: spend.Of(usage(1200, 0, 80))}, {Model: "gpt-6-luna", Counts: spend.Of(usage(1500, 1024, 40))}})
+	p.spent(here, here, nil)
 	got := regexp.MustCompile(` in \d+ms:`).ReplaceAllString(buf.String(), " in Nms:")
 	want := `**Looking at the tools**
 kcodex
@@ -59,6 +61,7 @@ error: open tools/nope.go: no such file or directory
 kcodex
 有两个工具。
 tokens used: 1,796 = input 2,700 - cached 1,024 + output 120
+cost: $0.00024 for 2 requests
 `
 	if got != want {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)

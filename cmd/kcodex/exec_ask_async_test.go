@@ -298,7 +298,7 @@ func TestExecAskAsyncSkipped(t *testing.T) {
 		p := runs(t, "exec", "-yolo", "-color", "never", "-ephemeral", "把过期的笔记删掉")
 		p.sees("> ")
 		skip(p)
-		if screen := p.ends(); !strings.Contains(screen, "→ (skipped)") || !strings.HasSuffix(strings.Split(screen, "tokens used")[0], "2 questions not answered\n") {
+		if screen := p.ends(); !strings.Contains(screen, "→ (skipped)") || !strings.HasSuffix(strings.Split(screen, "cost: ")[0], "2 questions not answered\n") {
 			t.Errorf("%s:\n%s", name, screen)
 		}
 	}

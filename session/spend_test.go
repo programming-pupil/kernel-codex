@@ -93,6 +93,52 @@ func TestSpentTurn(t *testing.T) {
 	}
 }
 
+// TestSpentCopies: an account handed out stays as it was when it was asked
+// for, however much the session sends after that.
+func TestSpentCopies(t *testing.T) {
+	s := Start(t.Context(), config(modeltest.New(t, replied("一", usageOf(100, 0, 0, 1)), replied("二", usageOf(200, 0, 0, 2)))))
+	t.Cleanup(func() { _ = s.ShutdownAndWait(context.Background()) })
+	spentIn(t, s, startSpending(t, s, "一"))
+	all, here := s.Spent(), s.SpentHere()
+	spentIn(t, s, startSpending(t, s, "二"))
+	for name, a := range map[string]spend.Account{"Spent": all, "SpentHere": here} {
+		if a.Sum().Input != 100 || a.Requests() != 1 {
+			t.Errorf("%s, asked for after the first: %+v", name, a)
+		}
+	}
+	if a := s.Spent(); a.Sum().Input != 300 || a.Requests() != 2 {
+		t.Errorf("Spent, asked for after the second: %+v", a)
+	}
+}
+
+// TestSpentHere: of a session resumed, what it had sent before is in Spent,
+// and not in SpentHere.
+func TestSpentHere(t *testing.T) {
+	rec := newRollout(t, t.TempDir(), nil)
+	c := config(modeltest.New(t, replied("一", usageOf(100, 0, 0, 1))))
+	c.Rollout, c.ID = rec, "019b4a2e-0000-7000-8000-000000000038"
+	s := Start(t.Context(), c)
+	spentIn(t, s, startSpending(t, s, "一"))
+	if err := s.ShutdownAndWait(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := rollout.Load(rec.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	c = config(modeltest.New(t, replied("二", usageOf(200, 0, 0, 2))))
+	c.Restored = Restore(saved)
+	s = Start(t.Context(), c)
+	t.Cleanup(func() { _ = s.ShutdownAndWait(context.Background()) })
+	if a := s.SpentHere(); a.Requests() != 0 {
+		t.Errorf("SpentHere, nothing sent yet: %+v", a)
+	}
+	spentIn(t, s, startSpending(t, s, "二"))
+	if all, here := s.Spent(), s.SpentHere(); all.Sum().Input != 300 || here.Sum().Input != 200 || here.Requests() != 1 {
+		t.Errorf("Spent %+v\nSpentHere %+v; want 300 tokens in, and 200", all, here)
+	}
+}
+
 // TestSpentFile: the lines the file has of it, and that whoever resumes the
 // session has the account whole.
 func TestSpentFile(t *testing.T) {
@@ -125,7 +171,7 @@ func TestSpentFile(t *testing.T) {
 	want := []string{
 		`token_usage_record ` + thread + `1","usage":{"input_tokens":3000,"cached_input_tokens":0,"cache_write_input_tokens":2900,"output_tokens":50,"reasoning_output_tokens":0,"total_tokens":3050},"purpose":"turn","model":"gpt-6-luna","service_tier":"default"}`,
 		`event_msg {"type":"token_count","info":{"total_token_usage":{"input_tokens":3000,"cached_input_tokens":0,"cache_write_input_tokens":2900,"output_tokens":50,"reasoning_output_tokens":0,"total_tokens":3050},"last_token_usage":{"input_tokens":3000,"cached_input_tokens":0,"cache_write_input_tokens":2900,"output_tokens":50,"reasoning_output_tokens":0,"total_tokens":3050}}}`,
-		`token_usage_record ` + thread + `2","usage":null,"purpose":"turn","model":"gpt-6-luna","unsaid":"no usage","guess":{`,
+		`token_usage_record ` + thread + `2","usage":null,"purpose":"turn","model":"gpt-6-luna","unsaid":"not reported","guess":{`,
 		`token_usage_record ` + thread + `3","usage":{"input_tokens":3300,`,
 		`event_msg {"type":"token_count","info":{"total_token_usage":{"input_tokens":6300,"cached_input_tokens":2900,"cache_write_input_tokens":3200,"output_tokens":70,"reasoning_output_tokens":0,"total_tokens":6370},"last_token_usage":{"input_tokens":3300,`,
 	}
@@ -199,7 +245,7 @@ func TestSpentSearchAndPicture(t *testing.T) {
 	for _, e := range es {
 		got = append(got, string(e.For)+" "+e.Unsaid)
 	}
-	want := []string{"search no usage", "search cut off", "search stopped", "image ", "image no usage", "image cut off"}
+	want := []string{"search not reported", "search cut off", "search stopped", "image ", "image not reported", "image cut off"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("got  %q\nwant %q", got, want)
 	}

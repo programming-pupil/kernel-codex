@@ -95,7 +95,7 @@ func TestExecNobodyLeft(t *testing.T) {
 					t.Fatalf("%d processes of scripts are there still", left)
 				}
 			}
-			if sig == syscall.SIGINT && !strings.HasSuffix(stderr.String(), "turn interrupted\n") {
+			if sig == syscall.SIGINT && !strings.Contains(stderr.String(), "\nturn interrupted\ncost: ") {
 				t.Errorf("stderr:\n%s", stderr.String())
 			}
 		})

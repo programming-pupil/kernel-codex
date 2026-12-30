@@ -34,8 +34,9 @@ func (Spent) isMsg() {}
 // account is the session's spend.Account, for whoever sends a request: they
 // run side by side.
 type account struct {
-	mu sync.Mutex
-	a  spend.Account
+	mu   sync.Mutex
+	a    spend.Account
+	here spend.Account // what this Session sent of it: not what was read back
 }
 
 // Spent is what the session has used so far, the requests in the file it was
@@ -47,6 +48,14 @@ func (s *Session) Spent() spend.Account {
 	return s.account.a.Clone()
 }
 
+// SpentHere is what this Session has used itself, since it was started,
+// resumed or forked: of Spent, all but what its file had already.
+func (s *Session) SpentHere() spend.Account {
+	s.account.mu.Lock()
+	defer s.account.mu.Unlock()
+	return s.account.here.Clone()
+}
+
 // book puts e in the account, and in the file, and says so. The lock is held
 // all the while: the lines, the events and the totals in them come in one
 // order.
@@ -55,6 +64,7 @@ func (s *Session) book(e spend.Entry) {
 	s.account.mu.Lock()
 	defer s.account.mu.Unlock()
 	s.account.a.Add(e)
+	s.account.here.Add(e)
 	s.persist(spend.Line(s.id, e))
 	s.events.push(Event{ID: e.Turn, Msg: Spent{Entry: e, Session: s.account.a.Clone()}})
 }
@@ -102,7 +112,7 @@ func why(how engine.Ending) string {
 
 // noUsage is why a reply that came whole has no counts: the server left them
 // out. Some do; Codex's issue 37138 is about one.
-const noUsage = "no usage"
+const noUsage = "not reported"
 
 // entry is a request the server gave u for.
 func entry(p spend.Purpose, u *codexapi.Usage, searches int) spend.Entry {

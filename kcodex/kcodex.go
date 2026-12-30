@@ -1229,6 +1229,16 @@ func (s *Session) ContextSize(ctx context.Context) (ContextSize, error) {
 	return s.s.ContextSize(ctx)
 }
 
+// Spent is what the session has used so far, all its requests, those of the
+// files it goes on from too: how many, how many tokens of each kind by model,
+// and how many the server gave no counts of. It holds no prices: Prices.Bill
+// says what it comes to. A turn that just ended is in it. Lesson 89.
+func (s *Session) Spent() Account { return s.s.Spent() }
+
+// SpentHere is what of Spent was used since the session was started, resumed
+// or forked here: not what its files had already. Lesson 89.
+func (s *Session) SpentHere() Account { return s.s.SpentHere() }
+
 // ID is the session's id: a UUID that begins with the time it started.
 // Each of its requests carries it. Lesson 30.
 func (s *Session) ID() string { return s.s.ID() }

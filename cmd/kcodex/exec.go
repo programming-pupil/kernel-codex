@@ -630,6 +630,12 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	// While the user types, the session gets the model ready; the turn
 	// waits for it as long as for a handshake (Lesson 33).
 	ac.Prewarm, ac.PrewarmWait = typed, prov.ConnectTimeout()
+	ac.Provider = providerID // Lesson 89
+	prices, err := pricesOf(cfg)
+	if err != nil {
+		fmt.Fprintln(stderr, "kcodex:", err)
+		return 1
+	}
 	// The access program asked for by name; the provider says whether
 	// the requests may carry one (Lesson 37).
 	ac.AccessProgram = *program
@@ -745,7 +751,7 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	}
 	params := info.Params(asked)
 	p := &execPrinter{w: stderr, color: color, model: info, params: params, provider: providerID,
-		hideReasoning: cfg.HideAgentReasoning, session: sess.ID(), search: ac.WebSearch, imageGen: ac.ImageGen}
+		hideReasoning: cfg.HideAgentReasoning, session: sess.ID(), used: sess.SpentHere, search: ac.WebSearch, imageGen: ac.ImageGen}
 	if saved != nil {
 		p.workdir = cwd
 	}
@@ -827,7 +833,7 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "kcodex: warning: SIGTERM: the turn could not be suspended:", serr)
 	}
 	if errors.Is(err, kc.ErrSuspended) {
-		p.tokens()
+		p.spent(sess.SpentHere(), sess.Spent(), prices)
 		if err := saveSuspended(ac.SessionsDir, sess.ID(), turn); err != nil {
 			fmt.Fprintln(stderr, "kcodex:", err)
 			return 1
@@ -842,7 +848,7 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 			p.failed(fmt.Errorf("request %d: %w", res.Requests, err))
 		}
 	}
-	p.tokens()
+	p.spent(sess.SpentHere(), sess.Spent(), prices)
 	if err != nil {
 		return 1
 	}

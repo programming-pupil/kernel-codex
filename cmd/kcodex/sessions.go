@@ -30,6 +30,7 @@ const sessionsUsage = `Usage: kcodex sessions list [-archived] [-sort created|up
        kcodex sessions unarchive SESSION
        kcodex sessions delete [-force] SESSION
        kcodex sessions rollback [-turns N | -before TURN] SESSION
+       kcodex sessions usage [-requests] SESSION
 
 The sessions kept in the kcodex home, newest first: each one's id, when
 it was last written to, where it last ran, its title: its name, else its
@@ -52,6 +53,10 @@ says how many, or turn TURN and every one after it, -before: exec resume
 goes on from the turn before them, as if they had never been. It says
 which it dropped. What they did to your files stays done. Its files are
 kept as they were: a fork of it keeps all it took.
+
+usage says what a session has cost so far: how many requests it sent, what
+each model counted for them, and what that comes to at the provider's prices;
+those a rollback dropped too. -requests lists them one by one.
 `
 
 // runSessions runs "kcodex sessions …".
@@ -78,6 +83,8 @@ func runSessions(args []string, stdout, stderr io.Writer) int {
 		return runSessionsChange(store, args[0], args[1:], stdout, stderr)
 	case "rollback":
 		return runSessionsRollback(store, args[1:], stdout, stderr)
+	case "usage":
+		return runSessionsUsage(store, args[1:], stdout, stderr)
 	}
 	fmt.Fprintf(stderr, "kcodex: sessions: unknown command %q\n\n%s", args[0], sessionsUsage)
 	return 2

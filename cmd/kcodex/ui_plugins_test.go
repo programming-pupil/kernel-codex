@@ -58,7 +58,7 @@ func TestExecUIPlugins(t *testing.T) {
 		t.Errorf("the header does not name it:\n%s", stderr.String())
 	}
 	// What came while it was busy, it was not asked about; the last is there.
-	if !strings.HasSuffix(stderr.String(), "\n[sums] false 2 0+0 gpt-6-luna\n") {
+	if !strings.Contains(stderr.String(), "\n[sums] false 2 0+0 gpt-6-luna\ncost: ") {
 		t.Errorf("stderr:\n%s", stderr.String())
 	}
 	if stdout.String() != "好了。\n" {

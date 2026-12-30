@@ -74,10 +74,10 @@ type execPrinter struct {
 	pluginNames string
 	state       pluginhost.State
 	since       time.Time
+	used        func() kc.Account // what exec has used so far: Session.SpentHere
 
-	usage codexapi.Usage
-	open  int           // the questions exec resume asks again, in place of a prompt. Lesson 62
-	diff  turndiff.Diff // what the turn has changed so far. Lesson 57
+	open int           // the questions exec resume asks again, in place of a prompt. Lesson 62
+	diff turndiff.Diff // what the turn has changed so far. Lesson 57
 
 	// buffering is whether the safety buffering has been said: the server
 	// says it again and again while its checks go on. Lesson 36.
@@ -182,17 +182,11 @@ func (p *execPrinter) print(ev engine.Event) {
 		p.streamed = true
 		p.item(ev.Item)
 	case engine.ReplyReceived:
-		if u := ev.Reply.Usage; u != nil {
-			p.usage.InputTokens += u.InputTokens
-			p.usage.InputTokensDetails.CachedTokens += u.InputTokensDetails.CachedTokens
-			p.usage.OutputTokens += u.OutputTokens
-		}
 		if !p.streamed { // AfterComplete: the items come all at once, here
 			for _, it := range ev.Reply.Output {
 				p.item(it)
 			}
 		}
-		p.state.Requests++
 		p.updatePlugins()
 	case engine.InputRecorded: // Lesson 73
 		if cell, text, ok := ev.Item.Notice(); ok {
@@ -479,17 +473,22 @@ func (p *execPrinter) lines(s string, n int, codes ...string) {
 	}
 }
 
-// tokens prints what the turn used, the way Codex's exec counts it
-// (blended_total): the input the cache did not cover, plus the output.
-func (p *execPrinter) tokens() {
-	u := p.usage
-	if u.InputTokens == 0 && u.OutputTokens == 0 {
-		return
+// spent prints what exec has used, the way Codex's exec counts it
+// (blended_total): the input the cache did not cover, plus the output; then
+// what that cost, and what the whole session has, if it went on from one
+// (Lesson 89).
+func (p *execPrinter) spent(here, session kc.Account, prices kc.Prices) {
+	if u := here.Sum(); u.Total() > 0 {
+		fmt.Fprintln(p.w, p.style(fmt.Sprintf("tokens used: %s = input %s - cached %s + output %s",
+			grouped(u.Input-u.Cached+u.Output), grouped(u.Input), grouped(u.Cached), grouped(u.Output)), dim))
 	}
-	cached := u.InputTokensDetails.CachedTokens
-	fmt.Fprintln(p.w, p.style(fmt.Sprintf("tokens used: %s = input %s - cached %s + output %s",
-		thousands(u.InputTokens-cached+u.OutputTokens), thousands(u.InputTokens), thousands(cached),
-		thousands(u.OutputTokens)), dim))
+	lines := costLines("cost", here, prices)
+	if session.Requests() > here.Requests() {
+		lines = append(lines, costLines("session", session, prices)...)
+	}
+	for _, l := range lines {
+		fmt.Fprintln(p.w, p.style(l, dim))
+	}
 }
 
 // failed says why the turn stopped.

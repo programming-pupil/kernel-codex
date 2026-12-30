@@ -53,8 +53,9 @@ func (p *execPrinter) updatePlugins() {
 		return
 	}
 	p.state.Seconds = time.Since(p.since).Round(time.Millisecond).Seconds()
-	p.state.InputTokens, p.state.OutputTokens = p.usage.InputTokens, p.usage.OutputTokens
-	p.state.CachedTokens = p.usage.InputTokensDetails.CachedTokens
+	here := p.used() // Lesson 89
+	u := here.Sum()
+	p.state.Requests, p.state.InputTokens, p.state.OutputTokens, p.state.CachedTokens = here.Requests(), int(u.Input), int(u.Output), int(u.Cached)
 	p.plugins.Update(p.state)
 }
 

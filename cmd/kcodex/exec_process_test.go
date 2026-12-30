@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"sync"
@@ -219,8 +220,9 @@ func TestExecProcessCtrlC(t *testing.T) {
 		_ = cmd.Process.Kill()
 		t.Fatal("kcodex did not stop after Ctrl+C")
 	}
-	if !strings.HasSuffix(stderr.String(), "turn interrupted\n") {
-		t.Errorf("stderr does not end with turn interrupted:\n%s", stderr.String())
+	// The request it stopped was sent: Lesson 89.
+	if !regexp.MustCompile(`turn interrupted\ncost: not known\n  not in it: 1 request with no usage \(1 stopped\), about [\d,]+ tokens in, 0 out\n$`).MatchString(stderr.String()) {
+		t.Errorf("stderr does not end with turn interrupted, and what it cost:\n%s", stderr.String())
 	}
 	if stdout.Len() != 0 {
 		t.Errorf("stdout = %q, want nothing", stdout.String())

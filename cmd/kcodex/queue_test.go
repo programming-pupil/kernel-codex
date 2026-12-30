@@ -43,19 +43,19 @@ func TestDebugQueue(t *testing.T) {
   0.000s ← reply: started turn 1
   0.000s ← id="1" TurnStarted
   0.000s ← id="1" RequestSent: request 1, 2 items
-  0.000s ← id="1" Spent: not said (no usage)
+  0.000s ← id="1" Spent: not said (not reported)
   0.000s ← id="1" ReplyReceived: reply 1, 2 items, follow-up
   0.000s ← id="1" ToolStarted: read_file {"path":"go.mod"}
   0.000s ← id="1" ToolDone: read_file, 3 lines
   0.000s ← id="1" RequestSent: request 2, 5 items
-  0.000s ← id="1" Spent: not said (no usage)
+  0.000s ← id="1" Spent: not said (not reported)
   0.000s ← id="1" ReplyReceived: reply 2, 1 item, done
   0.000s ← id="1" TurnComplete: 2 requests, last message "Go 1.25。"
   0.000s → StartTurn "我刚问了什么？"
   0.000s ← reply: started turn 2
   0.000s ← id="2" TurnStarted
   0.000s ← id="2" RequestSent: request 1, 7 items
-  0.000s ← id="2" Spent: not said (no usage)
+  0.000s ← id="2" Spent: not said (not reported)
   0.000s ← id="2" ReplyReceived: reply 1, 1 item, done
   0.000s ← id="2" TurnComplete: 1 request, last message "上一个问题问的是 Go 版本。"
   0.000s → Shutdown, id 3
@@ -155,7 +155,7 @@ func TestDebugQueueShell(t *testing.T) {
   0.000s ← reply: started turn 2
   0.000s ← id="2" TurnStarted
   0.000s ← id="2" RequestSent: request 1, 3 items
-  0.000s ← id="2" Spent: not said (no usage)
+  0.000s ← id="2" Spent: not said (not reported)
   0.000s ← id="2" ReplyReceived: reply 1, 1 item, done
   0.000s ← id="2" TurnComplete: 1 request, last message "两行。"
   0.000s → Shutdown, id 3
@@ -194,7 +194,7 @@ func TestDebugQueueInterrupt(t *testing.T) {
   0.000s ← reply: started turn 3
   0.000s ← id="3" TurnStarted
   0.000s ← id="3" RequestSent: request 1, 4 items
-  0.000s ← id="3" Spent: not said (no usage)
+  0.000s ← id="3" Spent: not said (not reported)
   0.000s ← id="3" ReplyReceived: reply 1, 1 item, done
   0.000s ← id="3" TurnComplete: 1 request, last message "被打断了，退出码 -1。"
   0.000s → Shutdown, id 4
@@ -238,13 +238,13 @@ func TestDebugQueueSteer(t *testing.T) {
   0.000s ← id="1" RequestSent: request 1, 2 items
   0.000s → StartOrSteer "只要 go 开头的，再说一共几个。"
   0.000s ← reply: steered into turn 1
-  0.000s ← id="1" Spent: not said (no usage)
+  0.000s ← id="1" Spent: not said (not reported)
   0.000s ← id="1" ReplyReceived: reply 1, 1 item, follow-up
   0.000s ← id="1" ToolStarted: list_dir {"path":"."}
   0.000s ← id="1" ToolDone: list_dir, 2 lines
   0.000s ← id="1" InputRecorded: user "只要 go 开头的，再说一共几个。"
   0.000s ← id="1" RequestSent: request 2, 5 items
-  0.000s ← id="1" Spent: not said (no usage)
+  0.000s ← id="1" Spent: not said (not reported)
   0.000s ← id="1" ReplyReceived: reply 2, 1 item, done
   0.000s ← id="1" TurnComplete: 2 requests, last message "只有 go.mod，共 1 个。"
   0.000s → Shutdown, id 3
@@ -283,18 +283,18 @@ func TestDebugQueueBeside(t *testing.T) {
   0.000s → RunUserShellCommand "printf 'a\\nb\\n'", id 2
   0.000s ← id="1" ShellStarted: printf 'a\nb\n' (submission 2)
   0.000s ← id="1" ShellDone: exit 0, 2 lines (submission 2)
-  0.000s ← id="1" Spent: not said (no usage)
+  0.000s ← id="1" Spent: not said (not reported)
   0.000s ← id="1" ReplyReceived: reply 1, 1 item, done
   0.000s ← id="1" InputRecorded: user "<user_shell_command>\n<co…"
   0.000s ← id="1" RequestSent: request 2, 4 items
-  0.000s ← id="1" Spent: not said (no usage)
+  0.000s ← id="1" Spent: not said (not reported)
   0.000s ← id="1" ReplyReceived: reply 2, 1 item, done
   0.000s ← id="1" TurnComplete: 2 requests, last message "两行。"
   0.000s → StartTurn "一共两行？"
   0.000s ← reply: started turn 3
   0.000s ← id="3" TurnStarted
   0.000s ← id="3" RequestSent: request 1, 6 items
-  0.000s ← id="3" Spent: not said (no usage)
+  0.000s ← id="3" Spent: not said (not reported)
   0.000s ← id="3" ReplyReceived: reply 1, 1 item, done
   0.000s ← id="3" TurnComplete: 1 request, last message "是。"
   0.000s → Shutdown, id 4

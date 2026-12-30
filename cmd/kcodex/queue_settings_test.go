@@ -45,7 +45,7 @@ func TestDebugQueueSettings(t *testing.T) {
   0.000s ← reply: started turn 1
   0.000s ← id="1" TurnStarted
   0.000s ← id="1" RequestSent: request 1, 2 items, asks for gpt-6-luna medium
-  0.000s ← id="1" Spent: not said (no usage)
+  0.000s ← id="1" Spent: not said (not reported)
   0.000s ← id="1" ReplyReceived: reply 1, 1 item, done
   0.000s ← id="1" TurnComplete: 1 request, last message "一。"
   0.000s → UpdateSettings model=gpt-5.5 effort=low
@@ -55,7 +55,7 @@ func TestDebugQueueSettings(t *testing.T) {
   0.000s ← reply: started turn 3
   0.000s ← id="3" TurnStarted
   0.000s ← id="3" RequestSent: request 1, 4 items, asks for gpt-5.5 low
-  0.000s ← id="3" Spent: not said (no usage)
+  0.000s ← id="3" Spent: not said (not reported)
   0.000s ← id="3" ReplyReceived: reply 1, 1 item, done
   0.000s ← id="3" TurnComplete: 1 request, last message "二。"
   0.000s → UpdateSettings model=gpt-x
@@ -64,7 +64,7 @@ func TestDebugQueueSettings(t *testing.T) {
   0.000s ← reply: started turn 5
   0.000s ← id="5" TurnStarted
   0.000s ← id="5" RequestSent: request 1, 6 items, asks for gpt-5.5 low
-  0.000s ← id="5" Spent: not said (no usage)
+  0.000s ← id="5" Spent: not said (not reported)
   0.000s ← id="5" ReplyReceived: reply 1, 1 item, done
   0.000s ← id="5" TurnComplete: 1 request, last message "三。"
   0.000s → Shutdown, id 6
