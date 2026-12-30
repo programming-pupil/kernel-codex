@@ -111,6 +111,7 @@
 | 89 | `course/89-usage-cost` | 用量与花费：一次会话花了多少 token、多少钱，没报用量的也数出来 |
 | 90 | `course/90-quota` | 额度：还剩多少、几点重置，旧数不当现在的说；用完了告诉你等有没有用、找谁 |
 | 91 | `course/91-truncation` | 输出截断：工具吐出几 MB 怎么办，历史门口一道闸，一份输出只截一次 |
+| 92 | `course/92-saved-output` | 截掉的放哪儿：全文存成文件，告诉模型在哪，让它自己回去翻 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -139,44 +140,47 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 91 课 输出截断：工具吐出几 MB 怎么办
+## 本分支：第 92 课 截掉的放哪儿：全文存成文件，让模型自己回去翻
 
 | | |
 |---|---|
-| 上一课 | `course/90-quota` |
-| 下一课 | 第 92 课 截掉的放哪儿：全文存成文件，让模型自己回去翻（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/90-quota..course/91-truncation` |
+| 上一课 | `course/91-truncation` |
+| 下一课 | 第 93 课 先洗再截：进度条、颜色码、重复的行（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/91-truncation..course/92-saved-output` |
 
-工具吐多少，谁也管不住：一份 3 MB 的日志是 120 万 token，哪个模型都装不下，进了历史还每个请求都带着。以前命令、网页、脚本各截各的，读文件、列目录、别人写的工具、报错，一个都不截。这一课把截断理成一套规矩。
+上一课把太长的输出截了，中间那段哪儿也没有。模型想看，只能再跑一遍：测试要再等五分钟，网页下次内容就变了，发工资的命令根本不能再跑。这一课在丢掉之前先存一份，把路径告诉模型。
 
-- `excerpt.Middle`、`excerpt.Parts`：留开头和结尾，中间写上少了多少。不切坏字；几段文字夹着图片的，当一份截，图片不动。
-- 两把尺子一起量：4 字节算 1 个 token（Codex 的），和按字符种类数的（`tokencount.Text`）。日志、JSON、哈希按 4 字节算会少算将近一半，哪把先到上限算哪把。
-- `throughGate`：工具结果写进历史只有一个口子，在这里截。以后加的工具不用管截断。
-- 一份输出只截一次：模型能说「只要 500」的（命令、脚本）自己截，闸口给它们多留五分之一；别的全交给闸口。
-- 截成什么样，写进历史、写进会话文件的就是什么样。续上、分叉、换到上限不同的模型，都不再动它。
-- `OutputCut`：截了多少，客户端也收到一份。
+- `spill` 包：存的规矩都在这里。短的不建文件；一份最多 64 MiB，一个会话最多 256 MiB；写不进去就退回上一课的样子，不让这一轮失败；文件只有你自己能读。
+- 没告诉模型的叫 `1.part`，告诉它的那一刻改名成 `1.txt`。所以叫 `.txt` 的都有人提过，进程死在半路，剩下的 `.part` 下次顺手清掉。
+- 命令是边跑边存的：内存里只留 1 MiB，更早就丢的那些，文件里有。别的工具、脚本，在历史门口截之前存。
+- 路径写在结果的最后一行，连同怎么翻：`All of it (1,440 lines, 59,192 bytes) is in …/1.txt: search it with rg, …`。这句话占的地方先扣掉。
+- `read_file` 能搜（`find`）、能读一段（`offset`、`limit`），也能读存下来的输出，只限自己这个会话和它分叉来源的。没开命令的会话靠它翻。
+- 文件跟着会话走：续上、归档、回滚都不动；删会话跟着删；分叉也读得到；`-ephemeral` 的跑完就清。
 
 ```console
-$ kcodex exec '跑一遍 ./check.sh，把没过的用例都列出来：名字和原因。'
+$ kcodex exec '跑一遍 ./check.sh，把没过的用例都列出来'
 …
-exec_command {"cmd": "./check.sh"}
- succeeded in 122ms:
-Chunk ID: 0387f9
-Wall time: 0.1174 seconds
+exec_command {"cmd": "./check.sh", "yield_time_ms": 30000}
+ succeeded in 15ms:
+Chunk ID: de38fe
+Wall time: 0.0099 seconds
 Process exited with code 1
-… +665 lines
-… the model got the start and the end: 10,000 of 21,803 tokens (1,440 lines in all)
+… +667 lines
+… the model got the start and the end: 10,000 of 21,803 tokens (1,440 lines in all); all of it is in /home/lin/.kcodex/tool_outputs/019a7f3e-5b1c-7d20-9c44-2f6b8e10a3d7/1.txt
+
+$ grep -c '^FAIL ' /home/lin/.kcodex/tool_outputs/019a7f3e-5b1c-7d20-9c44-2f6b8e10a3d7/1.txt
+10
 ```
 
-- 上限来自模型目录，自带的模型都是 10,000 token；`config.toml` 里 `tool_output_token_limit = 4000` 换掉那个数。
-- 截掉的那一段，现在哪儿也没有：模型想看只能再跑一遍。下一课把全文存成文件。
-- 和 Codex 不同：Codex 只按 4 字节一个 token 算；几段文字的结果从头留起，最后几段整段丢掉；`codex exec` 不告诉用户截了多少。
+- 存下来的就是命令印的原文，里面可能有密钥。不想存：`kcodex exec -disable saved_outputs`，或者 `config.toml` 的 `[features]` 里写 `saved_outputs = false`。
+- 现在没有过期清理，也没有命令看一共占了多少，后面有一课专门讲。
+- 和 Codex 不同：Codex 只给钩子的输出存文件，放在系统临时目录，全仓库没有清理它的代码；命令和工具的输出只截，不告诉模型全文在哪（别的工具的全文在会话文件里，命令的那里也只有截过的）。Codex 也没有 `read_file`：2026 年 3 月删了，翻文件靠 shell。
 
 ```bash
 make test
-go test -race -v ./excerpt
-go test -race -v -run 'Gate|ThreeCopies' ./session
-go test -race -v -run NothingBig ./kcodex
+go test -race -v ./spill
+go test -race -v -run 'Saved|ReadFile' ./tools/...
+go test -race -v -run 'Outputs|AllOfIt|WithoutAShell' ./kcodex
 ```
 
 ## 环境
