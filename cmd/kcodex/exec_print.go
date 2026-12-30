@@ -57,6 +57,10 @@ type execPrinter struct {
 	// 69.
 	imageGen kc.ImageGenConfig
 	drawn    map[string]string
+	// cuts are the results the model got a part of, by their calls, until the
+	// call is done; ran the names of the calls that are. Lesson 91.
+	cuts map[string]engine.OutputCut
+	ran  map[string]string
 	// workdir is where the turn runs, for the header: where a session
 	// resumed last ran (Lesson 39); "": the working directory.
 	workdir string
@@ -208,8 +212,18 @@ func (p *execPrinter) print(ev engine.Event) {
 		default:
 			p.call(ev.Call)
 		}
+	case engine.OutputCut: // Lesson 91: said below the output
+		if name, ok := p.ran[ev.CallID]; ok { // the calls before it took longer
+			p.cut(ev, name+": ")
+			return
+		}
+		if p.cuts == nil {
+			p.cuts = map[string]engine.OutputCut{}
+		}
+		p.cuts[ev.CallID] = ev
 	case engine.ToolDone:
 		defer p.updatePlugins() // it may have changed a file
+		defer p.done(ev.Call)
 		since := time.Since(p.started[ev.Call.CallID])
 		took := duration(since)
 		delete(p.started, ev.Call.CallID)
@@ -550,4 +564,28 @@ func wantColor(mode string, stderr io.Writer) (bool, error) {
 		return isTerminal(stderr) && os.Getenv("NO_COLOR") == "" && os.Getenv("TERM") != "dumb", nil
 	}
 	return false, fmt.Errorf("-color is auto, always or never, not %q", mode)
+}
+
+// done says below the output of call, if the model got a part of it, how much.
+func (p *execPrinter) done(call codexapi.Item) {
+	if c, ok := p.cuts[call.CallID]; ok {
+		delete(p.cuts, call.CallID)
+		p.cut(c, "")
+		return
+	}
+	if p.ran == nil {
+		p.ran = map[string]string{}
+	}
+	p.ran[call.CallID] = call.QualifiedName()
+}
+
+// cut says how much of a tool's output the model got: the few lines printed of
+// it say nothing of that. Lesson 91.
+func (p *execPrinter) cut(c engine.OutputCut, of string) {
+	in := ""
+	if c.Lines > 0 {
+		in = fmt.Sprintf(" (%s lines in all)", thousands(c.Lines))
+	}
+	fmt.Fprintln(p.w, p.style(fmt.Sprintf("… %sthe model got the start and the end: %s of %s tokens%s", of, thousands(c.Read), thousands(c.Of), in), yellow))
+	p.shown = ""
 }

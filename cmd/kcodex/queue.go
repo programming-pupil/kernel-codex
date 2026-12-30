@@ -620,6 +620,8 @@ func describeMsg(msg session.Msg) string {
 			return fmt.Sprintf("ToolStarted: %s %s", ev.Call.QualifiedName(), arguments(ev.Call))
 		case engine.ToolDone:
 			return fmt.Sprintf("ToolDone: %s, %s", ev.Call.QualifiedName(), plural(strings.Count(strings.TrimRight(ev.Output, "\n"), "\n")+1, "line"))
+		case engine.OutputCut: // Lesson 91
+			return fmt.Sprintf("OutputCut: %s, %d of %d tokens", ev.CallID, ev.Read, ev.Of)
 		case engine.InputRecorded:
 			if it := ev.Item; it.Type == "message" && len(it.Content) > 0 {
 				return fmt.Sprintf("InputRecorded: %s %q", it.Role, clip(it.Content[0].Text, 24))

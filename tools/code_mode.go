@@ -431,16 +431,17 @@ func (r *report) result(policy excerpt.Limit, maxTokens *uint) codexapi.Result {
 			parts = append(parts, p)
 		}
 	}
-	for _, p := range excerpt.Parts(r.shown, excerpt.Room(atMost(policy, maxTokens), policy, r.status, notes)) {
+	shown, cut := excerpt.Parts(r.shown, excerpt.Room(atMost(policy, maxTokens), policy, r.status, notes))
+	for _, p := range shown {
 		add(p)
 	}
 	if notes != "" {
 		add(codexapi.TextPart(notes))
 	}
 	if len(parts) == 1 {
-		return codexapi.Result{Text: parts[0].Text}
+		return codexapi.Result{Text: parts[0].Text, Cut: cut}
 	}
-	return codexapi.Result{Parts: parts}
+	return codexapi.Result{Parts: parts, Cut: cut}
 }
 
 // calls says how many calls of which tools there were, and how many failed:

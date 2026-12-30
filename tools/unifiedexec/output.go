@@ -20,6 +20,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/excerpt"
 )
 
@@ -110,7 +111,9 @@ const DefaultMaxOutputTokens = excerpt.Default
 // says so (excerpt.Warned); where headTail had dropped some of it already,
 // that says how much, in the place of how many lines there were, which nobody
 // counted. Codex: CapturedStream's render (core/src/unified_exec/output.rs).
-func render(text string, omitted int, l excerpt.Limit, originalTokens int) string {
+//
+// The Cut says how much of it the model gets.
+func render(text string, omitted int, l excerpt.Limit, originalTokens int) (string, codexapi.Cut) {
 	if omitted == 0 {
 		return excerpt.Warned(text, l)
 	}
@@ -120,10 +123,11 @@ func render(text string, omitted int, l excerpt.Limit, originalTokens int) strin
 	if !strings.Contains(truncated, marker) { // the cut took the marker with it
 		notice = marker + "\n"
 	}
+	cut := codexapi.Cut{Of: originalTokens, Read: excerpt.Tokens(truncated)}
 	if excerpt.Fits(text, l) {
-		return notice + truncated
+		return notice + truncated, cut
 	}
-	return excerpt.Warning(originalTokens) + notice + "\n" + truncated
+	return excerpt.Warning(originalTokens) + notice + "\n" + truncated, cut
 }
 
 // Output is what one exec_command or write_stdin call got of a command.
@@ -190,11 +194,16 @@ func SaysRunsOn(output string) bool { return strings.Contains(output, runsOn) }
 // tool's output, whichever is less. The format and the words are Codex's
 // (response_header and response_text).
 //
-// Codex then cuts once more, to 1.2 times the model's policy, header
-// included: that is the cut the history makes when it records a tool's
-// output, done early so it never cuts twice. kcodex's history cuts
-// nothing yet; that cut comes with the lesson on truncating output.
+// The history cuts what is longer than 1.2 times the model's policy (Lesson
+// 91), and this never is: the header is short. Codex's is long at times, and
+// Codex cuts once more here, header included, so that the history need not.
 func (o Output) Text(maxTokens int, model excerpt.Limit) string {
+	s, _ := o.Read(maxTokens, model)
+	return s
+}
+
+// Read is Text, and how much of the output is in it.
+func (o Output) Read(maxTokens int, model excerpt.Limit) (string, codexapi.Cut) {
 	var h strings.Builder
 	if o.ChunkID != "" {
 		fmt.Fprintf(&h, "Chunk ID: %s\n", o.ChunkID)
@@ -207,5 +216,6 @@ func (o Output) Text(maxTokens int, model excerpt.Limit) string {
 	}
 	fmt.Fprintf(&h, "Original token count: %d\n", o.OriginalTokens)
 	h.WriteString("Output:\n")
-	return h.String() + render(o.text, o.omitted, excerpt.Least(maxTokens, model), o.OriginalTokens)
+	s, cut := render(o.text, o.omitted, excerpt.Least(maxTokens, model), o.OriginalTokens)
+	return h.String() + s, cut
 }

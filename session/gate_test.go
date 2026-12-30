@@ -27,7 +27,7 @@ func keeping(cfg Config, limit excerpt.Limit) Config {
 func TestThroughGate(t *testing.T) {
 	long := "first\n" + strings.Repeat("a line of it\n", 1000) + "last"
 	limit := excerpt.InTokens(200)
-	cut := excerpt.Warned(long, limit)
+	cut, _ := excerpt.Warned(long, limit)
 	call, custom := modeltest.Call("c1", "f", "{}"), modeltest.CustomCall("c1", "exec", "")
 	asked := modeltest.Call("c1", "f", long)
 	picture := codexapi.ImagePart("data:x")
@@ -55,7 +55,8 @@ func TestThroughGate(t *testing.T) {
 		{"a call", asked, asked},
 	} {
 		was, _ := json.Marshal(tt.it)
-		got, _ := json.Marshal(throughGate([]codexapi.Item{tt.it}, limit)[0])
+		through, _ := throughGate([]codexapi.Item{tt.it}, limit)
+		got, _ := json.Marshal(through[0])
 		want, _ := json.Marshal(tt.want)
 		if string(got) != string(want) {
 			t.Errorf("%s: %.300s, want %.300s", tt.name, got, want)
@@ -63,15 +64,18 @@ func TestThroughGate(t *testing.T) {
 		if is, _ := json.Marshal(tt.it); string(is) != string(was) {
 			t.Errorf("%s: the caller's item was changed", tt.name)
 		}
-		if again, _ := json.Marshal(throughGate(throughGate([]codexapi.Item{tt.it}, limit), limit)[0]); string(again) != string(got) {
-			t.Errorf("%s: a second time through, it is %.300s", tt.name, again)
+		again, cuts := throughGate(through, limit)
+		if again, _ := json.Marshal(again[0]); string(again) != string(got) || cuts != nil {
+			t.Errorf("%s: a second time through, it is %.300s, %v", tt.name, again, cuts)
 		}
 	}
-	if cell, _, ok := throughGate([]codexapi.Item{notice}, limit)[0].Notice(); !ok || cell != 3 {
+	its, _ := throughGate([]codexapi.Item{notice, codexapi.ToolOutput(call, strings.Repeat(long, 10))}, limit)
+	if cell, _, ok := its[0].Notice(); !ok || cell != 3 {
 		t.Error("which script said it is gone")
 	}
-	if got := throughGate([]codexapi.Item{codexapi.ToolOutput(call, strings.Repeat(long, 10))}, excerpt.Limit{})[0].Output; excerpt.Tokens(got) > excerpt.Default+100 {
-		t.Errorf("with no limit set, %d tokens go in", excerpt.Tokens(got))
+	its, _ = throughGate(its[1:], excerpt.Limit{})
+	if n := excerpt.Tokens(its[0].Output); n > excerpt.Default+100 {
+		t.Errorf("with no limit set, %d tokens go in", n)
 	}
 }
 
@@ -88,12 +92,15 @@ func TestThreeCopies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	shown := ""
+	shown, told := "", []engine.OutputCut(nil)
 	for done := false; !done; {
 		switch ev := next(t, s); msg := ev.Msg.(type) {
 		case TurnEvent:
-			if d, ok := msg.Event.(engine.ToolDone); ok {
-				shown = d.Output
+			switch ev := msg.Event.(type) {
+			case engine.ToolDone:
+				shown = ev.Output
+			case engine.OutputCut:
+				told = append(told, ev)
 			}
 		case TurnComplete:
 			done = ev.ID == r.TurnID
@@ -106,8 +113,12 @@ func TestThreeCopies(t *testing.T) {
 		t.Errorf("the client got %d bytes, want all %d", len(shown), len(aLog))
 	}
 	in := m.Prompts()[1].Input
-	if got, want := in[len(in)-1].Output, excerpt.Warned(aLog, excerpt.InTokens(500)); got != want {
+	want, cut := excerpt.Warned(aLog, excerpt.InTokens(500))
+	if got := in[len(in)-1].Output; got != want {
 		t.Errorf("the model got %.300q, want %.300q", got, want)
+	}
+	if len(told) != 1 || told[0] != (engine.OutputCut{CallID: "call_1", Cut: cut}) || cut.Lines != 800 || cut.Read > 500 || cut.Of < 20_000 {
+		t.Errorf("the client is told %+v, want %+v", told, cut)
 	}
 	for _, limit := range []int64{50, 50_000} {
 		m2 := modeltest.New(t, modeltest.Answer("还是三单。"))

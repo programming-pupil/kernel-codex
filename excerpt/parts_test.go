@@ -31,14 +31,19 @@ func TestParts(t *testing.T) {
 		{"an empty one", []codexapi.ContentPart{text("head"), text(""), text(many + "tail")}, 2, "head||…100 tokens truncated…tail"},
 	} {
 		was := slices.Clone(tt.parts)
-		if got := shown(Parts(tt.parts, InTokens(tt.limit))); got != tt.want {
-			t.Errorf("%s: %q, want %q", tt.name, got, tt.want)
+		left, cut := Parts(tt.parts, InTokens(tt.limit))
+		if got := shown(left); got != tt.want || (cut.Of > 0) != strings.Contains(tt.want, "truncated") || cut.Read > int(tt.limit) {
+			t.Errorf("%s: %q, want %q; %+v", tt.name, got, tt.want, cut)
 		}
 		if shown(was) != shown(tt.parts) {
 			t.Errorf("%s: the caller's parts were changed", tt.name)
 		}
 	}
-	got := shown(WarnedParts([]codexapi.ContentPart{picture, text("head\n" + many), text("tail")}, InTokens(2)))
+	left, cut := WarnedParts([]codexapi.ContentPart{picture, text("head\n" + many), text("tail")}, InTokens(2))
+	if cut != (codexapi.Cut{Of: 103, Read: 2, Lines: 2}) {
+		t.Errorf("%+v", cut)
+	}
+	got := shown(left)
 	if want := "[image]|Warning: truncated output (original token count: 103)\nTotal output lines: 2\n\nhead…101 tokens truncated…|tail"; got != want {
 		t.Errorf("with the warning: %q, want %q", got, want)
 	}
@@ -76,7 +81,7 @@ func TestPartsAreCutAsOne(t *testing.T) {
 		if r.IntN(3) == 0 {
 			l = Limit{Mode: models.Bytes, Limit: r.Int64N(500)}
 		}
-		got := Parts(parts, l)
+		got, _ := Parts(parts, l)
 		s := text(got)
 		if n := len(parts) - len(got); n > 0 {
 			m := omitted.FindStringSubmatch(s)
@@ -128,7 +133,7 @@ func TestGate(t *testing.T) {
 		if r.IntN(3) == 0 {
 			l = Limit{Mode: models.Bytes, Limit: 1 + r.Int64N(1000)}
 		}
-		if s := Warned(random(r, 400), l); !Fits(s, Gate(l)) {
+		if s, _ := Warned(random(r, 400), l); !Fits(s, Gate(l)) {
 			t.Fatalf("cut to %v and still too long for %v: %d bytes, %d tokens: %q", l, Gate(l), len(s), Tokens(s), s)
 		}
 	}

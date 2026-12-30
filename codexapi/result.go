@@ -24,11 +24,26 @@ import (
 // a field there. nil: Text or Parts is all there is. It is written as JSON,
 // as the tool's OutputSchema says, and never sent. Codex: ToolOutput's
 // code_mode_result, beside to_response_item.
+//
+// Cut says how much of it the tool left out, if it did. Lesson 91.
 type Result struct {
 	Text  string
 	Parts []ContentPart
 	Tools []Tool
 	Data  any
+	Cut   Cut
+}
+
+// Cut says that the model does not get all that a tool returned: what is in the
+// middle was left out, to spare tokens (package excerpt). It is for whoever
+// watches: the model reads as much in the result itself. The numbers of tokens
+// are guesses. Lesson 91.
+type Cut struct {
+	Of   int // tokens there were; 0: nothing was left out
+	Read int // tokens the model gets of them
+	// Lines is how many lines there were; 0 if some were gone before anybody
+	// counted.
+	Lines int
 }
 
 // TextPart is a piece of text in a Result.
@@ -74,7 +89,7 @@ func ToolResult(call Item, r Result) Item {
 	if call.Type == "custom_tool_call" {
 		kind = "custom_tool_call_output"
 	}
-	return Item{Type: kind, CallID: call.CallID, Output: r.Text, OutputParts: r.Parts}
+	return Item{Type: kind, CallID: call.CallID, Output: r.Text, OutputParts: r.Parts, Cut: r.Cut}
 }
 
 // Result is the result it holds, if it answers a call.

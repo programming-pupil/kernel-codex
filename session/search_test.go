@@ -417,7 +417,8 @@ func TestSearchForModel(t *testing.T) {
 		if err != nil {
 			t.Error(err)
 		}
-		return throughGate([]codexapi.Item{{Type: "function_call_output", CallID: "c", Output: got}}, excerpt.InTokens(tokens))[0].Output
+		its, _ := throughGate([]codexapi.Item{{Type: "function_call_output", CallID: "c", Output: got}}, excerpt.InTokens(tokens))
+		return its[0].Output
 	}
 	day := "Fetched on " + time.Now().Format(time.DateOnly) + `; "today" and "ago" below count from that day.` + "\n\n"
 	if got := forModel("found\n", 100); got != day+"found\n" {

@@ -306,7 +306,8 @@ func (execCommand) HandleParts(ctx context.Context, call Call) (codexapi.Result,
 // answer is out for the model, and for a script.
 func answer(out unifiedexec.Output, maxTokens *uint, turn Turn) codexapi.Result {
 	limit := maxTokensOf(maxTokens)
-	r := codexapi.Result{Text: out.Text(limit, turn.Truncation)}
+	var r codexapi.Result
+	r.Text, r.Cut = out.Read(limit, turn.Truncation)
 	if maxTokens == nil {
 		r.Data = out.Data(nil)
 	} else {

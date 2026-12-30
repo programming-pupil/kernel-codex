@@ -66,7 +66,8 @@ func filed(it codexapi.Item) rollout.Item {
 func (s *Session) record(items ...codexapi.Item) {
 	c := s.cfg.Load()
 	m := c.model()
-	recordItems(&s.history, s.rec, throughGate(readyImages(items, c.pictureBudget(m)), m.TruncationPolicy)...)
+	items, _ = throughGate(readyImages(items, c.pictureBudget(m)), m.TruncationPolicy)
+	recordItems(&s.history, s.rec, items...)
 }
 
 // deliver puts ev on the event queue, written to the file first if it is

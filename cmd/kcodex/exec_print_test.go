@@ -68,6 +68,52 @@ cost: $0.00024 for 2 requests
 	}
 }
 
+// TestExecPrinterCut: below a result the model got a part of, how much it got,
+// whichever comes first, the news of that or the end of the call.
+func TestExecPrinterCut(t *testing.T) {
+	var buf bytes.Buffer
+	p := &execPrinter{w: &buf}
+	slow, read, list := modeltest.Call("c1", "exec_command", `{"cmd":"./check.sh"}`), modeltest.Call("c2", "read_file", `{"path":"big.log"}`), modeltest.Call("c3", "list_dir", `{"path":"."}`)
+	for _, ev := range []engine.Event{
+		engine.ToolStarted{Call: slow}, engine.ToolStarted{Call: read}, engine.ToolStarted{Call: list},
+		engine.ToolDone{Call: read, Output: "1\n2\n3\n4\n5\n"}, // done first, and recorded after c1
+		engine.OutputCut{CallID: "c1", Cut: codexapi.Cut{Of: 1_227_250, Read: 10_000}},
+		engine.OutputCut{CallID: "c2", Cut: codexapi.Cut{Of: 1779, Read: 1000, Lines: 180}},
+		engine.ToolDone{Call: slow, Output: "ok\n"},
+		engine.ToolDone{Call: list, Output: "big.log\n"},
+	} {
+		p.print(ev)
+	}
+	got := regexp.MustCompile(` in \d+ms:`).ReplaceAllString(buf.String(), " in Nms:")
+	want := `tool
+exec_command {"cmd":"./check.sh"}
+tool
+read_file {"path":"big.log"}
+tool
+list_dir {"path":"."}
+tool
+read_file {"path":"big.log"}
+ succeeded in Nms:
+1
+2
+3
+… +2 lines
+… read_file: the model got the start and the end: 1,000 of 1,779 tokens (180 lines in all)
+tool
+exec_command {"cmd":"./check.sh"}
+ succeeded in Nms:
+ok
+… the model got the start and the end: 10,000 of 1,227,250 tokens
+tool
+list_dir {"path":"."}
+ succeeded in Nms:
+big.log
+`
+	if got != want {
+		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
 // TestExecColor: colors go to a terminal only, unless asked for; NO_COLOR
 // turns them off.
 func TestExecColor(t *testing.T) {

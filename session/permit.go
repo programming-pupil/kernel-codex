@@ -4,6 +4,7 @@ import (
 	"sync"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/excerpt"
 	"github.com/programming-pupil/kernel-codex/history"
 	"github.com/programming-pupil/kernel-codex/images"
@@ -58,6 +59,9 @@ type turnHistory struct {
 	// policy is how much of what a tool returned is recorded (throughGate).
 	// Lesson 91.
 	policy excerpt.Limit
+	// cut is told of each result the model gets a part of, once it is
+	// recorded. Lesson 91.
+	cut func(engine.OutputCut)
 }
 
 // Record records items, unless the permit is revoked: the pictures in
@@ -65,11 +69,14 @@ type turnHistory struct {
 // the model reads (throughGate). That is done before the permit is asked for:
 // whoever takes it back must not wait for it.
 func (t turnHistory) Record(items ...codexapi.Item) {
-	items = throughGate(readyImages(items, t.images), t.policy)
+	items, cuts := throughGate(readyImages(items, t.images), t.policy)
 	t.p.do(func() {
 		recordItems(t.h, t.rec, items...)
 		t.p.wrote = true
 	})
+	for _, c := range cuts {
+		t.cut(c)
+	}
 }
 
 // ForPrompt returns every item; nil once the permit is revoked. A turn

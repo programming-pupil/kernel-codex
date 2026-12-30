@@ -17,6 +17,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/tokencount"
 )
@@ -141,7 +142,18 @@ func Middle(s string, l Limit) string {
 		return s
 	}
 	start, end := middle(s, l)
+	return without(s, start, end, l)
+}
+
+// without is s with the marker of l in the place of what is between start and
+// end.
+func without(s string, start, end int, l Limit) string {
 	return s[:start] + marker(s[start:end], l) + s[end:]
+}
+
+// cutOut says how much is left of s without what is between start and end.
+func cutOut(s string, start, end int) codexapi.Cut {
+	return codexapi.Cut{Of: Tokens(s), Read: Tokens(s[:start]) + Tokens(s[end:]), Lines: Lines(s)}
 }
 
 // middle is where the middle of s starts and ends, that l leaves no room for.
@@ -185,12 +197,13 @@ func tail(s string, room int64) int {
 // Warned is Middle, and of a text that was cut it says so before it begins:
 // how many tokens it was, and how many lines. The model then knows it did not
 // see everything, and can ask for less (a grep, a tail). Codex's words
-// (formatted_truncate_text).
-func Warned(s string, l Limit) string {
+// (formatted_truncate_text). It says so to the program as well (Cut).
+func Warned(s string, l Limit) (string, codexapi.Cut) {
 	if Fits(s, l) {
-		return s
+		return s, codexapi.Cut{}
 	}
-	return warning(s) + Middle(s, l)
+	start, end := middle(s, l)
+	return warning(s) + without(s, start, end, l), cutOut(s, start, end)
 }
 
 // warning is what stands before what is left of s.

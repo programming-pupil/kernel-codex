@@ -67,6 +67,7 @@ type (
 	ToolWriting    = engine.ToolWriting
 	ToolStarted    = engine.ToolStarted
 	ToolDone       = engine.ToolDone
+	OutputCut      = engine.OutputCut // Lesson 91
 	InputRecorded  = engine.InputRecorded
 	Preempted      = engine.Preempted
 	Retrying       = engine.Retrying

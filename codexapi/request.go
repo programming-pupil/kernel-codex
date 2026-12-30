@@ -249,6 +249,11 @@ type Item struct {
 	// model wrote. They are not sent, and not read from what a server sends;
 	// they are in the session's file (Filed). Lesson 87.
 	Notes []Note `json:"-"`
+
+	// Cut is that of the Result it was made of. It is told of as the item goes
+	// into the history (engine.OutputCut), and gone from it then: neither
+	// sent nor written down. Lesson 91.
+	Cut Cut `json:"-"`
 }
 
 // ConfigurationReasoning is what a configuration_update changes: the

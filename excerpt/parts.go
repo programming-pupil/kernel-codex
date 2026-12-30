@@ -16,10 +16,10 @@ import (
 // Codex goes through them from the first, and once the limit is reached leaves
 // out all that follow (truncate_function_output_items_with_policy): the last,
 // where a tool says how it went, goes first. Here the end stays.
-func Parts(parts []codexapi.ContentPart, l Limit) []codexapi.ContentPart {
+func Parts(parts []codexapi.ContentPart, l Limit) ([]codexapi.ContentPart, codexapi.Cut) {
 	s := text(parts)
 	if Fits(s, l) {
-		return parts
+		return parts, codexapi.Cut{}
 	}
 	start, end := middle(s, l)
 	whole := func(from, to int) bool { return from > start && to <= end }
@@ -54,24 +54,23 @@ func Parts(parts []codexapi.ContentPart, l Limit) []codexapi.ContentPart {
 			out = append(out, p)
 		}
 	})
-	return out
+	return out, cutOut(s, start, end)
 }
 
 // WarnedParts is Warned for a result of several parts: the first of text says
 // how much there was.
-func WarnedParts(parts []codexapi.ContentPart, l Limit) []codexapi.ContentPart {
-	s := text(parts)
-	if Fits(s, l) {
-		return parts
+func WarnedParts(parts []codexapi.ContentPart, l Limit) ([]codexapi.ContentPart, codexapi.Cut) {
+	out, cut := Parts(parts, l)
+	if cut.Of == 0 {
+		return parts, cut
 	}
-	out := Parts(parts, l)
 	for i := range out {
 		if out[i].Type == textPart {
-			out[i].Text = warning(s) + out[i].Text
+			out[i].Text = warning(text(parts)) + out[i].Text
 			break
 		}
 	}
-	return out
+	return out, cut
 }
 
 // FitsParts says whether all the text in parts may stay.

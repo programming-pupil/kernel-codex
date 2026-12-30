@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/excerpt"
 )
 
@@ -35,35 +36,40 @@ import (
 // byte; read back from the session's file, it has the character: the same
 // request would go out with other bytes, and find nothing of its own in the
 // cache.
-func throughGate(items []codexapi.Item, policy excerpt.Limit) []codexapi.Item {
+//
+// cuts are the results the model gets a part of, whoever cut them.
+func throughGate(items []codexapi.Item, policy excerpt.Limit) (out []codexapi.Item, cuts []engine.OutputCut) {
 	policy = excerpt.Set(policy)
 	most := excerpt.Gate(policy)
-	items = slices.Clone(items)
-	for i := range items {
-		it := &items[i]
+	out = slices.Clone(items)
+	for i := range out {
+		it := &out[i]
 		if !it.IsToolOutput() || it.Type == "tool_search_output" { // tools to call, and none is cut in half (Lesson 65)
 			continue
 		}
 		it.Output = readable(it.Output)
 		if !excerpt.Fits(it.Output, most) {
-			cut := excerpt.Warned
-			if _, _, ok := it.Notice(); ok {
-				cut = excerpt.Middle // what it starts with says which script it is from (Lesson 73)
+			if _, _, ok := it.Notice(); ok { // what it starts with says which script it is from (Lesson 73)
+				it.Output = excerpt.Middle(it.Output, policy)
+			} else {
+				it.Output, it.Cut = excerpt.Warned(it.Output, policy)
 			}
-			it.Output = cut(it.Output, policy)
 		}
-		if it.OutputParts == nil {
-			continue
+		if it.OutputParts != nil {
+			it.OutputParts = slices.Clone(it.OutputParts)
+			for j := range it.OutputParts {
+				it.OutputParts[j].Text = readable(it.OutputParts[j].Text)
+			}
+			if !excerpt.FitsParts(it.OutputParts, most) {
+				it.OutputParts, it.Cut = excerpt.WarnedParts(it.OutputParts, policy)
+			}
 		}
-		it.OutputParts = slices.Clone(it.OutputParts)
-		for j := range it.OutputParts {
-			it.OutputParts[j].Text = readable(it.OutputParts[j].Text)
-		}
-		if !excerpt.FitsParts(it.OutputParts, most) {
-			it.OutputParts = excerpt.WarnedParts(it.OutputParts, policy)
+		if it.Cut.Of > 0 {
+			cuts = append(cuts, engine.OutputCut{CallID: it.CallID, Cut: it.Cut})
+			it.Cut = codexapi.Cut{}
 		}
 	}
-	return items
+	return out, cuts
 }
 
 // readable is s with what is no UTF-8 in it replaced.

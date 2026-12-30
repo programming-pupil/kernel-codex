@@ -27,8 +27,6 @@ func (c *Capture) String() string { return c.kept.text() }
 // tool's output, 10,000 tokens if it is not set. The words are those of
 // Output.Text. Codex: format_exec_output_str (core/src/tools/mod.rs).
 func (c *Capture) Cut(before string, policy excerpt.Limit) string {
-	if policy.Limit <= 0 {
-		policy = excerpt.InTokens(DefaultMaxOutputTokens)
-	}
-	return render(before+c.String(), c.kept.omitted, policy, c.kept.tokens(before))
+	s, _ := render(before+c.String(), c.kept.omitted, excerpt.Set(policy), c.kept.tokens(before))
+	return s
 }

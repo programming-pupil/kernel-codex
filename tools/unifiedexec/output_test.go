@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/excerpt"
 	"github.com/programming-pupil/kernel-codex/models"
 )
@@ -63,13 +64,13 @@ func TestHeadTailSplitRuneReadsAsReplacement(t *testing.T) {
 
 func TestRenderWarnsWhenCut(t *testing.T) {
 	s := "token one token two token three token four token five"
-	got := render(s, 0, excerpt.InTokens(4), 10)
+	got, cut := render(s, 0, excerpt.InTokens(4), 10)
 	want := "Warning: truncated output (original token count: 14)\nTotal output lines: 1\n\n" +
 		"token on…10 tokens truncated…ken five"
-	if got != want {
-		t.Errorf("got %q\nwant %q", got, want)
+	if got != want || cut != (codexapi.Cut{Of: 14, Read: 4, Lines: 1}) {
+		t.Errorf("got %q, %+v\nwant %q", got, cut, want)
 	}
-	if got := render("a\nb\n", 0, excerpt.InTokens(4), 1); got != "a\nb\n" {
+	if got, cut := render("a\nb\n", 0, excerpt.InTokens(4), 1); got != "a\nb\n" || cut.Of != 0 {
 		t.Errorf("not cut: %q", got)
 	}
 }
@@ -79,16 +80,19 @@ func TestRenderWarnsWhenCut(t *testing.T) {
 func TestRenderKeepsTheOmissionMarkerOnce(t *testing.T) {
 	marker := omissionMarker(123_456)
 	text := "HEAD-" + strings.Repeat("a", 100) + "\n" + marker + "\nTAIL-" + strings.Repeat("z", 100)
-	got := render(text, 123_456, excerpt.InTokens(4), 42_000)
+	got, cut := render(text, 123_456, excerpt.InTokens(4), 42_000)
 	if !strings.HasPrefix(got, "Warning: truncated output (original token count: 42000)\n"+marker+"\n\n") {
 		t.Errorf("got %q", got)
 	}
 	if n := strings.Count(got, marker); n != 1 {
 		t.Errorf("the marker %d times", n)
 	}
+	if cut.Of != 42_000 || cut.Lines != 0 {
+		t.Errorf("%+v, want 42,000 tokens, and lines nobody counted", cut)
+	}
 	// Not cut, but bytes were dropped before: the marker goes first if
 	// the text lost it.
-	if got := render("remaining output", 123_456, excerpt.InTokens(100), 42_000); got != marker+"\nremaining output" {
+	if got, cut := render("remaining output", 123_456, excerpt.InTokens(100), 42_000); got != marker+"\nremaining output" || cut.Of != 42_000 {
 		t.Errorf("got %q", got)
 	}
 }

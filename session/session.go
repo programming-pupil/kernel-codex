@@ -1075,7 +1075,9 @@ func (s *Session) admitAndRun(ctx context.Context, tc *turnContext, t task) (eng
 func (s *Session) turnContext(id string, p *permit) *turnContext {
 	cfg := *s.cfg.Load()
 	budget, refused := cfg.toolImages(cfg.model()) // Lesson 59
-	h := turnHistory{h: &s.history, p: p, rec: s.rec, images: cfg.pictureBudget(cfg.model()), policy: cfg.model().TruncationPolicy}
+	emit := func(m Msg) { p.do(func() { s.deliver(Event{ID: id, Msg: m}) }) }
+	h := turnHistory{h: &s.history, p: p, rec: s.rec, images: cfg.pictureBudget(cfg.model()),
+		policy: cfg.model().TruncationPolicy, cut: func(c engine.OutputCut) { emit(TurnEvent{c}) }}
 	tc := &turnContext{
 		id:        id,
 		sessionID: s.id,
@@ -1083,7 +1085,7 @@ func (s *Session) turnContext(id string, p *permit) *turnContext {
 		history:   cfg.pictures(h, cfg.model()), // Lesson 60
 		images:    budget,
 		noImages:  refused,
-		emit:      func(m Msg) { p.do(func() { s.deliver(Event{ID: id, Msg: m}) }) },
+		emit:      emit,
 		persist:   func(items ...rollout.Item) { p.do(func() { s.persist(items...) }) },
 		book:      s.book, // Lesson 89: with no permit
 		pin:       &s.pin,
