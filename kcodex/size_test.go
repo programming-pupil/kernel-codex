@@ -72,12 +72,12 @@ func uncounted(r modeltest.Reply) modeltest.Reply {
 
 // TestWalkSize: a session is gone on with, closed and resumed by a program with
 // other tools and instructions, forked, taken back a turn, put on another model; its replies call a tool that puts out a
-// lot, or a little, and some come without a usage. How big each request is said
+// lot, or a little, and some come without a usage; it is made short. How big each request is said
 // to be is what it is, to the token, however it came to be: from the first count
 // on. Until the first reply after a change of the model, or of the program, it
 // may be said to be bigger, never smaller.
 func TestWalkSize(t *testing.T) {
-	counts, guesses, searching := 0, 0, 0
+	counts, guesses, searching, shorts := 0, 0, 0, 0
 	for seed := range uint64(20) {
 		r := rand.New(rand.NewPCG(seed, 88))
 		m := newMeter(t)
@@ -107,8 +107,9 @@ func TestWalkSize(t *testing.T) {
 		turns := 0
 		moved := false // the model changed, and no reply has counted a request since
 		for step := range 12 {
-			did := r.IntN(8)
+			did := r.IntN(9)
 			old := s
+			var short kcodex.Compacted
 			switch {
 			case did == 0 && turns > 0:
 				_ = s.Close()
@@ -128,6 +129,31 @@ func TestWalkSize(t *testing.T) {
 				name := []string{"gpt-6-luna", "gpt-6.2-sol", "gpt-5.5"}[r.IntN(3)]
 				_, err = s.UpdateSettings(t.Context(), kcodex.SettingsUpdate{Model: kcodex.Value(name)})
 				moved = true
+			case did == 8 && turns > 0: // Lesson 95
+				m.script = []modeltest.Reply{modeltest.Answer("## Task\n" + strings.Repeat("好。", 1+r.IntN(200)))}
+				before := len(m.Prompts())
+				var sent kcodex.ContextSize
+				short, err = s.Compact(t.Context(), "", func(ev kcodex.Event) {
+					if ev, ok := ev.(kcodex.RequestSent); ok {
+						sent = ev.Context
+					}
+				})
+				turns++
+				if ps := m.Prompts(); len(ps) == before+1 && !moved {
+					is := held(ps[before]) - tokencount.Item(ps[before].Input[len(ps[before].Input)-1])
+					if sent.Counted == 0 {
+						is -= unseen
+					}
+					if sent.Total() != is {
+						t.Fatalf("seed %d, step %d: the request for a summary is said to be %+v, and is %d, but for what asks for it", seed, step, sent, is)
+					}
+				}
+				if errors.Is(err, kcodex.ErrNotShorter) || errors.Is(err, kcodex.ErrNothingToCompact) {
+					err = nil
+				} else if err == nil {
+					moved = false // all of it is estimated now, on this model
+					shorts++
+				}
 			}
 			m.script = nil
 			says := ""
@@ -153,8 +179,9 @@ func TestWalkSize(t *testing.T) {
 				fail("%v", err)
 			}
 			before := len(m.Prompts())
+			words := fmt.Sprintf("第 %d 句", step)
 			var sizes []kcodex.ContextSize
-			_, err = s.Run(t.Context(), fmt.Sprintf("第 %d 句", step), func(ev kcodex.Event) {
+			_, err = s.Run(t.Context(), words, func(ev kcodex.Event) {
 				if sent, ok := ev.(kcodex.RequestSent); ok {
 					sizes = append(sizes, sent.Context)
 				}
@@ -166,6 +193,11 @@ func TestWalkSize(t *testing.T) {
 			ps := m.Prompts()[before:]
 			if len(ps) != len(sizes) {
 				fail("%d requests, %d sizes", len(ps), len(sizes))
+			}
+			if short.Summary != "" {
+				if n := short.After.Total() + tokencount.Item(codexapi.UserMessage(words)); n != sizes[0].Total() {
+					fail("made short, it was said to be %+v, and is %+v with %q", short.After, sizes[0], words)
+				}
 			}
 			for i, n := range sizes {
 				is := held(ps[i])
@@ -196,8 +228,8 @@ func TestWalkSize(t *testing.T) {
 		}
 		_ = s.Close()
 	}
-	t.Logf("%d requests went by a count, %d by a guess at all of it; %d had web_search", counts, guesses, searching)
-	if guesses < 10 || counts < 5*guesses || searching < 50 {
+	t.Logf("%d requests went by a count, %d by a guess at all of it; %d had web_search; made short %d times", counts, guesses, searching, shorts)
+	if guesses < 10 || counts < 3*guesses || searching < 50 || shorts < 5 {
 		t.Error("too few to say")
 	}
 }

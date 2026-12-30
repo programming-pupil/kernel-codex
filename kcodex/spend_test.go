@@ -56,10 +56,13 @@ func (m *ledgered) chance(n int) int {
 }
 
 func (m *ledgered) Stream(ctx context.Context, p model.Prompt) (model.Stream, error) {
-	id := p.Meta.SessionID
-	take := func(says bool) *codexapi.Usage { return m.take(id, "turn", p.Model, says) }
+	id, what, says := p.Meta.SessionID, "turn", "好。"
+	if p.Meta.Kind == model.KindCompaction { // Lesson 95
+		what, says = "compact", "## Task\n好。"
+	}
+	take := func(says bool) *codexapi.Usage { return m.take(id, what, p.Model, says) }
 	created, text := codexapi.Created{ResponseID: "r"}, codexapi.OutputTextDelta{ItemID: "m", Delta: "说到一半"}
-	done := codexapi.OutputItemDone{Item: modeltest.Message("final_answer", "好。")}
+	done := codexapi.OutputItemDone{Item: modeltest.Message("final_answer", says)}
 	s := &ledgeredStream{ctx: ctx}
 	do := m.chance(10)
 	if do == 7 && id == m.hurry {
@@ -144,8 +147,9 @@ func booked(es []spend.Entry) []string {
 }
 
 // TestSpentWalk: a session runs for a while, its turns spoken over and stopped,
-// its model changed, and is resumed, forked and rolled back, all by chance; now
-// and then another session of the Agent runs a turn next to it. After each step
+// its model changed, and is made short, or not, for the model may do anything
+// then too, and is resumed, forked and rolled back, all by chance; now and then
+// another session of the Agent runs a turn next to it. After each step
 // both have booked what the model has in its ledger for them, request by
 // request, however it ended: none twice, none left out, none of the other's.
 func TestSpentWalk(t *testing.T) {
@@ -156,12 +160,15 @@ func TestSpentWalk(t *testing.T) {
 
 func spentWalk(t *testing.T, seed uint64) {
 	r := rand.New(rand.NewPCG(seed, 89))
-	m := &ledgered{r: rand.New(rand.NewPCG(seed, 98)), held: make(chan struct{}), ledger: map[string][]string{}}
+	m := &ledgered{r: rand.New(rand.NewPCG(seed, 98)), held: make(chan struct{}), ledger: map[string][]string{},
+		n: 5000} // more than a summary takes: it is always shorter
 	a := forkAgent(t, filepath.Join(t.TempDir(), "sessions"), m, "low")
 	s, other := a.Start(t.Context()), a.Start(t.Context())
 	m.hurry = other.ID()
 	t.Cleanup(func() { a.Shutdown(context.Background()) })
 	turns, did, written := 0, "", map[string]bool{} // which sessions have a file
+	short := 0
+	defer func() { t.Logf("made short %d times", short) }()
 	check := func(s *kcodex.Session) {
 		t.Helper()
 		m.mu.Lock()
@@ -194,7 +201,7 @@ func spentWalk(t *testing.T, seed uint64) {
 		}
 	}
 	for range 25 {
-		switch op := r.IntN(14); {
+		switch op := r.IntN(16); {
 		case op < 6:
 			did = "a turn"
 			both := make(chan struct{})
@@ -242,6 +249,25 @@ func spentWalk(t *testing.T, seed uint64) {
 			}
 		case turns == 0:
 			continue
+		case op > 13:
+			did = "to make it short"
+			ctx, stop := context.WithCancel(t.Context())
+			over := make(chan error)
+			go func() { _, err := s.Compact(ctx, "", nil); over <- err }()
+			for running := true; running; {
+				select {
+				case err := <-over:
+					if running = false; err == nil {
+						short++
+					} else {
+						did += ": " + err.Error()
+					}
+				case <-m.held:
+					stop()
+				}
+			}
+			stop()
+			turns++
 		case op < 11:
 			did = "a resume"
 			if err := s.Close(); err != nil {

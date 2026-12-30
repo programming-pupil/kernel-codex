@@ -14,6 +14,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/fragment"
 	"github.com/programming-pupil/kernel-codex/kcodex"
+	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
 )
 
@@ -66,21 +67,26 @@ func TestPastedEach(t *testing.T) {
 }
 
 // TestWalkPasted: a session is gone on with, closed and resumed, forked, taken
-// back a turn, opened by a kcodex that finds no notes; the user goes to another
-// directory, the rules change, the program brings a ticket, another or none;
+// back a turn, opened by a kcodex that finds no notes, made short (Lesson 95);
+// the user goes to another directory, the rules change, the program brings a ticket, another or none;
 // and at any time the user pastes any of it. After each turn the user's words
 // are all there and noted as theirs, the last that is said of where they are is
 // so, kcodex has told the rules that hold and the ticket there is, and has
 // taken back nothing that it did not say.
 func TestWalkPasted(t *testing.T) {
 	cwds := regexp.MustCompile(`<cwd>([^<]*)</cwd>`)
-	turns := 0
+	turns, shorts := 0, 0
 	for seed := range uint64(40) {
 		r := rand.New(rand.NewPCG(seed, 87))
 		top := twoProjects(t)
 		dirs := []string{filepath.Join(top, "shop"), filepath.Join(top, "blog"), filepath.Join(top, "shop", "api")}
 		dir := filepath.Join(t.TempDir(), "sessions")
-		m := &noting{Model: modeltest.New(t, answersOf(14)...)}
+		m := &noting{Model: modeltest.NewFunc(t, func(_ int, p model.Prompt) modeltest.Reply {
+			if last := p.Input[len(p.Input)-1]; last.Role == "developer" && strings.HasPrefix(last.Content[0].Text, "<compaction_prompt>") {
+				return modeltest.Answer(summary)
+			}
+			return modeltest.Answer(wordy)
+		})}
 		cfg := withRules(m, top, "shop")
 		cfg.AgentsMD = &kcodex.AgentsMD{Home: filepath.Join(top, "nobody")}
 		cfg.SessionsDir, cfg.Environment = dir, &kcodex.Environment{NoTime: true}
@@ -92,14 +98,14 @@ func TestWalkPasted(t *testing.T) {
 		s := a.Start(t.Context())
 		cwd, unnoted := dirs[0], false
 		var log []string
-		var words []string // what the user said, in the turns there are
+		var words []string // what the user said, in the turns there are; "": that made it short
 		for step := range 14 {
 			fail := func(format string, args ...any) {
 				t.Helper()
 				t.Fatalf("seed %d, step %d: %s\n%s\nthe model reads\n%s", seed, step, fmt.Sprintf(format, args...),
 					strings.Join(log, "\n"), strings.ReplaceAll(strings.Join(reads(m.now(), top, 0), "\n"), top, ""))
 			}
-			did := r.IntN(8)
+			did := r.IntN(9)
 			if step == 0 {
 				did = 7
 			}
@@ -129,6 +135,10 @@ func TestWalkPasted(t *testing.T) {
 					unnoted = true
 					s, err = a.ResumeID(t.Context(), s.ID())
 				}
+			case 8:
+				_, err = s.Compact(t.Context(), "", nil)
+				words = append(words, "")
+				shorts++
 			}
 			if err != nil {
 				fail("%v", err)
@@ -167,8 +177,8 @@ func TestWalkPasted(t *testing.T) {
 					theirs = append(theirs, it.Content[0].Text)
 				}
 			}
-			if !unnoted && !slices.Equal(theirs, words) {
-				fail("the user said %q, and %q is noted", words, theirs)
+			if said := slices.DeleteFunc(slices.Clone(words), func(s string) bool { return s == "" }); !unnoted && !slices.Equal(theirs, said) {
+				fail("the user said %q, and %q is noted", said, theirs)
 			}
 			at := "" // where the user is, by the last that was said of it, whoever did
 			for _, it := range in {
@@ -212,23 +222,15 @@ func TestWalkPasted(t *testing.T) {
 			if last := len(brought) - 1; !unnoted && (ticket != "" && (last < 0 || !strings.Contains(brought[last], ticket)) || ticket == "" && last >= 0 && brought[last] != "") {
 				fail("the ticket is %q, and it was told %q", ticket, brought)
 			}
-			if did > 4 && step > 0 && len(in) > before+6 {
+			if did > 4 && did < 8 && step > 0 && len(in) > before+6 {
 				fail("nothing happened, and it was told %d things", len(in)-before)
 			}
 		}
 		_ = s.Close()
 	}
-	if turns != 40*14 {
-		t.Errorf("%d turns", turns)
+	if turns != 40*14 || shorts < 20 {
+		t.Errorf("%d turns, made short %d times", turns, shorts)
 	}
-}
-
-func answersOf(n int) []modeltest.Reply {
-	var out []modeltest.Reply
-	for range n {
-		out = append(out, modeltest.Answer("好。"))
-	}
-	return out
 }
 
 // dropNotes makes the file at path one of a kcodex that wrote no notes.

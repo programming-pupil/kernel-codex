@@ -3,6 +3,7 @@ package session
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"strings"
@@ -59,14 +60,16 @@ func anyResult(r *rand.Rand, limit excerpt.Limit, picture string) codexapi.Resul
 
 // TestGateWalk goes through sessions at random: tools that return anything, one
 // after the other and several at once, on models that keep more or less of it,
-// closed and resumed in between. Whatever happens, no result is longer than the
+// closed and resumed, and made short, in between. Whatever happens, no result is longer than the
 // model that asked for it keeps, none is cut twice, and none has half a
 // character in it; the client is told of those that were cut and of no others;
-// and what was sent once is sent the same from then on.
+// and what was sent once is sent the same from then on, until the conversation is
+// made short (Lesson 95): then nothing of the model's is sent any more, nor of a
+// tool's. And after every turn the file has what the session has.
 func TestGateWalk(t *testing.T) {
 	names := []string{"tiny", "small", "bytes", "big", "unset"}
 	picture := images.DataURL("image/png", flat(t, 32, 32))
-	calls, cutAt := 0, 0
+	calls, cutAt, shorts := 0, 0, 0
 	for seed := range uint64(60) {
 		r := rand.New(rand.NewPCG(91, seed))
 		name, path := "small", ""
@@ -75,7 +78,13 @@ func TestGateWalk(t *testing.T) {
 		for range 1 + r.IntN(4) { // the session runs, is closed, and goes on
 			var replies []modeltest.Reply
 			turns := make([][]string, 1+r.IntN(3)) // the calls in each
+			short := make([]bool, len(turns))      // which start with the conversation made short
+			said := path != ""                     // and there is something of it
 			for i := range turns {
+				if short[i] = said && r.IntN(3) == 0; short[i] {
+					replies = append(replies, modeltest.Answer("## Task\n查"))
+				}
+				said = true
 				for range r.IntN(3) {
 					var its []codexapi.Item
 					for range 1 + r.IntN(3) {
@@ -108,7 +117,23 @@ func TestGateWalk(t *testing.T) {
 			} else {
 				s, _ = resume(t, path, cfg)
 			}
-			for _, ids := range turns {
+			var gone []bool // for each time, whether it was made short
+			filed := func() {
+				if _, saved := fromFile(t, path); saved != now(t, s) {
+					t.Fatalf("seed %d: the file has\n%.3000s\nthe session\n%.3000s", seed, saved, now(t, s))
+				}
+			}
+			for i, ids := range turns {
+				if short[i] {
+					_, done := compactNow(t, s, "")
+					if done.Err != nil && !errors.Is(done.Err, ErrNotShorter) {
+						t.Fatalf("seed %d: %v", seed, done.Err)
+					}
+					if gone = append(gone, done.Err == nil); done.Err == nil {
+						shorts++
+					}
+					filed()
+				}
 				if r.IntN(2) == 0 {
 					name = names[r.IntN(len(names))]
 					if _, err := s.UpdateSettings(t.Context(), SettingsUpdate{Model: &name}); err != nil {
@@ -138,13 +163,18 @@ func TestGateWalk(t *testing.T) {
 						}
 					}
 				}
+				filed()
 			}
 			if err := s.ShutdownAndWait(t.Context()); err != nil {
 				t.Fatal(err)
 			}
 			for _, p := range m.Prompts() {
+				input, asked := p.Input, false
+				if last := input[len(input)-1]; last.Role == "developer" && strings.HasPrefix(last.Content[0].Text, "<compaction_prompt>") {
+					input, asked = input[:len(input)-1], true
+				}
 				var now []string
-				for _, it := range p.Input {
+				for _, it := range input {
 					b, err := json.Marshal(it)
 					if err != nil {
 						t.Fatal(err)
@@ -156,7 +186,12 @@ func TestGateWalk(t *testing.T) {
 						t.Fatalf("seed %d: item %d was sent as\n%.400s\nand is now\n%.400s", seed, i, was, now[min(i, len(now)-1)])
 					}
 				}
-				sent = now
+				if sent = now; asked {
+					if gone[0] {
+						sent = nil
+					}
+					gone = gone[1:]
+				}
 			}
 			last := m.Prompts()[len(m.Prompts())-1].Input
 			for _, it := range last {
@@ -187,7 +222,10 @@ func TestGateWalk(t *testing.T) {
 		}
 		cutAt += len(told)
 	}
-	if t.Logf("%d results, %d cut", calls, cutAt); cutAt < calls/10 || cutAt > calls*9/10 {
+	if t.Logf("%d results, %d cut; made short %d times", calls, cutAt, shorts); shorts < 10 {
+		t.Error("too few to say anything of")
+	}
+	if cutAt < calls/10 || cutAt > calls*9/10 {
 		t.Errorf("%d of %d results were cut: too few, or too many, to say anything", cutAt, calls)
 	}
 }
