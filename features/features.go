@@ -149,6 +149,10 @@ const (
 	// catalog says. Codex's has no such false: its catalog goes before the
 	// config. Lesson 71.
 	CodeModeOnly = "code_mode_only"
+	// SavedOutputs: an output that is too long for the model is saved whole, in
+	// a file, and the model is told where. kcodex's own flag: Codex saves only
+	// what hooks put out, and has none for that. Lesson 92.
+	SavedOutputs = "saved_outputs"
 	// UIPlugins: the programs of the config's [ui_plugins] may write a line
 	// into kcodex's screen. kcodex's own flag: Codex's plugin host has none,
 	// for nothing starts it yet. Lesson 75.
@@ -156,7 +160,7 @@ const (
 )
 
 // All is kcodex's features. Their stages and defaults are Codex's, but
-// for UIPlugins, which Codex does not have, and the defaults of
+// for SavedOutputs and UIPlugins, which Codex does not have, and the defaults of
 // ImageGeneration, and of CommandSessions and IncrementalExecTools, which Codex
 // turned on after v0.172 (PRs 65746 and 68665): its instant_interrupt is under
 // development, yet on by default.
@@ -220,6 +224,10 @@ var All = Registry{
 	{
 		Key: IncrementalExecTools, Stage: UnderDevelopment, Default: true,
 		Doc: "of the tools in exec, tell the model only what changes, not all of exec again",
+	},
+	{
+		Key: SavedOutputs, Stage: Stable, Default: true,
+		Doc: "save the outputs that are too long for the model, and tell it where to find all of it",
 	},
 	{
 		Key: ImageGeneration, Stage: Stable, Default: false,

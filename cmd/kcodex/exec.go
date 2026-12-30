@@ -197,6 +197,15 @@ end and usage. Each is in the file before it shows here: killed halfway,
 kcodex leaves a file with all it showed. A file that cannot be written
 gets a warning, and the turn goes on. -ephemeral writes nothing.
 
+An output that is too long for the model it gets the start and the end of; all
+of it goes into a file, and the model is told where: tool_outputs in the
+kcodex home, a folder for each session, readable by you alone. The run says so
+below the output. 64 MiB of an output are saved at most, 256 MiB of a
+session's; if nothing can be written, the turn goes on without. The files hold
+what the commands printed, whatever it was, and go when the session is deleted
+(kcodex sessions delete); those of an ephemeral run, as it ends. The feature
+saved_outputs, off, saves none.
+
 An index of the sessions, state_1.json in the kcodex home, is read from
 their files as they are written: exec resume finds a session by it, and
 -last reads only the files it needs to, not all of them. Each file it
@@ -671,6 +680,13 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "kcodex: warning: the commands have no apply_patch:", err)
 		}
 	}
+	// The outputs too long for the model (Lesson 92).
+	outputs, tidy, err := outputsDir(*ephemeral)
+	if err != nil { // the model then has the start and the end, as before
+		fmt.Fprintln(stderr, "kcodex: warning: long outputs are not saved:", err)
+	}
+	defer tidy()
+	ac.OutputsDir = outputs
 	if !*ephemeral { // the session writes itself down (Lesson 38)
 		home, err := config.Home(os.Getenv("KCODEX_HOME"))
 		if err != nil {

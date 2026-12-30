@@ -1,7 +1,10 @@
 package main
 
 import (
+	"path/filepath"
+
 	"github.com/programming-pupil/kernel-codex/rollout"
+	"github.com/programming-pupil/kernel-codex/spill"
 	"github.com/programming-pupil/kernel-codex/state"
 	"github.com/programming-pupil/kernel-codex/threadstore"
 )
@@ -20,6 +23,8 @@ import (
 type forkSource struct {
 	id    string
 	saved *rollout.Saved
+	// outputs is where it saved the outputs its history speaks of (Lesson 92).
+	outputs string
 }
 
 // findForkSource finds the session named by id or name below dir, the
@@ -32,6 +37,7 @@ func findForkSource(dir string, index *state.Index, from, provider string, ephem
 		return nil, err
 	}
 	src := &forkSource{id: rollout.IDFromPath(path)}
+	src.outputs = filepath.Join(filepath.Dir(dir), spill.SubDir, src.id)
 	if ephemeral {
 		if src.saved, err = rollout.LoadHistory(path, dir); err != nil {
 			return nil, err
@@ -49,6 +55,7 @@ func (src *forkSource) memory() (*threadstore.Memory, error) {
 	m := threadstore.NewMemory(nil)
 	meta := src.saved.Meta
 	meta.SetDynamicTools(src.saved.HostTools())
+	meta.AddToolOutputs(src.outputs) // Lesson 92: this run has its own somewhere else
 	th, err := m.Create(meta)
 	if err != nil {
 		return nil, err

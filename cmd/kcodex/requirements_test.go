@@ -98,6 +98,7 @@ func TestFeaturesListPinned(t *testing.T) {
 		"incremental_tools               stable             true\n" +
 		"instant_interrupt               under development  false  pinned by requirements, system " + req + "\n" +
 		"local_thread_store_compression  under development  false\n" +
+		"saved_outputs                   stable             true\n" +
 		"shell_snapshot                  stable             true\n" +
 		"sleep_tool                      stable             true\n" +
 		"ui_plugins                      experimental       false\n" +

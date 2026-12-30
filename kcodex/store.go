@@ -98,5 +98,5 @@ func (a *Agent) Delete(id string) error {
 	if err := a.store.Delete(id); err != nil {
 		return err
 	}
-	return spill.Remove(a.cfg.OutputsDir, id)
+	return spill.Remove(a.outputsDir, id)
 }

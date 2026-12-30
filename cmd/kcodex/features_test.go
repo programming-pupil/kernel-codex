@@ -29,6 +29,7 @@ incremental_exec_tools          under development  true
 incremental_tools               stable             true
 instant_interrupt               under development  true
 local_thread_store_compression  under development  false
+saved_outputs                   stable             true
 shell_snapshot                  stable             true
 sleep_tool                      stable             true
 ui_plugins                      experimental       false
@@ -50,6 +51,7 @@ incremental_exec_tools          under development  true
 incremental_tools               stable             true
 instant_interrupt               under development  false
 local_thread_store_compression  under development  false
+saved_outputs                   stable             true
 shell_snapshot                  stable             true
 sleep_tool                      stable             true
 ui_plugins                      experimental       false
@@ -72,6 +74,7 @@ incremental_exec_tools          under development  true
 incremental_tools               stable             true
 instant_interrupt               under development  true
 local_thread_store_compression  under development  false
+saved_outputs                   stable             true
 shell_snapshot                  stable             true
 sleep_tool                      stable             true
 ui_plugins                      experimental       false
@@ -92,6 +95,7 @@ incremental_exec_tools          under development  true
 incremental_tools               stable             true
 instant_interrupt               under development  true
 local_thread_store_compression  under development  false
+saved_outputs                   stable             true
 shell_snapshot                  stable             true
 sleep_tool                      stable             true
 ui_plugins                      experimental       false

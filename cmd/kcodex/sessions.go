@@ -13,6 +13,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/config"
 	"github.com/programming-pupil/kernel-codex/ids"
 	"github.com/programming-pupil/kernel-codex/rollout"
+	"github.com/programming-pupil/kernel-codex/spill"
 	"github.com/programming-pupil/kernel-codex/threadstore"
 )
 
@@ -46,7 +47,7 @@ name, exec resume NAME goes on with it. archive moves its file out of the
 way, to archived_sessions in the kcodex home, unarchive back; neither
 while a kcodex runs it. delete removes its file, its name, all kcodex
 keeps of it, for good: it asks first, unless -force, which takes an id
-only.
+only. The outputs it saved go with it (tool_outputs in the kcodex home).
 
 rollback drops the last turns of a session, the last one unless -turns
 says how many, or turn TURN and every one after it, -before: exec resume
@@ -71,7 +72,7 @@ func runSessions(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	dir := filepath.Join(home, rollout.SubDir)
-	store, err := threadstore.NewLocal(dir, threadstore.LocalOptions{Index: openIndex(dir, stderr)})
+	store, err := threadstore.NewLocal(dir, threadstore.LocalOptions{Index: openIndex(dir, stderr), OutputsDir: filepath.Join(home, spill.SubDir)})
 	if err != nil {
 		fmt.Fprintln(stderr, "kcodex:", err)
 		return 1

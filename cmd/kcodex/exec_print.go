@@ -586,6 +586,14 @@ func (p *execPrinter) cut(c engine.OutputCut, of string) {
 	if c.Lines > 0 {
 		in = fmt.Sprintf(" (%s lines in all)", thousands(c.Lines))
 	}
+	switch { // Lesson 92
+	case c.File != "" && c.NotSaved != "":
+		in += "; only the start is in " + c.File + ": " + c.NotSaved
+	case c.File != "":
+		in += "; all of it is in " + c.File
+	case c.NotSaved != "":
+		in += "; it could not be saved: " + c.NotSaved
+	}
 	fmt.Fprintln(p.w, p.style(fmt.Sprintf("… %sthe model got the start and the end: %s of %s tokens%s", of, thousands(c.Read), thousands(c.Of), in), yellow))
 	p.shown = ""
 }

@@ -170,8 +170,8 @@ type Config struct {
 	// stays where it is, outside what is worked on: git would see it there.
 	// OutputLimits is how much is saved; what is beyond is not, the zero value 64
 	// MiB of an output, and 256 MiB of a session's. When nothing can be written,
-	// no turn fails for it. kcodex exec's is tool_outputs in the kcodex home.
-	// Lesson 92.
+	// no turn fails for it. kcodex exec's is tool_outputs in the kcodex home. The
+	// feature saved_outputs, off, saves none. Lesson 92.
 	OutputsDir   string
 	OutputLimits OutputLimits
 	// Instructions, if not "", is a developer message each session starts
@@ -591,6 +591,8 @@ type Agent struct {
 	store threadstore.Store
 	// snapshotDir is Config's: setFeatures reads it (Lesson 54).
 	snapshotDir string
+	// outputsDir is Config's: setFeatures reads it, and Delete (Lesson 92).
+	outputsDir string
 	// ask is Config.Ask: a Run calls it (Lesson 61).
 	ask func(context.Context, AskRequest) (Answers, error)
 	// tools are the tools of every session, tool_search left out, and reg
@@ -623,6 +625,10 @@ func (a *Agent) setFeatures(c *session.Config, on features.Set) {
 	c.SnapshotDir = ""
 	if on.Enabled(features.ShellSnapshot) {
 		c.SnapshotDir = a.snapshotDir
+	}
+	c.OutputsDir = ""
+	if on.Enabled(features.SavedOutputs) { // Lesson 92
+		c.OutputsDir = a.outputsDir
 	}
 	c.Access.Auto = on.Enabled(features.CliDaybreak)
 	c.UntrustedAsMessages = !on.Enabled(features.UntrustedAsToolOutput) // Lesson 82
@@ -885,8 +891,7 @@ func New(cfg Config) (*Agent, error) {
 			TimeReminder:       cfg.TimeReminder,
 			Environment:        cloneEnvironment(cfg.Environment), // Lesson 80
 			AgentsMD:           cloneAgentsMD(cfg.AgentsMD),       // Lesson 81
-			OutputsDir:         cfg.OutputsDir,                    // Lesson 92
-			OutputLimits:       cfg.OutputLimits,
+			OutputLimits:       cfg.OutputLimits,                  // Lesson 92
 		},
 		specs:            slices.DeleteFunc(reg.Specs(), isToolSearch),
 		maxRetries:       cfg.MaxRetries,
@@ -900,6 +905,7 @@ func New(cfg Config) (*Agent, error) {
 		index:            cfg.Index,
 		store:            store,
 		snapshotDir:      cfg.SnapshotDir,
+		outputsDir:       cfg.OutputsDir,
 		ask:              cfg.Ask,
 		tools:            slices.Clone(cfg.Tools),
 		reg:              reg,
