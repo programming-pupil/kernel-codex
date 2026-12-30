@@ -18,6 +18,7 @@ type record struct {
 	Turn     string  `json:"turn_id,omitempty"`
 	Usage    *Usage  `json:"usage"` // null: not said
 	Purpose  Purpose `json:"purpose"`
+	Provider string  `json:"model_provider,omitempty"`
 	Model    string  `json:"model,omitempty"`
 	Tier     string  `json:"service_tier,omitempty"`
 	Searches int64   `json:"web_searches,omitempty"`
@@ -51,7 +52,7 @@ func (u Usage) counts() Counts {
 
 // Line is e as a line of the file of session id.
 func Line(id string, e Entry) rollout.Item {
-	r := record{Thread: id, Turn: e.Turn, Purpose: e.For, Model: e.Model, Tier: e.Tier, Unsaid: e.Unsaid, Dropped: e.Dropped}
+	r := record{Thread: id, Turn: e.Turn, Purpose: e.For, Provider: e.Provider, Model: e.Model, Tier: e.Tier, Unsaid: e.Unsaid, Dropped: e.Dropped}
 	if e.Counts != nil {
 		u := e.Counts.Usage()
 		r.Usage, r.Searches = &u, e.Counts.Searches
@@ -73,6 +74,8 @@ type Reader struct {
 	id    string // whose requests
 	owner string // whose lines these are, by the last session_meta
 	model string // the last turn's
+
+	provider string // the one the session was started with
 }
 
 // NewReader reads the requests of session id.
@@ -90,7 +93,7 @@ func (r *Reader) Read(l rollout.Line) (Entry, bool) {
 	case rollout.SessionMetaLine:
 		var m rollout.SessionMeta
 		if json.Unmarshal(l.Payload, &m) == nil && m.ID != "" {
-			r.owner = m.ID
+			r.owner, r.provider = m.ID, m.ModelProvider
 		}
 	case rollout.TurnContextLine:
 		var c struct {
@@ -104,7 +107,7 @@ func (r *Reader) Read(l rollout.Line) (Entry, bool) {
 		if json.Unmarshal(l.Payload, &rec) != nil || rec.Thread != r.id {
 			return Entry{}, false
 		}
-		e := Entry{Turn: rec.Turn, For: rec.Purpose, Model: rec.Model, Tier: rec.Tier, Unsaid: rec.Unsaid, Dropped: rec.Dropped}
+		e := Entry{Turn: rec.Turn, For: rec.Purpose, Provider: rec.Provider, Model: rec.Model, Tier: rec.Tier, Unsaid: rec.Unsaid, Dropped: rec.Dropped}
 		if rec.Usage != nil {
 			c := rec.Usage.counts()
 			c.Searches = rec.Searches
@@ -128,7 +131,7 @@ func (r *Reader) Read(l rollout.Line) (Entry, bool) {
 		if c.Total() == 0 {
 			return Entry{}, false
 		}
-		return Entry{For: Turn, Model: r.model, Counts: &c}, true
+		return Entry{For: Turn, Provider: r.provider, Model: r.model, Counts: &c}, true
 	}
 	return Entry{}, false
 }

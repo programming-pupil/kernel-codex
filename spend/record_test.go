@@ -59,7 +59,7 @@ func TestLineBack(t *testing.T) {
 		{For: Warmup, Model: "m", Counts: &Counts{Input: 100}},
 		{Turn: "1", For: Image, Model: "pictures", Counts: &Counts{Input: 100, Pictures: 80, Output: 20}, Dropped: true},
 		{Turn: "1", For: Turn, Model: "m", Unsaid: "stopped", Guess: Counts{Input: 90, Output: 3}},
-		{Turn: "1", For: Search, Unsaid: "no usage"},
+		{Turn: "1", For: Search, Unsaid: "not reported"},
 	} {
 		back := In("s", lines(t, Line("s", e)))
 		if len(back) != 1 {

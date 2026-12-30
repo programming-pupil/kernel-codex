@@ -14,6 +14,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/codexapi/apitest"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
 	"github.com/programming-pupil/kernel-codex/provider"
+	"github.com/programming-pupil/kernel-codex/spend"
 )
 
 // env is an environment for a test: what it does not have is not set.
@@ -69,6 +70,7 @@ func TestMerge(t *testing.T) {
 		{"no name", map[string]provider.Info{"corp": {BaseURL: "http://x"}}, "model_providers.corp: provider name must not be empty"},
 		{"wire", map[string]provider.Info{"corp": {Name: "Corp", WireAPI: "grpc"}}, `model_providers.corp: wire_api = "grpc": want "responses" or "chat"`},
 		{"negative", map[string]provider.Info{"corp": {Name: "Corp", StreamMaxRetries: ptr(-1)}}, "stream_max_retries = -1"},
+		{"a price below nothing", map[string]provider.Info{"corp": {Name: "Corp", ModelPrices: map[string]provider.Price{"m": {Input: -1}}}}, `model_providers.corp: model_prices."m": "-1" is not an amount in dollars`},
 		{"no wait", map[string]provider.Info{"corp": {Name: "Corp", StreamIdleTimeoutMS: ptr[int64](0)}}, "stream_idle_timeout_ms = 0"},
 	} {
 		if _, err := provider.Merge(builtIn, tc.configured); err == nil || !strings.Contains(err.Error(), tc.want) {
@@ -189,5 +191,26 @@ func TestClient(t *testing.T) {
 	}
 	if _, err := p.Client(env(nil)); err == nil {
 		t.Error("no key, and a client")
+	}
+}
+
+// TestPrices: a provider's own prices are for its models, and nobody else's.
+// Lesson 89.
+func TestPrices(t *testing.T) {
+	all, err := provider.Merge(provider.BuiltIn(""), map[string]provider.Info{
+		"corp": {Name: "Corp", ModelPrices: map[string]provider.Price{"house": {Input: 0.3, Output: 1.2, CachedInput: ptr(0.03)}}},
+		"free": {Name: "Free"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	prices := provider.Prices(all)
+	r, err := prices.Rates(spend.Kind{Provider: "corp", Model: "house", Tier: "default"})
+	if err != nil || r.Input != 300_000 || r.Output != 1_200_000 || r.Cached != 30_000 || r.Written != r.Input || r.Search != 0 {
+		t.Errorf("%+v, %v", r, err)
+	}
+	for _, k := range []spend.Kind{{Provider: "free", Model: "house"}, {Provider: "corp", Model: "gpt-6-luna"}, {Provider: "openai", Model: "house"}} {
+		if r, err := prices.Rates(k); err == nil {
+			t.Errorf("%+v costs %+v", k, r)
+		}
 	}
 }

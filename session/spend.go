@@ -51,6 +51,7 @@ func (s *Session) Spent() spend.Account {
 // all the while: the lines, the events and the totals in them come in one
 // order.
 func (s *Session) book(e spend.Entry) {
+	e.Provider = s.cfg.Load().Provider
 	s.account.mu.Lock()
 	defer s.account.mu.Unlock()
 	s.account.a.Add(e)

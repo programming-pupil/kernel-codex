@@ -63,13 +63,13 @@ func TestAccountKinds(t *testing.T) {
 	for _, e := range []Entry{
 		{Model: "b", Tier: "default", Counts: &Counts{Input: LongInput, Output: 1}},
 		{Model: "b", Tier: "default", Counts: &Counts{Input: LongInput + 1, Output: 1}},
-		{Model: "b", Tier: "default", Counts: &Counts{Input: 5}},
+		{Provider: OpenAI, Model: "b", Tier: "default", Counts: &Counts{Input: 5}},
 		{Model: "a", Tier: "fast", Counts: &Counts{Input: 7}},
 		{Model: "a", Tier: "default", Counts: &Counts{Input: 9}},
 	} {
 		a.Add(e)
 	}
-	want := []Kind{{"a", "default", false}, {"a", "fast", false}, {"b", "default", false}, {"b", "default", true}}
+	want := []Kind{{OpenAI, "a", "default", false}, {OpenAI, "a", "fast", false}, {OpenAI, "b", "default", false}, {OpenAI, "b", "default", true}}
 	got := a.Models()
 	if len(got) != len(want) {
 		t.Fatalf("kinds: %+v, want %+v", got, want)
@@ -79,7 +79,7 @@ func TestAccountKinds(t *testing.T) {
 			t.Errorf("kind %d: %+v, want %+v", i, got[i], want[i])
 		}
 	}
-	if c := a.Kinds[Kind{"b", "default", false}]; c.Input != LongInput+5 {
+	if c := a.Kinds[Kind{OpenAI, "b", "default", false}]; c.Input != LongInput+5 {
 		t.Errorf("two short requests add up to %d of input: together more than a long one, and still short", c.Input)
 	}
 }

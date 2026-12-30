@@ -450,6 +450,10 @@ type Config struct {
 	// 16 entries, the keys short and not kcodex's own (model.CheckExtra).
 	// kcodex's is responses_api_metadata in config.toml. Lesson 30.
 	Metadata map[string]string
+	// Provider is who the requests go to, by the id the config has for it,
+	// "" for OpenAI: what a request costs is the provider's to say
+	// (Session.Spent). Lesson 89.
+	Provider string
 	// Prewarm, set, has each session get its model ready as it starts
 	// (Session.Prewarm): over a WebSocket, the connection opened and the
 	// first request sent ahead, with generate false, while the user is
@@ -835,6 +839,7 @@ func New(cfg Config) (*Agent, error) {
 			Verbosity:      cfg.Verbosity,
 			InstallationID: cfg.InstallationID,
 			Metadata:       maps.Clone(cfg.Metadata),
+			Provider:       cfg.Provider, // Lesson 89
 			PrewarmWait:    cfg.PrewarmWait,
 			AskTimeout:     cfg.AskTimeout, // Lesson 61
 			Models:         cfg.Models,

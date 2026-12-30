@@ -78,6 +78,8 @@ func schemaOf(typ reflect.Type, keys string) map[string]any {
 		return map[string]any{"type": "boolean"}
 	case typ.Kind() == reflect.Int64, typ.Kind() == reflect.Int:
 		return map[string]any{"type": "integer"}
+	case typ.Kind() == reflect.Float64: // a price (Lesson 89)
+		return map[string]any{"type": "number"}
 	}
 	panic("config: no schema for " + typ.String()) // a field of a new kind: add it here
 }

@@ -24,6 +24,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/rollout"
 	"github.com/programming-pupil/kernel-codex/session"
 	"github.com/programming-pupil/kernel-codex/shellenv"
+	"github.com/programming-pupil/kernel-codex/spend"
 	"github.com/programming-pupil/kernel-codex/tokencount"
 	"github.com/programming-pupil/kernel-codex/tools"
 	"github.com/programming-pupil/kernel-codex/tools/unifiedexec"
@@ -104,6 +105,11 @@ type (
 	ImageRequest   = codexapi.ImageRequest
 	ImageReply     = codexapi.ImageReply
 	ImageDrawn     = engine.ImageDrawn
+
+	// Account is what a session has used (spend.Account): Session.Spent.
+	// Prices say what it comes to (spend.Prices). Lesson 89.
+	Account = spend.Account
+	Prices  = spend.Prices
 
 	// ContextSize is about how many tokens a request has, and how many fit
 	// (tokencount.Size): Session.ContextSize, RequestSent.Context. Lesson 88.

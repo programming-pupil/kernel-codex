@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/spend"
 	"github.com/programming-pupil/kernel-codex/websearch"
 )
 
@@ -139,9 +140,47 @@ type Info struct {
 	// all the models there are (models.Source.Only). Without it, kcodex
 	// asks no server for a catalog. Lesson 34.
 	ModelCatalogURL string `toml:"model_catalog_url"`
+	// ModelPrices are what its models cost, by name:
+	// [model_providers.<id>.model_prices."<model>"]. OpenAI's own prices
+	// kcodex knows; of any other provider's models it says that there is no
+	// price, unless there is one here. Lesson 89.
+	ModelPrices map[string]Price `toml:"model_prices"`
 	// Capabilities says what the provider takes of the API's optional
 	// parts, where kcodex cannot tell by itself. Lesson 37.
 	Capabilities Capabilities `toml:"capabilities"`
+}
+
+// Price is what a model costs at a provider, in dollars for a million tokens.
+type Price struct {
+	Input  float64 `toml:"input"`
+	Output float64 `toml:"output"`
+	// CachedInput is for input read from a cache; CacheWrite, for input kept
+	// in one. Not set: what other input costs.
+	CachedInput *float64 `toml:"cached_input"`
+	CacheWrite  *float64 `toml:"cache_write"`
+}
+
+// Rates is p for package spend.
+func (p Price) Rates() (spend.Rates, error) {
+	return spend.PerMillion(p.Input, p.Output, p.CachedInput, p.CacheWrite)
+}
+
+// Prices are those of all: each provider's ModelPrices.
+func Prices(all map[string]Info) spend.Prices {
+	prices := spend.Prices{}
+	for id, p := range all {
+		for model, price := range p.ModelPrices {
+			r, err := price.Rates()
+			if err != nil {
+				continue // Check has said so
+			}
+			if prices[id] == nil {
+				prices[id] = map[string]spend.Rates{}
+			}
+			prices[id][model] = r
+		}
+	}
+	return prices
 }
 
 // Capabilities are a provider's say on the API's optional parts. A field
@@ -282,6 +321,11 @@ func Select(id string, all map[string]Info) (Info, error) {
 // kcodex does not speak, a negative count, a wait of no time. Chat
 // Completions it speaks, where Codex now refuses it (Lesson 31).
 func (p Info) Check() error {
+	for _, model := range slices.Sorted(maps.Keys(p.ModelPrices)) { // Lesson 89
+		if _, err := p.ModelPrices[model].Rates(); err != nil {
+			return fmt.Errorf("model_prices.%q: %w", model, err)
+		}
+	}
 	switch {
 	case strings.TrimSpace(p.Name) == "":
 		return errors.New("provider name must not be empty")

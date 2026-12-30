@@ -79,22 +79,24 @@ func Of(u *codexapi.Usage) *Counts {
 
 // Entry is one request sent.
 type Entry struct {
-	Turn    string // the turn it was sent in; "": none
-	For     Purpose
-	Model   string
-	Tier    string // the service tier that served it: "default", "fast", "flex"… "": not said
-	Counts  *Counts
-	Unsaid  string // why Counts is nil: "stopped", "cut off"…
-	Guess   Counts // when Counts is nil: about what was sent, and what came back
-	Dropped bool   // its turn was dropped since (a rollback, Lesson 46): it is paid for all the same
+	Turn string // the turn it was sent in; "": none
+	For  Purpose
+	// Provider is who was asked, by the id the config has for it; "": OpenAI.
+	Provider string
+	Model    string
+	Tier     string // the service tier that served it: "default", "fast", "flex"… "": not said
+	Counts   *Counts
+	Unsaid   string // why Counts is nil: "stopped", "cut off"…
+	Guess    Counts // when Counts is nil: about what was sent, and what came back
+	Dropped  bool   // its turn was dropped since (a rollback, Lesson 46): it is paid for all the same
 }
 
 // Kind is what requests are added up by: those of one Kind have one price.
 type Kind struct {
-	Model, Tier string
-	// Long: the request had more than LongInput tokens of input. All of it
-	// costs more then, the output too: so it is for each request to say, and
-	// a sum of many cannot.
+	Provider, Model, Tier string
+	// Long: a request to OpenAI with more than LongInput tokens of input. All
+	// of it costs more then, the output too: so it is for each request to
+	// say, and a sum of many cannot.
 	Long bool
 }
 
@@ -102,11 +104,17 @@ type Kind struct {
 // read from the cache included (the pricing page, read 2026-12-30).
 const LongInput = 272_000
 
+// Tally is what the requests of one Kind used, and how many they were.
+type Tally struct {
+	Counts
+	Requests int
+}
+
 // Account is every request of a session, added up. The zero value is one
 // with none. It is not safe for concurrent use; a copy (Clone) is its own.
 type Account struct {
 	// Kinds are the requests the server gave counts of, by what they cost.
-	Kinds map[Kind]Counts
+	Kinds map[Kind]Tally
 	// Billed is how many those are.
 	Billed int
 	// Unsaid is how many it gave none of, by why; Guess, about what those
@@ -126,11 +134,13 @@ func (a *Account) Add(e Entry) {
 		return
 	}
 	if a.Kinds == nil {
-		a.Kinds = map[Kind]Counts{}
+		a.Kinds = map[Kind]Tally{}
 	}
-	k := Kind{e.Model, e.Tier, e.Counts.Input > LongInput}
+	from := cmp.Or(e.Provider, OpenAI)
+	k := Kind{from, e.Model, e.Tier, from == OpenAI && e.Counts.Input > LongInput}
 	c := a.Kinds[k]
 	c.add(*e.Counts)
+	c.Requests++
 	a.Kinds[k] = c
 	a.Billed++
 }
@@ -139,7 +149,7 @@ func (a *Account) Add(e Entry) {
 func (a Account) Sum() Counts {
 	var sum Counts
 	for _, c := range a.Kinds {
-		sum.add(c)
+		sum.add(c.Counts)
 	}
 	return sum
 }
@@ -159,7 +169,7 @@ func (a Account) UnsaidCount() int {
 // Models are the kinds in the account, in the order of their names.
 func (a Account) Models() []Kind {
 	return slices.SortedFunc(maps.Keys(a.Kinds), func(x, y Kind) int {
-		if c := cmp.Or(cmp.Compare(x.Model, y.Model), cmp.Compare(x.Tier, y.Tier)); c != 0 {
+		if c := cmp.Or(cmp.Compare(x.Provider, y.Provider), cmp.Compare(x.Model, y.Model), cmp.Compare(x.Tier, y.Tier)); c != 0 {
 			return c
 		}
 		if x.Long == y.Long {

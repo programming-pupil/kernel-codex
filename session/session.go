@@ -218,6 +218,11 @@ type Config struct {
 	// carries it too. Lesson 30.
 	Metadata map[string]string
 
+	// Provider is who the requests go to, by the id its config has: it goes
+	// with each request in the account (Spent), for a price is the
+	// provider's. "": OpenAI. Lesson 89.
+	Provider string
+
 	// PrewarmWait is how long a regular turn waits for a warmup on its
 	// way (Prewarm), counted from the warmup's start; past that the turn
 	// goes on without it. 0: DefaultPrewarmWait. Lesson 33.

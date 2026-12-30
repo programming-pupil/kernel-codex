@@ -193,6 +193,27 @@
           "model_catalog_url": {
             "type": "string"
           },
+          "model_prices": {
+            "additionalProperties": {
+              "additionalProperties": false,
+              "properties": {
+                "cache_write": {
+                  "type": "number"
+                },
+                "cached_input": {
+                  "type": "number"
+                },
+                "input": {
+                  "type": "number"
+                },
+                "output": {
+                  "type": "number"
+                }
+              },
+              "type": "object"
+            },
+            "type": "object"
+          },
           "name": {
             "type": "string"
           },
