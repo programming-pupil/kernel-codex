@@ -391,6 +391,10 @@ type Values struct {
 	// puts it above what the user says in the chat, this user's own words
 	// too: AGENTS.md is for what those may overrule. Lesson 82.
 	DeveloperInstructions string `toml:"developer_instructions"`
+	// CompactPrompt, if not "", is what the model is asked for a summary of a
+	// long conversation with, in the place of kcodex's own prompt, all of it.
+	// A project the user trusts may set it, as in Codex. Lesson 95.
+	CompactPrompt string `toml:"compact_prompt"`
 	// IncludeEnvironmentContext, if false, keeps from the model where it
 	// works: the directory, the shell, the system, the day, the time zone.
 	// IncludeEnvironmentContextTime, if false, keeps the last two. Not set:

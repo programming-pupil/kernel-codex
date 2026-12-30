@@ -189,6 +189,12 @@ type Config struct {
 	// or forked with others is told that they are others now. kcodex exec's is
 	// developer_instructions in config.toml, as Codex's is. Lesson 82.
 	DeveloperInstructions string
+	// CompactPrompt, if not "", is what Compact asks the model with for the
+	// summary, in the place of the one kcodex has (compact.DefaultPrompt), all
+	// of it: also that it is not to go on with the task, and what to keep. The
+	// tools are kept from it all the same. Any text is taken for a summary then:
+	// kcodex does not know what it should look like. Lesson 95.
+	CompactPrompt string
 	// ManagedInstructions, if not "", are those of whoever runs the program
 	// for others: what holds whatever its users, a project or the
 	// conversation say. A developer message of its own, last before the first
@@ -862,6 +868,7 @@ func New(cfg Config) (*Agent, error) {
 			Instructions: cfg.Instructions,
 
 			DeveloperInstructions: cfg.DeveloperInstructions, // Lesson 82
+			CompactPrompt:         strings.TrimSpace(cfg.CompactPrompt),
 			ManagedInstructions:   cfg.ManagedInstructions,
 
 			CacheKey:       cfg.CacheKey, // Lesson 77

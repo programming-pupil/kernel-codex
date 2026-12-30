@@ -384,6 +384,7 @@ func sayAsExec(ac *kc.Config, stack *config.Stack, cfg config.Values) error {
 	}
 	ac.DeveloperInstructions = cfg.DeveloperInstructions // Lesson 82
 	ac.ManagedInstructions = required.AdditionalDeveloperInstructions
+	ac.CompactPrompt = cfg.CompactPrompt // Lesson 95
 	if features.All.Resolve(knownFeatures(cfg.Features)).Enabled(features.CurrentTimeReminder) {
 		ac.TimeReminder = kc.DefaultTimeReminder
 	}

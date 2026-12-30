@@ -194,3 +194,20 @@ func TestExecCompactQuestions(t *testing.T) {
 		t.Errorf("stderr:\n%s\nwant in it %q", stderr, want)
 	}
 }
+
+// TestExecCompactPrompt: compact_prompt in config.toml asks in its own words, and
+// what the model says to them is the summary, headings or none.
+func TestExecCompactPrompt(t *testing.T) {
+	configHome(t, "compact_prompt = \"用一句话说清楚。\"\n", "")
+	m := modeltest.New(t, modeltest.Answer(strings.Repeat("端口是 7311。", 100)), modeltest.Answer("查端口，7311。"))
+	useModel(t, m)
+	workDir(t)
+	id, _ := execRun(t, "端口？")
+	if stdout, _ := exec0(t, "exec", "compact", id); stdout != "查端口，7311。\n" {
+		t.Errorf("stdout %q", stdout)
+	}
+	in := m.Prompts()[1].Input
+	if got, want := in[len(in)-1].Content[0].Text, "<compaction_prompt>\n用一句话说清楚。\n</compaction_prompt>"; got != want {
+		t.Errorf("asked with %q, want %q", got, want)
+	}
+}

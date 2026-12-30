@@ -5,6 +5,9 @@
     "allow_login_shell": {
       "type": "boolean"
     },
+    "compact_prompt": {
+      "type": "string"
+    },
     "daybreak": {
       "type": "boolean"
     },

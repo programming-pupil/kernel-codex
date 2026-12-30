@@ -104,7 +104,7 @@ func (t compactTask) compact(ctx context.Context, tc *turnContext) (sent int, _ 
 		}
 		tc.emit(TurnEvent{ev})
 	}
-	ask := compact.Request{Keep: t.keep}
+	ask := compact.Request{Prompt: tc.cfg.CompactPrompt, Keep: t.keep}
 	var summary string
 	var none *compact.NoSummary
 	for try := 1; ; try++ {

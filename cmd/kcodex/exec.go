@@ -260,7 +260,8 @@ and costs by its length; what the summary leaves out, the model does not know an
 more. So read it: it is what goes to stdout. Say after the session what is to be
 kept above all ("the port numbers"). With no summary, whatever the reason, the
 session stays as it was. Give the flags the session runs with (-m, -yolo): with
-others, the model reads all of it at the full price. Nothing is deleted: the file
+others, the model reads all of it at the full price. compact_prompt in config.toml
+asks for the summary in your words instead of kcodex's. Nothing is deleted: the file
 keeps every line, and kcodex sessions rollback SESSION_ID, right after, brings
 the long conversation back.
 
