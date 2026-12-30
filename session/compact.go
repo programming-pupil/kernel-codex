@@ -121,22 +121,29 @@ func (tc *turnContext) makeShort(ctx context.Context, how shortening) (sent int,
 	cfg, input := tc.summaryRequest(old)
 	cfg.AccessProgram = tc.asks
 	before, asked := tc.size(m, nil), tc.sizeOf(m, old)
-	cfg.Billed = func(b engine.Bill) { tc.billed(spend.Compact, b, asked) }
+	ask := compact.Request{Prompt: tc.cfg.CompactPrompt, Keep: how.keep}
+	sq := newSqueeze(m, input, tc.req.beside(), ask, asked) // Lesson 97
+	cfg.Billed = func(b engine.Bill) { tc.billed(spend.Compact, b, sq.size) }
 	cfg.Notify = func(ev engine.Event) {
 		if e, ok := ev.(engine.RequestSent); ok {
-			e.Context = asked
+			e.Context = sq.size
 			ev = e
 		}
 		tc.emit(TurnEvent{ev})
 	}
-	ask := compact.Request{Prompt: tc.cfg.CompactPrompt, Keep: how.keep}
 	sent = how.sent
 	var summary string
 	var none *compact.NoSummary
 	for try := 1; ; try++ {
+		fitted, err := sq.fit()
+		if err != nil {
+			return sent, err
+		}
+		if ask.Left = sq.left; sq.news {
+			tc.emit(TurnEvent{engine.SummaryCut{Left: sq.left, Size: sq.size.Total(), Room: sq.room}})
+		}
 		var reply *codexapi.Response
-		var err error
-		reply, sent, err = engine.Ask(ctx, cfg, sent, append(input[:len(input):len(input)], ask.Message(none)))
+		reply, sent, err = engine.Ask(ctx, cfg, sent, append(fitted[:len(fitted):len(fitted)], ask.Message(none)))
 		if err != nil {
 			return sent, err
 		}

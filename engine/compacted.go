@@ -1,6 +1,9 @@
 package engine
 
-import "github.com/programming-pupil/kernel-codex/tokencount"
+import (
+	"github.com/programming-pupil/kernel-codex/compact"
+	"github.com/programming-pupil/kernel-codex/tokencount"
+)
 
 // Lesson 95: the conversation gave way to a summary of it. The session sends
 // these; the engine knows of no summary.
@@ -33,6 +36,16 @@ type Compacting struct {
 	Counted, Line int64
 }
 
+// SummaryCut: the request for the summary, which goes out next, does without a part of
+// the conversation, for all of it does not fit the window. The conversation itself is as
+// it was. What is said of it in the summary may be less for it: whoever reads that should
+// know why. Lesson 97.
+type SummaryCut struct {
+	Left compact.LeftOut
+	// Size is about how many tokens the request has now, and Room how many it may have.
+	Size, Room int64
+}
+
 // NoSummary: request N was for a summary, and its reply, though it came whole,
 // has none: Why is what it was instead ("it called exec_command"). Again says
 // that the model is asked once more. If it is not, the turn ends with an error,
@@ -61,5 +74,6 @@ type Compacted struct {
 }
 
 func (Compacting) isEvent() {}
+func (SummaryCut) isEvent() {}
 func (NoSummary) isEvent()  {}
 func (Compacted) isEvent()  {}

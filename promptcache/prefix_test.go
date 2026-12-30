@@ -987,6 +987,23 @@ func TestPrefix(t *testing.T) {
 			want: []string{"tool_choice", "tool_choice, input[1]", "tool_choice", "tool_choice, input[2]", "", ""},
 		},
 		{
+			// Lesson 97. There is no room for all of it: the request for the summary
+			// goes without the oldest step, and says so where that was. From there on
+			// the server has none of it: one request that costs more, where the
+			// other way is that there is no summary. What comes after is as ever.
+			name: "the conversation made short, and too long for that",
+			config: func(cfg *kcodex.Config) {
+				cfg.ModelOverrides.ContextWindow = 10_000
+			},
+			replies: []modeltest.Reply{modeltest.Calls(read("c1")), wordy, used(9_200, wordy), summary, modeltest.Answer("好。")},
+			do: func(s *scene) {
+				s.say("一")
+				s.say("二")
+				s.say("三")
+			},
+			want: []string{"", "", "tool_choice, input[4]", "tool_choice, input[1]"},
+		},
+		{
 			// What was said is taken back. What is left was sent before, and
 			// the server has it: the Trail finds it there.
 			name:    "a turn taken back",
@@ -1070,7 +1087,6 @@ func TestPrefix(t *testing.T) {
 		note(seen, api)
 	})
 
-	seen[fragment.LeftOut] = true // nobody says it yet
 	for _, k := range fragment.All() {
 		if !seen[k.Kind] {
 			t.Errorf("kcodex says %s, and no row above has it said between two requests: does the prefix hold when it is?", k.Kind)

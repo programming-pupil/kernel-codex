@@ -30,11 +30,19 @@ import (
 // its history: the table beside it; or, if the history tells of them, all that
 // does there, and beside it only those the server runs (Lesson 85).
 func (r *requestTools) tokens(items []codexapi.Item) int64 {
-	if !r.declared {
-		return tokencount.Tools(r.now)
+	n := tokencount.Tools(r.beside())
+	if r.declared {
+		n += tokencount.Items(items) - tokencount.Items(declared.Without(items))
 	}
-	hosted := slices.DeleteFunc(slices.Clone(r.now), func(t codexapi.Tool) bool { return !t.Hosted() })
-	return tokencount.Items(items) - tokencount.Items(declared.Without(items)) + tokencount.Tools(hosted)
+	return n
+}
+
+// beside is what of the tools goes beside the history.
+func (r *requestTools) beside() []codexapi.Tool {
+	if !r.declared {
+		return r.now
+	}
+	return slices.DeleteFunc(slices.Clone(r.now), func(t codexapi.Tool) bool { return !t.Hosted() })
 }
 
 // size is about how big a request is that has items for its history and the
