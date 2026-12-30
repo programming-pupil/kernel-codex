@@ -8,6 +8,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/agentsmd"
 	"github.com/programming-pupil/kernel-codex/ask"
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/compact"
 	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/hostcontext"
 	"github.com/programming-pupil/kernel-codex/images"
@@ -64,6 +65,12 @@ type turnContext struct {
 	warm      *warmup        // the warmup a regular turn waits for, if any (Lesson 33)
 	checks    *sideChecks    // the session's: catalog checks on the side (Lesson 34)
 	last      turnLast       // the session's: the model and usage of the last turn (Lesson 35)
+	// replace puts a short conversation in the place of the session's, all at
+	// once (Session.replace), through the permit; false if it was too late for
+	// that. Lesson 95.
+	replace func(compact.Short, engine.Compacted, rollout.Item) bool
+	// dropped is the session's as the turn starts. Lesson 95.
+	dropped int
 	// persist writes lines to the session's file, if it has one, through
 	// the permit: a turn left behind writes nothing more (Lesson 38).
 	persist func(...rollout.Item)
@@ -205,7 +212,7 @@ func (regularTask) run(ctx context.Context, tc *turnContext, _ string) (engine.R
 	search := tc.newSearch(m, cfg.Meta) // Lesson 64
 	drawing := tc.newDrawing(cfg.Meta)  // Lesson 69
 	var sent tokencount.Size
-	cfg.Billed = func(b engine.Bill) { tc.billed(b, sent) } // Lesson 89
+	cfg.Billed = func(b engine.Bill) { tc.billed(spend.Turn, b, sent) } // Lesson 89
 	cfg.Notify = func(ev engine.Event) {
 		switch e := ev.(type) {
 		case engine.RequestSent:
@@ -228,7 +235,7 @@ func (regularTask) run(ctx context.Context, tc *turnContext, _ string) (engine.R
 	}
 	cfg.Remind = tc.remind() // Lesson 68
 	cfg.Floor = tc.floor     // Lesson 72
-	cfg.Pending = tc.pending.take
+	cfg.Pending = tc.came
 	if tc.cfg.InstantInterrupt {
 		cfg.Preempt = tc.pending.arrived // Lesson 14
 	}

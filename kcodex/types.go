@@ -59,6 +59,9 @@ type (
 	// Response is a reply of the model, whole (codexapi.Response).
 	Response = codexapi.Response
 
+	// Compacted and NoSummary are what Compact reports. Lesson 95.
+	Compacted = engine.Compacted
+	NoSummary = engine.NoSummary
 	// Event is what a turn reports while it runs (engine.Event); Run hands
 	// each one to its caller. These are its kinds.
 	Event          = engine.Event

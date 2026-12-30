@@ -77,12 +77,12 @@ func (tc *turnContext) bookIn() func(spend.Entry) {
 	}
 }
 
-// billed books a turn's request. sent is about how big it was.
-func (tc *turnContext) billed(b engine.Bill, sent tokencount.Size) {
+// billed books a turn's request, and what it was for. sent is about how big it was.
+func (tc *turnContext) billed(p spend.Purpose, b engine.Bill, sent tokencount.Size) {
 	if b.Ending == engine.NotTaken {
 		return
 	}
-	e := entry(spend.Turn, b.Usage, b.Searches)
+	e := entry(p, b.Usage, b.Searches)
 	e.Turn, e.Model, e.Tier = tc.id, b.Model, b.Tier
 	if e.Counts == nil {
 		e.Unsaid, e.Guess = why(b.Ending), spend.Counts{Input: sent.Total(), Output: b.Wrote}

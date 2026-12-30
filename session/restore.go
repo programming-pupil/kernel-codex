@@ -206,7 +206,7 @@ const resumedWithOtherModel = "This session was recorded with model `%s` but is 
 // effective settings even when no turn follows the resume").
 func (s *Session) restore(r *Restored) {
 	s.history.Record(r.items...)
-	s.last = r.last
+	s.last, s.window, s.dropped = r.last, r.window, r.dropped
 	s.account.a = r.spent.Clone()
 	s.lastTools = s.toolsCounted() // Lesson 88
 	s.ids.Store(r.turns)           // the next turn is the one after the last one written

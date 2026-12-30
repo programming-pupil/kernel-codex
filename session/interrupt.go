@@ -35,7 +35,13 @@ func (s *Session) abortTurn(reason AbortReason) {
 	a := s.active
 	a.cancel()
 	start := time.Now()
-	stopped := s.stopScripts() // Lesson 72: those of earlier turns, too
+	// To make the conversation short is no part of it: stopped, that leaves it
+	// as it was, and the scripts of earlier turns run on. Lesson 95.
+	apart := a.task.kind() == kindCompact
+	var stopped []int
+	if !apart {
+		stopped = s.stopScripts() // Lesson 72: those of earlier turns, too
+	}
 	if !a.reported {
 		s.waitTurn(a.id, max(interruptGrace-time.Since(start), time.Millisecond))
 	}
@@ -45,13 +51,17 @@ func (s *Session) abortTurn(reason AbortReason) {
 	for _, call := range unanswered(s.history.ForPrompt()) {
 		s.record(codexapi.ToolOutput(call, "aborted"))
 	}
-	// What a script said and the turn did not get to: the script is stopped,
-	// and nobody says it again. Lesson 73.
-	s.notices.detach(a.pending)
-	s.recordNotices(a.id, s.notices.take())
+	if apart {
+		s.keepWhatCame(a.id)
+	} else {
+		// What a script said and the turn did not get to: the script is stopped,
+		// and nobody says it again. Lesson 73.
+		s.notices.detach(a.pending)
+		s.recordNotices(a.id, s.notices.take())
+	}
 	// The commands the user typed while it ran stop with it (Lesson 52).
 	s.stopBesides(func(b *beside) bool { return b.turn == a.id })
-	if reason == Interrupted { // Codex records the marker for this reason only
+	if reason == Interrupted && !apart { // Codex records the marker for this reason only
 		s.record(s.abortedMarker(s.cells.Untold(stopped)))
 	}
 	// Input steered in that never reached the model goes with the slot,

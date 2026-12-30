@@ -21,8 +21,8 @@ import (
 // effortPin is the effort the requests of this conversation send at the
 // top level, for the model they ask for: pinned by the first turn on a
 // model that reads configuration_update items, and kept while the model
-// stays. Codex's ReasoningEffortPin (core/src/state/session.rs); it also
-// pins afresh after a compaction, which kcodex does not do yet.
+// stays, and the conversation is not made short (Lesson 95). Codex's
+// ReasoningEffortPin (core/src/state/session.rs).
 type effortPin struct {
 	mu     sync.Mutex
 	model  string // "": none pinned
@@ -62,6 +62,17 @@ func (p *effortPin) forTurn(tc *turnContext, m models.Info, effort string) strin
 	tc.history.Record(update)
 	tc.emit(TurnEvent{engine.InputRecorded{Item: update}})
 	return p.effort
+}
+
+// now is the effort the next request to m sends at the top level, if it wants
+// effort, and is part of no turn: nothing is pinned, or recorded. Lesson 95.
+func (p *effortPin) now(m models.Info, effort string) string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if m.SupportsReasoningEffortUpdates && p.model == m.Slug {
+		return p.effort
+	}
+	return effort
 }
 
 // latestUpdate is the effort of the last configuration_update in items.

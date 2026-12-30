@@ -13,6 +13,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/clock"
 	"github.com/programming-pupil/kernel-codex/codemode"
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/compact"
 	"github.com/programming-pupil/kernel-codex/dynamic"
 	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/environment"
@@ -364,6 +365,11 @@ type Session struct {
 	// lastTools is about what the tools took of what last counts. Written and
 	// read with it. Lesson 88.
 	lastTools int64
+	// window counts how often a summary took the place of the conversation: 0,
+	// it did not yet; dropped, how many of the user's messages went by that.
+	// Written and read as last is. Lesson 95.
+	window  int64
+	dropped int
 	// rec writes the session down, if set (Config.Rollout); closeErr is
 	// what closing it said, for ShutdownAndWait. Lesson 38.
 	rec      threadstore.Thread
@@ -1036,7 +1042,7 @@ func (s *Session) startTaskWith(ctx context.Context, id string, t task, input ut
 	tc.shell = s.commands(&tc.cfg) // Lesson 54
 	s.active.shell = tc.shell
 	s.active.waits = tc.waits // Lesson 61
-	if t.kind() == kindRegular {
+	if t.kind() == kindRegular || t.kind() == kindCompact {
 		tc.warm, s.warm = s.warm, nil // the warmup is the turn's to wait for (Lesson 33)
 	}
 	go s.runTask(taskCtx, tc, t)
@@ -1130,6 +1136,14 @@ func (s *Session) turnContext(id string, p *permit) *turnContext {
 		given:     cfg.Engine.Tools,
 	}
 	tc.diff = turndiff.New(tc.cfg.Cwd, func(d turndiff.Diff) { tc.emit(TurnEvent{engine.TurnDiff{Diff: d}}) })
+	tc.dropped = s.dropped
+	tc.replace = func(short compact.Short, ev engine.Compacted, settings rollout.Item) (done bool) { // Lesson 95
+		p.do(func() {
+			s.replace(tc, short, ev, settings)
+			done = true
+		})
+		return done
+	}
 	return tc
 }
 
@@ -1145,15 +1159,21 @@ func (s *Session) turnContext(id string, p *permit) *turnContext {
 // mod.rs). What a script said, and the turn did not get to, is the next
 // turn's (Lesson 73).
 func (s *Session) finishTurn(r turnResult) {
-	for _, it := range s.notices.detach(s.active.pending) {
-		s.record(it)
-		s.deliver(Event{ID: r.id, Msg: TurnEvent{engine.InputRecorded{Item: it}}})
-	}
-	s.keepWaits() // Lesson 72
+	s.keepWhatCame(r.id)
 	s.active.cancel()
 	s.active = nil
 	s.saved(r.id) // Lesson 38
 	s.deliver(Event{ID: r.id, Msg: TurnComplete{Result: r.res, Err: r.err}})
+}
+
+// keepWhatCame keeps, of turn id, which is over, what came in meanwhile and
+// what it still waits for.
+func (s *Session) keepWhatCame(id string) {
+	for _, it := range s.notices.detach(s.active.pending) {
+		s.record(it)
+		s.deliver(Event{ID: id, Msg: TurnEvent{engine.InputRecorded{Item: it}}})
+	}
+	s.keepWaits() // Lesson 72
 }
 
 // shutdown ends the session: it stops the turn running, if any, the way

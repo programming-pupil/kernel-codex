@@ -184,6 +184,11 @@ const (
 	// brings by itself, a file the user has opened meanwhile, worth one
 	// (Lesson 82): it can come with their next words.
 	EmptyInput Reason = "empty input"
+	// NotSteerable: the turn that runs makes the conversation short, and takes
+	// nothing in: TurnStart.Running says which it is. It is over soon, and the
+	// input is for the one after it: the client keeps it until then. Codex's
+	// ActiveTurnNotSteerable. Lesson 95.
+	NotSteerable Reason = "active turn not steerable"
 )
 
 // StartOrSteer submits user input and waits for the loop's answer. With
@@ -269,6 +274,9 @@ func (s *Session) steer(ctx context.Context, id string, in *turnInput, st *Setti
 	}
 	if in.mode == steerOnly && in.turnID != a.id {
 		return TurnStart{NotStarted: ExpectedTurnMismatch, Running: a.id}
+	}
+	if a.task.kind() == kindCompact {
+		return TurnStart{NotStarted: NotSteerable, Running: a.id}
 	}
 	if len(in.said.Content) == 0 {
 		return TurnStart{NotStarted: EmptyInput, Running: a.id}

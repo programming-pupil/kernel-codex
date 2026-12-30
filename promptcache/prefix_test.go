@@ -173,6 +173,7 @@ func TestPrefix(t *testing.T) {
 	stopped, steered, opened := g(), g(), g()
 	cut := modeltest.Reply{Events: []codexapi.Event{codexapi.Created{ResponseID: "resp_1"}}}
 	filtered := modeltest.Reply{End: &codexapi.StreamError{Event: "response.incomplete", Code: "content_filter", Message: "stopped"}}
+	wordy, summary := modeltest.Answer(strings.Repeat("今天有鱼。", 100)), modeltest.Answer("## Task\n点菜")
 
 	days, later := clock(1000), clock(1000)
 	days.step = 24 * time.Hour
@@ -933,6 +934,32 @@ func TestPrefix(t *testing.T) {
 				s.say("二")
 			},
 			want: []string{"tools"},
+		},
+		{
+			// Lesson 95. The request for the summary is the one before, and more:
+			// that it may call no tool is said beside the input, and changes
+			// nothing of what the model reads. What comes after starts with the
+			// instructions, and is new from there on: the tools, which this model
+			// reads in the input, are told again behind the summary. Once: the
+			// turn after that goes on from it.
+			name:    "the conversation made short, twice; resumed",
+			replies: append([]modeltest.Reply{modeltest.Calls(read("c1")), wordy, summary, wordy, wordy, summary}, answers(2)...),
+			do: func(s *scene) {
+				short := func() {
+					if _, err := s.session.Compact(s.t.Context(), "", nil); err != nil {
+						s.t.Fatal(err)
+					}
+				}
+				s.say("一")
+				short()
+				s.say("二")
+				s.say("三")
+				short()
+				s.say("四")
+				s.reopen(func(*kcodex.Config) {})
+				s.say("五")
+			},
+			want: []string{"", "tool_choice", "tool_choice, input[1]", "", "tool_choice", "tool_choice, input[2]", ""},
 		},
 		{
 			// What was said is taken back. What is left was sent before, and

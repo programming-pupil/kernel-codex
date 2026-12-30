@@ -79,6 +79,9 @@ const (
 
 	ExecTools        Kind = "exec_tools"         // Lesson 86: what exec says of some of its tools now
 	RemovedExecTools Kind = "removed_exec_tools" // a script has them no more
+
+	CompactionPrompt    Kind = "compaction_prompt"    // Lesson 95: write down what was said so far
+	ConversationSummary Kind = "conversation_summary" // what the model wrote then, in the place of it
 )
 
 // The roles a Spec may have: the two above.
@@ -144,6 +147,13 @@ var specs = []Spec{
 	marked(NamespaceSays, "tools.namespace_instructions", Developer), // the program's words, as its tools are
 	marked(ExecTools, "tools.incremental_update", Developer),
 	marked(RemovedExecTools, "tools.removed_exec_definition", Developer),
+	// To Codex the first is a message like the user's, and neither has marks: it
+	// knows a summary again by the words it starts with, and the user who pastes
+	// one from another session has their message dropped for it, the next time
+	// (openai/codex#71666). The model did what the summary asks; but it is no
+	// rule, nor is it the user's: so it is in their voice, between marks.
+	marked(CompactionPrompt, "compaction.prompt", Developer),
+	marked(ConversationSummary, "compaction.summary", User),
 }
 
 var theClock = codexapi.Author{Type: codexapi.ByTool, Namespace: "clock"} // as Codex has it

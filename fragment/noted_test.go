@@ -20,6 +20,7 @@ func TestNotedNowhereElse(t *testing.T) {
 		"fragment/fragment.go":   "New: all that kcodex says",
 		"fragment/context.go":    "HostContext: what a program brings",
 		"userinput/userinput.go": "Message: what the user says",
+		"userinput/kept.go":      "what is kept of it in a shorter conversation (Lesson 95)",
 		"session/images.go":      "a picture of the user's that is left out, or made smaller",
 		"session/pictures.go":    "the same, for a model that sees none",
 		"engine/turn.go":         "RunTurn's own user message, for a program with no session; and none for a Model's words",

@@ -30,7 +30,8 @@ type Metadata struct {
 	// request sent again included.
 	TurnID string
 	// Kind is what kind of request it is: "" for a turn's ("turn"),
-	// KindPrewarm for a warmup (Lesson 33). Codex's request_kind.
+	// KindPrewarm for a warmup (Lesson 33), KindCompaction for a summary
+	// (Lesson 95). Codex's request_kind.
 	Kind string
 	// Extra is the user's own, responses_api_metadata in config.toml: it
 	// goes in the turn's metadata, after kcodex's keys, sorted. CheckExtra
@@ -53,6 +54,10 @@ const requestKind = "turn"
 // KindPrewarm is the kind of a warmup (Metadata.Kind): a request sent
 // before the user says anything, that asks for no reply. Lesson 33.
 const KindPrewarm = "prewarm"
+
+// KindCompaction is the kind of a request for a summary of the conversation.
+// Lesson 95.
+const KindCompaction = "compaction"
 
 // TurnMetadata is the turn's metadata: a JSON object, in ASCII (a header
 // carries it too), its keys in Codex's order: installation_id, session_id,

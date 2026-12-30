@@ -241,6 +241,8 @@ func (s *Session) SteerInput(ctx context.Context, in Input) error {
 		// turn with. Till Lesson 62 the error was not ErrNoTurn, and an
 		// answer that came with the turn's last word had nowhere to go.
 		return fmt.Errorf("%w: turn %s ended first", ErrNoTurn, id)
+	case session.NotSteerable: // Lesson 95: Run waits for it to be over, and goes on from there
+		return fmt.Errorf("%w that takes it: turn %s makes the conversation short", ErrNoTurn, id)
 	default:
 		return fmt.Errorf("kcodex: not steered: %s", r.NotStarted)
 	}

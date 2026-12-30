@@ -24,6 +24,10 @@ const (
 	Warmup Purpose = "warmup" // sent ahead of the user's words: no reply (Lesson 33)
 	Search Purpose = "search" // a search the session asked for itself (Lesson 64)
 	Image  Purpose = "image"  // a picture (Lesson 69)
+	// Compact: a summary of the conversation, to take its place. It is the size of
+	// the conversation, and answers nothing the user asked: what it costs is worth
+	// seeing apart. Lesson 95.
+	Compact Purpose = "compact"
 )
 
 // Counts are what the server counted of one request, or of several added up.

@@ -80,19 +80,36 @@ func (n *notices) takeLocked() []codexapi.Item {
 // when no turn writes there.
 //
 // Only behind the output its call has: a turn that was left behind may never
-// have recorded the call (Lesson 11), and the API refuses an output without
-// one.
+// have recorded the call (Lesson 11), or a summary has taken its place since
+// (Lesson 95), and the API refuses an output without one.
 func (s *Session) recordNotices(id string, said []codexapi.Item) {
 	if len(said) == 0 {
 		return
 	}
-	items := s.history.ForPrompt()
-	for _, it := range said {
-		if slices.ContainsFunc(items, func(o codexapi.Item) bool { return o.IsToolOutput() && o.CallID == it.CallID }) {
-			s.record(it)
-			if id != "" {
-				s.deliver(Event{ID: id, Msg: TurnEvent{engine.InputRecorded{Item: it}}})
-			}
+	for _, it := range withCalls(said, s.history.ForPrompt()) {
+		s.record(it)
+		if id != "" {
+			s.deliver(Event{ID: id, Msg: TurnEvent{engine.InputRecorded{Item: it}}})
 		}
 	}
+}
+
+// withCalls is came without what a script said whose call items does not have.
+func withCalls(came, items []codexapi.Item) []codexapi.Item {
+	return slices.DeleteFunc(came, func(it codexapi.Item) bool {
+		return it.IsToolOutput() && !slices.ContainsFunc(items, func(o codexapi.Item) bool { return o.IsToolOutput() && o.CallID == it.CallID })
+	})
+}
+
+// came is what came in while the turn ran, for its next request. A script may
+// say something whose call went when the conversation was made short: the API
+// refuses an output without one, and would refuse every request from then on. So
+// the model does not hear of it. Codex takes such an output out of each request
+// (core/src/context_manager/normalize.rs). Lesson 95.
+func (tc *turnContext) came() []codexapi.Item {
+	came := tc.pending.take()
+	if !slices.ContainsFunc(came, codexapi.Item.IsToolOutput) {
+		return came
+	}
+	return withCalls(came, tc.history.ForPrompt())
 }

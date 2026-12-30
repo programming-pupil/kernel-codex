@@ -1,0 +1,126 @@
+package compact
+
+import (
+	"fmt"
+	"slices"
+
+	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/fragment"
+	"github.com/programming-pupil/kernel-codex/tokencount"
+	"github.com/programming-pupil/kernel-codex/userinput"
+)
+
+// UserTokens is how much of what the user said stays word for word, at most:
+// Codex's COMPACT_USER_MESSAGE_MAX_TOKENS.
+const UserTokens = 20_000
+
+// Room is that for a model whose window leaves so many tokens for the input, 0 if
+// nobody knows: no more than a quarter of it. Codex has the one number for every
+// model; one with room for 16,000 would be full again before it had begun.
+func Room(window int64) int64 {
+	if window <= 0 {
+		return UserTokens
+	}
+	return min(UserTokens, window/4)
+}
+
+// leastCut is how much there has to be room for, for a part of a message to be
+// kept: less than that says nothing.
+const leastCut = 50
+
+// Worth says whether there is anything in items that a summary could take the
+// place of. The user's own words are not: they stay as they are. So there is not
+// if all that came after the last summary is theirs, and to ask the model would
+// be to pay for the same again.
+func Worth(items []codexapi.Item) bool {
+	return slices.ContainsFunc(items[fragment.Last(items, fragment.ConversationSummary)+1:], func(it codexapi.Item) bool {
+		if it.Type != "message" {
+			return it.Type != "additional_tools" && it.Type != "configuration_update"
+		}
+		k, _ := fragment.KindOf(it)
+		return it.Role == "assistant" || k == fragment.UserShell
+	})
+}
+
+// Short is a conversation made short.
+type Short struct {
+	Items []codexapi.Item
+	// Said is how many of the user's messages are in it, Left how many there were
+	// before those, which are not: since the conversation began.
+	Said, Left int
+}
+
+// Replace is the conversation that takes the place of items: the instructions, if
+// there are any; the user's messages, the latest of them, up to room tokens in
+// all; and summary. items may be a conversation made short before: dropped is how
+// many of the user's messages were left out then, for they are not in items.
+//
+// Whose message it is, the notes say (userinput.ByUser), not its words. What
+// kcodex told the model besides is not in it: the tools there are, the rules, the
+// directory. A turn that starts looks at what the model has been told, finds
+// nothing, and tells it all of that as it is by then (session, catchUp). In a
+// summary it would be as it was.
+//
+// The user's messages are there because a summary says what they want in the
+// model's words. They stay in the order they came, before the summary, for that
+// is about them; so does Codex put them (build_compacted_history). The last one it
+// has room for in part it has the start and the end of. Pictures go: they are
+// most of what a conversation weighs, and the label says where the file is.
+func Replace(items []codexapi.Item, instructions, summary string, room int64, dropped int) Short {
+	var short Short
+	if instructions != "" {
+		short.Items = append(short.Items, fragment.New(fragment.Instructions, instructions))
+	}
+	said, left := kept(items, room)
+	left += dropped
+	short.Said, short.Left = len(said), left
+	short.Items = append(append(short.Items, said...),
+		fragment.New(fragment.ConversationSummary, "\n"+introduction(len(said), left)+"\n\n"+summary+"\n"))
+	return short
+}
+
+// introduction is what the summary starts with: what it is, and what the messages
+// before it are. Without that they look like questions nobody answered yet.
+// (Codex's issue 42611 is about a model that answered them again. In eight tries
+// gpt-6-luna did not, with this or with Codex's own words, which do not mention
+// them.)
+func introduction(said, left int) string {
+	s := "The conversation up to here got long, and this summary, which you wrote, has taken its place."
+	if said > 0 {
+		s += " The user's messages above are from before it, oldest first, and are here for their exact words: they have been dealt with as far as the summary says, so do not answer them again."
+	}
+	if left > 0 {
+		s += fmt.Sprintf(" There were more before those (%d), which are not here.", left)
+	}
+	return s + " Go on from what the summary says."
+}
+
+// kept are the user's messages in items, oldest first, the latest of them, room
+// tokens in all; left is how many there were before those.
+func kept(items []codexapi.Item, room int64) (said []codexapi.Item, left int) {
+	full := false
+	for _, it := range slices.Backward(items) {
+		if !userinput.ByUser(it) {
+			continue
+		}
+		if full {
+			left++
+			continue
+		}
+		it = userinput.Theirs(it, noPicture)
+		n := tokencount.Item(it)
+		if n > room {
+			full = true
+			if room < leastCut {
+				left++
+				continue
+			}
+			it, n = userinput.Shorten(it, room), room
+		}
+		said, room = append(said, it), room-n
+	}
+	slices.Reverse(said)
+	return said, left
+}
+
+const noPicture = "image content omitted because the conversation was summarized"
