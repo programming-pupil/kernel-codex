@@ -58,8 +58,13 @@ func (l lastTurn) size(then int64, items []codexapi.Item, r *requestTools, windo
 // size is about how big the turn's next request is, to model m, with more
 // added to the history first.
 func (tc *turnContext) size(m models.Info, more []codexapi.Item) tokencount.Size {
+	return tc.sizeOf(m, slices.Concat(tc.history.ForPrompt(), more))
+}
+
+// sizeOf is that of a request with items, which start as the history does.
+func (tc *turnContext) sizeOf(m models.Info, items []codexapi.Item) tokencount.Size {
 	last, then := tc.last.get()
-	return last.size(then, slices.Concat(tc.history.ForPrompt(), more), tc.req, m.UsableContextWindow())
+	return last.size(then, items, tc.req, m.UsableContextWindow())
 }
 
 // estimate is about how many tokens the items from the from-th on take, the

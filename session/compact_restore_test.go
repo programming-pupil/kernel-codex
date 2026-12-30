@@ -59,12 +59,12 @@ func TestRestoreCompacted(t *testing.T) {
 		last    lastTurn
 		skipped int
 	}{
-		{"never", before, []string{"message user 一", "function_call c1", "function_call_output c1 aborted"}, 0, lastTurn{tokens: 900, items: 3}, 0},
+		{"never", before, []string{"message user 一", "function_call c1", "function_call_output c1 aborted"}, 0, lastTurn{tokens: 900, items: 3, first: 899}, 0},
 		{"once", append(slices.Clip(before), once), []string{"message user 一", "message user 摘要一"}, 1, lastTurn{}, 0},
 		{"and on", append(append(slices.Clip(before), once), after...),
 			[]string{"message user 一", "message user 摘要一", "message user 三", "function_call c2", "function_call_output c2 aborted"}, 1, lastTurn{}, 0},
 		{"and counted", append(append(slices.Clip(before), once), used(70), after[1]),
-			[]string{"message user 一", "message user 摘要一", "message user 三"}, 1, lastTurn{tokens: 70, items: 2}, 0},
+			[]string{"message user 一", "message user 摘要一", "message user 三"}, 1, lastTurn{tokens: 70, items: 2, first: 69}, 0},
 		{"twice", append(append(append(slices.Clip(before), once), after...), twice), []string{"message user 三", "message user 摘要二"}, 2, lastTurn{}, 0},
 		{"a line that says nothing", append(append(slices.Clip(before), once), broken), []string{"message user 一", "message user 摘要一"}, 1, lastTurn{}, 1},
 	} {

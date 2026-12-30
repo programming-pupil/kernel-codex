@@ -92,7 +92,7 @@ func Restore(saved *rollout.Saved) *Restored {
 			}
 			items, r.window, r.dropped = c.Items(), c.Window, c.Dropped
 			// What was counted before was the conversation that is gone.
-			r.last.tokens, tokensAt = 0, -1
+			r.last.tokens, r.last.first, tokensAt = 0, 0, -1
 		case rollout.TurnContextLine:
 			var tc turnContextLine
 			if json.Unmarshal(l.Payload, &tc) != nil {
@@ -125,6 +125,9 @@ func Restore(saved *rollout.Saved) *Restored {
 				r.open = ""
 			case ev.Type == "token_count" && ev.Info != nil && ev.Info.Last.Total > 0: // Lesson 88
 				r.last.tokens, tokensAt = int64(ev.Info.Last.Total), len(items)
+				if r.last.first == 0 { // Lesson 96
+					r.last.first = int64(ev.Info.Last.Input)
+				}
 			case ev.Type == "thread_settings_applied" && ev.Settings != nil:
 				st := Settings(*ev.Settings)
 				r.set = &st

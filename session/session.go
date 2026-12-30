@@ -1147,6 +1147,7 @@ func (s *Session) turnContext(id string, p *permit) *turnContext {
 	tc.replace = func(short compact.Short, ev engine.Compacted, settings rollout.Item) (done bool) { // Lesson 95
 		p.do(func() {
 			s.replace(tc, short, ev, settings)
+			tc.window, tc.dropped = s.window, s.dropped // the turn may go on with it (Lesson 96)
 			done = true
 		})
 		return done

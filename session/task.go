@@ -13,6 +13,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/hostcontext"
 	"github.com/programming-pupil/kernel-codex/images"
 	"github.com/programming-pupil/kernel-codex/model"
+	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/plan"
 	"github.com/programming-pupil/kernel-codex/rollout"
 	"github.com/programming-pupil/kernel-codex/spend"
@@ -65,14 +66,14 @@ type turnContext struct {
 	warm      *warmup        // the warmup a regular turn waits for, if any (Lesson 33)
 	checks    *sideChecks    // the session's: catalog checks on the side (Lesson 34)
 	last      turnLast       // the session's: the model and usage of the last turn (Lesson 35)
-	// window is the session's as the turn starts: only a turn changes it, at its
-	// end, and none beside it. Lesson 95.
+	// window is the session's: only a turn changes it, and none beside it. Lesson
+	// 95.
 	window int64
 	// replace puts a short conversation in the place of the session's, all at
 	// once (Session.replace), through the permit; false if it was too late for
 	// that. Lesson 95.
 	replace func(compact.Short, engine.Compacted, rollout.Item) bool
-	// dropped is the session's as the turn starts. Lesson 95.
+	// dropped is the session's, too. Lesson 95.
 	dropped int
 	// persist writes lines to the session's file, if it has one, through
 	// the permit: a turn left behind writes nothing more (Lesson 38).
@@ -84,6 +85,8 @@ type turnContext struct {
 	// name, "" for none: the one it started with, as it goes on (Lesson
 	// 40). nil: Config.Access works it out.
 	program *string
+	// asks is the one its requests ask for, worked out by its task. Lesson 96.
+	asks string
 	// terminals are the session's commands, for the turn's calls to run
 	// and poll (Lesson 50).
 	terminals *unifiedexec.Manager
@@ -152,6 +155,7 @@ func (regularTask) run(ctx context.Context, tc *turnContext, _ string) (engine.R
 		}
 		return engine.Result{}, err
 	}
+	tc.asks = program
 	// The settings the turn runs with go to the file before anything the
 	// turn records: Codex writes a turn_context line too (Lesson 38).
 	tc.persist(tc.contextLine(program))
@@ -166,7 +170,6 @@ func (regularTask) run(ctx context.Context, tc *turnContext, _ string) (engine.R
 			return engine.Result{}, err
 		}
 	}
-	cfg, b, err := tc.cfg.requests(m) // the turn's model decides (Lesson 24)
 	var warned string
 	warn := func(err error) {
 		// Its catalog entry asks for what cannot be. Codex fails the turn;
@@ -176,14 +179,10 @@ func (regularTask) run(ctx context.Context, tc *turnContext, _ string) (engine.R
 			tc.emit(TurnEvent{engine.Warning{Message: fmt.Sprintf("model catalog: %s: %v: none is used", tc.cfg.Engine.ModelName, err)}})
 		}
 	}
-	warn(err)
-	cfg.AccessProgram = program
-	cfg.Declared = tc.cfg.declares(tc.history.ForPrompt(), cfg.ResponsesLite) // Lesson 85
-	tc.req = &requestTools{now: cfg.Tools, later: b.later, declared: cfg.Declared, whole: !tc.cfg.IncrementalExecTools}
-	h := tc.history
+	cfg, b := tc.setUp(m, warn)
 	// The user's message starts what the turn records; a change of effort
 	// (configuration_update) goes after it.
-	now, said := tc.opening()
+	now, said := tc.opening(tc.history.ForPrompt(), tc.tooLong)
 	if tc.cfg.Lookup != nil {
 		// On another model, the history must fit its window: if not, the
 		// turn sends nothing (Lesson 35). The history keeps what the user
@@ -196,6 +195,33 @@ func (regularTask) run(ctx context.Context, tc *turnContext, _ string) (engine.R
 		}
 	}
 	tc.history.Record(slices.Concat(now, said)...)
+	// What the user said is in the history, and in the file, whatever comes of
+	// this. Lesson 96.
+	sent, err := tc.makeRoom(ctx, shortening{phase: engine.BeforeTurn, fresh: len(now) + len(said)})
+	if err != nil {
+		return engine.Result{Requests: sent}, err
+	}
+	if sent > 0 { // the conversation is another, and what goes with it
+		cfg, b = tc.setUp(m, warn)
+		cfg.From = &engine.Paused{Requests: sent}
+	}
+	return tc.leg(ctx, m, cfg, b, warn)
+}
+
+// setUp is what the turn's requests are made with, to model m, as the conversation
+// is now. The turn's model decides (Lesson 24).
+func (tc *turnContext) setUp(m models.Info, warn func(error)) (engine.Config, besides) {
+	cfg, b, err := tc.cfg.requests(m)
+	warn(err)
+	cfg.AccessProgram = tc.asks
+	cfg.Declared = tc.cfg.declares(tc.history.ForPrompt(), cfg.ResponsesLite) // Lesson 85
+	tc.req = &requestTools{now: cfg.Tools, later: b.later, declared: cfg.Declared, whole: !tc.cfg.IncrementalExecTools}
+	return cfg, b
+}
+
+// leg runs the turn from where it is to its end. cfg and b are setUp's.
+func (tc *turnContext) leg(ctx context.Context, m models.Info, cfg engine.Config, b besides, warn func(error)) (engine.Result, error) {
+	h := tc.history
 	if tc.cfg.Lookup != nil {
 		var effort string
 		if cfg.Reasoning != nil {
@@ -278,19 +304,20 @@ func (regularTask) run(ctx context.Context, tc *turnContext, _ string) (engine.R
 // opening is what starts the turn, if the user said anything: now, what the
 // model has to be told of how things are (Lesson 83), then said, what the
 // program brought with the user's words (Lesson 82), and those.
-func (tc *turnContext) opening() (now, said []codexapi.Item) {
+//
+// items is the conversation it comes after; tooLong hears what of it was cut.
+func (tc *turnContext) opening(items []codexapi.Item, tooLong func(string)) (now, said []codexapi.Item) {
 	if tc.said.isEmpty() {
 		return nil, nil
 	}
-	items := tc.history.ForPrompt()
 	now = tc.catchUp(items)
-	return now, tc.said.after(slices.Concat(items, now), tc.cfg.UntrustedAsMessages, tc.tooLong)
+	return now, tc.said.after(slices.Concat(items, now), tc.cfg.UntrustedAsMessages, tooLong)
 }
 
 // recordInput records the turn's opening, in one go: a turn stopped has all of
 // it in the history or none.
 func (tc *turnContext) recordInput() {
-	now, said := tc.opening()
+	now, said := tc.opening(tc.history.ForPrompt(), tc.tooLong)
 	tc.history.Record(slices.Concat(now, said)...)
 }
 

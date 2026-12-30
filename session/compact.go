@@ -86,29 +86,59 @@ func (t compactTask) compact(ctx context.Context, tc *turnContext) (sent int, _ 
 	if err != nil {
 		return 0, err
 	}
-	cfg, input := tc.summaryRequest()
-	cfg.AccessProgram = program
 	// A model that cannot hold the conversation cannot sum it up: the one before
 	// can (Lesson 35).
 	if tc.cfg.Lookup != nil {
+		tc.req = tc.tools(tc.history.ForPrompt()) // for the size
 		if err := tc.fits(m, nil); err != nil {
 			return 0, err
 		}
 	}
-	before := tc.size(m, nil)
-	cfg.Billed = func(b engine.Bill) { tc.billed(spend.Compact, b, before) }
+	tc.asks = program
+	return tc.makeShort(ctx, shortening{keep: t.keep})
+}
+
+// shortening is one time a conversation is made short.
+type shortening struct {
+	phase engine.Phase
+	keep  string // what the user wants kept above all; "": nothing in particular
+	sent  int    // how many requests the turn has sent before
+	// fresh is how many items at the end of the history are what the user has
+	// said just now, and what the model has to be told before that: the turn put
+	// them there, and nobody has answered. They are not summed up. They stay,
+	// after the summary, told as to one who knows only that. Lesson 96.
+	fresh int
+}
+
+// makeShort asks the model for a summary, and puts that in the place of all that
+// was said. It returns how many requests the turn has sent by then. An error: the
+// conversation is what it was, item for item.
+func (tc *turnContext) makeShort(ctx context.Context, how shortening) (sent int, _ error) {
+	m := tc.cfg.model()
+	items := tc.history.ForPrompt()
+	old := items[:len(items)-how.fresh]
+	if !compact.Worth(old) {
+		return how.sent, ErrNothingToCompact
+	}
+	tc.req = tc.tools(items)
+	cfg, input := tc.summaryRequest(old)
+	cfg.AccessProgram = tc.asks
+	before, asked := tc.size(m, nil), tc.sizeOf(m, old)
+	cfg.Billed = func(b engine.Bill) { tc.billed(spend.Compact, b, asked) }
 	cfg.Notify = func(ev engine.Event) {
 		if e, ok := ev.(engine.RequestSent); ok {
-			e.Context = before
+			e.Context = asked
 			ev = e
 		}
 		tc.emit(TurnEvent{ev})
 	}
-	ask := compact.Request{Prompt: tc.cfg.CompactPrompt, Keep: t.keep}
+	ask := compact.Request{Prompt: tc.cfg.CompactPrompt, Keep: how.keep}
+	sent = how.sent
 	var summary string
 	var none *compact.NoSummary
 	for try := 1; ; try++ {
 		var reply *codexapi.Response
+		var err error
 		reply, sent, err = engine.Ask(ctx, cfg, sent, append(input[:len(input):len(input)], ask.Message(none)))
 		if err != nil {
 			return sent, err
@@ -121,14 +151,16 @@ func (t compactTask) compact(ctx context.Context, tc *turnContext) (sent int, _ 
 			return sent, none
 		}
 	}
-	items := tc.history.ForPrompt()
-	short := compact.Replace(items, tc.startsWith(items), summary, compact.Room(m.UsableContextWindow()), tc.dropped)
+	short := compact.Replace(old, tc.startsWith(old), summary, compact.Room(m.UsableContextWindow()), tc.dropped)
+	if how.fresh > 0 {
+		short.Items = tc.withOpening(short.Items)
+	}
 	after := tc.sizeAfter(short.Items)
 	if after.Total() >= before.Total() {
 		return sent, ErrNotShorter
 	}
-	done := engine.Compacted{Summary: summary, Said: short.Said, Left: short.Left, Before: before, After: after}
-	if ctx.Err() != nil || !tc.replace(short, done, tc.contextLine(program)) {
+	done := engine.Compacted{Phase: how.phase, Summary: summary, Said: short.Said, Left: short.Left, Before: before, After: after}
+	if ctx.Err() != nil || !tc.replace(short, done, tc.contextLine(tc.asks)) {
 		return sent, context.Cause(ctx)
 	}
 	return sent, nil
@@ -140,12 +172,16 @@ func (t compactTask) compact(ctx context.Context, tc *turnContext) (sent int, _ 
 // input, just when there is most of it. Of 7,101 tokens OpenAI's had 6,727 in its
 // cache this way, all that was sent before; with the tools taken out, as for a
 // request that may call none, not one. tool_choice is no part of what it compares.
-func (tc *turnContext) summaryRequest() (engine.Config, []codexapi.Item) {
+//
+// In a turn it is the next one of the turn: the tools are those of the request
+// before, whatever has become of them since (Lesson 67). items is the conversation
+// up to where the summary is to go.
+func (tc *turnContext) summaryRequest(items []codexapi.Item) (engine.Config, []codexapi.Item) {
 	m := tc.cfg.model()
-	cfg, b, _ := tc.cfg.requests(m)
-	cfg.Declared = tc.cfg.declares(tc.history.ForPrompt(), cfg.ResponsesLite)
-	tc.req = &requestTools{now: cfg.Tools, later: b.later, declared: cfg.Declared, whole: !tc.cfg.IncrementalExecTools}
-	h := tc.history
+	cfg, _, _ := tc.cfg.requests(m)
+	r := tc.tools(items)
+	cfg.Tools, cfg.Declared = r.now, r.declared
+	var h engine.History = fixed(items)
 	if tc.cfg.Lookup != nil {
 		if r := cfg.Reasoning; r != nil {
 			r.Effort = tc.pin.now(m, r.Effort)
@@ -159,8 +195,14 @@ func (tc *turnContext) summaryRequest() (engine.Config, []codexapi.Item) {
 	}
 	cfg.Meta = tc.metadata()
 	cfg.Meta.Kind = model.KindCompaction
-	return cfg, forTools{History: h, req: tc.req}.ForPrompt()
+	return cfg, forTools{History: h, req: r}.ForPrompt()
 }
+
+// fixed is a conversation nobody adds to.
+type fixed []codexapi.Item
+
+func (f fixed) Record(...codexapi.Item)    {}
+func (f fixed) ForPrompt() []codexapi.Item { return slices.Clone(f) }
 
 // startsWith are the instructions the short conversation starts with: those the
 // model goes by now, so that it need not be told that they are others than it
@@ -174,10 +216,30 @@ func (tc *turnContext) startsWith(items []codexapi.Item) string {
 
 // sizeAfter is about how big the next request is once items are the conversation:
 // with all that the turn will tell the model anew before the user's words.
-func (tc *turnContext) sizeAfter(items []codexapi.Item) tokencount.Size {
-	tc.req = nil // the tools as they are told then
-	r := tc.tools(items)
-	return lastTurn{}.size(0, slices.Concat(items, tc.catchUp(items)), r, tc.cfg.model().UsableContextWindow())
+func (tc *turnContext) sizeAfter(items []codexapi.Item) (n tokencount.Size) {
+	tc.afresh(func() {
+		n = lastTurn{}.size(0, slices.Concat(items, tc.catchUp(items)), tc.tools(items), tc.cfg.model().UsableContextWindow())
+	})
+	return n
+}
+
+// withOpening is items and what the user said to start the turn, with what the model
+// has to be told before that, if items are all it knows. Lesson 96.
+func (tc *turnContext) withOpening(items []codexapi.Item) (all []codexapi.Item) {
+	tc.afresh(func() {
+		now, said := tc.opening(items, func(string) {}) // that it was cut was said before
+		all = slices.Concat(items, now, said)
+	})
+	return all
+}
+
+// afresh has f find the tools as a conversation made short has them: told from
+// there on, and not as they were in the turn's last request.
+func (tc *turnContext) afresh(f func()) {
+	req := tc.req
+	tc.req = nil
+	f()
+	tc.req = req
 }
 
 // replace makes short the conversation, for turn tc, whose permit is held: in
