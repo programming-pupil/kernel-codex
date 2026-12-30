@@ -1,0 +1,193 @@
+package session
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"math/rand/v2"
+	"strings"
+	"testing"
+	"unicode/utf8"
+
+	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/engine"
+	"github.com/programming-pupil/kernel-codex/excerpt"
+	"github.com/programming-pupil/kernel-codex/images"
+	"github.com/programming-pupil/kernel-codex/model/modeltest"
+	"github.com/programming-pupil/kernel-codex/models"
+)
+
+// keeps are the models of TestGateWalk, and what each keeps of a tool's output.
+var keeps = map[string]excerpt.Limit{
+	"tiny":  excerpt.InTokens(1),
+	"small": excerpt.InTokens(150),
+	"bytes": {Mode: models.Bytes, Limit: 900},
+	"big":   excerpt.InTokens(4000),
+	"unset": {},
+}
+
+// anyResult is what a tool may return: text of every kind, bytes that are none,
+// one line, nothing; pictures between; or its own cut of it, with a head, as a
+// command's is.
+func anyResult(r *rand.Rand, limit excerpt.Limit, picture string) codexapi.Result {
+	pieces := []string{"the ", "ok\n", "2031-05-06T07:00:00 ", "\n", "{\"id\": 48213}", "夜里开店", "👨‍👩‍👧", "é", "9f3a", strings.Repeat("a", 90),
+		strings.Repeat(" ", 60), "\r", "\x00", "\xff", "\xe5\xa4", "\u2028", "<tag>"}
+	some := func() string {
+		var b strings.Builder
+		for range r.IntN(1 << r.IntN(12)) {
+			b.WriteString(pieces[r.IntN(len(pieces))])
+		}
+		return b.String()
+	}
+	switch r.IntN(4) {
+	case 0:
+		var parts []codexapi.ContentPart
+		for range 1 + r.IntN(6) {
+			if r.IntN(3) == 0 {
+				parts = append(parts, codexapi.ImagePart(picture))
+			} else {
+				parts = append(parts, codexapi.TextPart(some()))
+			}
+		}
+		return codexapi.Result{Parts: parts}
+	case 1:
+		text, cut := excerpt.Warned(strings.ToValidUTF8(some(), "\uFFFD"), excerpt.Least(r.IntN(3000), limit))
+		return codexapi.Result{Text: "Chunk ID: 3f9a1c\nWall time: 0.0147 seconds\nProcess running with session ID 1000\nOriginal token count: 1227250\nOutput:\n" + text, Cut: cut}
+	}
+	return codexapi.Result{Text: some()}
+}
+
+// TestGateWalk goes through sessions at random: tools that return anything, one
+// after the other and several at once, on models that keep more or less of it,
+// closed and resumed in between. Whatever happens, no result is longer than the
+// model that asked for it keeps, none is cut twice, and none has half a
+// character in it; the client is told of those that were cut and of no others;
+// and what was sent once is sent the same from then on.
+func TestGateWalk(t *testing.T) {
+	names := []string{"tiny", "small", "bytes", "big", "unset"}
+	picture := images.DataURL("image/png", flat(t, 32, 32))
+	calls, cutAt := 0, 0
+	for seed := range uint64(60) {
+		r := rand.New(rand.NewPCG(91, seed))
+		name, path := "small", ""
+		returned, limits, told := map[string]codexapi.Result{}, map[string]excerpt.Limit{}, map[string]bool{}
+		var sent []string         // the items of the last request, as they went out
+		for range 1 + r.IntN(4) { // the session runs, is closed, and goes on
+			var replies []modeltest.Reply
+			turns := make([][]string, 1+r.IntN(3)) // the calls in each
+			for i := range turns {
+				for range r.IntN(3) {
+					var its []codexapi.Item
+					for range 1 + r.IntN(3) {
+						calls++
+						turns[i] = append(turns[i], fmt.Sprint("call_", calls))
+						its = append(its, modeltest.Call(fmt.Sprint("call_", calls), "lookup", "{}"))
+					}
+					replies = append(replies, modeltest.Calls(its...))
+				}
+				replies = append(replies, modeltest.Answer("好。"))
+			}
+			m := modeltest.New(t, replies...)
+			cfg := config(m)
+			cfg.Engine.ModelName = name
+			cfg.Lookup = func(name string) models.Info {
+				info := models.Fallback(name)
+				info.TruncationPolicy = keeps[name]
+				return info
+			}
+			results := map[string]codexapi.Result{}
+			cfg.Engine.RunTool = nil
+			cfg.Engine.RunOutput = func(_ context.Context, call codexapi.Item) (codexapi.Result, bool) {
+				return results[call.CallID], true
+			}
+			var s *Session
+			if path == "" {
+				cfg.Rollout = newRollout(t, t.TempDir(), nil)
+				path = cfg.Rollout.Path()
+				s = Start(t.Context(), cfg)
+			} else {
+				s, _ = resume(t, path, cfg)
+			}
+			for _, ids := range turns {
+				if r.IntN(2) == 0 {
+					name = names[r.IntN(len(names))]
+					if _, err := s.UpdateSettings(t.Context(), SettingsUpdate{Model: &name}); err != nil {
+						t.Fatal(err)
+					}
+				}
+				for _, id := range ids {
+					results[id] = anyResult(r, keeps[name], picture)
+					returned[id], limits[id] = results[id], keeps[name]
+				}
+				start, err := s.StartTurn(t.Context(), "接着来")
+				if err != nil {
+					t.Fatal(err)
+				}
+				for done := false; !done; {
+					switch ev := next(t, s); msg := ev.Msg.(type) {
+					case TurnEvent:
+						if c, ok := msg.Event.(engine.OutputCut); ok {
+							if told[c.CallID] || c.Of <= c.Read {
+								t.Fatalf("seed %d: %+v", seed, c)
+							}
+							told[c.CallID] = true
+						}
+					case TurnComplete:
+						if done = ev.ID == start.TurnID; msg.Err != nil {
+							t.Fatalf("seed %d: %v", seed, msg.Err)
+						}
+					}
+				}
+			}
+			if err := s.ShutdownAndWait(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			for _, p := range m.Prompts() {
+				var now []string
+				for _, it := range p.Input {
+					b, err := json.Marshal(it)
+					if err != nil {
+						t.Fatal(err)
+					}
+					now = append(now, string(b))
+				}
+				for i, was := range sent {
+					if i >= len(now) || now[i] != was {
+						t.Fatalf("seed %d: item %d was sent as\n%.400s\nand is now\n%.400s", seed, i, was, now[min(i, len(now)-1)])
+					}
+				}
+				sent = now
+			}
+			last := m.Prompts()[len(m.Prompts())-1].Input
+			for _, it := range last {
+				if !it.IsToolOutput() {
+					continue
+				}
+				text := func(parts []codexapi.ContentPart, s string) string {
+					for _, p := range parts {
+						s += p.Text
+					}
+					return s
+				}
+				was, got, limit := returned[it.CallID], text(it.OutputParts, it.Output), limits[it.CallID]
+				all := strings.ToValidUTF8(was.Text, "\uFFFD")
+				for _, p := range was.Parts {
+					all += strings.ToValidUTF8(p.Text, "\uFFFD")
+				}
+				if !excerpt.Fits(got, excerpt.Gate(limit)) || !utf8.ValidString(got) {
+					t.Fatalf("seed %d: %s, for a model that keeps %v, is %d tokens, %d bytes: %.300q", seed, it.CallID, limit, excerpt.Tokens(got), len(got), got)
+				}
+				if n := strings.Count(got, " truncated…"); n > 1 || n != strings.Count(got, "Warning: truncated output") {
+					t.Fatalf("seed %d: %s is cut %d times: %.300q", seed, it.CallID, n, got)
+				}
+				if cut := strings.Contains(got, " truncated…"); cut != told[it.CallID] || !cut && got != all {
+					t.Fatalf("seed %d: %s, cut %v, the client told %v: %.300q of %.300q", seed, it.CallID, cut, told[it.CallID], got, all)
+				}
+			}
+		}
+		cutAt += len(told)
+	}
+	if t.Logf("%d results, %d cut", calls, cutAt); cutAt < calls/10 || cutAt > calls*9/10 {
+		t.Errorf("%d of %d results were cut: too few, or too many, to say anything", cutAt, calls)
+	}
+}

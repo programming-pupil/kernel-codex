@@ -33,8 +33,8 @@ func (findsBigLog) Search(context.Context, codexapi.SearchRequest) (*codexapi.Se
 // TestNothingBigGetsIn goes through everything that can hand the model a text
 // of any length, a tool of kcodex's or of somebody else's, what it returns and
 // what it says went wrong: in the request that follows, no result is longer
-// than the model's catalog entry says. Up to Lesson 90 half of these went as
-// they were. A lesson that adds a tool adds a row.
+// than the model's catalog entry says. Up to Lesson 90 nine of these
+// fifteen went as they were. A lesson that adds a tool adds a row.
 func TestNothingBigGetsIn(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "big.log"), []byte(bigLog), 0o644); err != nil {
@@ -151,8 +151,18 @@ func TestNothingBigGetsIn(t *testing.T) {
 			if pictures != tt.pictures {
 				t.Errorf("%d pictures went in, want %d", pictures, tt.pictures)
 			}
-			if cut != 1 && !strings.HasPrefix(tt.name, "a script fails") { // an error is cut shorter, in words of its own
+			if tt.name == "a script fails with it" {
+				return // an error is cut shorter, in words of its own
+			}
+			if cut != 1 {
 				t.Errorf("it was cut %d times", cut)
+			}
+			if !strings.Contains(h.Timeline(), "the model gets ") {
+				t.Fatal("the client is not told")
+			}
+			told := h.WaitFor("the news that it was cut", func(ev kcodex.Event) bool { _, ok := ev.(kcodex.OutputCut); return ok }).(kcodex.OutputCut)
+			if told.Read > excerpt.Default || told.Of < 3*excerpt.Default {
+				t.Errorf("the client is told %+v", told)
 			}
 		})
 	}

@@ -115,3 +115,27 @@ func TestOutputTextHeader(t *testing.T) {
 		t.Errorf("got %q\nwant %q", got, want)
 	}
 }
+
+// TestTextFitsTheGate: with its header, and whatever was dropped before it was
+// read, an answer is not so long that the history would cut it again (Lesson
+// 91), however little the model keeps.
+func TestTextFitsTheGate(t *testing.T) {
+	line := "2031-05-06 07:00:00 INFO order=48213 status=ok\n"
+	for _, omitted := range []int{0, 1, 3_000_000_000} {
+		o := Output{ChunkID: "3f9a1c", Wall: 299_999 * time.Millisecond, SessionID: 99_999, OriginalTokens: 1_500_000_000,
+			text: strings.Repeat(line, 2000), omitted: omitted}
+		for limit := int64(1); limit < 60_000; limit += 1 + limit/3 {
+			for _, policy := range []models.TruncationPolicy{{Mode: models.Tokens, Limit: limit}, {Mode: models.Bytes, Limit: limit}} {
+				for _, asked := range []int{0, 7, 900, 1 << 30} {
+					s, cut := o.Read(asked, policy)
+					if !excerpt.Fits(s, excerpt.Gate(policy)) {
+						t.Fatalf("%d bytes dropped, %v, asked for %d: %d tokens, %d bytes: %.400q", omitted, policy, asked, excerpt.Tokens(s), len(s), s)
+					}
+					if (cut.Of > 0) != (omitted > 0 || strings.Contains(s, "truncated…")) {
+						t.Fatalf("%d bytes dropped, %v, asked for %d: the client is told %+v", omitted, policy, asked, cut)
+					}
+				}
+			}
+		}
+	}
+}

@@ -2,7 +2,8 @@ package session
 
 import (
 	"context"
-	"encoding/json"
+	"fmt"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -54,19 +55,16 @@ func TestThroughGate(t *testing.T) {
 		{"what the program brings", codexapi.ContextOutput("open_file", long), codexapi.ContextOutput("open_file", long)},
 		{"a call", asked, asked},
 	} {
-		was, _ := json.Marshal(tt.it)
+		was := fmt.Sprintf("%q", tt.it)
 		through, _ := throughGate([]codexapi.Item{tt.it}, limit)
-		got, _ := json.Marshal(through[0])
-		want, _ := json.Marshal(tt.want)
-		if string(got) != string(want) {
-			t.Errorf("%s: %.300s, want %.300s", tt.name, got, want)
+		if got := through[0]; !reflect.DeepEqual(got, tt.want) {
+			t.Errorf("%s: %.300q, want %.300q", tt.name, got, tt.want)
 		}
-		if is, _ := json.Marshal(tt.it); string(is) != string(was) {
+		if fmt.Sprintf("%q", tt.it) != was {
 			t.Errorf("%s: the caller's item was changed", tt.name)
 		}
-		again, cuts := throughGate(through, limit)
-		if again, _ := json.Marshal(again[0]); string(again) != string(got) || cuts != nil {
-			t.Errorf("%s: a second time through, it is %.300s, %v", tt.name, again, cuts)
+		if again, cuts := throughGate(through, limit); !reflect.DeepEqual(again, through) || cuts != nil {
+			t.Errorf("%s: a second time through, it is %.300q, %v", tt.name, again, cuts)
 		}
 	}
 	its, _ := throughGate([]codexapi.Item{notice, codexapi.ToolOutput(call, strings.Repeat(long, 10))}, limit)

@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -580,6 +581,35 @@ func TestPrefix(t *testing.T) {
 				}
 			},
 			want: []string{"model", "model", ""},
+		},
+		{
+			// Lesson 91: what is too long is cut as it goes in, and never again:
+			// not when the session goes on where less is kept, or more. Bytes that
+			// are no text are the same to the server before and after.
+			name: "a tool returns too much, and bytes that are no text; resumed, less is kept, then more; forked",
+			config: func(c *kcodex.Config) {
+				c.ModelOverrides.ToolOutputTokenLimit = 300
+				c.RunDynamicTool = func(context.Context, kcodex.DynamicToolCall) (kcodex.ToolResult, error) {
+					return kcodex.ToolResult{Text: strings.Repeat("48213 \xff 夜里\n", 5000)}, nil
+				}
+			},
+			start: kcodex.StartOptions{DynamicTools: []kcodex.DynamicTool{stock("How much is left.")}},
+			replies: append([]modeltest.Reply{modeltest.Calls(modeltest.Call("c1", "stock", `{}`))},
+				append(answers(2), modeltest.Calls(modeltest.Call("c2", "stock", `{}`)), modeltest.Answer("好。"), modeltest.Answer("好。"))...),
+			do: func(s *scene) {
+				s.say("一")
+				s.reopen(func(c *kcodex.Config) { c.ModelOverrides.ToolOutputTokenLimit = 20 })
+				s.say("二")
+				s.reopen(func(c *kcodex.Config) { c.ModelOverrides.ToolOutputTokenLimit = 2000 })
+				s.say("三")
+				s.goOn(s.agent.Fork(s.t.Context(), s.session.ID(), kcodex.ForkParams{SameCache: true}))
+				s.say("四")
+				last := s.api.Requests()[5].Body
+				if n := bytes.Count(last, []byte("Warning: truncated output (original token count: ")); n != 2 || len(last) > 20_000 {
+					s.t.Errorf("the last request has %d bytes, and says %d times that something was cut, want 2", len(last), n)
+				}
+			},
+			want: []string{"", "", "", "", ""},
 		},
 		{
 			// It says how hard to think in words of its own, before
