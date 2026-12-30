@@ -119,6 +119,7 @@
 | 97 | `course/97-too-long` | 历史比窗口还长：压缩的请求自己装不下，先丢大段结果的中间；服务器说太长，缩三次为止 |
 | 98 | `course/98-smaller-window` | 换到小窗口的模型：旧历史由旧模型来压，压完归新模型；旧模型叫不动，换新模型压一次 |
 | 99 | `course/99-after-compact` | 压缩（三）：历史压掉了，命令还在跑：后台命令、脚本连名带号重说一遍，没答的题原样留着，没主的话换个主人 |
+| 100 | `course/100-found-again` | 压缩（四）：拿到过的东西压完怎么找回来：叫过的工具、宿主说过的话、没看过的图原样留；全文和看过的图留一句在哪，文件真在才说 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -147,43 +148,50 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 99 课 压缩（三）：历史压掉了，命令还在跑：后台命令、脚本、没答的题怎么接着认
+## 本分支：第 100 课 压缩（四）：拿到过的东西压完怎么找回来：搜来的工具、看过的图、存下的全文、宿主带来的话
 
 | | |
 |---|---|
-| 上一课 | `course/98-smaller-window` |
-| 下一课 | 第 100 课 压缩（四）：拿到过的东西压完怎么找回来：搜来的工具、看过的图、存下的全文、宿主带来的话（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/98-smaller-window..course/99-after-compact` |
+| 上一课 | `course/99-after-compact` |
+| 下一课 | 第 101 课 旧的工具结果先缩短：读过的文件、跑过的测试，隔几圈只留一句和路径（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/99-after-compact..course/100-found-again` |
 
-模型起了一个后台，聊长了，压了一次。起它的那次调用没了，会话号也就没了，进程还在跑。你叫它改完配置重启后台，它满机器找是谁在跑。这一课把还开着的东西，压完再告诉它一遍。
+给四千个客户发券，输出太长，全文存成了文件。压了一次，再问某个客户的券码，模型翻两遍目录，说找不到。文件就在盘上，是那句「在哪」压没了。这一课把拿到过的东西分两种办：小的、没处再拿的，原样留；大的、存着文件的，留一句在哪。
 
-- 压的那一刻问程序（`session/started.go`）：手里还有哪几条命令、几段脚本、脚本存着哪几个值。连名带号写成一段，跟在交接后面（`worldstate/started.go`）。手动压、自动压、换模型压，走同一处。
-- 谁来说：命令行是模型写的，里面可能有它从别处读来的字，所以用「没人叫过的工具」的输出说，不用开发者的口气。还在不在跑，照旧由开发者消息 `command_sessions` 说。
-- 只说不会变的：是哪条命令。跑了多久、有没有没看的输出，写下来就过时，不写。
-- 没答的题（`compact/replace.go` 的 `waiting`）：那次提问和它的结果原样留着，答完的不留。和你说过的话合用一份上限。
-- 脚本后来说的话（`session/notices.go` 的 `withCalls`）：启动它的那次调用压掉了，接口不收没有调用的结果。换成 `agent.script_says` 说，话一个字不改。
-- 续上、分叉以后（`startedGone`）：历史里还写着「1001 在跑」，进程早没了。在后面补一句都不在了，前面的不改，缓存还认得。脚本的号接着往上数，压掉的也算。
-- 也告诉你：压完多一行，还有什么开着（`engine.Compacted.Going`）。
-- 顺带修一处：服务器嫌太长、当场压的时候，脚本刚好报信，那句没有调用的结果会混进新的历史，以后每封请求都被拒。
-- 再修一处更老的，第 96 课留下的：按了停，等 100 毫秒没停下来，这一轮就被丢在后面，历史也收走了；压缩的代码还照先前数好的条数去切，切到空的，整个 kcodex 崩掉。现在先读，读完看一眼自己停了没有，再切（`session/permit.go`）。测试让它在每一次碰历史之前都被丢下一回（`session/left_test.go`）。
+- 搜到又叫过的工具（`compact/found.go`）：那次搜索连同结果原样留在历史里，只剩叫过的几个，最多 8 个。只留名字不行，模型照着名字还要再搜。宿主换过、收回过的，按现在的写（`session/found.go`）。
+- 宿主还有效的话（`hostcontext.InForce`）：原样留在原处。它说过一次就不再说，压掉就没人说了。放不下的，把名字告诉宿主（`engine.Still.Lost`），再带一次就重新说给模型听。
+- 模型还没看过的图：原样留，等它开过口。写交接的那次不算看过。服务器正嫌请求太长的时候不留，只说在哪。
+- 存下的全文、看过的图（`session/had.go`、`worldstate/had.go`）：跟在交接后面补一段，用「没人叫过的工具」的输出说。各说最近 5 个，前面的报个数。每次都去磁盘上看一眼，文件没了就不说。
+- 直接贴进来的图没有文件：占位那句写明，要再看得请用户再贴一次。
+- 只有 `exec` 的模型：补几行在脚本里叫过的工具怎么写（`tools.Docs`）。
+- 压第二次：上回补的那段先读回来，再把新的接上，不会丢，也不会越攒越长。续上、分叉、回滚都不用更正：东西还在原处。
+- 给过又收回的工具，续上以后还认得：恢复时把压掉的那段也翻一遍（`session/restore.go`）。
+- 也告诉你：压完多一行，它手里还有什么（`engine.Compacted.Still`）。
 - 没有新开关、新配置项，会话文件里没有新的行。
 
 ```console
-$ kcodex exec '导去年的订单，把后台跑起来，对一遍账；列表改成一页 50 条，改好我刷新看。'
-the conversation has about 10,135 tokens, and the line is at 10,110: making it short, then the turn goes on
-context compacted: about 10,135 tokens → about 4,076
-1 message of yours kept word for word
-goes on, and the model is told of it: 2 commands (1002, 1003); 1 script (1); stored: 1 value; not answered yet: 1 question
+$ kcodex exec compact -last
+makes the conversation short
+context compacted: about 20,542 tokens → about 2,024
+2 messages of yours kept word for word
+the model still has: where to find 1 saved output; where to find 1 picture
 …
 ```
 
-- 搜来的工具、看过的图、存下的全文、宿主带来的话：东西还在，只是忘了怎么拿。下一课。
-- 和 Codex 不同：Codex v0.172 只报会话号和状态（开关 `command_sessions_world_state`，默认关），不报是哪条命令；脚本、存着的值、没答的题，压完没人提；脚本后来说的话没了主人就丢掉；终端里只说一句压完了。
+已知的口子：
+
+- 说了全文在哪，模型不一定去看。真跑的一趟里，店里正好有一组优惠券工具，它一直去问那几个工具，没去翻文件。
+- 宿主的话放不下时，只告诉宿主和你，没告诉模型。
+- 换到没有 shell 的模型时压了一次，全文在哪就不说了，换回来也没有。看不了图的模型不受影响：图在哪照样写着。
+- 脚本里看的图，路径要是算出来的，历史里没写是哪张，压完就说不出。
+- 改过哪些文件，不另记：历史里只看得出补丁改的，命令改的看不出，缺一半的单子比没有更糟。`git status` 说得全。
+
+和 Codex 不同：Codex v0.172 本机压缩时，宿主还有效的话也原样放回；搜来的工具、全文和图的路径都不留，看交接写没写。别的 agent 刚来的信它原样留，kcodex 还没有子 agent。
 
 ```bash
 make test
-go test -race -v ./compact ./worldstate
-go test -race -v -run 'Started|Notify|Notice|Question|Going|LeftBehind' ./session ./kcodex ./cmd/kcodex
+go test -race -v ./compact ./hostcontext ./spill ./worldstate
+go test -race -v -run 'Outlive|Had|Found|Brought|Unseen|ScriptTools|SavedOutput|Still' ./session ./kcodex ./cmd/kcodex
 ```
 
 ## 环境
