@@ -145,6 +145,25 @@ func TestSwitchCountsWhatCameAfter(t *testing.T) {
 	}
 }
 
+// TestSwitchCountsLogs: what came after the last reply is 32,000 bytes of a
+// log: some 14,000 tokens, where a token for every 4 bytes would be 8,000, and
+// would have sent a request the model cannot take. Lesson 88.
+func TestSwitchCountsLogs(t *testing.T) {
+	m := modeltest.New(t, using(modeltest.Answer("一。"), 246_500))
+	cfg := catalogConfig(m)
+	cfg.Engine.ModelName = "gpt-6.1-sol"
+	s := Start(t.Context(), cfg)
+	next(t, s)
+	turn(t, s, "第一轮")
+	switchTo(t, s, "gpt-6-luna")
+	log := strings.Repeat("2031-05-05 17:02:00 id=50231 store=S02 fen=4747 status=paid\n", 32_000/60)
+	done := turn(t, s, log)
+	var tooLarge *TooLargeError
+	if !errors.As(done.Err, &tooLarge) || tooLarge.Tokens < 259_000 || tooLarge.Tokens > 262_000 {
+		t.Fatalf("turn on gpt-6-luna: %v, want a TooLargeError counting about 260,000 tokens", done.Err)
+	}
+}
+
 // TestSwitchKeepsReasoning: kcodex sends the history whole on any model:
 // the reasoning gpt-6-luna wrote goes to gpt-5.6-luna too, and the server
 // drops it (model_mismatch); back on gpt-6-luna, it reads it again. The

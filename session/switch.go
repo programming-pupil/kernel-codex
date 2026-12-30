@@ -7,6 +7,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/history"
 	"github.com/programming-pupil/kernel-codex/models"
+	"github.com/programming-pupil/kernel-codex/tokencount"
 )
 
 // Lesson 35: the model changes between two turns, and the history the
@@ -101,11 +102,9 @@ func (tc *turnContext) fits(m models.Info, more []codexapi.Item) error {
 	return &TooLargeError{Model: m.Slug, Previous: last.model, Tokens: tokens, Limit: limit}
 }
 
-// estimate is about how many tokens the items from the from-th on take,
-// the ones no reply has counted yet: a token for every 4 bytes of their
-// JSON, a picture by its size (itemTokens). Codex guesses 4 bytes a token
-// too, from the text the model sees (estimate_item_token_count in
-// core/src/context_manager/history.rs).
+// estimate is about how many tokens the items from the from-th on take, the
+// ones no reply has counted yet. Lesson 88 went from a token for every 4 bytes
+// of their JSON to what tokencount says of each.
 func estimate(items []codexapi.Item, from int) int64 {
 	var n int64
 	for _, it := range items[min(from, len(items)):] {
@@ -113,3 +112,6 @@ func estimate(items []codexapi.Item, from int) int64 {
 	}
 	return n
 }
+
+// itemTokens is about how many tokens item it takes.
+func itemTokens(it codexapi.Item) int64 { return tokencount.Item(it) }

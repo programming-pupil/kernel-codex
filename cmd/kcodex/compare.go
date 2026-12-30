@@ -3,7 +3,6 @@ package main
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -20,6 +19,7 @@ import (
 	kc "github.com/programming-pupil/kernel-codex/kcodex"
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/models"
+	"github.com/programming-pupil/kernel-codex/tokencount"
 	"github.com/programming-pupil/kernel-codex/trial"
 )
 
@@ -225,11 +225,7 @@ func printPlan(w io.Writer, t *trial.Trial, reqs, missing []trial.Request) error
 		if err != nil {
 			return err
 		}
-		b, err := json.Marshal(body)
-		if err != nil {
-			return err
-		}
-		size[r.Task] = len(b) / 4 // about four bytes a token, as everywhere in kcodex
+		size[r.Task] = int(tokencount.Items(body.Input) + tokencount.Tools(body.Tools)) // Lesson 88
 	}
 	tw := tabwriter.NewWriter(w, 0, 0, 3, ' ', tabwriter.AlignRight)
 	fmt.Fprintln(tw, "runs of each\ttokens each\t")

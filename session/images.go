@@ -1,7 +1,6 @@
 package session
 
 import (
-	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -154,33 +153,4 @@ func readyImage(url string, b images.Budget) []codexapi.ContentPart {
 			p.SourceWidth, p.SourceHeight, p.Width, p.Height)))
 	}
 	return parts
-}
-
-// itemTokens is about how many tokens item it takes: a token for every 4
-// bytes of its JSON, as Codex guesses, but for the pictures in it. Those
-// are not billed by the byte: the base64 of a screenshot of 1 MB would
-// count for over 300,000 tokens, where the server counts some 7,000. They
-// count by their size in pixels (images.Tokens); one whose size cannot be told,
-// for as much as most models let a picture take.
-func itemTokens(it codexapi.Item) int64 {
-	var pictures int64
-	for _, parts := range []*[]codexapi.ContentPart{&it.Content, &it.OutputParts} {
-		if !hasImage(*parts) {
-			continue
-		}
-		*parts = slices.Clone(*parts)
-		for i, p := range *parts {
-			if p.Type != "input_image" {
-				continue
-			}
-			if w, h, ok := images.Size(p.ImageURL); ok {
-				pictures += images.Tokens(w, h)
-			} else {
-				pictures += int64(images.High.MaxPatches) * 6 / 5
-			}
-			(*parts)[i].ImageURL = ""
-		}
-	}
-	b, _ := json.Marshal(it)
-	return pictures + int64(len(b)+3)/4
 }

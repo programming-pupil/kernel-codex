@@ -8,7 +8,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
+	"github.com/programming-pupil/kernel-codex/tokencount"
 	"github.com/programming-pupil/kernel-codex/trial"
 )
 
@@ -213,5 +216,20 @@ func TestDebugCompareNeed(t *testing.T) {
 		if code := run([]string{"debug", "compare", "-need", bad}, &stdout, &stderr); code != 2 {
 			t.Errorf("-need %s: exit code = %d", bad, code)
 		}
+	}
+}
+
+// TestPlanCountsTools: what a request takes is said with its tools in it,
+// where a model has them beside the input. Lesson 88.
+func TestPlanCountsTools(t *testing.T) {
+	p := model.Prompt{Model: "gpt-5.5", Input: []codexapi.Item{codexapi.UserMessage("在吗")},
+		Tools: []codexapi.Tool{{Type: "function", Name: "refund", Description: strings.Repeat("Says what became of a refund. ", 50), Parameters: []byte(`{"type":"object"}`)}}}
+	reqs := []trial.Request{{Version: "a", Run: 1, Prompt: p}}
+	var out bytes.Buffer
+	if err := printPlan(&out, &trial.Trial{Tasks: []trial.Task{{Name: "hi", Runs: 1}}}, reqs, reqs); err != nil {
+		t.Fatal(err)
+	}
+	if n := tokencount.Items(p.Input) + tokencount.Tools(p.Tools); n < 300 || !strings.Contains(out.String(), "about "+thousands(int(n))+" tokens of input") {
+		t.Errorf("want about %d tokens in\n%s", n, out.String())
 	}
 }
