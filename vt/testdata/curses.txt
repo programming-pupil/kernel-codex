@@ -1,0 +1,5 @@
+keys: ^[ [ B KEY_DOWN
+
+ ⟦chosen⟧
+--
+row 0, "", ""; full true

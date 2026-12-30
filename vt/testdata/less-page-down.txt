@@ -1,0 +1,26 @@
+honey 610
+jam 290
+cheese 720
+水果糖 88
+豆腐 160
+🍎 basket 900
+string 60
+paper 75
+pens 110
+ink 340
+glue 190
+tape 85
+nails 140
+screws 155
+rope 420
+bucket 380
+broom 540
+sponge 65
+cloth 230
+needles 95
+thread 105
+buttons 70
+zips 125
+⟦(END)⟧
+--
+row 24, "(END)", ""; full true

@@ -1,8 +1,9 @@
 package wash
 
 import (
-	"unicode"
 	"unicode/utf8"
+
+	"github.com/programming-pupil/kernel-codex/internal/columns"
 )
 
 // cell is a column of a line that is drawn on. A character of two columns has
@@ -159,21 +160,11 @@ func (r *row) touch(x int) {
 	}
 }
 
-// width is how many columns a terminal gives r: two if it is Chinese, say, or a
-// picture, none if it goes on top of the one before.
+// width is how many columns a terminal gives r. A byte that is no character takes
+// one.
 func width(r rune) int {
-	switch {
-	case r < 0x300:
-		if r < ' ' || r == 0x7f {
-			return 0
-		}
+	if r >= noRune {
 		return 1
-	case r >= noRune:
-		return 1
-	case unicode.In(r, unicode.Mn, unicode.Me, unicode.Cf), r >= 0x1160 && r <= 0x11ff:
-		return 0
-	case r >= 0x1100 && unicode.Is(wide, r):
-		return 2
 	}
-	return 1
+	return columns.Of(r)
 }

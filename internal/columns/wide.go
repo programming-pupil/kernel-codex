@@ -1,6 +1,27 @@
-package wash
+// Package columns says how many columns of a terminal a character takes.
+//
+// Lesson 93 wrote it for lines that are drawn over (package wash). The screen of
+// Lesson 94 (package vt) puts its characters in the same places.
+package columns
 
 import "unicode"
+
+// Of is how many columns a terminal gives r: two if it is Chinese, say, or a
+// picture, none if it goes on top of the one before.
+func Of(r rune) int {
+	switch {
+	case r < 0x300:
+		if r < ' ' || r == 0x7f {
+			return 0
+		}
+		return 1
+	case unicode.In(r, unicode.Mn, unicode.Me, unicode.Cf), r >= 0x1160 && r <= 0x11ff:
+		return 0
+	case r >= 0x1100 && unicode.Is(wide, r):
+		return 2
+	}
+	return 1
+}
 
 // wide are the characters of two columns: East_Asian_Width W and F in Unicode
 // 16.0.0 (UAX #11), Chinese and most pictures. How wide a terminal makes a picture put

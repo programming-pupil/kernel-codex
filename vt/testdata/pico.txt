@@ -1,0 +1,26 @@
+ ⟦UW PICO 5.09                        File: prices.txt⟧
+
+# prices of the corner shop, in cents
+apple 40
+pear 55
+bread 210
+milk 120
+eggs 310
+butter 260
+rice 180
+salt 45
+sugar 95
+tea 340
+coffee 560
+soap 150
+candles 220
+matches 30
+oil 480
+flour 130
+honey 610
+jam 290
+
+⟦^G⟧Get Help ⟦^O⟧WriteOut ⟦^R⟧Read File⟦^Y⟧Prev Pg  ⟦^K⟧Cut Text ⟦^C⟧Cur Pos
+⟦^X⟧Exit     ⟦^J⟧Justify  ⟦^W⟧Where is ⟦^V⟧Next Pg  ⟦^U⟧UnCut Text⟦^T⟧To Spell
+--
+row 4, "", "apple 40"; full true
