@@ -317,14 +317,15 @@ func wait(ctx context.Context, c *command, deadline time.Time) error {
 // has one, leaves the table, and what it started is stopped, as Codex
 // stops it when it drops the process.
 func (m *Manager) finish(out Output, s *session, c *command) Output {
-	b := c.take()
-	out.text, out.omitted = b.text(), b.omitted
-	out.log, out.lines = c.log, b.lines
+	p := c.take()
+	out.text, out.omitted, out.color, out.raw = p.text(), p.omitted, p.color, p.raw
+	out.log, out.lines = c.log, p.lines
+	out.lines.Washed = p.changed()
 	out.fromSaved = out.fromSaved || s != nil && s.fromSaved
-	out.OriginalTokens = b.tokens("")
+	out.OriginalTokens = p.tokens("")
 	out.ChunkID = chunkID()
-	if !c.hasExited() {
-		out.SessionID, out.lines.More = s.id, true
+	if !p.over {
+		out.SessionID = s.id
 		out.gone = func() bool { return m.lookup(s.id) != s }
 		return out
 	}

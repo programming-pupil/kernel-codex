@@ -25,6 +25,9 @@ const (
 type Part struct {
 	From, To int  // lines, from 1; 0: all that came so far
 	More     bool // it still runs, and the file grows
+	// Washed says that the model gets it washed (package wash), and the file has
+	// it as it was written: another number of lines, and codes in them. Lesson 93.
+	Washed bool
 }
 
 // Note is what the model is told of k, after what it gets of the output: where
@@ -40,6 +43,9 @@ func (k Kept) Note(p Part, how Reader) string {
 		return ""
 	}
 	holds := fmt.Sprintf("(%s, %s bytes) is in %s", lines(k.Lines), Thousands(k.Bytes), k.Path)
+	if p.Washed {
+		holds = "as it was written " + holds
+	}
 	switch {
 	case !k.Whole():
 		return fmt.Sprintf("Only the start of it %s, for %v: %s.", holds, k.Why, how)

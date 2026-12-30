@@ -3,6 +3,7 @@ package wash_test
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
@@ -238,5 +239,27 @@ func TestManyBytes(t *testing.T) {
 		t.Errorf("%d bytes came out, and begin with %.100q", len(got), got)
 	} else if n := strings.Count(got, "\x00"); n != len(zeros) {
 		t.Errorf("%d zeros came out, not %d", n, len(zeros))
+	}
+}
+
+func TestColored(t *testing.T) {
+	w := wash.New(io.Discard)
+	for _, c := range []struct {
+		in   string
+		want bool
+	}{
+		{"\x1b[1mbold\x1b[0m \x1b[4munderlined\x1b[m \x1b[39;49m\n", false},
+		{"\x1b[31mred", true},
+		{" and on\x1b[0m\n", false},
+		{"\x1b[01;32m\x1b[Kfound\x1b[m\x1b[K\n", true},
+		{"\x1b[38;5;208morange\x1b[m\n", true},
+		{"\x1b[48:2::9:9:9mdark\x1b[m\n", true},
+		{"\x1b[97mbright\n", true},
+		{"\x1b[31Aup, \x1b[>31mno color\n", false},
+	} {
+		_, _ = io.WriteString(w, c.in)
+		if w.Flush(); w.Colored() != c.want {
+			t.Errorf("%q: not %v", c.in, c.want)
+		}
 	}
 }

@@ -115,6 +115,11 @@ type Config struct {
 	OutputsDir   string
 	OutputLimits spill.Limits
 	OutputsFrom  []string
+	// WashOutputs has the model read what commands write, the user's too, the way
+	// a person would have seen it in the end: no progress that was drawn over, no
+	// codes, and lines that are the same once (package wash). The user gets it as
+	// it came, and so does a script. Lesson 93.
+	WashOutputs bool
 	// AskTimeout is how long a question of the model's waits for the
 	// user's answer (UserInputRequested); past it the turn goes on, and
 	// the model reads that nobody answered. 0: as long as it takes, which

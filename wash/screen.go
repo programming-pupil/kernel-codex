@@ -36,6 +36,7 @@ type screen struct {
 	half  []byte // the start of a character
 	lines *runs
 	spare []*row
+	color bool // there was some, since somebody asked
 }
 
 // row is a line.
@@ -375,9 +376,22 @@ func (s *screen) control(params []byte, final byte) {
 		'P', '@', 'X', 'b', // characters do
 		'u': // back to where it was
 		s.leave()
+	case 'm':
+		s.color = s.color || colors(params)
 	}
-	// The others change how it looks, "m" the colors, or ask the terminal
-	// something.
+	// The others change how it looks, or ask the terminal something.
+}
+
+// colors says whether the codes in params, those of "m", give what comes next a
+// color, or the ground behind it. Bold and the like do not, nor does the end of
+// all that.
+func colors(params []byte) bool {
+	for p := range bytes.SplitSeq(params, []byte(";")) {
+		if n := number(p); n >= 30 && n <= 38 || n >= 40 && n <= 48 || n >= 90 && n <= 97 || n >= 100 && n <= 107 {
+			return true
+		}
+	}
+	return false
 }
 
 // escape does what the code ESC + b says.

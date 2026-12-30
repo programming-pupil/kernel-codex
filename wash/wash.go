@@ -11,11 +11,12 @@
 // So the output is washed before it is cut. What may go is what costs the
 // reader nothing:
 //
-//   - what is not to be seen: what was written over, colors, titles, links
-//     (screen);
+//   - what is not to be seen: what was written over, titles, links (screen);
 //   - what is to be seen, but is the same line again, fifty times and more. It
 //     is there once, and after it how many times (runs), and that is enough to
 //     write all of it out again.
+//
+// Colors go too, and those are to be seen: the model is told so (InColor).
 //
 // What takes knowing the command stays: which tests of a run matter is not for
 // this package to say.
@@ -214,6 +215,26 @@ func (w *Washer) unread() bool {
 //
 // A code or a character of which only the start came stays, till the rest does.
 func (w *Washer) Flush() { w.screen.flush() }
+
+// InColor is for the end of an output that was in color, if the model is to read
+// it: what Colored says.
+//
+// Color is not like what was drawn over: whoever watches sees it. Mostly it says
+// nothing that the words do not. But where a list has the services that are down
+// in red, and only that says so, gpt-6-luna read the list without its colors and
+// made something up, both times: all are down, all are well. Told that "Colors are
+// left out" it did no better, twice, and once more in other words. Told how to see
+// them, it went and looked, five times of five; and where the colors said nothing,
+// it did not, four of four.
+const InColor = "[kcodex: this was in color, which is left out here. If a color says something, | cat -v shows the codes]"
+
+// Colored says whether there was color in what was written out since it was last
+// asked. A program that keeps to NO_COLOR has none.
+func (w *Washer) Colored() bool {
+	c := w.screen.color
+	w.screen.color = false
+	return c
+}
 
 // Close is Flush when no more comes.
 func (w *Washer) Close() {

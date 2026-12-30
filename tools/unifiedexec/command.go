@@ -19,8 +19,8 @@ import (
 // goroutines, so that what waits for them runs on a fake clock.
 type command struct {
 	mu      sync.Mutex
-	pending *headTail // what it wrote since it was last read
-	code    int       // its exit code, once exited is closed
+	pending *kept // what it wrote since it was last read
+	code    int   // its exit code, once exited is closed
 
 	// log gets all it writes, before pending drops any of it. nil: it is not
 	// saved. Lesson 92.
@@ -47,7 +47,7 @@ type command struct {
 
 func newCommand() *command {
 	return &command{
-		pending: newHeadTail(maxOutputBytes),
+		pending: newKept(false),
 		exited:  make(chan struct{}),
 		closed:  make(chan struct{}),
 	}
@@ -55,7 +55,7 @@ func newCommand() *command {
 
 // write takes what the command wrote. The file gets it first, and nobody waits
 // for a slow disk but the command: whatever is read of it, the file has. Lesson
-// 92.
+// 92. It has it as the command wrote it: only then is it washed. Lesson 93.
 func (c *command) write(p []byte) {
 	_, _ = c.log.Write(p) // never fails
 	c.mu.Lock()
@@ -68,17 +68,21 @@ func (c *command) write(p []byte) {
 }
 
 // take returns what the command wrote since it was last read, and starts
-// afresh.
-func (c *command) take() *headTail {
+// afresh. If it has exited, that is the last there is of it.
+//
+// Its lines are counted as it wrote them, for that is how the file has them; not
+// as they look washed (Lesson 93).
+func (c *command) take() piece {
+	over := c.hasExited()
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	b := c.pending
-	b.lines = spill.Part{From: c.read + 1, To: c.ends}
+	p := c.pending.take(over)
+	p.lines = spill.Part{From: c.read + 1, To: c.ends, More: !over}
 	if c.midLine {
-		b.lines.To++
+		p.lines.To++
 	}
-	c.pending, c.read = newHeadTail(maxOutputBytes), c.ends
-	return b
+	c.read = c.ends
+	return p
 }
 
 // exit records that the command exited, with code.
@@ -186,6 +190,10 @@ type Command struct {
 	// says that there is none because the command reads one. Lesson 92.
 	Log       *spill.File
 	FromSaved bool
+
+	// Wash has the model read what a person would have seen of its output in
+	// the end, and lines that are the same once. Lesson 93.
+	Wash bool
 }
 
 // start runs c's line in its shell, in its dir, as the command of a session.
@@ -209,7 +217,7 @@ func (c Command) start() (*command, error) {
 		_ = r.Close()
 		return nil, err
 	}
-	started := follow(cmd, r, c.Log)
+	started := c.follow(cmd, r)
 	started.stopReading = func() { _ = r.Close() } // a Read waiting on r returns
 	return started, nil
 }
@@ -231,7 +239,7 @@ func (c Command) startTTY() (*command, error) {
 		_ = master.Close()
 		return nil, err
 	}
-	started := follow(cmd, master, c.Log)
+	started := c.follow(cmd, master)
 	started.typeIn = func(ctx context.Context, s string, deadline time.Time) error {
 		return typeIn(ctx, master, s, deadline)
 	}
@@ -291,11 +299,10 @@ func (c Command) labels() shellenv.Command {
 	return shellenv.Command{ThreadID: c.ThreadID, ToolCallID: c.CallID, Defaults: execEnv}
 }
 
-// follow makes a command of cmd, started, which writes to what out reads; log
-// gets it too.
-func follow(cmd *exec.Cmd, out *os.File, log *spill.File) *command {
+// follow makes a command of cmd, which run is, started, and which writes to what out reads.
+func (run Command) follow(cmd *exec.Cmd, out *os.File) *command {
 	c := newCommand()
-	c.log = log
+	c.log, c.pending = run.Log, newKept(run.Wash)
 	c.interrupt, c.kill = groupSignals(cmd.Process)
 	go func() {
 		buf := make([]byte, 32<<10)

@@ -41,7 +41,6 @@ type headTail struct {
 	head    []byte
 	tail    []byte
 	omitted int
-	lines   spill.Part // which lines of all a command wrote (command.take). Lesson 92
 }
 
 func newHeadTail(max int) *headTail { return &headTail{max: max} }
@@ -143,15 +142,19 @@ type Output struct {
 	SessionID int
 	ExitCode  int
 	// OriginalTokens is the guess for all the command wrote since it was
-	// last read, the bytes headTail dropped included.
+	// last read, the bytes headTail dropped included: for what is to be seen of
+	// it, if it is washed. The number is there for the model to see how much of
+	// it is missing here.
 	OriginalTokens int
 
 	// Reader is how whoever reads the answer can look up what is left out of
 	// it: "", not at all, and then nothing is saved. Lesson 92.
 	Reader spill.Reader
 
-	text    string // what was kept of it, marked where bytes were dropped
+	text    string // what was kept of it, washed, marked where bytes were dropped
 	omitted int
+	color   string    // what the model is to know of its colors (Lesson 93)
+	raw     *headTail // what was kept of it as it came; nil: that is text
 
 	log       *spill.File // all the command wrote, if it is saved
 	lines     spill.Part  // which lines of that text is
@@ -190,15 +193,23 @@ func (o Output) saved(cut *codexapi.Cut) string {
 // maxTokens tokens of it if the script asks for that many. Nothing is saved
 // by cutting it: a script takes what it needs of it, and the model reads
 // only that. Codex: code_mode_result (core/src/tools/context.rs).
+//
+// Nor is it washed: a script counts lines, or looks for a color, and knows what
+// it does. What it shows the model is (codemode). Lesson 93.
 func (o Output) Data(maxTokens *int) Data {
-	d := Data{Output: o.text, SessionID: o.SessionID, WallTimeSeconds: o.Wall.Seconds()}
+	text, omitted := o.text, o.omitted
+	if o.raw != nil {
+		text, omitted = o.raw.text(), o.raw.omitted
+	}
+	d := Data{Output: text, SessionID: o.SessionID, WallTimeSeconds: o.Wall.Seconds()}
 	if o.SessionID == 0 {
 		d.ExitCode = &o.ExitCode
 	}
-	if o.omitted > 0 { // Lesson 92: the script can have the file read, too
+	if omitted > 0 { // Lesson 92: the script can have the file read, too
+		o.lines.Washed = false
 		if note := o.saved(&codexapi.Cut{}); note != "" {
-			marker := omissionMarker(o.omitted)
-			d.Output = strings.Replace(o.text, marker, marker+" "+note, 1)
+			marker := omissionMarker(omitted)
+			d.Output = strings.Replace(text, marker, marker+" "+note, 1)
 		}
 	}
 	if maxTokens != nil {
@@ -261,17 +272,30 @@ func (o Output) Read(maxTokens int, model excerpt.Limit) (string, codexapi.Cut) 
 	fmt.Fprintf(&h, "Original token count: %d\n", o.OriginalTokens)
 	h.WriteString("Output:\n")
 	l := excerpt.Least(maxTokens, model)
-	s, cut := render(o.text, o.omitted, l, o.OriginalTokens)
+	s, cut := said(o.text, o.omitted, o.OriginalTokens, l, model, h.String(), o.color, o.saved)
+	return h.String() + s, cut
+}
+
+// said is text as the model gets it, cut to l, and below it what kcodex has to
+// say of it: color, of its colors, and, if it was cut, what saved says, where all
+// of it is. omitted and tokens are render's, around is what else the answer has,
+// and policy the model's: all of that goes through the gate in one piece.
+func said(text string, omitted, tokens int, l, policy excerpt.Limit, around, color string, saved func(*codexapi.Cut) string) (string, codexapi.Cut) {
+	s, cut := render(text, omitted, l, tokens)
 	if cut.Of == 0 {
-		return h.String() + s, cut
+		if color != "" { // there is room for it: a fifth more than l
+			s = spill.After(s, color)
+		}
+		return s, cut
 	}
 	var where codexapi.Cut
-	if note := o.saved(&where); note != "" { // Lesson 92
-		s, cut = render(o.text, o.omitted, excerpt.Room(l, model, h.String(), warningRoom, note), o.OriginalTokens)
-		s = spill.After(s, note)
+	if notes := strings.TrimPrefix(color+"\n"+saved(&where), "\n"); strings.TrimSpace(notes) != "" {
+		notes = strings.TrimSuffix(notes, "\n")
+		s, cut = render(text, omitted, excerpt.Room(l, policy, around, warningRoom, notes), tokens)
+		s = spill.After(s, notes)
 	}
 	cut.File, cut.NotSaved = where.File, where.NotSaved
-	return h.String() + s, cut
+	return s, cut
 }
 
 // warningRoom is as long as the warnings render puts before what it cut.

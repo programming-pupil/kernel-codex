@@ -113,6 +113,9 @@ type Turn struct {
 	// from before can be read. Lesson 92.
 	Outputs *spill.Folder
 	Reader  spill.Reader
+	// Wash has the model read what commands write, and what scripts show, the way
+	// a person would have seen it in the end (package wash). Lesson 93.
+	Wash bool
 	// Came returns a channel that is closed once something waits for the
 	// turn's next request, what the user steered in, say; closed already,
 	// if something does now. nil: nothing ever comes. Lesson 68.
@@ -294,7 +297,7 @@ func (execCommand) HandleParts(ctx context.Context, call Call) (codexapi.Result,
 	}
 	c := unifiedexec.Command{Line: args.Cmd, Dir: dir, TTY: args.TTY,
 		Env: call.Turn.Env, ThreadID: call.Turn.ThreadID, CallID: call.ID, // Lesson 53
-		Shell: sh, Login: login}
+		Shell: sh, Login: login, Wash: call.Turn.Wash}
 	if login {
 		c.Snapshot = call.Turn.Shell.Snapshots.Ready(dir)
 	}
