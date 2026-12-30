@@ -6,6 +6,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/fragment"
 )
 
@@ -74,6 +75,22 @@ func Post(callID string, qs []AsyncQuestion) []Posted {
 
 // AsyncTool is the name of the tool that asks such questions.
 const AsyncTool = "request_user_input_async"
+
+// Accepted is what the model reads: the question is out, no more.
+const Accepted = `{"accepted":true}`
+
+// PostedBy is the questions the call put to the user, given its output:
+// none if it is not AsyncTool's, or was refused. So the questions of a
+// conversation can be read back from it.
+func PostedBy(call codexapi.Item, output string) []Posted {
+	var args struct {
+		Questions []AsyncQuestion `json:"questions"`
+	}
+	if call.QualifiedName() != AsyncTool || output != Accepted || json.Unmarshal([]byte(call.Arguments), &args) != nil {
+		return nil
+	}
+	return Post(call.CallID, args.Questions)
+}
 
 // Reply is what the user said to one posted question. The JSON is Codex's,
 // in its order (context-fragments/src/answered_question.rs).

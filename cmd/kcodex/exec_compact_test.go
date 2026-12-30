@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	kc "github.com/programming-pupil/kernel-codex/kcodex"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
 	"github.com/programming-pupil/kernel-codex/rollout"
 	"github.com/programming-pupil/kernel-codex/tokencount"
@@ -179,21 +181,34 @@ func TestExecCompactSuspended(t *testing.T) {
 	}
 }
 
-// TestExecCompactQuestions: a question of the model's that was not answered goes
-// with the rest, and the user is told before it does.
+// TestExecCompactQuestions: a question of the model's that was not answered stays,
+// and exec resume asks it again as if nothing had been made short; the answer finds
+// it. Until Lesson 99 it was gone with the rest, and the user was told so.
 func TestExecCompactQuestions(t *testing.T) {
-	useModel(t, modeltest.New(t, modeltest.Calls(asyncCall("c1", whichAsync)), modeltest.Answer(strings.Repeat("没删，等你定。", 100)),
-		modeltest.Answer("## Task\n删过期的笔记")))
-	home := configHome(t, "", "")
-	workDir(t)
-	runs(t, "exec", "-yolo", "-ask-wait", "1ms", "把过期的笔记删掉").ends()
-	paths, err := filepath.Glob(filepath.Join(home, rollout.SubDir, "*", "*", "*", "*.jsonl"))
-	if err != nil || len(paths) != 1 {
-		t.Fatalf("sessions: %v, %v", paths, err)
+	m := modeltest.New(t, modeltest.Calls(asyncCall("c1", whichAsync)), modeltest.Answer(strings.Repeat("没删，等你定。", 100)),
+		modeltest.Answer("## Task\n删过期的笔记"), modeltest.Answer("1 删了。"))
+	execAt(t, m)
+	screen := runs(t, "exec", "-yolo", "-ask-wait", "1ms", "把过期的笔记删掉").ends()
+	id := regexp.MustCompile(`exec resume -yolo (\S+) asks again`).FindStringSubmatch(screen)
+	if id == nil {
+		t.Fatalf("exec does not say what is left:\n%s", screen)
 	}
-	_, stderr := exec0(t, "exec", "compact", "-yolo", rollout.IDFromPath(paths[0]))
-	if want := "kcodex: warning: the session has 1 question not answered: once the conversation is short, kcodex does not ask again\n"; !strings.Contains(stderr, want) {
-		t.Errorf("stderr:\n%s\nwant in it %q", stderr, want)
+	atTerminal(t, "")
+	useTerminal(t, false)
+	if _, stderr := exec0(t, "exec", "compact", "-yolo", id[1]); strings.Contains(stderr, "warning") {
+		t.Errorf("stderr:\n%s", stderr)
+	}
+	p := runs(t, "exec", "resume", "-yolo", "-color", "never", id[1])
+	if screen := p.sees("> "); !strings.Contains(screen, "--------\n1 question of the model's not answered yet\nquestion\n删哪几条？\n  1. 1 和 3\n") {
+		t.Errorf("asked again:\n%s", screen)
+	}
+	p.types("只删 1，先备份\n")
+	p.ends()
+	if got, want := replies(m), []string{kc.ReplyMessage(reply("c1", 0, "删哪几条？", "只删 1，先备份"))}; !slices.Equal(got, want) {
+		t.Errorf("the model reads %q, want %q", got, want)
+	}
+	if got, want := said(m.Prompts()[3].Input), "把过期的笔记删掉 | ## Task 删过期的笔记 | <send_user_message_question_reply> [{\"an"; got != want {
+		t.Errorf("the model is sent %s\nwant %s", got, want)
 	}
 }
 

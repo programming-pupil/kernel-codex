@@ -5,7 +5,6 @@ import (
 
 	"github.com/programming-pupil/kernel-codex/ask"
 	"github.com/programming-pupil/kernel-codex/codexapi"
-	"github.com/programming-pupil/kernel-codex/tools"
 	"github.com/programming-pupil/kernel-codex/userinput"
 )
 
@@ -15,7 +14,8 @@ import (
 // the question. So whatever is done to the history, the answer to "what is
 // open?" is right for it: a session resumed asks again what was not
 // answered, one rolled back to before the question does not, and a fork
-// has its own.
+// has its own. One made short has the calls still, for as long as no answer
+// came (compact.Replace, Lesson 99).
 //
 // In Codex the client keeps them. In the TUI the panel closes when the
 // turn is over (tui/src/bottom_pane/questions.rs, take_question_drafts),
@@ -35,7 +35,7 @@ func openQuestions(items []codexapi.Item) []ask.Posted {
 		case it.IsToolCall():
 			calls[it.CallID] = it
 		case it.IsToolOutput():
-			open = append(open, tools.PostedBy(calls[it.CallID], it.Output)...)
+			open = append(open, ask.PostedBy(calls[it.CallID], it.Output)...)
 		case it.Type == "message" && it.Role == "user":
 			if rs, ok := userinput.Replies(it.Content); ok {
 				open = slices.DeleteFunc(open, func(q ask.Posted) bool {

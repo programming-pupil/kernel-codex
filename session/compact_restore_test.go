@@ -7,6 +7,7 @@ import (
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/engine"
+	"github.com/programming-pupil/kernel-codex/fragment"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
 	"github.com/programming-pupil/kernel-codex/rollout"
 )
@@ -87,5 +88,18 @@ func TestRestoreCompacted(t *testing.T) {
 				t.Errorf("spent %d, turns %d; want %d", got, r.turns, spent)
 			}
 		})
+	}
+}
+
+// TestRestoreCompactedQuestion: a question that waits is in the short conversation
+// with its output (Lesson 99), which is an output, though the line it had of its own
+// cannot be read any more: a second one, "aborted", would have the API refuse all
+// that follows.
+func TestRestoreCompactedQuestion(t *testing.T) {
+	c := modeltest.Call("c1", "request_user_input_async", `{"questions":[{"title":"删吗？"}]}`)
+	short := []codexapi.Item{codexapi.UserMessage("一"), c, codexapi.ToolOutput(c, `{"accepted":true}`), fragment.New(fragment.ConversationSummary, "摘要")}
+	r := Restore(savedOf(t, filed(codexapi.UserMessage("一")), filed(c), rollout.Replaced("摘要", short, 1, 0)))
+	if len(r.items) != len(short) || len(r.Aborted()) != 0 || len(r.Questions()) != 1 {
+		t.Errorf("%d items, aborted %q, open %+v; want %d, none, one", len(r.items), r.Aborted(), r.Questions(), len(short))
 	}
 }

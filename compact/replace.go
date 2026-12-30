@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/programming-pupil/kernel-codex/ask"
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/fragment"
 	"github.com/programming-pupil/kernel-codex/tokencount"
@@ -66,16 +67,19 @@ type Short struct {
 // is about them; so does Codex put them (build_compacted_history). The last one it
 // has room for in part it has the start and the end of. Pictures go: they are
 // most of what a conversation weighs, and the label says where the file is.
+//
+// A question the model asked and did not wait for stays, where it was among them,
+// for as long as nobody has answered it: Lesson 99, waiting.
 func Replace(items []codexapi.Item, instructions, summary string, room int64, dropped int) Short {
 	var short Short
 	if instructions != "" {
 		short.Items = append(short.Items, fragment.New(fragment.Instructions, instructions))
 	}
-	said, left := kept(items, room)
+	stay, said, left := kept(items, room)
 	left += dropped
-	short.Said, short.Left = len(said), left
-	short.Items = append(append(short.Items, said...),
-		fragment.New(fragment.ConversationSummary, "\n"+introduction(len(said), left)+"\n\n"+summary+"\n"))
+	short.Said, short.Left = said, left
+	short.Items = append(append(short.Items, stay...),
+		fragment.New(fragment.ConversationSummary, "\n"+introduction(said, left)+"\n\n"+summary+"\n"))
 	return short
 }
 
@@ -97,10 +101,19 @@ func introduction(said, left int) string {
 }
 
 // kept are the user's messages in items, oldest first, the latest of them, room
-// tokens in all; left is how many there were before those.
-func kept(items []codexapi.Item, room int64) (said []codexapi.Item, left int) {
+// tokens in all, and the questions among them that wait for an answer; said is how
+// many messages those are, left how many there were before.
+func kept(items []codexapi.Item, room int64) (stay []codexapi.Item, said, left int) {
+	asked := waiting(items)
 	full := false
 	for _, it := range slices.Backward(items) {
+		if out, ok := asked[it.CallID]; ok && it.IsToolCall() && !full {
+			it.ID, out.ID = "", "" // the server knows them by what came before them, and that is gone
+			if n := tokencount.Item(it) + tokencount.Item(out); n <= room {
+				stay, room = append(stay, out, it), room-n
+			}
+			continue
+		}
 		if !userinput.ByUser(it) {
 			continue
 		}
@@ -118,10 +131,48 @@ func kept(items []codexapi.Item, room int64) (said []codexapi.Item, left int) {
 			}
 			it, n = userinput.Shorten(it, room), room
 		}
-		said, room = append(said, it), room-n
+		stay, said, room = append(stay, it), said+1, room-n
 	}
-	slices.Reverse(said)
-	return said, left
+	slices.Reverse(stay)
+	return stay, said, left
+}
+
+// waiting are the calls in items that asked the user something and went on
+// (ask.AsyncTool), as long as one of their questions has no answer: by the call's
+// id, the output of each.
+//
+// An answer is a message that names its question by the id, and the id is made of
+// the call's: so an answer that comes later finds its question, whatever became of
+// the conversation meanwhile; and who looks through it for what is open, to ask
+// the user again, finds what they would have found in the long one. For that the
+// call must stand where it stood: something else the user said after it may be
+// what they had to say to it, and may not. gpt-6-luna, asked what was left to do,
+// said so of such a question 2 times out of 2; with only the summary to go by,
+// which had it in 3 of 6, not once in 2.
+//
+// Codex keeps no call: its client has the questions, for as long as it runs.
+func waiting(items []codexapi.Item) map[string]codexapi.Item {
+	answered := map[string]bool{}
+	for _, it := range items {
+		if it.Type == "message" && it.Role == fragment.User {
+			rs, _ := userinput.Replies(it.Content)
+			for _, r := range rs {
+				answered[r.ID] = true
+			}
+		}
+	}
+	calls, asked := map[string]codexapi.Item{}, map[string]codexapi.Item{}
+	for _, it := range items {
+		switch {
+		case it.IsToolCall():
+			calls[it.CallID] = it
+		case it.IsToolOutput():
+			if slices.ContainsFunc(ask.PostedBy(calls[it.CallID], it.Output), func(q ask.Posted) bool { return !answered[q.ID] }) {
+				asked[it.CallID] = it
+			}
+		}
+	}
+	return asked
 }
 
 const noPicture = "image content omitted because the conversation was summarized"

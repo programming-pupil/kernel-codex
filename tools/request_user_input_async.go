@@ -75,24 +75,12 @@ func (requestUserInputAsync) Handle(_ context.Context, call Call) (string, error
 		return unanswered(ask.ErrNobody)
 	}
 	call.Turn.Post(call.ID, ask.Post(call.ID, args.Questions))
-	return accepted, nil
+	return ask.Accepted, nil
 }
 
-// accepted is what the model reads: the question is out, no more.
-const accepted = `{"accepted":true}`
-
-// PostedBy is the questions the call put to the user, given its output:
-// none if it is not request_user_input_async's, or was refused. So the
-// questions of a session can be read back from its history.
-func PostedBy(call codexapi.Item, output string) []ask.Posted {
-	var args struct {
-		Questions []ask.AsyncQuestion `json:"questions"`
-	}
-	if call.QualifiedName() != ask.AsyncTool || output != accepted || json.Unmarshal([]byte(call.Arguments), &args) != nil {
-		return nil
-	}
-	return ask.Post(call.CallID, args.Questions)
-}
+// PostedBy is the questions the call put to the user, given its output
+// (ask.PostedBy).
+func PostedBy(call codexapi.Item, output string) []ask.Posted { return ask.PostedBy(call, output) }
 
 // WithMessage is t with the words the model's catalog entry has in place
 // of the tool's own; m nil: t as it is. Parameters that are not the schema

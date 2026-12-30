@@ -577,7 +577,7 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 			saved, err = openSession(cmd, home, index, resumeID, last, all, providerID)
 		}
 		if err == nil && compact {
-			err = mayCompact(filepath.Join(home, rollout.SubDir), saved, stderr)
+			err = mayCompact(filepath.Join(home, rollout.SubDir), saved)
 		}
 		if err != nil {
 			fmt.Fprintln(stderr, "kcodex:", err)

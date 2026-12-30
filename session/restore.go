@@ -104,6 +104,11 @@ func Restore(saved *rollout.Saved) *Restored {
 				continue
 			}
 			items, r.window, r.dropped = c.Items(), c.Window, c.Dropped
+			for _, it := range items { // a question that waits is there with its output (Lesson 99)
+				if it.IsToolOutput() {
+					answered[it.CallID] = true
+				}
+			}
 			// What was counted before was the conversation that is gone.
 			r.last.tokens, r.last.first, tokensAt = 0, 0, -1
 			short = true

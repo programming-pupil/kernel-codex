@@ -5,6 +5,7 @@ import (
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/declared"
+	"github.com/programming-pupil/kernel-codex/fragment"
 	"github.com/programming-pupil/kernel-codex/models"
 )
 
@@ -19,11 +20,15 @@ import (
 // that comes after. The server would read it anew, and from GPT-6.2 on drop
 // the reasoning in it (package history). Codex keeps to the history too, since
 // pull request 51480.
+//
+// A conversation made short is new from its start anyway. The model's in front of the
+// summary, a question that waits (Lesson 99), is not what it answered with those tools.
 func (c *Config) declares(items []codexapi.Item, lite bool) bool {
 	if !lite || declared.Any(items) {
 		return lite
 	}
-	return c.IncrementalTools && !slices.ContainsFunc(items, fromModel)
+	since := items[fragment.Last(items, fragment.ConversationSummary)+1:]
+	return c.IncrementalTools && !slices.ContainsFunc(since, fromModel)
 }
 
 // tools are the tools of the request the turn is at, after items; or, if it was

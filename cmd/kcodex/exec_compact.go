@@ -3,7 +3,6 @@ package main
 import (
 	"errors"
 	"fmt"
-	"io"
 	"strings"
 
 	"github.com/programming-pupil/kernel-codex/engine"
@@ -19,9 +18,8 @@ import (
 
 // mayCompact says what stands in the way of making saved's conversation short:
 // there is no session, or one with a turn suspended, in the middle of its work,
-// which would never be done then. What is lost by it that somebody may count on
-// gets a warning on stderr.
-func mayCompact(sessionsDir string, saved *rollout.Saved, stderr io.Writer) error {
+// which would never be done then.
+func mayCompact(sessionsDir string, saved *rollout.Saved) error {
 	if saved == nil {
 		return errors.New("exec compact: -last: no session ran here (-all: anywhere)")
 	}
@@ -35,9 +33,6 @@ func mayCompact(sessionsDir string, saved *rollout.Saved, stderr io.Writer) erro
 			return err
 		}
 		return fmt.Errorf("exec compact: turn %s is suspended: kcodex exec resume %s goes on with it; after that", n.TurnID, saved.Meta.ID)
-	}
-	if n := len(kc.OpenQuestions(saved)); n > 0 {
-		fmt.Fprintf(stderr, "kcodex: warning: the session has %s not answered: once the conversation is short, kcodex does not ask again\n", plural(n, "question"))
 	}
 	return nil
 }
