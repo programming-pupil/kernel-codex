@@ -107,21 +107,89 @@ func TestPlaceOf(t *testing.T) {
 	}
 }
 
-// TestExecLimitsKept: exec is gone, and the next one goes on from what it
-// heard: it does not tell the user again. No key is in the file.
-func TestExecLimitsKept(t *testing.T) {
-	srv := apitest.New(t, modeltest.Answer("好。"), modeltest.Answer("好。"))
-	srv.SayLimits(func() http.Header { return fiveHours(91) })
-	code, _, stderr := execTo(t, fmt.Sprintf(wire[0].config, srv.URL()), map[string]string{"OPENAI_API_KEY": "test-key-1"})
-	if code != 0 || strings.Count(stderr, "5h limit: 9% left") != 1 {
-		t.Fatalf("exit %d: %s", code, stderr)
-	}
+// limitsOf runs kcodex limits as execTo ran exec, in the same home.
+func limitsOf(t *testing.T, args ...string) (int, string, string) {
+	t.Helper()
 	var out, errOut bytes.Buffer
-	if code := run([]string{"exec", "再说"}, &out, &errOut); code != 0 || strings.Contains(errOut.String(), "5h limit") {
-		t.Errorf("again: exit %d: %s", code, errOut.String())
+	code := run(append([]string{"limits"}, args...), &out, &errOut)
+	return code, out.String(), errOut.String()
+}
+
+// TestLimits: exec is gone, and kcodex limits knows what it heard; a second
+// exec does not tell the user again; another key's limits are its own; and
+// neither asks the server for anything.
+func TestLimits(t *testing.T) {
+	for _, w := range wire {
+		t.Run(w.name, func(t *testing.T) {
+			srv := apitest.New(t, modeltest.Answer("好。"), modeltest.Answer("好。"))
+			srv.SayLimits(func() http.Header { return fiveHours(91) })
+			code, _, stderr := execTo(t, fmt.Sprintf(w.config, srv.URL()), map[string]string{"OPENAI_API_KEY": "test-key-1"})
+			if code != 0 || strings.Count(stderr, "5h limit: 9% left") != 1 {
+				t.Fatalf("exec: exit %d: %s", code, stderr)
+			}
+			var out, errOut bytes.Buffer
+			if code := run([]string{"exec", "再说"}, &out, &errOut); code != 0 || strings.Contains(errOut.String(), "5h limit") {
+				t.Errorf("exec again: exit %d: %s", code, errOut.String())
+			}
+			asked := len(srv.Requests())
+			code, stdout, stderr := limitsOf(t)
+			want := regexp.MustCompile(`^\S+, last heard (just now|\d+ seconds? ago)\n  5h limit  9% left; resets at \d\d:\d\d.*, in (59 minutes|1h)\n$`)
+			if code != 0 || !want.MatchString(stdout) {
+				t.Errorf("limits: exit %d: %s%s", code, stdout, stderr)
+			}
+			if w.name == "HTTP" { // the WebSocket provider of the test has no key
+				t.Setenv("OPENAI_API_KEY", "test-key-2")
+				if _, stdout, _ := limitsOf(t); !strings.HasSuffix(stdout, " has not said yet what is left.\n") {
+					t.Errorf("another key: %s", stdout)
+				}
+			}
+			if n := len(srv.Requests()); n != asked {
+				t.Errorf("limits sent %d requests", n-asked)
+			}
+			b, err := os.ReadFile(filepath.Join(os.Getenv("KCODEX_HOME"), quota.File))
+			if err != nil || bytes.Contains(b, []byte("test-key")) {
+				t.Errorf("%v: %s", err, b)
+			}
+		})
 	}
-	b, err := os.ReadFile(filepath.Join(os.Getenv("KCODEX_HOME"), quota.File))
-	if err != nil || !bytes.Contains(b, []byte(`"used_percent": 91`)) || bytes.Contains(b, []byte("test-key")) {
-		t.Errorf("%v: %s", err, b)
+}
+
+// TestLimitsOfAKey: with a key for OpenAI itself there is nothing to show, and
+// the command says why, and where to look; without a key, there is no account.
+func TestLimitsOfAKey(t *testing.T) {
+	configHome(t, "", "")
+	t.Setenv("OPENAI_API_KEY", "test-key-1")
+	code, stdout, stderr := limitsOf(t)
+	for _, want := range []string{"OpenAI has not said yet what is left.\n", "not over a\nWebSocket", quota.BalancePage, quota.LimitsPage} {
+		if code != 0 || !strings.Contains(stdout, want) {
+			t.Errorf("exit %d, no %q: %s%s", code, want, stdout, stderr)
+		}
+	}
+	t.Setenv("OPENAI_API_KEY", "")
+	if code, stdout, stderr := limitsOf(t); code != 1 || stdout != "" || stderr != "kcodex: OPENAI_API_KEY is not set\n" {
+		t.Errorf("without a key: exit %d: %s%s", code, stdout, stderr)
+	}
+	if code, _, _ := limitsOf(t, "now"); code != 2 {
+		t.Errorf("an argument too many: exit %d", code)
+	}
+}
+
+// TestPrintLimits: old numbers and new ones, side by side.
+func TestPrintLimits(t *testing.T) {
+	now := time.Date(2027, 3, 10, 12, 0, 0, 0, time.UTC)
+	at := func(ago time.Duration) quota.Span { return quota.Span{Asked: now.Add(-ago), Got: now.Add(-ago)} }
+	var out strings.Builder
+	printLimits(&out, quota.Place{Name: "OpenAI", OpenAI: true}, []quota.Group{
+		{ID: "codex", Plan: "plus", Primary: &quota.Window{Used: 73, Minutes: 300, Resets: now.Add(-20 * time.Minute), Span: at(2 * time.Hour)},
+			Secondary: &quota.Window{Used: 39, Minutes: 10080, Resets: now.Add(75 * time.Hour), Span: at(2 * time.Hour)}},
+		{ID: "codex_other", Name: "Other models", Primary: &quota.Window{Used: 5, Minutes: 300, Resets: now.Add(time.Hour), Span: at(3 * time.Minute)}},
+	}, now)
+	want := `OpenAI, plan plus, last heard 3 minutes ago
+  5h limit                  started over at 11:40, 20 minutes ago; nothing said of it since
+  weekly limit              61% left at 10:00, 2h ago, maybe less by now; resets at 15:00 on 13 Mar, in 3 days
+  5h limit of Other models  95% left; resets at 13:00, in 1h
+`
+	if out.String() != want {
+		t.Errorf("got\n%s\nwant\n%s", out.String(), want)
 	}
 }

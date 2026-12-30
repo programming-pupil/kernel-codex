@@ -31,6 +31,7 @@ const usage = `kcodex - a coding agent in your terminal
 Usage:
   kcodex exec PROMPT                run one turn: the steps on stderr, the answer on stdout
   kcodex sessions list              the sessions kept: search them, rename, archive, delete them
+  kcodex limits                     what is left of the account's limits, and when they reset
   kcodex debug responses PROMPT     call the model once and show both sides
   kcodex debug call PROMPT          one function call: tools, results, call_id
   kcodex debug chat TURN...         a conversation: one history, sent in full
@@ -80,6 +81,8 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return runFeatures(args[1:], stdout, stderr)
 	case "sessions":
 		return runSessions(args[1:], stdout, stderr) // Lesson 44
+	case "limits":
+		return runLimits(args[1:], stdout, stderr) // Lesson 90
 	case "version", "--version", "-V":
 		fmt.Fprintln(stdout, "kcodex", version)
 		return 0
