@@ -1,0 +1,84 @@
+[
+ {
+  "type": "namespace",
+  "name": "functions",
+  "description": "",
+  "tools": [
+   {
+    "type": "function",
+    "name": "read_file",
+    "description": "读取工作目录里的一个文本文件，返回全文。",
+    "strict": true,
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "path": {
+       "type": "string",
+       "description": "相对工作目录的路径，比如 go.mod"
+      }
+     },
+     "required": [
+      "path"
+     ],
+     "additionalProperties": false
+    }
+   },
+   {
+    "type": "function",
+    "name": "list_dir",
+    "description": "列出工作目录里一个目录下的文件和子目录，一行一个，子目录后面带 /。",
+    "strict": true,
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "path": {
+       "type": "string",
+       "description": "相对工作目录的路径，工作目录本身写 ."
+      }
+     },
+     "required": [
+      "path"
+     ],
+     "additionalProperties": false
+    }
+   },
+   {
+    "type": "function",
+    "name": "view_image",
+    "description": "View a local image file from the filesystem when visual inspection is needed. Use this for images already available on disk.",
+    "strict": false,
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "path": {
+       "type": "string",
+       "description": "Local filesystem path to an image file."
+      }
+     },
+     "required": [
+      "path"
+     ],
+     "additionalProperties": false
+    }
+   }
+  ]
+ },
+ {
+  "type": "namespace",
+  "name": "clock",
+  "description": "Tools for reading and waiting on time.",
+  "tools": [
+   {
+    "type": "function",
+    "name": "curr_time",
+    "description": "Return the current time in UTC.",
+    "strict": false,
+    "parameters": {
+     "type": "object",
+     "properties": {},
+     "additionalProperties": false
+    }
+   }
+  ]
+ }
+]

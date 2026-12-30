@@ -1,0 +1,482 @@
+[
+ {
+  "type": "function",
+  "name": "list_order",
+  "description": "Lists the orders of a store, newest first. Ask for one store at a time.",
+  "strict": false,
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "store": {
+     "type": "string",
+     "description": "The id of the store, such as S17."
+    },
+    "note": {
+     "type": "string",
+     "description": "A few words about the orders that are wanted."
+    }
+   },
+   "required": [
+    "store",
+    "note"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "type": "function",
+  "name": "get_order",
+  "description": "Returns one order by its id, with everything known about it.",
+  "strict": false,
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "store": {
+     "type": "string",
+     "description": "The id of the store, such as S17."
+    },
+    "id": {
+     "type": "string",
+     "description": "The id of the order."
+    }
+   },
+   "required": [
+    "store",
+    "id"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "type": "function",
+  "name": "create_order",
+  "description": "Creates a order and returns its id. It can not be undone.",
+  "strict": false,
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "store": {
+     "type": "string",
+     "description": "The id of the store, such as S17."
+    },
+    "note": {
+     "type": "string",
+     "description": "A few words about the orders that are wanted."
+    }
+   },
+   "required": [
+    "store",
+    "note"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "type": "function",
+  "name": "cancel_order",
+  "description": "Cancels a order that has not been handled yet.",
+  "strict": false,
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "store": {
+     "type": "string",
+     "description": "The id of the store, such as S17."
+    },
+    "id": {
+     "type": "string",
+     "description": "The id of the order."
+    }
+   },
+   "required": [
+    "store",
+    "id"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "type": "function",
+  "name": "list_refund",
+  "description": "Lists the refunds of a store, newest first. Ask for one store at a time.",
+  "strict": false,
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "store": {
+     "type": "string",
+     "description": "The id of the store, such as S17."
+    },
+    "note": {
+     "type": "string",
+     "description": "A few words about the refunds that are wanted."
+    }
+   },
+   "required": [
+    "store",
+    "note"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "type": "function",
+  "name": "get_refund",
+  "description": "Returns one refund by its id, with everything known about it.",
+  "strict": false,
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "store": {
+     "type": "string",
+     "description": "The id of the store, such as S17."
+    },
+    "id": {
+     "type": "string",
+     "description": "The id of the refund."
+    }
+   },
+   "required": [
+    "store",
+    "id"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "type": "function",
+  "name": "create_refund",
+  "description": "Creates a refund and returns its id. It can not be undone.",
+  "strict": false,
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "store": {
+     "type": "string",
+     "description": "The id of the store, such as S17."
+    },
+    "note": {
+     "type": "string",
+     "description": "A few words about the refunds that are wanted."
+    }
+   },
+   "required": [
+    "store",
+    "note"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "type": "function",
+  "name": "cancel_refund",
+  "description": "Cancels a refund that has not been handled yet.",
+  "strict": false,
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "store": {
+     "type": "string",
+     "description": "The id of the store, such as S17."
+    },
+    "id": {
+     "type": "string",
+     "description": "The id of the refund."
+    }
+   },
+   "required": [
+    "store",
+    "id"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "type": "function",
+  "name": "list_shift",
+  "description": "Lists the shifts of a store, newest first. Ask for one store at a time.",
+  "strict": false,
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "store": {
+     "type": "string",
+     "description": "The id of the store, such as S17."
+    },
+    "note": {
+     "type": "string",
+     "description": "A few words about the shifts that are wanted."
+    }
+   },
+   "required": [
+    "store",
+    "note"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "type": "function",
+  "name": "get_shift",
+  "description": "Returns one shift by its id, with everything known about it.",
+  "strict": false,
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "store": {
+     "type": "string",
+     "description": "The id of the store, such as S17."
+    },
+    "id": {
+     "type": "string",
+     "description": "The id of the shift."
+    }
+   },
+   "required": [
+    "store",
+    "id"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "type": "function",
+  "name": "create_shift",
+  "description": "Creates a shift and returns its id. It can not be undone.",
+  "strict": false,
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "store": {
+     "type": "string",
+     "description": "The id of the store, such as S17."
+    },
+    "note": {
+     "type": "string",
+     "description": "A few words about the shifts that are wanted."
+    }
+   },
+   "required": [
+    "store",
+    "note"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "type": "function",
+  "name": "cancel_shift",
+  "description": "Cancels a shift that has not been handled yet.",
+  "strict": false,
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "store": {
+     "type": "string",
+     "description": "The id of the store, such as S17."
+    },
+    "id": {
+     "type": "string",
+     "description": "The id of the shift."
+    }
+   },
+   "required": [
+    "store",
+    "id"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "type": "function",
+  "name": "list_delivery",
+  "description": "Lists the deliverys of a store, newest first. Ask for one store at a time.",
+  "strict": false,
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "store": {
+     "type": "string",
+     "description": "The id of the store, such as S17."
+    },
+    "note": {
+     "type": "string",
+     "description": "A few words about the deliverys that are wanted."
+    }
+   },
+   "required": [
+    "store",
+    "note"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "type": "function",
+  "name": "get_delivery",
+  "description": "Returns one delivery by its id, with everything known about it.",
+  "strict": false,
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "store": {
+     "type": "string",
+     "description": "The id of the store, such as S17."
+    },
+    "id": {
+     "type": "string",
+     "description": "The id of the delivery."
+    }
+   },
+   "required": [
+    "store",
+    "id"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "type": "function",
+  "name": "create_delivery",
+  "description": "Creates a delivery and returns its id. It can not be undone.",
+  "strict": false,
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "store": {
+     "type": "string",
+     "description": "The id of the store, such as S17."
+    },
+    "note": {
+     "type": "string",
+     "description": "A few words about the deliverys that are wanted."
+    }
+   },
+   "required": [
+    "store",
+    "note"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "type": "function",
+  "name": "cancel_delivery",
+  "description": "Cancels a delivery that has not been handled yet.",
+  "strict": false,
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "store": {
+     "type": "string",
+     "description": "The id of the store, such as S17."
+    },
+    "id": {
+     "type": "string",
+     "description": "The id of the delivery."
+    }
+   },
+   "required": [
+    "store",
+    "id"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "type": "function",
+  "name": "list_supplier",
+  "description": "Lists the suppliers of a store, newest first. Ask for one store at a time.",
+  "strict": false,
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "store": {
+     "type": "string",
+     "description": "The id of the store, such as S17."
+    },
+    "note": {
+     "type": "string",
+     "description": "A few words about the suppliers that are wanted."
+    }
+   },
+   "required": [
+    "store",
+    "note"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "type": "function",
+  "name": "get_supplier",
+  "description": "Returns one supplier by its id, with everything known about it.",
+  "strict": false,
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "store": {
+     "type": "string",
+     "description": "The id of the store, such as S17."
+    },
+    "id": {
+     "type": "string",
+     "description": "The id of the supplier."
+    }
+   },
+   "required": [
+    "store",
+    "id"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "type": "function",
+  "name": "create_supplier",
+  "description": "Creates a supplier and returns its id. It can not be undone.",
+  "strict": false,
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "store": {
+     "type": "string",
+     "description": "The id of the store, such as S17."
+    },
+    "note": {
+     "type": "string",
+     "description": "A few words about the suppliers that are wanted."
+    }
+   },
+   "required": [
+    "store",
+    "note"
+   ],
+   "additionalProperties": false
+  }
+ },
+ {
+  "type": "function",
+  "name": "cancel_supplier",
+  "description": "Cancels a supplier that has not been handled yet.",
+  "strict": false,
+  "parameters": {
+   "type": "object",
+   "properties": {
+    "store": {
+     "type": "string",
+     "description": "The id of the store, such as S17."
+    },
+    "id": {
+     "type": "string",
+     "description": "The id of the supplier."
+    }
+   },
+   "required": [
+    "store",
+    "id"
+   ],
+   "additionalProperties": false
+  }
+ }
+]

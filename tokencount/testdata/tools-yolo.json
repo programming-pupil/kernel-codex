@@ -1,0 +1,187 @@
+[
+ {
+  "type": "namespace",
+  "name": "functions",
+  "description": "",
+  "tools": [
+   {
+    "type": "function",
+    "name": "read_file",
+    "description": "读取工作目录里的一个文本文件，返回全文。",
+    "strict": true,
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "path": {
+       "type": "string",
+       "description": "相对工作目录的路径，比如 go.mod"
+      }
+     },
+     "required": [
+      "path"
+     ],
+     "additionalProperties": false
+    }
+   },
+   {
+    "type": "function",
+    "name": "list_dir",
+    "description": "列出工作目录里一个目录下的文件和子目录，一行一个，子目录后面带 /。",
+    "strict": true,
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "path": {
+       "type": "string",
+       "description": "相对工作目录的路径，工作目录本身写 ."
+      }
+     },
+     "required": [
+      "path"
+     ],
+     "additionalProperties": false
+    }
+   },
+   {
+    "type": "function",
+    "name": "exec_command",
+    "description": "Runs a command in a PTY, returning output or a session ID for ongoing interaction.",
+    "strict": false,
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "cmd": {
+       "type": "string",
+       "description": "Shell command to execute."
+      },
+      "workdir": {
+       "type": "string",
+       "description": "Working directory for the command. Defaults to the turn cwd."
+      },
+      "tty": {
+       "type": "boolean",
+       "description": "True allocates a PTY for the command; false or omitted uses plain pipes."
+      },
+      "shell": {
+       "type": "string",
+       "description": "Shell binary to launch. Defaults to the user's default shell."
+      },
+      "login": {
+       "type": "boolean",
+       "description": "Request login-shell startup. Omit to inherit."
+      },
+      "yield_time_ms": {
+       "type": "number",
+       "description": "Wait before yielding output. Defaults to 10000 ms; effective range is 250-30000 ms."
+      },
+      "max_output_tokens": {
+       "type": "number",
+       "description": "Output token budget. Defaults to 10000 tokens; larger requests may be capped by policy."
+      }
+     },
+     "required": [
+      "cmd"
+     ],
+     "additionalProperties": false
+    }
+   },
+   {
+    "type": "function",
+    "name": "write_stdin",
+    "description": "Writes characters to an existing unified exec session and returns recent output.",
+    "strict": false,
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "session_id": {
+       "type": "number",
+       "description": "Identifier of the running unified exec session."
+      },
+      "chars": {
+       "type": "string",
+       "description": "Bytes to write to stdin. Defaults to empty, which polls without writing."
+      },
+      "yield_time_ms": {
+       "type": "number",
+       "description": "Wait before yielding output. Non-empty writes default to 250 ms and cap at 30000 ms; empty polls wait 5000-300000 ms by default."
+      },
+      "max_output_tokens": {
+       "type": "number",
+       "description": "Output token budget. Defaults to 10000 tokens; larger requests may be capped by policy."
+      }
+     },
+     "required": [
+      "session_id"
+     ],
+     "additionalProperties": false
+    }
+   },
+   {
+    "type": "custom",
+    "name": "apply_patch",
+    "description": "The `apply_patch` tool can be used to edit files. This is a FREEFORM tool, so do not wrap the patch in JSON.",
+    "format": {
+     "type": "grammar",
+     "syntax": "lark",
+     "definition": "start: begin_patch hunk+ end_patch\nbegin_patch: \"*** Begin Patch\" LF\nend_patch: \"*** End Patch\" LF?\n\nhunk: add_hunk | delete_hunk | update_hunk\nadd_hunk: \"*** Add File: \" filename LF add_line+\ndelete_hunk: \"*** Delete File: \" filename LF\nupdate_hunk: \"*** Update File: \" filename LF change_move? change?\n\nfilename: /(.+)/\nadd_line: \"+\" /(.*)/ LF -> line\n\nchange_move: \"*** Move to: \" filename LF\nchange: (change_context | change_line)+ eof_line?\nchange_context: (\"@@\" | \"@@ \" /(.+)/) LF\nchange_line: (\"+\" | \"-\" | \" \") /(.*)/ LF\neof_line: \"*** End of File\" LF\n\n%import common.LF\n"
+    }
+   },
+   {
+    "type": "function",
+    "name": "view_image",
+    "description": "View a local image file from the filesystem when visual inspection is needed. Use this for images already available on disk.",
+    "strict": false,
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "path": {
+       "type": "string",
+       "description": "Local filesystem path to an image file."
+      }
+     },
+     "required": [
+      "path"
+     ],
+     "additionalProperties": false
+    }
+   }
+  ]
+ },
+ {
+  "type": "namespace",
+  "name": "clock",
+  "description": "Tools for reading and waiting on time.",
+  "tools": [
+   {
+    "type": "function",
+    "name": "curr_time",
+    "description": "Return the current time in UTC.",
+    "strict": false,
+    "parameters": {
+     "type": "object",
+     "properties": {},
+     "additionalProperties": false
+    }
+   },
+   {
+    "type": "function",
+    "name": "sleep",
+    "description": "Pause execution for a specified duration. The sleep ends early when new input arrives for the active turn. Returns the elapsed wall-clock time.",
+    "strict": false,
+    "parameters": {
+     "type": "object",
+     "properties": {
+      "duration_ms": {
+       "type": "number",
+       "description": "How long to sleep in milliseconds. Must be between 1 and 43200000."
+      }
+     },
+     "required": [
+      "duration_ms"
+     ],
+     "additionalProperties": false
+    }
+   }
+  ]
+ }
+]
