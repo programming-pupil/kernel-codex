@@ -93,6 +93,9 @@ func planFile(dir string, f File) (change, []string, error) {
 		if err != nil {
 			return fail("Failed to add file", f.Path, err)
 		}
+		if err := ours(f.Path, strings.Split(f.Content, "\n"), nil); err != nil {
+			return c, nil, err
+		}
 		c.text = f.Content
 		if c.like = c.write.info; c.like != nil {
 			c.was = version(c.write)

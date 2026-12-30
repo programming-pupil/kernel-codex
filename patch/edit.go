@@ -2,8 +2,11 @@ package patch
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"unicode"
+
+	"github.com/programming-pupil/kernel-codex/wash"
 )
 
 // edit is text, the file called name, with chunks applied, and what the
@@ -17,12 +20,31 @@ func edit(name, text string, chunks []Chunk) (after string, notes []string, err 
 	src := parseSource(text)
 	e := editor{name: name, x: index{lines: src.lines}, taken: map[int]bool{}}
 	for _, c := range chunks {
+		if err := ours(name, texts(c.Lines, ' ', '-', '+'), src.lines); err != nil {
+			return "", nil, err
+		}
 		if err := e.chunk(c); err != nil {
 			return "", nil, err
 		}
 	}
 	e.noteRepeats()
 	return src.splice(e.splices), e.notes, nil
+}
+
+// ours is the error for lines, those of a patch to the file called name, if one of
+// them is kcodex's and not the file's, which has the lines have: what stands
+// there in place of lines that are all the same, in an output that the model read
+// (Lesson 93). Among those to look for it would not be found, and the model would
+// look at the file again and read the same; among those that come it would be in
+// the file.
+func ours(name string, lines, have []string) error {
+	for _, l := range lines {
+		if wash.IsNote(l) && !slices.Contains(have, l) {
+			return mismatch("%q is not in %s. It is kcodex's, and says how often the lines above it are there: "+
+				"leave it out, or write those lines out", strings.TrimSpace(l), name)
+		}
+	}
+	return nil
 }
 
 // Mismatch is a patch that does not fit a file: lines that are not there,

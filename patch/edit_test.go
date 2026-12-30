@@ -1,8 +1,11 @@
 package patch
 
 import (
+	"fmt"
 	"strings"
 	"testing"
+
+	"github.com/programming-pupil/kernel-codex/wash"
 )
 
 // chunks are the changes of a patch of one file, f.
@@ -124,5 +127,40 @@ func TestEditRefuses(t *testing.T) {
 				t.Errorf("edit: %q\n got %v\nwant %s", after, err, tt.want)
 			}
 		})
+	}
+}
+
+// Lesson 93: a line that kcodex put where a file has the same one many times over
+// is none of the file's, wherever in the patch it is.
+func TestEditKnowsWhatIsKcodexs(t *testing.T) {
+	row := "\t{open: true},\n"
+	file := "var seats = []seat{\n" + strings.Repeat(row, 60) + "\t{open: false},\n}\n"
+	read := wash.String(file)
+	note := strings.TrimSuffix(wash.Note(1, 60), "\n")
+	if want := "var seats = []seat{\n" + row + note + "\n\t{open: false},\n}\n"; read != want {
+		t.Fatalf("the model reads %q", read)
+	}
+	for _, p := range [][]string{
+		{"@@", " \t{open: true},", " " + note, "+\t{open: maybe},", " \t{open: false},"},
+		{"@@", "-\t{open: true},", "-" + note},
+		{"@@", " \t{open: false},", "+" + note},
+	} {
+		after, _, err := edit("seats.go", file, chunks(t, p...))
+		if want := fmt.Sprintf("%q is not in seats.go. It is kcodex's, and says how often", note); err == nil || !strings.HasPrefix(err.Error(), want) {
+			t.Errorf("%q: %q, %v", p, after, err)
+		}
+	}
+	// Without it the patch is right: the line below the note is below the last row.
+	after, _, err := edit("seats.go", file, chunks(t, "@@", " \t{open: true},", "+\t{open: maybe},", " \t{open: false},"))
+	if want := strings.Replace(file, "\t{open: false}", "\t{open: maybe},\n\t{open: false}", 1); err != nil || after != want {
+		t.Errorf("%v, %q", err, after)
+	}
+	// A file may have such a line.
+	if after, _, err := edit("log", "a\n"+note+"\n", chunks(t, "@@", " "+note, "+b")); err != nil || after != "a\n"+note+"\nb\n" {
+		t.Errorf("%v, %q", err, after)
+	}
+	// And a new file is not to have one.
+	if _, err := Run(t.Context(), t.TempDir(), "*** Begin Patch\n*** Add File: x\n+a\n+"+note+"\n*** End Patch"); err == nil || !strings.Contains(err.Error(), " is not in x. It is kcodex's") {
+		t.Errorf("%v", err)
 	}
 }
