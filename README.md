@@ -115,6 +115,7 @@
 | 93 | `course/93-clean-output` | 先洗再截：进度条只留最后一次，颜色码去掉，一模一样的行收成一行加次数 |
 | 94 | `course/94-full-screen` | 整屏程序：模型开着 vim、top、安装向导，给它看现在这一屏，标出哪一项亮着 |
 | 95 | `course/95-compact` | 压缩（一）：写一份交接，把聊过的历史换掉；没拿到像样的交接，一个字不动 |
+| 96 | `course/96-auto-compact` | 压缩（二）：快满了自己压，三个时候各看一眼；压了也没用就停，说清楚哪一块占的 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -143,46 +144,43 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 95 课 压缩（一）：写一份交接，把聊过的历史换掉
+## 本分支：第 96 课 压缩（二）：什么时候压，三个自动触发点，压完还超线怎么办
 
 | | |
 |---|---|
-| 上一课 | `course/94-full-screen` |
-| 下一课 | 第 96 课 压缩（二）：什么时候压，三个自动触发点，压完还超线怎么办（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/94-full-screen..course/95-compact` |
+| 上一课 | `course/95-compact` |
+| 下一课 | 第 97 课 历史比窗口还长：先丢哪些再压，服务器说太长怎么办（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/95-compact..course/96-auto-compact` |
 
-聊长了，把前面的删掉？删掉的是「legacy/ 别动」。这一课请模型把前面读一遍，写一份交接，拿它换掉前面。你说过的话原样留着。
+六个文件换到第三个，会话满了，任务停在一行报错上。这一课让它自己压，压完接着干。以前到线只报一句，现在真的会多发一个请求。
 
-- `kcodex exec compact -last`：压一次。压完，交接全文给你看。后面可以跟一句最想留住什么：`kcodex exec compact -last 'VLIEL 是哪儿，我问过，这个也留着'`。
-- 交接按七栏写（`compact/prompt.go`）：任务、你定的规矩、做完的、做了一半的、试过不行的、要照抄的事实、下一步。不想要，`config.toml` 里写 `compact_prompt`，整份换掉。
-- 要交接的那封请求，就是平常的下一封，最后多一条。工具表照带，`tool_choice` 写 `none`，前面聊的全认得缓存。
-- 只认这一封回信。空的、去调工具的、一个标题都没有的，不算，说清哪儿不对再问，最多三次。还不行就不压，前面的一个字不动。压完反而更长，也不换。
-- 换的时候，会话文件里加一行，旧的不删。续上、分叉从短的那份接着；`kcodex sessions rollback` 回滚这一次，长的又回来。那一行写到一半断电，不算数，接着用长的。
-- 你说过的话从最近的往回留，最多 20,000 token，也不超过窗口的四分之一。没留下的有几句，交接开头写着，压几次都接着数。
-- 工具表、环境信息、AGENTS.md 不用管：下一轮发现历史里没说过，自己会再说一遍，说的是现在的样子。
-- 每个请求带 `x-codex-window-id`：会话号加上压过几次。压缩花的钱单独记一类，叫 `compact`。
+- 线是窗口的 90%（`compact/line.go`，只写在这一处）。`model_auto_compact_token_limit` 能调早，大过九成的按九成。另有一条 95%：给回信留的地方，配成什么样都算数。
+- `model_auto_compact_token_limit_scope = "body_after_prefix"`：只数头一个请求以后新添的。接了几十个工具、开头就很长时用。
+- 三个时候看一眼。开轮前：你的话先记进历史和文件，再量，再压，交接里不会有这一句。一轮中间：引擎停在两个请求之间（`engine/pause.go`），压完从停的地方接着转，不加话。一轮结束：默认关，设 `model_post_turn_compact_threshold_percent = 70` 才看，答案先给你。
+- 压不掉的那些（工具表、规矩、你的原话、上一份交接）已经过线：改成只数后来的，提醒一次。连窗口都装不下：不花请求，直接停。
+- 你这一句自己就装不下：不发，也不记进历史。记了，后面每一轮都发不出去。
+- 压完一封回信又满，连着三次，停，一共 7 个请求。数次数，不看自己估的大小。中间多干了一步，从头数。
+- 停下来说清楚哪一块占的，从大到小，再说能做什么（`session/noroom.go`）。
+- 没压成：开轮前、一轮中间，这一轮停下，历史和你的话都还在；一轮结束，只提醒一句。那时候按停，停的是压缩，这一轮照样算完成；又插了一句再按停，才算被停。
+- 不想要：`features.auto_compaction = false`。`kcodex exec compact` 照样能用。
 
 ```console
-$ kcodex exec compact -last -dangerously-bypass-approvals-and-sandbox
-makes the conversation short
-context compacted: about 7,291 tokens → about 2,765
+$ kcodex exec resume -last '接着换。'
+the conversation has about 246,056 tokens, and the line is at 244,800: making it short before the turn starts
+context compacted: about 246,056 tokens → about 2,402
 5 messages of yours kept word for word
 summary
 ## Task
 …
-## Tried and dropped
-…
 ```
 
-- 会话平时带什么标志，压的时候也带上。工具表跟着标志走，少带一个，请求的开头就变了，缓存认不出来。
-- 有一轮在跑的时候不压，告诉你等它完。
-- 几点该压，本课不管：现在只有你说压才压。
-- 和 Codex 不同：Codex v0.172 从整个历史里找模型最后说的那句当交接，空回信时找到的是很久以前的一句；不重问；压完更长也换；不能指定留什么，也不给你看交接。
+- 压缩的请求自己都装不下、换到窗口更小的模型：这一课不管，如实报错。后面两课讲。
+- 和 Codex 不同：Codex v0.172 开轮前只量历史，不算你刚说的；先压，没压成再把你的话补记上；压完又满接着压，没有次数；压不掉的已经过线，照样每次都压；用户关不掉。
 
 ```bash
 make test
-go test -race -v ./compact
-go test -race -v -run 'Compact' ./session ./kcodex ./cmd/kcodex
+go test -race -v ./compact ./engine
+go test -race -v -run 'Turn|Room|Line|Goes|Compact' ./session ./kcodex ./cmd/kcodex
 ```
 
 ## 环境
