@@ -34,6 +34,8 @@ type strict struct {
 	// sizes are those of the requests, sums the requests for a summary among them.
 	sizes []int64
 	sums  []model.Prompt
+	// refused is the last request of a turn that was too long.
+	refused model.Prompt
 }
 
 func (s *strict) answer(n int, p model.Prompt) modeltest.Reply {
@@ -50,7 +52,9 @@ func (s *strict) answer(n int, p model.Prompt) modeltest.Reply {
 		word, s.sums = "summary", append(s.sums, p)
 	}
 	if s.limit > 0 && size > s.limit {
-		s.got = append(s.got, word+" refused")
+		if s.got = append(s.got, word+" refused"); word == "turn" {
+			s.refused = p
+		}
 		e := &codexapi.APIError{StatusCode: 400, Code: "context_length_exceeded", Message: "Your input exceeds the context window of this model. Please adjust your input and try again."}
 		if s.told {
 			e = &codexapi.APIError{StatusCode: 400, Type: "BadRequestError", Message: fmt.Sprintf("This model's maximum context length is %d tokens. However, your prompt contains %d input tokens, which exceeds this limit even without any output tokens.", s.limit, size)}

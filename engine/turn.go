@@ -391,7 +391,8 @@ type Result struct {
 	// nothing. Codex hands back the last message too (last_agent_message).
 	LastMessage string
 	// Paused, if not nil: the turn is not over, it stopped for a moment
-	// (Config.Pause). Lesson 96.
+	// (Config.Pause). Lesson 96. With an error, the server found the last request
+	// too long: whoever makes the conversation shorter may go on from there. Lesson 97.
 	Paused *Paused
 }
 
@@ -513,6 +514,9 @@ func RunTurn(ctx context.Context, cfg Config, h History, userMessage string) (Re
 				cfg.notify(FellBack{N: res.Requests, Err: err})
 				t = tries{} // the other way, its tries from zero
 			} else {
+				if _, long := model.AsTooLong(err); long { // Lesson 97
+					res.Paused = &Paused{Requests: res.Requests, state: cfg.turnState, notes: cfg.notes, called: called}
+				}
 				return res, err
 			}
 			switch waitUntil(ctx, cfg.Preempt, at) {

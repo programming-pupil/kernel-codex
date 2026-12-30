@@ -108,6 +108,9 @@ type shortening struct {
 	// them there, and nobody has answered. They are not summed up. They stay,
 	// after the summary, told as to one who knows only that. Lesson 96.
 	fresh int
+	// since is how many items after those came in before the model was asked: they stay
+	// as they are. Lesson 97.
+	since int
 }
 
 // makeShort asks the model for a summary, and puts that in the place of all that
@@ -117,13 +120,16 @@ func (tc *turnContext) makeShort(ctx context.Context, how shortening) (sent int,
 	defer tc.tellWindow() // Lesson 97
 	m := tc.cfg.model()
 	items := tc.history.ForPrompt()
-	old := items[:len(items)-how.fresh]
+	old := items[:len(items)-how.fresh-how.since]
 	tc.req = tc.tools(items)
 	cfg, input := tc.summaryRequest(old)
 	cfg.AccessProgram = tc.asks
 	before, asked := tc.size(m, nil), tc.sizeOf(m, old)
 	ask := compact.Request{Prompt: tc.cfg.CompactPrompt, Keep: how.keep}
 	sq := newSqueeze(m, input, tc.req.beside(), ask, asked) // Lesson 97
+	if r := tc.short.refused; r != nil {
+		sq.after(r)
+	}
 	cfg.Billed = func(b engine.Bill) { tc.billed(spend.Compact, b, sq.size) }
 	cfg.Notify = func(ev engine.Event) {
 		if e, ok := ev.(engine.RequestSent); ok {
@@ -165,7 +171,7 @@ func (tc *turnContext) makeShort(ctx context.Context, how shortening) (sent int,
 	}
 	short := compact.Replace(old, tc.startsWith(old), summary, compact.Room(tc.cfg.model().UsableContextWindow()), tc.dropped)
 	if how.fresh > 0 {
-		short.Items = tc.withOpening(short.Items)
+		short.Items = append(tc.withOpening(short.Items), items[len(items)-how.since:]...)
 	}
 	after := tc.sizeAfter(short.Items)
 	if after.Total() >= before.Total() {

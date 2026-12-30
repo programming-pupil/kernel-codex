@@ -38,6 +38,9 @@ type shortenings struct {
 	// what comes after it (compact.Line.Above). 0: there was none.
 	stays  int64
 	warned bool // that what stays is over the line
+	// refused is why the server would not take the turn's last request, that being too
+	// long; nil: it took it, or the conversation was made shorter since. Lesson 97.
+	refused *rejection
 }
 
 // look is a look at how big the turn's next request is.
@@ -66,7 +69,8 @@ func (l look) full() bool { return l.at > 0 && l.at == l.now.size.Window }
 // look looks. fresh is shortening's.
 func (tc *turnContext) look(m models.Info, fresh int) look {
 	line := tc.cfg.AutoCompact.Line(m)
-	if line == (compact.Line{}) {
+	refused := tc.short.refused != nil // then it is too big, whatever the line says (Lesson 97)
+	if line == (compact.Line{}) && !refused {
 		return look{}
 	}
 	items := slices.Concat(tc.history.ForPrompt(), tc.waiting())
@@ -74,10 +78,17 @@ func (tc *turnContext) look(m models.Info, fresh int) look {
 	last, then := tc.last.get()
 	l := look{now: inRequest{items, r, last.size(then, items, r, m.UsableContextWindow())}}
 	total := l.now.size.Total()
-	if l.counted, l.at = line.Passed(total, last.first); l.at == 0 {
+	l.counted, l.at = line.Passed(total, last.first)
+	if l.at == 0 && !refused {
 		return l
 	}
 	l.least = tc.least(m, fresh)
+	if refused {
+		if l.at == 0 {
+			l.counted, l.at = total, total
+		}
+		return l
+	}
 	if above := line.Above(max(l.least.size.Total(), tc.short.stays)); above != line {
 		if !tc.short.warned {
 			tc.short.warned = true
@@ -146,12 +157,14 @@ func (tc *turnContext) waiting() []codexapi.Item {
 func (tc *turnContext) makeRoom(ctx context.Context, how shortening) (sent int, _ error) {
 	for s := &tc.short; ; s.tried, s.replies = true, 0 {
 		m := tc.cfg.model() // each time: its window may turn out to be smaller (Lesson 97)
-		l := tc.look(m, how.fresh)
+		l := tc.look(m, how.fresh+how.since)
 		if l.at == 0 {
 			return how.sent, nil
 		}
 		asShort := s.tried && s.replies == 0 // as it gets
 		switch least := l.least.size.Total(); {
+		case s.refused != nil && (asShort || least >= l.now.size.Total()):
+			return how.sent, s.refused.stop(l.now.parts())
 		case l.full() && asShort:
 			return how.sent, tc.noRoom(m, l.now, l.at, 0)
 		case l.full() && least >= l.at:
@@ -167,9 +180,14 @@ func (tc *turnContext) makeRoom(ctx context.Context, how shortening) (sent int, 
 		if s.inVain == refills {
 			return how.sent, tc.noRoom(m, l.now, l.at, refills)
 		}
-		tc.emit(TurnEvent{engine.Compacting{Phase: how.phase, Size: l.now.size, Counted: l.counted, Line: l.at}})
+		was := engine.Compacting{Phase: how.phase, Size: l.now.size, Counted: l.counted, Line: l.at}
+		if s.refused != nil {
+			was.Refused = s.refused.err
+		}
+		tc.emit(TurnEvent{was})
 		var err error
 		how.sent, err = tc.makeShort(ctx, how)
+		s.refused = nil
 		switch {
 		case errors.Is(err, ErrNotShorter):
 			s.stays, s.warned = l.now.size.Total(), true

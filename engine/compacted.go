@@ -34,6 +34,9 @@ type Compacting struct {
 	// Line is where that is too much (compact.Line.Passed).
 	Size          tokencount.Size
 	Counted, Line int64
+	// Refused is what the server said, if that is why: it found the request too long,
+	// which kcodex had not. nil: it did not come to that. Lesson 97.
+	Refused error
 }
 
 // SummaryCut: the request for the summary, which goes out next, does without a part of

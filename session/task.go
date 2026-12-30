@@ -226,12 +226,22 @@ func (regularTask) run(ctx context.Context, tc *turnContext, _ string) (engine.R
 			from.Requests = sent
 		}
 		cfg.From = from
+		began, replies := len(tc.history.ForPrompt()), tc.short.replies
 		res, err := tc.leg(ctx, m, cfg, b, warn)
-		if err != nil || res.Paused == nil {
+		if res.Paused == nil {
 			return res, err
 		}
 		from = res.Paused
-		how = shortening{phase: engine.WithinTurn, sent: res.Requests}
+		next := shortening{phase: engine.WithinTurn, sent: res.Requests}
+		if err != nil { // the request was too long for the server (Lesson 97)
+			if err := tc.refused(err); err != nil {
+				return engine.Result{Requests: res.Requests}, err
+			}
+			if tc.short.replies == replies && how.fresh > 0 { // what the user said is not answered yet
+				next.phase, next.fresh, next.since = how.phase, how.fresh, how.since+len(tc.history.ForPrompt())-began
+			}
+		}
+		how = next
 	}
 }
 

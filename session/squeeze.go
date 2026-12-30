@@ -44,6 +44,7 @@ type squeeze struct {
 	bare bool // it goes without pictures
 
 	refusals int   // how often the server found it too long
+	before   int   // of those, one of the turn's, before any of these went out
 	first    int64 // how many tokens it had the first time
 	err      error // what the server said last
 	last     int64 // how big that one was, as the server counts
@@ -97,6 +98,13 @@ func (q *squeeze) fit() ([]codexapi.Item, error) {
 	return items, nil
 }
 
+// after has the request start shorter than r, one of the turn's that the server refused,
+// which had the same conversation in it.
+func (q *squeeze) after(r *rejection) {
+	q.refused(r.err, r.long, r.size)
+	q.before = q.refusals
+}
+
 // tooMuch is how big the last request was that the server found too long, and what it said;
 // 0: it found none. It is asked once a shorter one went through: before that, all there is
 // is a server that says no.
@@ -119,11 +127,16 @@ func (q *squeeze) shorter(err error) bool {
 	if !is && !noRoom {
 		return false
 	}
-	q.err, q.last = err, q.size.Total()
+	return q.refused(err, long, q.size.Total())
+}
+
+// refused is shorter, for a request of size tokens, as the server counts.
+func (q *squeeze) refused(err error, long model.TooLong, size int64) bool {
+	q.err, q.last = err, size
 	if q.refusals++; q.refusals > len(squeezes) {
 		return false
 	}
-	was := q.size.Total() * 100 / q.scale
+	was := size * 100 / q.scale
 	if q.first == 0 {
 		q.first = was
 	}
@@ -149,8 +162,9 @@ func (q *squeeze) shorter(err error) bool {
 
 // failed is err, the last word on the request, and how often it was made shorter before.
 func (q *squeeze) failed(err error) error {
-	if q.refusals < 2 {
+	n := q.refusals - q.before
+	if n < 2 {
 		return err
 	}
-	return fmt.Errorf("the request for the summary was sent %d times, shorter each time, and was still too long, the last with about %d tokens. If the model takes that little, say so: model_context_window in config.toml. The server said: %w", q.refusals, q.last, err)
+	return fmt.Errorf("the request for the summary was sent %d times, shorter each time, and was still too long, the last with about %d tokens. If the model takes that little, say so: model_context_window in config.toml. The server said: %w", n, q.last, err)
 }
