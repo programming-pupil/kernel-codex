@@ -134,10 +134,19 @@ func (c *Client) DrawImage(ctx context.Context, req ImageRequest) (*ImageReply, 
 // other error without a reply, a connection that broke or a time that ran
 // out, nobody on this side can say what the server did. For a picture that
 // makes a difference: it may be made, and paid for.
+//
+// No token to send it with, no WebSocket to send it over: these are from
+// before the request too. Lesson 89.
 func NeverSent(err error) bool {
 	var op *net.OpError
-	return errors.As(err, &op) && (op.Op == "dial" || op.Op == "proxyconnect")
+	var b beforeSending
+	return errors.As(err, &op) && (op.Op == "dial" || op.Op == "proxyconnect") || errors.As(err, &b)
 }
+
+// beforeSending is an error from before the request was sent.
+type beforeSending struct{ error }
+
+func (e beforeSending) Unwrap() error { return e.error }
 
 // base64Run is what no JSON has but base64.
 var base64Run = regexp.MustCompile(`[A-Za-z0-9+/_-]{200,}={0,2}`)

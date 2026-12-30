@@ -38,6 +38,9 @@ type turnNotes struct {
 // are compared in any letter case, as Codex does: only another name is
 // another model.
 func (r *round) serverModel(m string) {
+	if m != "" && !strings.EqualFold(m, r.cfg.ModelName) {
+		r.account.Model = m // Lesson 89
+	}
 	notes := r.cfg.notes
 	if notes == nil || notes.rerouted || m == "" || strings.EqualFold(m, r.cfg.ModelName) {
 		return

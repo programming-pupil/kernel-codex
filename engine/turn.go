@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -148,6 +149,12 @@ type Config struct {
 	// waits there for the catalog to be fetched again, if it changed;
 	// kcodex's session fetches it on the side (Lesson 34).
 	ModelsETag func(etag string)
+
+	// Billed, if set, is told of each request what it cost, once, as soon as
+	// that is known: one Bill for each RequestSent. It comes before the
+	// ReplyReceived of a reply that was whole. It must return soon, and may
+	// not call back into the turn. Lesson 89.
+	Billed func(Bill)
 
 	// Pending, if set, takes what came in while the turn ran (input the
 	// user steered in), oldest first, and leaves nothing behind. RunTurn
@@ -575,14 +582,23 @@ func sample(ctx context.Context, cfg Config, h History, n int, input []codexapi.
 	defer stopReading()
 	s, err := cfg.Model.Stream(readCtx, cfg.prompt(input))
 	if err != nil {
+		b := opened(cfg, n) // Lesson 89
+		switch b.Ending = CutOff; {
+		case model.NotTaken(err):
+			b.Ending = NotTaken
+		case ctx.Err() != nil:
+			b.Ending = Stopped
+		}
+		cfg.billed(b)
 		return nil, false, err
 	}
-	r := &round{ctx: ctx, cfg: cfg, h: h, n: n, finished: make(chan finished), stop: make(chan struct{}),
+	r := &round{ctx: ctx, cfg: cfg, h: h, n: n, account: opened(cfg, n), finished: make(chan finished), stop: make(chan struct{}),
 		entered: make(chan *call), nestedDone: make(chan struct{}, 1)}
 	defer r.vacate()
 	defer close(r.stop)
 	events := model.Feed(s, r.stop)
-	var cut error // the error that cut the reply short, once the calls that came are done
+	defer r.bill(CutOff) // Lesson 89: if none of the ways out below has
+	var cut error        // the error that cut the reply short, once the calls that came are done
 	for !r.whole || r.recorded < len(r.calls) || r.left.Load() > 0 {
 		var next <-chan model.Received
 		var preempt <-chan struct{}
@@ -596,16 +612,17 @@ func sample(ctx context.Context, cfg Config, h History, n int, input []codexapi.
 		// start its calls (Lesson 14).
 		select {
 		case <-preempt:
-			r.preempt(stopReading)
+			r.preempt(stopReading, events)
 			continue
 		default:
 		}
 		select {
 		case <-ctx.Done():
+			r.drop(events, Stopped)
 			r.abort()
 			return nil, false, ctx.Err()
 		case <-preempt:
-			r.preempt(stopReading)
+			r.preempt(stopReading, events)
 		case c := <-r.entered: // Lesson 72
 			r.begin(c)
 		case <-r.nestedDone: // Lesson 70
@@ -614,9 +631,11 @@ func sample(ctx context.Context, cfg Config, h History, n int, input []codexapi.
 		case got := <-next:
 			if got.Err != nil {
 				if ctx.Err() != nil {
+					r.broke(got.Err, Stopped)
 					r.abort() // the read failed because the turn was stopped
 					return nil, false, ctx.Err()
 				}
+				r.broke(got.Err, CutOff)
 				cut = got.Err
 				if errors.Is(cut, io.EOF) {
 					cut = model.ErrStreamClosed // io.EOF before Completed
@@ -645,6 +664,13 @@ type round struct {
 	cfg Config
 	h   History
 	n   int
+
+	// The request's bill, and what of the reply came in: the items done, and
+	// what there is of the one after them. Lesson 89.
+	account Bill
+	closed  bool
+	wrote   int64
+	piece   strings.Builder
 
 	reply     codexapi.Response
 	whole     bool // the reply is in, or cut short: no more calls will come
@@ -691,6 +717,7 @@ type finished struct {
 
 // take takes up one event of the reply.
 func (r *round) take(ev codexapi.Event) {
+	r.follow(ev) // Lesson 89
 	switch ev := ev.(type) {
 	case codexapi.ModelsETag: // Lesson 34
 		if r.cfg.ModelsETag != nil {
@@ -739,6 +766,8 @@ func (r *round) take(ev codexapi.Event) {
 			}
 		}
 		r.whole = true
+		r.said(ev.Usage, ev.ServiceTier, ev.Searches) // Lesson 89
+		r.bill(Whole)
 		r.cfg.notify(ReplyReceived{N: r.n, Reply: &r.reply, FollowUp: needsFollowUp(&r.reply)})
 		r.admit(r.start)
 		r.flush()
@@ -753,8 +782,9 @@ func (r *round) take(ev codexapi.Event) {
 // no call. Codex stops the same way: the read is wrapped in
 // or_cancel(&preempt), and the task reading the stream is told to stop
 // (consumer_dropped).
-func (r *round) preempt(stopReading context.CancelFunc) {
+func (r *round) preempt(stopReading context.CancelFunc, events <-chan model.Received) {
 	stopReading()
+	r.drop(events, SpokenOver) // Lesson 89
 	r.whole, r.preempted = true, true
 	kept := 0
 	if r.cfg.Process == Streaming {

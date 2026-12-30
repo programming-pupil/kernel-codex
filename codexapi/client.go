@@ -150,7 +150,7 @@ func (c *Client) post(ctx context.Context, out outgoing) (*http.Response, error)
 	if c.Auth != nil {
 		var err error
 		if token, err = c.Auth.Token(ctx); err != nil {
-			return nil, fmt.Errorf("get a token: %w", err)
+			return nil, beforeSending{fmt.Errorf("get a token: %w", err)}
 		}
 	}
 	resp, err := c.send(ctx, out, token)

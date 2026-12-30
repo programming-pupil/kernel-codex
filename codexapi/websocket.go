@@ -147,9 +147,12 @@ func (c *Client) Connect(ctx context.Context, header http.Header) (*Socket, erro
 	defer cancel()
 	s, err := c.connect(hctx, header)
 	if err != nil && ctx.Err() == nil && errors.Is(hctx.Err(), context.DeadlineExceeded) {
-		return nil, ErrConnectTimeout
+		return nil, beforeSending{ErrConnectTimeout}
 	}
-	return s, err
+	if err != nil {
+		return nil, beforeSending{err} // whatever it was, no request has gone: NeverSent
+	}
+	return s, nil
 }
 
 func (c *Client) connect(ctx context.Context, header http.Header) (*Socket, error) {

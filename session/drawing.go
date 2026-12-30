@@ -13,7 +13,6 @@ import (
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/engine"
-	"github.com/programming-pupil/kernel-codex/httpclient"
 	"github.com/programming-pupil/kernel-codex/imagegen"
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/models"
@@ -148,7 +147,7 @@ func (d *turnDrawing) ask(ctx context.Context, req codexapi.ImageRequest) (*code
 		if err == nil && imagegen.Extension(reply.Image) == "" {
 			return nil, errors.New("what the server sent is not an image")
 		}
-		if err == nil || n > drawRetries || !surelyNone(err) {
+		if err == nil || n > drawRetries || !model.NotTaken(err) {
 			return reply, err
 		}
 		last = err
@@ -171,17 +170,6 @@ func (d *turnDrawing) ask(ctx context.Context, req codexapi.ImageRequest) (*code
 	}
 }
 
-// surelyNone says whether err means that no picture was made. The status
-// has to be the API's own word: a 502 or a 504 is that of a server on the
-// way, which has lost sight of the one that draws.
-func surelyNone(err error) bool {
-	if codexapi.NeverSent(err) || httpclient.Untrusted(err) {
-		return true
-	}
-	var ae *codexapi.APIError
-	return errors.As(err, &ae) && !slices.Contains([]int{http.StatusRequestTimeout, http.StatusBadGateway, http.StatusGatewayTimeout}, ae.StatusCode)
-}
-
 // drawError is err as the model reads it: what happened, whether there may
 // be a picture all the same, and what to do now. The last is never left
 // out. A model that reads only "failed" may well try again, and here each
@@ -192,7 +180,7 @@ func drawError(err error, stopped, late bool) error {
 	switch {
 	case errors.Is(err, errMost):
 		return fmt.Errorf("no image was made: %w. Tell the user: they can ask for more in their next message", err)
-	case !surelyNone(err):
+	case !model.NotTaken(err):
 		const perhaps = "The server may have made it all the same, and the user may be billed for it. "
 		if stopped {
 			return errors.New("the user stopped the turn before the image came. " + perhaps + "Do not call again unless they ask for it")
