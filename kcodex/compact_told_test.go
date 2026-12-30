@@ -51,7 +51,7 @@ func besides(t *testing.T, in []codexapi.Item) (kinds, whole []string) {
 // TestCompactTellsAgain: a session is told all there is to tell; the user goes to
 // another directory, with other rules; a command is left running. After the
 // summary the model is told everything once, as it is now: what a new session
-// there is told, item for item, and that the command runs. The turn after that is
+// there is told, item for item, that the command runs, and which it is. The turn after that is
 // told nothing.
 func TestCompactTellsAgain(t *testing.T) {
 	top, work := twoProjects(t), t.TempDir()
@@ -93,7 +93,7 @@ func TestCompactTellsAgain(t *testing.T) {
 	}
 	ask(s, "三")
 	kinds, got := besides(t, m.last(t))
-	if want := []string{"additional_tools", "developer_instructions", "tools", "agents_md", "environment_context", "command_sessions",
+	if want := []string{"started_earlier", "additional_tools", "developer_instructions", "tools", "agents_md", "environment_context", "command_sessions",
 		"managed_developer_instructions", "ticket", "current_time_reminder"}; !slices.Equal(kinds, want) {
 		t.Errorf("told again: %q, want %q", kinds, want)
 	}
@@ -109,7 +109,7 @@ func TestCompactTellsAgain(t *testing.T) {
 	ask(fresh, "三")
 	_, first := besides(t, m.last(t))
 	runs := slices.DeleteFunc(slices.Clone(got), func(s string) bool { return slices.Contains(first, s) })
-	if len(runs) != 1 || !strings.Contains(runs[0], itRuns) || len(got) != len(first)+1 {
+	if len(runs) != 2 || !strings.Contains(runs[0], "session 1000 ") || !strings.Contains(runs[1], itRuns) || len(got) != len(first)+2 { // which one it is: Lesson 99
 		t.Errorf("after the summary the model is told\n%s\na new session is told\n%s", strings.Join(got, "\n"), strings.Join(first, "\n"))
 	}
 	ends(t, s, work)

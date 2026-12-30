@@ -100,6 +100,7 @@ type Manager struct {
 type session struct {
 	id       int
 	line     string // the command line
+	dir      string // where it was started
 	cmd      *command
 	lastUsed time.Time
 	// busy is held by the call waiting on the session. Calls on one
@@ -369,7 +370,7 @@ func (m *Manager) add(run Command, c *command, now time.Time) (*session, error) 
 			delete(m.sessions, evicted.id)
 		}
 	}
-	s := &session{id: m.next, line: run.Line, fromSaved: run.FromSaved, cmd: c, lastUsed: now, busy: make(chan struct{}, 1)}
+	s := &session{id: m.next, line: run.Line, dir: run.Dir, fromSaved: run.FromSaved, cmd: c, lastUsed: now, busy: make(chan struct{}, 1)}
 	s.busy <- struct{}{}
 	m.next++
 	m.sessions[s.id] = s
@@ -472,6 +473,15 @@ func (m *Manager) list(which func(*session) bool) []Info {
 	}
 	slices.SortFunc(out, func(a, b Info) int { return cmp.Compare(a.ID, b.ID) })
 	return out
+}
+
+// Dir is the directory the command id was started in, "" if there is none of that
+// ID. Lesson 99.
+func (m *Manager) Dir(id int) string {
+	if s := m.lookup(id); s != nil {
+		return s.dir
+	}
+	return ""
 }
 
 // TerminateAll stops every command in the table, and all they started,

@@ -52,9 +52,10 @@ type Cells struct {
 // cell is a script, and what there is to say of it once it is over.
 type cell struct {
 	*codemode.Cell
-	id   int
-	note string // of tools it calls that there are none of (missing)
-	told bool   // somebody has its end
+	id     int
+	source string // the script, for Kept
+	note   string // of tools it calls that there are none of (missing)
+	told   bool   // somebody has its end
 	// whole is where all goes that it shows. Lesson 92.
 	whole whole
 }
@@ -113,7 +114,7 @@ func (t *Cells) start(ctx context.Context, s codemode.Script, w whole, call Call
 		}
 		s.Notify = func(text string) { t.notice(codexapi.ScriptNotice(it, id, text)) }
 	}
-	c := &cell{Cell: codemode.Start(ctx, s), id: t.next, note: note, whole: w}
+	c := &cell{Cell: codemode.Start(ctx, s), id: t.next, source: s.Source, note: note, whole: w}
 	t.next++
 	t.cells = append(t.cells, c)
 	return c, nil
@@ -188,6 +189,30 @@ func (t *Cells) Running() []int {
 		}
 	}
 	return ids
+}
+
+// Script is one of the scripts the model can go on with, by its ID (wait).
+type Script struct {
+	ID     int
+	Source string // without the line that says how long to wait (codemode.ReadPragma)
+	Over   bool   // it is over, and nobody has been told how it went
+}
+
+// Kept are those, the oldest first, and what they and the ones before have stored,
+// the longest value first. Lesson 99.
+func (t *Cells) Kept() (scripts []Script, stored []codemode.Stored) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for _, c := range t.cells {
+		if !c.told {
+			source := c.source
+			if first, rest, ok := strings.Cut(source, "\n"); ok && strings.HasPrefix(strings.TrimSpace(first), codemode.Pragma) {
+				source = rest
+			}
+			scripts = append(scripts, Script{ID: c.id, Source: source, Over: closed(c.Over())})
+		}
+	}
+	return scripts, t.store.List()
 }
 
 // Stop ends the scripts that run, and the calls they have made, and waits

@@ -10,7 +10,9 @@ import (
 	"github.com/programming-pupil/kernel-codex/compact"
 	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/fragment"
+	"github.com/programming-pupil/kernel-codex/hostcontext"
 	"github.com/programming-pupil/kernel-codex/model"
+	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/rollout"
 	"github.com/programming-pupil/kernel-codex/spend"
 	"github.com/programming-pupil/kernel-codex/tokencount"
@@ -191,7 +193,7 @@ func (tc *turnContext) makeShort(ctx context.Context, how *shortening) error {
 	if n, long := sq.tooMuch(); n > 0 {
 		tc.cfg.windows.refused(cfg.ModelName, n, long)
 	}
-	short := compact.Replace(old, tc.startsWith(old), summary, tc.keeps(tc.cfg.model()), tc.dropped)
+	short := tc.shortOf(old, summary, tc.cfg.model())
 	fresh := how.fresh
 	if fresh > 0 {
 		all := tc.withOpening(short.Items)
@@ -208,6 +210,16 @@ func (tc *turnContext) makeShort(ctx context.Context, how *shortening) error {
 	}
 	how.fresh = fresh
 	return nil
+}
+
+// shortOf is the conversation that takes the place of old, for m to go on with: the
+// summary, and what the model has going (Lesson 99).
+func (tc *turnContext) shortOf(old []codexapi.Item, summary string, m models.Info) compact.Short {
+	short := compact.Replace(old, tc.startsWith(old), summary, tc.keeps(m), tc.dropped)
+	if text := tc.started().Text(); text != "" {
+		short.Items = append(short.Items, hostcontext.Untrusted(fragment.StartedEarlier, text, tc.cfg.UntrustedAsMessages))
+	}
+	return short
 }
 
 // summaryRequest is the request that asks for the summary, but for what asks for

@@ -70,10 +70,17 @@ func HostKey(it codexapi.Item) (string, bool) {
 	return strings.CutPrefix(it.Notes[0].Kind, brought)
 }
 
+// What kcodex itself brings the way a program does, under these keys, for it is not
+// its to say: words of the model's, or of a script's. Lesson 99.
+const (
+	StartedEarlier = "started_earlier" // what the model has going (worldstate.Started)
+	ScriptSays     = "script_says"     // what a script said whose call is gone
+)
+
 // Reserved says whether key would make marks that kcodex uses for something
-// else.
+// else, or is one it brings something under itself.
 func Reserved(key string) bool {
-	return strings.HasPrefix(key, externalPrefix) ||
+	return strings.HasPrefix(key, externalPrefix) || key == StartedEarlier || key == ScriptSays ||
 		slices.ContainsFunc(specs, func(s Spec) bool { return s.Open == "<"+key+">" })
 }
 

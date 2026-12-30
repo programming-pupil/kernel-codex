@@ -20,6 +20,9 @@ type Asked struct {
 // maxSafe is the greatest whole number JavaScript is sure of.
 const maxSafe = 1<<53 - 1
 
+// Pragma is what such a line starts with.
+const Pragma = "// @exec:"
+
 // ReadPragma reads the first line of a script, if it is a comment that
 // starts "// @exec:", and what follows is a JSON object of the two fields.
 // Without such a line, it asks for nothing. The line stays in the script,
@@ -32,7 +35,7 @@ const maxSafe = 1<<53 - 1
 func ReadPragma(src string) (Asked, error) {
 	var a Asked
 	first, rest, _ := strings.Cut(src, "\n")
-	said, ok := strings.CutPrefix(strings.TrimSpace(first), "// @exec:")
+	said, ok := strings.CutPrefix(strings.TrimSpace(first), Pragma)
 	if !ok {
 		return a, nil
 	}

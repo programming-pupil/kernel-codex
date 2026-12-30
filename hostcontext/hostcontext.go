@@ -106,6 +106,15 @@ func Tell(items []codexapi.Item, cs []Context, asMessages bool) (told []codexapi
 	return told, cut
 }
 
+// Untrusted is text as Tell brings what is not Trusted, whatever was told before:
+// for what kcodex brings so itself (fragment.StartedEarlier). Lesson 99.
+func Untrusted(key, text string, asMessages bool) codexapi.Item {
+	if asMessages {
+		return external.item(key, text)
+	}
+	return output.item(key, text)
+}
+
 // form is how something was told.
 type form int
 

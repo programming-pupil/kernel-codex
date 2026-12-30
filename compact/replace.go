@@ -36,7 +36,7 @@ const leastCut = 50
 func Worth(items []codexapi.Item) bool {
 	return slices.ContainsFunc(items[fragment.Last(items, fragment.ConversationSummary)+1:], func(it codexapi.Item) bool {
 		if it.Type != "message" {
-			return it.Type != "additional_tools" && it.Type != "configuration_update"
+			return it.Type != "additional_tools" && it.Type != "configuration_update" && !it.IsContextOutput()
 		}
 		k, _ := fragment.KindOf(it)
 		return it.Role == "assistant" || k == fragment.UserShell
