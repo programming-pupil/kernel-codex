@@ -118,6 +118,7 @@
 | 96 | `course/96-auto-compact` | 压缩（二）：快满了自己压，三个时候各看一眼；压了也没用就停，说清楚哪一块占的 |
 | 97 | `course/97-too-long` | 历史比窗口还长：压缩的请求自己装不下，先丢大段结果的中间；服务器说太长，缩三次为止 |
 | 98 | `course/98-smaller-window` | 换到小窗口的模型：旧历史由旧模型来压，压完归新模型；旧模型叫不动，换新模型压一次 |
+| 99 | `course/99-after-compact` | 压缩（三）：历史压掉了，命令还在跑：后台命令、脚本连名带号重说一遍，没答的题原样留着，没主的话换个主人 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -146,41 +147,42 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 98 课 换到小窗口的模型：旧历史谁来压，旧模型没了怎么办
+## 本分支：第 99 课 压缩（三）：历史压掉了，命令还在跑：后台命令、脚本、没答的题怎么接着认
 
 | | |
 |---|---|
-| 上一课 | `course/97-too-long` |
-| 下一课 | 第 99 课 压缩（三）：压完以后，还没答的题、搜到的工具、在跑的脚本怎么接着认（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/97-too-long..course/98-smaller-window` |
+| 上一课 | `course/98-smaller-window` |
+| 下一课 | 第 100 课 压缩（四）：拿到过的东西压完怎么找回来：搜来的工具、看过的图、存下的全文、宿主带来的话（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/98-smaller-window..course/99-after-compact` |
 
-聊到一半换个便宜的模型，它窗口小，历史装不下。以前一封不发，请你换回去；旧模型要是下架了，两边都走不通。这一课让旧模型来压，压完归新模型。
+模型起了一个后台，聊长了，压了一次。起它的那次调用没了，会话号也就没了，进程还在跑。你叫它改完配置重启后台，它满机器找是谁在跑。这一课把还开着的东西，压完再告诉它一遍。
 
-- 谁来压（`session/handover.go` 的 `handing.why`，只有这一处）：过了新模型的线、真的换了模型、旧的窗口更大，三样都占，旧模型来压。新模型收得比目录说的少，被拒了，也找读过全部的那个。
-- 上一个模型（`session/switch.go`）：回过信的那个，不是选过的那个。名字、推理强度、摘要档、权限档、哪一族一起记，会话文件里照样读得出来。
-- 要交接的那封穿旧模型的一身（`turnContext.as`）：强度、权限档、工具写法、能不能看图、窗口都是它的，就是它本来的下一封，缓存才认。你刚说的那句不给它看。
-- 压完归新模型：提示词、规矩、工具表、大小都按新模型的重说重算。
-- 旧模型叫不动（`model/elsewhere.go`）：下架、没权限、太忙、出错，换新模型压一次，读不全就照上一课掏空中间。你按了停、钱用完、钥匙不对、网断了、内容被安全检查拦了，不换。这个会话里不再先问它，等它自己回过信再说。
-- 都不行：历史、文件、你的话都在，两边的错都报。
-- 话只说做得到的：旧模型没了、目录里没有、管理员不让用，就不叫你换回去。
-- 关了自动压缩：不替你压，告诉你手动压。`kcodex exec compact` 照样由旧模型来。
-- 没有新开关，也没有「专门用哪个模型压」的配置：便宜的那个窗口也小，长会话它读不全。
+- 压的那一刻问程序（`session/started.go`）：手里还有哪几条命令、几段脚本、脚本存着哪几个值。连名带号写成一段，跟在交接后面（`worldstate/started.go`）。手动压、自动压、换模型压，走同一处。
+- 谁来说：命令行是模型写的，里面可能有它从别处读来的字，所以用「没人叫过的工具」的输出说，不用开发者的口气。还在不在跑，照旧由开发者消息 `command_sessions` 说。
+- 只说不会变的：是哪条命令。跑了多久、有没有没看的输出，写下来就过时，不写。
+- 没答的题（`compact/replace.go` 的 `waiting`）：那次提问和它的结果原样留着，答完的不留。和你说过的话合用一份上限。
+- 脚本后来说的话（`session/notices.go` 的 `withCalls`）：启动它的那次调用压掉了，接口不收没有调用的结果。换成 `agent.script_says` 说，话一个字不改。
+- 续上、分叉以后（`startedGone`）：历史里还写着「1001 在跑」，进程早没了。在后面补一句都不在了，前面的不改，缓存还认得。脚本的号接着往上数，压掉的也算。
+- 也告诉你：压完多一行，还有什么开着（`engine.Compacted.Going`）。
+- 顺带修一处：服务器嫌太长、当场压的时候，脚本刚好报信，那句没有调用的结果会混进新的历史，以后每封请求都被拒。
+- 没有新开关、新配置项，会话文件里没有新的行。
 
 ```console
-$ kcodex exec resume -last -m gpt-6-luna '接着改。'
-the conversation has about 12,754 tokens, and the line is at 9,500: making it short before the turn starts. gpt-6.1-sol sums it up: it answered last, and takes more
-context compacted: about 12,754 tokens → about 2,586
-3 messages of yours kept word for word
+$ kcodex exec '导去年的订单，把后台跑起来，对一遍账；列表改成一页 50 条，改好我刷新看。'
+the conversation has about 10,135 tokens, and the line is at 10,110: making it short, then the turn goes on
+context compacted: about 10,135 tokens → about 4,076
+1 message of yours kept word for word
+goes on, and the model is told of it: 2 commands (1002, 1003); 1 script (1); stored: 1 value; not answered yet: 1 question
 …
 ```
 
-- 压完以后不会自己回来的那几样（没答的题、搜到的工具、在跑的脚本）：下一课。
-- 和 Codex 不同：Codex v0.172 什么时候找旧模型，和这里一样；旧模型叫不动，它只在 OpenAI 自家、让服务器压的时候才换新模型，在本机压就报错停住，每一轮都这样；上一轮选过的就算「上一个」，没回信也算；换了一族模型（`comp_hash` 不同），不管聊了多少都先压一次。
+- 搜来的工具、看过的图、存下的全文、宿主带来的话：东西还在，只是忘了怎么拿。下一课。
+- 和 Codex 不同：Codex v0.172 只报会话号和状态（开关 `command_sessions_world_state`，默认关），不报是哪条命令；脚本、存着的值、没答的题，压完没人提；脚本后来说的话没了主人就丢掉；终端里只说一句压完了。
 
 ```bash
 make test
-go test -race -v ./model
-go test -race -v -run 'Handover|Switch|OneBefore|Sealed|WhoAnswered' ./session ./kcodex ./cmd/kcodex
+go test -race -v ./compact ./worldstate
+go test -race -v -run 'Started|Notify|Notice|Question|Going' ./session ./kcodex ./cmd/kcodex
 ```
 
 ## 环境
