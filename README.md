@@ -112,6 +112,7 @@
 | 90 | `course/90-quota` | 额度：还剩多少、几点重置，旧数不当现在的说；用完了告诉你等有没有用、找谁 |
 | 91 | `course/91-truncation` | 输出截断：工具吐出几 MB 怎么办，历史门口一道闸，一份输出只截一次 |
 | 92 | `course/92-saved-output` | 截掉的放哪儿：全文存成文件，告诉模型在哪，让它自己回去翻 |
+| 93 | `course/93-clean-output` | 先洗再截：进度条只留最后一次，颜色码去掉，一模一样的行收成一行加次数 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -140,47 +141,61 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 92 课 截掉的放哪儿：全文存成文件，让模型自己回去翻
+## 本分支：第 93 课 先洗再截：进度条、颜色码、重复的行
 
 | | |
 |---|---|
-| 上一课 | `course/91-truncation` |
-| 下一课 | 第 93 课 先洗再截：进度条、颜色码、重复的行（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/91-truncation..course/92-saved-output` |
+| 上一课 | `course/92-saved-output` |
+| 下一课 | 第 94 课 整屏程序：模型开着 vim、top，给它看现在这一屏（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/92-saved-output..course/93-clean-output` |
 
-上一课把太长的输出截了，中间那段哪儿也没有。模型想看，只能再跑一遍：测试要再等五分钟，网页下次内容就变了，发工资的命令根本不能再跑。这一课在丢掉之前先存一份，把路径告诉模型。
+装七个包，进度条重画了两万多次。你在屏幕上看见十来行，模型读到的是 2,281,916 字节：上一课只留头和尾，留下的两头全是进度条，中间那句「printer-usb 没装上」正好截掉了。这一课在截之前先洗一遍。
 
-- `spill` 包：存的规矩都在这里。短的不建文件；一份最多 64 MiB，一个会话最多 256 MiB；写不进去就退回上一课的样子，不让这一轮失败；文件只有你自己能读。
-- 没告诉模型的叫 `1.part`，告诉它的那一刻改名成 `1.txt`。所以叫 `.txt` 的都有人提过，进程死在半路，剩下的 `.part` 下次顺手清掉。
-- 命令是边跑边存的：内存里只留 1 MiB，更早就丢的那些，文件里有。别的工具、脚本，在历史门口截之前存。
-- 路径写在结果的最后一行，连同怎么翻：`All of it (1,440 lines, 59,192 bytes) is in …/1.txt: search it with rg, …`。这句话占的地方先扣掉。
-- `read_file` 能搜（`find`）、能读一段（`offset`、`limit`），也能读存下来的输出，只限自己这个会话和它分叉来源的。没开命令的会话靠它翻。
-- 文件跟着会话走：续上、归档、回滚都不动；删会话跟着删；分叉也读得到；`-ephemeral` 的跑完就清。
+- `wash` 包：一块会认控制码的小屏幕。回车、退格、清行、上下移照终端的意思来，最后屏幕上剩什么，就给模型什么；标题、超链接的码去掉。换行、制表符、行尾的空格一个字节不动，模型照着读到的写补丁。
+- 颜色也去掉，但人是看得见颜色的，所以在末尾说一句，并告诉模型怎么看回来。
+- 一模一样的行（或者最多 20 行一段）连着来，写一遍，下面加一句 `[kcodex: the line above is there 4812 times in a row, shown once]`。至少 3 遍、合起来至少 50 行才收；差一个字就不算一样。
+- 边收边洗，手里只拿着最后 24 行。一行 3 MB 的 JS、一秒几万次的重画，都过得去。
+- 洗的只是给模型的那份。存进文件的、脚本拿到的、你在界面上看的，还是原样。
+- 只洗命令写出来的，和脚本给模型看的。读文件的工具、程序自己的工具、网页都不洗：kcodex 不知道那是什么，洗错了没有原样可找。
+- 补丁里抄进了 kcodex 那句话，报错会直接说这一行不在文件里。
+
+模型以前读到的（关掉这个功能就是这样）：
 
 ```console
-$ kcodex exec '跑一遍 ./check.sh，把没过的用例都列出来'
-…
-exec_command {"cmd": "./check.sh", "yield_time_ms": 30000}
- succeeded in 15ms:
-Chunk ID: de38fe
-Wall time: 0.0099 seconds
-Process exited with code 1
-… +667 lines
-… the model got the start and the end: 10,000 of 21,803 tokens (1,440 lines in all); all of it is in /home/lin/.kcodex/tool_outputs/019a7f3e-5b1c-7d20-9c44-2f6b8e10a3d7/1.txt
-
-$ grep -c '^FAIL ' /home/lin/.kcodex/tool_outputs/019a7f3e-5b1c-7d20-9c44-2f6b8e10a3d7/1.txt
-10
+$ kcodex exec -disable washed_outputs '跑一遍 ./setup.sh，七个包都装好了吗？'
+Original token count: 1091968
+Output:
+Warning: truncated output (original token count: 1091968)
+… 前后各一截进度条，中间一百多万 token 没了
 ```
 
-- 存下来的就是命令印的原文，里面可能有密钥。不想存：`kcodex exec -disable saved_outputs`，或者 `config.toml` 的 `[features]` 里写 `saved_outputs = false`。
-- 现在没有过期清理，也没有命令看一共占了多少，后面有一课专门讲。
-- 和 Codex 不同：Codex 只给钩子的输出存文件，放在系统临时目录，全仓库没有清理它的代码；命令和工具的输出只截，不告诉模型全文在哪（别的工具的全文在会话文件里，命令的那里也只有截过的）。Codex 也没有 `read_file`：2026 年 3 月删了，翻文件靠 shell。
+现在读到的：
+
+```text
+Original token count: 128
+Output:
+Setting up shop (7 packages)
++ till-core 2.8.1 41.2 MB
++ receipts 1.14.0 18.6 MB
++ ledger 5.0.3 63.9 MB
+! printer-usb 0.9.7: checksum does not match: want 9f31c2, got 9f13c2; kept the old one
+…
+setup took 214 s
+
+[kcodex: this was in color, which is left out here. If a color says something, | cat -v shows the codes]
+```
+
+- 不想洗：`kcodex exec -disable washed_outputs`，或者 `config.toml` 的 `[features]` 里写 `washed_outputs = false`。
+- 只差时间、只差序号的行不收，收了就写不回来了。「测试只留没过的」这种要懂命令才能做的，不在这里做，后面讲钩子时再接。
+- 占满整个屏幕的程序（vim、top）只保证字不丢，读起来是一段一段的，下一课专门讲。
+- 和 Codex 不同：Codex v0.172 给命令设 `NO_COLOR=1`、`TERM=dumb`，命令还是写出来的，原样给模型。它在 v0.172 之后给终端界面加了认回车和清行的代码，只管你看的那份。
 
 ```bash
 make test
-go test -race -v ./spill
-go test -race -v -run 'Saved|ReadFile' ./tools/...
-go test -race -v -run 'Outputs|AllOfIt|WithoutAShell' ./kcodex
+go test -race -v ./wash
+go test ./wash -run xxx -fuzz FuzzWash -fuzztime 30s
+go test -race -v -run 'Washed|InColor' ./tools/unifiedexec
+go test -race -v -run 'WhatIsWashed|WalkOutputs' ./kcodex
 ```
 
 ## 环境
