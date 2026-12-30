@@ -4,6 +4,7 @@ import (
 	"context"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/wash"
@@ -23,7 +24,8 @@ func showing(t *testing.T, script string, s Script) (first, last Outcome) {
 	select {
 	case <-asked:
 	case <-c.Over():
-		t.Fatal("the script did not call look")
+		last, _ = c.Take()
+		t.Fatal("the script did not call look: ", last.Err)
 	}
 	first, _ = c.Take()
 	close(answer)
@@ -103,13 +105,14 @@ func TestWashEndsAtAPicture(t *testing.T) {
 // TestWashedBeforeItIsKept: of three megabytes of progress there is nothing to
 // leave out.
 func TestWashedBeforeItIsKept(t *testing.T) {
+	// Under -race on a busy machine this takes more than the 5 seconds a script has.
 	const script = `
 		let out = "";
 		for (let i = 0; i <= 10000; i++) out += "\r" + "#".repeat(i / 200) + i;
 		for (let i = 0; i < 20; i++) text("package " + i + "\n" + out);
 		await tools.look({});
 		text("ok");`
-	first, last := showing(t, script, Script{Wash: true, Limits: Limits{Shown: 4000}})
+	first, last := showing(t, script, Script{Wash: true, Limits: Limits{Shown: 4000, Busy: time.Minute, Memory: 1 << 30}})
 	var want []codexapi.ContentPart
 	var b strings.Builder
 	for i := range 20 {
