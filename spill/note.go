@@ -2,6 +2,7 @@ package spill
 
 import (
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -109,4 +110,35 @@ func Thousands(n int64) string {
 		s = s[:i] + "," + s[i:]
 	}
 	return s
+}
+
+// Said is what a Note says of its file.
+type Said struct {
+	Path  string
+	Lines int
+	Start bool // it has only the start of the output
+	Grows bool // it had all that had come so far
+}
+
+// said reads a Note, whichever way it was put. What is between the path and the reader is
+// that more comes, or why there is only the start.
+var said = regexp.MustCompile(`(Only the start of it|[Aa]ll of it so far|[Aa]ll of it) (?:as it was written )?\(([\d,]+) lines?, [\d,]+ bytes\) is in (.+?/\d+\.txt)(?:, .+?)?: (?:` +
+	regexp.QuoteMeta(string(ByShell)) + `|` + regexp.QuoteMeta(string(ByReadFile)) + `)\.`)
+
+// Notes are the Notes in text, a tool's result, as it is in the history: there is no other
+// record of which outputs the model knows a file of. A script may have printed one in the
+// middle of what it says. Anybody can write a line like it; whether there is such a file,
+// and whose it is, File knows. Lesson 100.
+func Notes(text string) (all []Said) {
+	for line := range strings.Lines(text) {
+		if !strings.Contains(line, " bytes) is in ") { // most do not, and a history is long
+			continue
+		}
+		for _, m := range said.FindAllStringSubmatch(line, -1) {
+			s := Said{Path: m[3], Start: m[1] == "Only the start of it", Grows: strings.HasSuffix(m[1], "so far")}
+			s.Lines, _ = strconv.Atoi(strings.ReplaceAll(m[2], ",", ""))
+			all = append(all, s)
+		}
+	}
+	return all
 }

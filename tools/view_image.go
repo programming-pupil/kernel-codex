@@ -89,6 +89,17 @@ func (v viewImage) readFor(turn Turn, path string) ([]byte, error) {
 	return v.read(path, turn.Cwd)
 }
 
+// IsPicture says whether there is a file at path where view_image, called in turn, would
+// look for it. One that keeps to a directory of its own (root) may refuse it still, and
+// says so. Lesson 100.
+func IsPicture(turn Turn, path string) bool {
+	if _, ok := below(turn.Pictures, path); !ok {
+		path = within(turn.Cwd, path)
+	}
+	info, err := os.Stat(path)
+	return err == nil && info.Mode().IsRegular()
+}
+
 // below is path as it is called from dir, if it is in it by its name; that
 // it stays there, links and all, is for an os.Root to see to.
 func below(dir, path string) (rel string, ok bool) {

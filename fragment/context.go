@@ -70,15 +70,29 @@ func HostKey(it codexapi.Item) (string, bool) {
 	return strings.CutPrefix(it.Notes[0].Kind, brought)
 }
 
+// HostText is the text of it, what a program brought (HostKey), as the program gave it: but
+// for an end of the marks in it, which is as keyed has left it. Lesson 100.
+func HostText(it codexapi.Item) string {
+	if it.IsContextOutput() || len(it.Content) == 0 {
+		return it.Output
+	}
+	_, text, _ := strings.Cut(it.Content[0].Text, ">")
+	if i := strings.LastIndex(text, "</"); i >= 0 {
+		text = text[:i]
+	}
+	return text
+}
+
 // What kcodex itself brings the way a program does, under these keys, for it is not
 // its to say: words of the model's, or of a script's. Lesson 99.
 const (
 	StartedEarlier = "started_earlier" // what the model has going (worldstate.Started)
 	ScriptSays     = "script_says"     // what a script said whose call is gone
+	HadEarlier     = "had_earlier"     // what the model can have again (worldstate.Had). Lesson 100.
 )
 
 // Own says whether kcodex itself brings something under key, and no program.
-func Own(key string) bool { return key == StartedEarlier || key == ScriptSays }
+func Own(key string) bool { return key == StartedEarlier || key == ScriptSays || key == HadEarlier }
 
 // Reserved says whether key would make marks that kcodex uses for something
 // else, or is one it brings something under itself.

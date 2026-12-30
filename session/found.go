@@ -11,14 +11,19 @@ import (
 // Lesson 100: what the model was given, and has no more once its conversation is made
 // short. Package compact has which of it stays as it is.
 
-// asGoesOn is old as compact.Replace is to have it, for m to go on with: old is what the
-// turn's model could read of it, and this is all of it. A picture that one does not take is
-// there, and what is said in its place is why it goes now: the next model may take some.
-func (tc *turnContext) asGoesOn(m models.Info, old []codexapi.Item) []codexapi.Item {
+// asRead is old, what the turn's model can read of the conversation up to some point, with
+// all that is there. A picture that this model does not take is a picture still: another
+// may take it.
+func (tc *turnContext) asRead(old []codexapi.Item) []codexapi.Item {
 	// Read again, it may be nothing: the turn was left behind meanwhile (permit).
 	if whole := tc.whole.ForPrompt(); len(whole) >= len(old) {
-		old = whole[:len(old)]
+		return whole[:len(old)]
 	}
+	return old
+}
+
+// asGoesOn is old as compact.Replace is to have it, for m to go on with.
+func (tc *turnContext) asGoesOn(m models.Info, old []codexapi.Item) []codexapi.Item {
 	// No picture is to wait for a model that takes none, nor for one whose server has just
 	// refused the request with it in.
 	if _, why := tc.cfg.toolImages(m); why != "" || tc.short.refused != nil {
