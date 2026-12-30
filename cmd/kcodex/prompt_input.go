@@ -26,11 +26,12 @@ import (
 	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/rollout"
 	"github.com/programming-pupil/kernel-codex/threadstore"
+	"github.com/programming-pupil/kernel-codex/userinput"
 )
 
 // Lesson 76: what the model is given to read, before a request is paid for.
 
-const debugPromptInputUsage = `Usage: kcodex debug prompt-input [-blocks] [-resume SESSION] [-context key=text]... [-trusted key=text]... [-i file]... [-m model] [-e effort] [-dangerously-bypass-approvals-and-sandbox] [-p profile] [-c key=value]... [PROMPT]
+const debugPromptInputUsage = `Usage: kcodex debug prompt-input [-blocks | -notes] [-resume SESSION] [-context key=text]... [-trusted key=text]... [-i file]... [-m model] [-e effort] [-dangerously-bypass-approvals-and-sandbox] [-p profile] [-c key=value]... [PROMPT]
 
 What the model would read if kcodex exec ran here with PROMPT: the input of
 the first request, as JSON, item by item. Without PROMPT, what kcodex says
@@ -52,6 +53,11 @@ bytes under it, and of AGENTS.md the files it is made of; of instructions of
 yours or an administrator's the key, and the file it is in; then what goes
 beside the input, and which words are not kcodex's own, but the model's catalog
 entry's.
+-notes prints a line for each part of each message instead, of the session so far
+too: what kcodex noted that it is as it was made, who wrote it, and how it
+starts. The model sees none of the notes, and the marks in the words prove
+nothing. "you?" and "kcodex?" are guesses, by the marks: the session was written
+by a kcodex that made no notes.
 -resume, with a session's id or its name, is what the model would read if
 kcodex exec resume went on with it here, now: what it has been told, and what
 has changed since that it has to be told: the instructions of the model it is on
@@ -71,6 +77,7 @@ func runDebugPromptInput(args []string, stdout, stderr io.Writer) int {
 	fs.SetOutput(stderr)
 	fs.Usage = func() { fmt.Fprint(stderr, debugPromptInputUsage) }
 	asBlocks := fs.Bool("blocks", false, "print a table for a person, not the JSON")
+	asNotes := fs.Bool("notes", false, "print who wrote each part, not the JSON")
 	fs.String("m", "", "model (config key: model)")
 	fs.String("e", "", "reasoning effort (config key: model_reasoning_effort)")
 	shell := fs.Bool("dangerously-bypass-approvals-and-sandbox", false, "with the tools that run commands and change files")
@@ -88,6 +95,10 @@ func runDebugPromptInput(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	c.overrides = append(c.overrides, flagOverrides(fs, map[string]string{"m": "model", "e": "model_reasoning_effort"})...)
+	if *asBlocks && *asNotes {
+		fmt.Fprintln(stderr, "kcodex: -blocks and -notes are two tables: which one?")
+		return 2
+	}
 	in, err := attach(pictures, images.Original)
 	if err != nil {
 		fmt.Fprintln(stderr, "kcodex:", err)
@@ -103,6 +114,10 @@ func runDebugPromptInput(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	req := next.request
+	if *asNotes {
+		printNotes(stdout, req.Input)
+		return 0
+	}
 	if *asBlocks {
 		if err := printBlocks(stdout, req, next.old, next.from...); err != nil {
 			fmt.Fprintln(stderr, "kcodex:", err)
@@ -490,6 +505,8 @@ func writtenBy(it codexapi.Item) string {
 	switch {
 	case it.Type == "additional_tools":
 		return "kcodex: the tools"
+	case it.Notes == nil && it.Role == fragment.User && !userinput.ByUser(it): // from a file without notes, Lesson 87
+		return "kcodex, by its marks"
 	case it.Role == fragment.User:
 		return "you"
 	}
