@@ -143,9 +143,9 @@ func (tc *turnContext) sumUp(ctx context.Context, how *shortening, why engine.Ha
 	last, _ := tc.last.get()
 	by, err := tc.as(last.by)
 	if err == nil {
-		how.by = by
+		how.by, how.longer = by, why == engine.Sealed
 		err = tc.makeShort(ctx, how)
-		how.by = nil
+		how.by, how.longer = nil, false
 		if err == nil || ctx.Err() != nil || errors.Is(err, ErrNotShorter) || errors.Is(err, ErrNoRoomToAsk) || !model.Elsewhere(err) {
 			return err
 		}

@@ -118,6 +118,9 @@ type shortening struct {
 	// by is who is asked, if not the turn's model: the turn as it would be on the one that
 	// answered last. Lesson 98.
 	by *turnContext
+	// longer: the short conversation takes the place of the long one even if it is no
+	// shorter. There is a part in that which the turn's model cannot read (engine.Sealed).
+	longer bool
 }
 
 // makeShort asks the model for a summary, and puts that in the place of all that
@@ -196,7 +199,7 @@ func (tc *turnContext) makeShort(ctx context.Context, how *shortening) error {
 		short.Items = append(all, items[len(items)-how.since:]...)
 	}
 	after := tc.sizeAfter(short.Items)
-	if after.Total() >= before.Total() {
+	if after.Total() >= before.Total() && !how.longer {
 		return ErrNotShorter
 	}
 	done := engine.Compacted{Phase: how.phase, Summary: summary, Said: short.Said, Left: short.Left, Before: before, After: after}

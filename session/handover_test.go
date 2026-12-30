@@ -897,3 +897,44 @@ func TestSaidAndBilled(t *testing.T) {
 		}
 	}
 }
+
+// TestSealed: the server has sealed a part of the conversation for the family of the one
+// before. The conversation is short, and fits; no summary of it is shorter. It gives way to
+// one all the same, or the new one would be sent what it cannot open. One of the same
+// family can, and is.
+func TestSealed(t *testing.T) {
+	for _, tt := range []struct {
+		to   string
+		want []string
+	}{
+		{"huge", []string{"big turn", "big summary", "huge turn"}},
+		{"small", []string{"big turn", "small turn"}},
+	} {
+		pl := town()
+		pl.reply = func(n int, _ model.Prompt) modeltest.Reply {
+			if n > 1 {
+				return modeltest.Answer("好。")
+			}
+			return modeltest.Items(codexapi.Item{Type: "compaction", ID: "cmp_1", EncryptedContent: "gAAA"}, modeltest.Message("final_answer", "好。"))
+		}
+		s, _ := at(t, pl, reads, func(c *Config) {
+			c.Lookup = func(name string) models.Info {
+				m := pl.lookup(name)
+				if name == "small" {
+					m.CompHash = "h-big"
+				}
+				return m
+			}
+		})
+		turn(t, s, "看看")
+		switchTo(t, s, tt.to)
+		evs := hears(t, s, "接着干")
+		if ended(evs).Err != nil || !slices.Equal(pl.asked, tt.want) {
+			t.Errorf("to %s: asked %q, %v", tt.to, pl.asked, ended(evs).Err)
+		}
+		last := pl.prompts[len(pl.prompts)-1].Input
+		if got := slices.ContainsFunc(last, func(it codexapi.Item) bool { return it.Type == "compaction" }); got != (tt.to == "small") {
+			t.Errorf("%s is sent what is sealed: %v", tt.to, got)
+		}
+	}
+}
