@@ -102,6 +102,7 @@ func TestNotesKept(t *testing.T) {
 			return opened(t)(a.ResumeID(t.Context(), s.ID()))
 		},
 		"forked": func(t *testing.T, a *kcodex.Agent, s *kcodex.Session, _ string) *kcodex.Session {
+			t.Cleanup(func() { _ = s.Close() })
 			return opened(t)(a.Fork(t.Context(), s.ID(), kcodex.ForkParams{}))
 		},
 		"rolled back": func(t *testing.T, a *kcodex.Agent, s *kcodex.Session, _ string) *kcodex.Session {

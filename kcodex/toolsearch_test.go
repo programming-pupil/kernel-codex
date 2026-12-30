@@ -274,6 +274,7 @@ func TestToolSearchKept(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer fork.Close()
 	run(t, fork, "分叉里再退一次")
 	if err := first.Close(); err != nil {
 		t.Fatal(err)
