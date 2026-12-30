@@ -31,7 +31,7 @@ func Ask(ctx context.Context, cfg Config, after int, input []codexapi.Item) (rep
 		return nil, after, err
 	}
 	cfg.Process, cfg.readOnly = AfterComplete, true
-	cfg.Pending, cfg.Preempt, cfg.Retool, cfg.Remind, cfg.Watch = nil, nil, nil, nil, nil
+	cfg.Pending, cfg.Preempt, cfg.Retool, cfg.Remind, cfg.Watch, cfg.Pause = nil, nil, nil, nil, nil, nil
 	cfg.turnState, cfg.notes = &codexapi.TurnState{}, &turnNotes{}
 	if cfg.Floor == nil {
 		cfg.Floor = NewFloor() // nobody will be on it

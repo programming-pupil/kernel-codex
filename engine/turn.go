@@ -211,6 +211,16 @@ type Config struct {
 	// Lesson 36.
 	notes *turnNotes
 
+	// Pause, if set, is asked before each request but the first that RunTurn
+	// sends, one that goes again included, whether the turn is to stop here for
+	// a moment: RunTurn then returns, without an error, and Result.Paused is
+	// where it is. What came in (Pending) is still there, for the request after.
+	// Lesson 96.
+	Pause func() bool
+	// From, if not nil, is where the turn paused: RunTurn goes on from there,
+	// and counts on from Paused.Requests. Lesson 96.
+	From *Paused
+
 	// readOnly: the reply is read, and that is all (Ask). Lesson 95.
 	readOnly bool
 }
@@ -373,12 +383,16 @@ type History interface {
 
 // Result is how a turn ended.
 type Result struct {
-	// Requests counts the requests the turn sent.
+	// Requests counts the requests the turn sent, up to a pause too
+	// (Config.From).
 	Requests int
 	// LastMessage is what the model said last: the final answer of the
 	// last reply, or, if it has none, the text it wrote; "" if it wrote
 	// nothing. Codex hands back the last message too (last_agent_message).
 	LastMessage string
+	// Paused, if not nil: the turn is not over, it stopped for a moment
+	// (Config.Pause). Lesson 96.
+	Paused *Paused
 }
 
 // RunTurn runs one turn. It records the user's message, then goes round:
@@ -445,8 +459,7 @@ func RunTurn(ctx context.Context, cfg Config, h History, userMessage string) (Re
 	if err := cfg.ToolChoice.Check(cfg.Tools); err != nil {
 		return Result{}, err
 	}
-	cfg.turnState = &codexapi.TurnState{} // a turn of its own: no token yet (Lesson 30)
-	cfg.notes = &turnNotes{}              // and nothing told yet (Lesson 36)
+	sent := cfg.goOn() // Lesson 96
 	if cfg.Floor == nil {
 		cfg.Floor = NewFloor()
 	}
@@ -454,11 +467,18 @@ func RunTurn(ctx context.Context, cfg Config, h History, userMessage string) (Re
 	if userMessage != "" {
 		h.Record(codexapi.UserMessage(userMessage)) // a user message starts a turn
 	}
-	var res Result
+	res := Result{Requests: sent}
+	called := cfg.From != nil && cfg.From.called
 	var t tries // of the request going out
 	for {
 		if err := ctx.Err(); err != nil {
 			return res, err // stopped: a request now would only fail
+		}
+		// Lesson 96: before what came in is taken. It is for the request that goes
+		// out, not for what is done before that.
+		if cfg.Pause != nil && res.Requests > sent && cfg.Pause() {
+			res.Paused = &Paused{Requests: res.Requests, state: cfg.turnState, notes: cfg.notes, called: called}
+			return res, nil
 		}
 		recordPending(cfg, h) // after this round's results: they are all recorded
 		// Lesson 67: after what came in. Whoever puts in new tools and then
@@ -509,8 +529,11 @@ func RunTurn(ctx context.Context, cfg Config, h History, userMessage string) (Re
 			continue // the input that came in goes into the next request
 		}
 		// Lesson 49: it has called; now it may answer
-		if cfg.ToolChoice.Forces() && len(reply.ToolCalls()) > 0 {
-			cfg.ToolChoice = nil
+		if len(reply.ToolCalls()) > 0 {
+			called = true
+			if cfg.ToolChoice.Forces() {
+				cfg.ToolChoice = nil
+			}
 		}
 		if !needsFollowUp(reply) {
 			if recordPending(cfg, h) == 0 {
