@@ -10,14 +10,17 @@ import (
 
 // OutputReader is how a model with the tools ts looks up the rest of an output
 // it got a part of (package spill): in the shell, if it has exec_command and
-// shell says that it gets it. "": it cannot. A tool of the same name that is
-// not kcodex's is not counted on. Lesson 92.
+// shell says that it gets it; else with read_file. "": it cannot. A tool of the
+// same name that is not kcodex's is not counted on. Lesson 92.
 func OutputReader(ts []codexapi.Tool, shell bool) spill.Reader {
 	has := func(spec codexapi.Tool) bool {
 		return slices.ContainsFunc(ts, func(t codexapi.Tool) bool { return t.Name == spec.Name && t.Description == spec.Description })
 	}
 	if shell && has(execCommandSpec) {
 		return spill.ByShell
+	}
+	if has(readFileSpec) {
+		return spill.ByReadFile
 	}
 	return ""
 }

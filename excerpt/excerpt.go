@@ -129,6 +129,24 @@ func Room(l, policy Limit, around ...string) Limit {
 	return lesser(l, left)
 }
 
+// Start is as many lines from the start of s as l has room for; as much of the
+// first one as there is room for, if not even that one fits. Lesson 92.
+func Start(s string, l Limit) string {
+	if Fits(s, l) {
+		return s
+	}
+	var end int
+	if l.Mode == models.Tokens {
+		end = head(s, 4*l.Limit)
+	} else {
+		end = floorRune(s, int(l.Limit))
+	}
+	if last := strings.LastIndexByte(s[:end], '\n'); last >= 0 {
+		end = last + 1
+	}
+	return s[:end]
+}
+
 // Middle is s cut to l, if it is longer: its start and its end, half of l
 // each, and between them how much is gone, in tokens, or in characters for an l
 // in bytes. It cuts between characters only: no half of one is left.
@@ -225,6 +243,10 @@ func floorRune(s string, i int) int {
 	}
 	return i
 }
+
+// Whole is start and end moved apart, if need be, so that s has no half of a
+// character between them.
+func Whole(s string, start, end int) (int, int) { return floorRune(s, start), ceilRune(s, end) }
 
 // ceilRune is the start of the first rune at byte i of s or after it.
 func ceilRune(s string, i int) int {

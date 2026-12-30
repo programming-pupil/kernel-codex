@@ -76,11 +76,14 @@ func TestDebugTools(t *testing.T) {
 	if code := run([]string{"debug", "tools", "-c", catalogWith(t, map[string]string{"list_dir": strings.Repeat("x", 255)}), "gpt-6-luna"}, &stdout, &stderr); code != 0 {
 		t.Fatalf("exit code = %d, stderr: %s", code, stderr.String())
 	}
-	want := `gpt-6-luna gets 4 tools, 1,314 bytes in every request
+	want := `gpt-6-luna gets 4 tools, 1,722 bytes in every request
 
-read_file (function, 309 bytes)
-  读取工作目录里的一个文本文件，返回全文。
-  - path* string: 相对工作目录的路径，比如 go.mod
+read_file (function, 717 bytes)
+  读取工作目录里的一个文本文件，或者存下来的一份工具输出。太长的只给开头和结尾：先用 find 搜，再用 offset、limit 读一段。
+  - path* string: 相对工作目录的路径，比如 go.mod；存下来的工具输出写完整路径
+  - find string: 只要含有这段文字的行，每行前面带行号，大小写要一致
+  - offset integer: 从第几行开始，第一行是 1
+  - limit integer: 最多要几行
 
 list_dir (function, 356 bytes)
   列出工作目录里一个目录下的文件和子目录，一行一个，子目录后面带 /。

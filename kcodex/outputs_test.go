@@ -18,6 +18,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/excerpt"
 	"github.com/programming-pupil/kernel-codex/kcodex"
 	"github.com/programming-pupil/kernel-codex/kcodex/kcodextest"
+	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
 	"github.com/programming-pupil/kernel-codex/tools"
 )
@@ -167,6 +168,77 @@ func TestAllOfItIsSaved(t *testing.T) {
 			}
 			if es, err := os.ReadDir(filepath.Dir(said[0])); err != nil || len(es) != 1 {
 				t.Errorf("%v: %v on disk", err, es)
+			}
+		})
+	}
+}
+
+// TestWithoutAShell: a model that has read_file and no shell is told to look with
+// that, finds the middle there, and what it finds is not saved again. Nor is a
+// file it reads: it is told that the file has all of it. A model that has
+// neither is told nothing, and nothing is saved.
+func TestWithoutAShell(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "big.log"), []byte(bigLog), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = root.Close() })
+	out := bigLog + "ORD-7 FAILED\n" + bigLog
+	own := tools.New(codexapi.FunctionTool("own", "x", []byte(`{"type":"object","properties":{},"additionalProperties":false}`)),
+		func(context.Context, struct{}) (string, error) { return out, nil })
+	for _, tt := range []struct {
+		name  string
+		tools []kcodex.Tool
+		want  []string // how the results end, PATH for the file
+		files int
+	}{
+		{"read_file", []kcodex.Tool{own, kcodex.ReadFile(root)}, []string{
+			"\nAll of it (6,801 lines, 448,813 bytes) is in PATH: read_file searches it (find), or reads a part of it (offset, limit).",
+			"\nThe file has all of it: read_file searches it (find), or reads a part of it (offset, limit).",
+			"\nThe file has all of it: read_file searches it (find), or reads a part of it (offset, limit).",
+			"3401: ORD-7 FAILED\n\n(1 line has it.)"}, 1},
+		{"neither", []kcodex.Tool{own}, []string{" took=17ms\n"}, 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			outputs, path := filepath.Join(t.TempDir(), "tool_outputs"), ""
+			var got []string
+			m := modeltest.NewFunc(t, func(n int, p model.Prompt) modeltest.Reply {
+				if last := p.Input[len(p.Input)-1]; last.IsToolOutput() {
+					got = append(got, last.Output)
+					if said := saidPath.FindStringSubmatch(last.Output); said != nil && path == "" {
+						path = said[1]
+					}
+				}
+				if len(got) == len(tt.want) {
+					return modeltest.Answer("好。")
+				}
+				return modeltest.Calls([]codexapi.Item{
+					modeltest.Call("c1", "own", `{}`),
+					modeltest.Call("c2", "read_file", `{"path":"big.log"}`),
+					modeltest.Call("c3", "read_file", `{"path":"`+path+`"}`),
+					modeltest.Call("c4", "read_file", `{"path":"`+path+`","find":"FAILED"}`),
+				}[len(got)])
+			})
+			a, err := kcodex.New(kcodex.Config{Model: m, ModelName: "gpt-6-luna", OutputsDir: outputs, Tools: tt.tools})
+			if err != nil {
+				t.Fatal(err)
+			}
+			s := a.Start(t.Context())
+			defer s.Close()
+			if _, err := s.Run(t.Context(), "看看", nil); err != nil {
+				t.Fatal(err)
+			}
+			for i, want := range tt.want {
+				if want = strings.ReplaceAll(want, "PATH", path); !strings.HasSuffix(got[i], want) {
+					t.Errorf("%d. %s\nwant it to end in %s", i, got[i][max(0, len(got[i])-400):], want)
+				}
+			}
+			if es, _ := os.ReadDir(filepath.Join(outputs, s.ID())); len(es) != tt.files {
+				t.Errorf("%v on disk", es)
 			}
 		})
 	}

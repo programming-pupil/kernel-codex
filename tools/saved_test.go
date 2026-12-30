@@ -108,7 +108,9 @@ func TestOutputReader(t *testing.T) {
 		want  spill.Reader
 	}{
 		{"a shell", []codexapi.Tool{execCommandSpec}, true, spill.ByShell},
-		{"a model that gets no shell", []codexapi.Tool{execCommandSpec}, false, ""},
+		{"both", []codexapi.Tool{readFileSpec, execCommandSpec}, true, spill.ByShell},
+		{"a model that gets no shell", []codexapi.Tool{readFileSpec, execCommandSpec}, false, spill.ByReadFile},
+		{"neither", []codexapi.Tool{execCommandSpec}, false, ""},
 		{"a tool of the program's that has the name", []codexapi.Tool{own}, true, ""},
 		{"none", nil, true, ""},
 	} {
