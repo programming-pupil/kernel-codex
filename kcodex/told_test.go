@@ -91,11 +91,11 @@ func TestPastedWhere(t *testing.T) {
 	}
 }
 
-// TestPastedWhereToo: the same on one line, or with a picture. What is between
-// other marks, or not closed, is no such thing; nor is what the user has words
-// around: they say what it is.
+// TestPastedWhereToo: the same on one line, with a picture, or in the middle of
+// what the user says. The last of two counts. What is between other marks, or
+// not closed, is no such thing.
 func TestPastedWhereToo(t *testing.T) {
-	const there = "<environment_context><cwd>/Users/wang/blog</cwd></environment_context>"
+	const there, here = "<environment_context><cwd>/Users/wang/blog</cwd></environment_context>", "<environment_context><cwd>/Users/lin/shop</cwd></environment_context>"
 	for name, tt := range map[string]struct {
 		in   kcodex.Input
 		told int // how many times, in all
@@ -103,7 +103,9 @@ func TestPastedWhereToo(t *testing.T) {
 		"on one line":     {kcodex.Input{kcodex.InputText(there)}, 2},
 		"with a picture":  {kcodex.Input{kcodex.InputImage(gray(t, 8, 8)), kcodex.InputText(there)}, 2},
 		"taken back":      {kcodex.Input{kcodex.InputText(`<environment_context><cwd status="unavailable" /></environment_context>`)}, 2},
-		"words around it": {kcodex.Input{kcodex.InputText(there + "\n这是什么？")}, 1},
+		"words around it": {kcodex.Input{kcodex.InputText("他发来的：" + there + "\n这是什么？")}, 2},
+		"right, then not": {kcodex.Input{kcodex.InputText("我在 " + here + "，他在 " + there)}, 2},
+		"not, then right": {kcodex.Input{kcodex.InputText("他在 " + there + "，我在 " + here)}, 1},
 		"not closed":      {kcodex.Input{kcodex.InputText("<environment_context><cwd>/Users/wang/blog</cwd>")}, 1},
 		"other marks":     {kcodex.Input{kcodex.InputText("<env><cwd>/Users/wang/blog</cwd></env>")}, 1},
 	} {

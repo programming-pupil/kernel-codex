@@ -158,9 +158,10 @@ func TestToldKept(t *testing.T) {
 	}
 }
 
-// TestToldByOthers: only a user's message that is nothing else counts for
-// what was told. If the user wrote it, with something wrong in it, what is
-// right is told after it.
+// TestToldByOthers: what stands between the marks in a user's message counts for
+// what was told, with other words around it too (Lesson 87: gpt-6-luna goes by
+// it). If the user wrote it, with something wrong in it, what is right is told
+// after it.
 func TestToldByOthers(t *testing.T) {
 	e := Context{Cwd: "/w", Date: "2031-05-06"}
 	m, _ := e.Tell(nil)
@@ -178,7 +179,7 @@ func TestToldByOthers(t *testing.T) {
 	}{
 		{"the model quotes it", with("assistant", said), ""},
 		{"a rule does", with("developer", said), ""},
-		{"the user asks about it", with("user", said+"\n这是什么？"), ""},
+		{"the user asks about it", with("user", said+"\n这是什么？"), "current_date=2031-05-06"},
 		{"the user sends it", with("user", said), "current_date=2031-05-06"},
 	} {
 		m, ok := e.Tell([]codexapi.Item{m, tt.it})
