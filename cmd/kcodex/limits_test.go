@@ -46,7 +46,8 @@ func TestExecLimitLow(t *testing.T) {
 			if code != 0 {
 				t.Fatalf("exit code %d: %s", code, stderr)
 			}
-			said := regexp.MustCompile(`(?m)^warning: 5h limit: 9% left; resets at \d\d:\d\d, in (59 minutes|1h00m)$`)
+			// An hour from now may be tomorrow, and then it says the day too.
+			said := regexp.MustCompile(`(?m)^warning: 5h limit: 9% left; resets at \d\d:\d\d( on \d{1,2} \w{3})?, in (59 minutes|1h00m)$`)
 			if n := len(said.FindAllString(stderr, -1)); n != 1 || strings.Count(stderr, "5h limit") != 1 {
 				t.Errorf("said it %d times, want once:\n%s", n, stderr)
 			}
