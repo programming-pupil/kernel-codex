@@ -198,18 +198,18 @@ func (regularTask) run(ctx context.Context, tc *turnContext, _ string) (engine.R
 	search := tc.newSearch(m, cfg.Meta) // Lesson 64
 	drawing := tc.newDrawing(cfg.Meta)  // Lesson 69
 	cfg.Notify = func(ev engine.Event) {
-		switch ev := ev.(type) {
+		switch e := ev.(type) {
 		case engine.RequestSent:
+			e.Context = tc.size(m, nil) // Lesson 88
 			if search != nil {
-				search.asked(ev.Input)
+				search.asked(e.Input)
 			}
 			if drawing != nil {
-				drawing.asked(ev.Input)
+				drawing.asked(e.Input)
 			}
+			ev = e
 		case engine.ReplyReceived:
-			if ev.Reply.Usage != nil {
-				tc.last.replied(int64(ev.Reply.Usage.TotalTokens))
-			}
+			tc.last.replied(e.Reply.Usage, tc.req)
 		}
 		tc.emit(TurnEvent{ev})
 	}

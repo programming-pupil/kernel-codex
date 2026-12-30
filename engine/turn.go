@@ -15,6 +15,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/fragment"
 	"github.com/programming-pupil/kernel-codex/model"
+	"github.com/programming-pupil/kernel-codex/tokencount"
 )
 
 // Config is what a turn needs besides the conversation.
@@ -249,6 +250,10 @@ type RequestSent struct {
 	ServiceTier   string
 	AccessProgram string
 	ToolChoice    *codexapi.ToolChoice
+	// Context is about how many tokens the request has, and how many its model
+	// takes: the session that runs the turn works it out, before it goes. Zero
+	// for a turn run without a session. Lesson 88.
+	Context tokencount.Size
 }
 
 // ReplyReceived: request N came back whole and its items are recorded.

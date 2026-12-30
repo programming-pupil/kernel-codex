@@ -24,6 +24,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/rollout"
 	"github.com/programming-pupil/kernel-codex/session"
 	"github.com/programming-pupil/kernel-codex/shellenv"
+	"github.com/programming-pupil/kernel-codex/tokencount"
 	"github.com/programming-pupil/kernel-codex/tools"
 	"github.com/programming-pupil/kernel-codex/tools/unifiedexec"
 	"github.com/programming-pupil/kernel-codex/turndiff"
@@ -103,6 +104,10 @@ type (
 	ImageRequest   = codexapi.ImageRequest
 	ImageReply     = codexapi.ImageReply
 	ImageDrawn     = engine.ImageDrawn
+
+	// ContextSize is about how many tokens a request has, and how many fit
+	// (tokencount.Size): Session.ContextSize, RequestSent.Context. Lesson 88.
+	ContextSize = tokencount.Size
 
 	// Clock is what time comes from (clock.Clock): Config.Clock. Lesson 68.
 	Clock = clock.Clock

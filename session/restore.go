@@ -106,7 +106,7 @@ func Restore(saved *rollout.Saved) *Restored {
 				r.open, r.program = ev.TurnID, ""
 			case (ev.Type == "task_complete" || ev.Type == "turn_aborted") && ev.TurnID == r.open:
 				r.open = ""
-			case ev.Type == "token_count" && ev.Info != nil:
+			case ev.Type == "token_count" && ev.Info != nil && ev.Info.Last.Total > 0: // Lesson 88
 				r.last.tokens, tokensAt = int64(ev.Info.Last.Total), len(items)
 			case ev.Type == "thread_settings_applied" && ev.Settings != nil:
 				st := Settings(*ev.Settings)
@@ -190,7 +190,8 @@ const resumedWithOtherModel = "This session was recorded with model `%s` but is 
 func (s *Session) restore(r *Restored) {
 	s.history.Record(r.items...)
 	s.last = r.last
-	s.ids.Store(r.turns) // the next turn is the one after the last one written
+	s.lastTools = s.toolsCounted() // Lesson 88
+	s.ids.Store(r.turns)           // the next turn is the one after the last one written
 	s.resumed = r.last.model
 	s.open = &openTurn{id: r.open, program: r.program} // Lesson 40
 	s.host.add(r.hosted)                               // Lesson 67

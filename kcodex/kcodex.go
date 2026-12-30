@@ -1214,6 +1214,16 @@ func (s *Session) CleanBackgroundTerminals(ctx context.Context) error {
 	return s.s.CleanBackgroundTerminalsAndWait(ctx)
 }
 
+// ContextSize is about how many tokens the next request would have, and how many
+// its model takes: what the last reply counted, and a guess at what came after
+// it. What the next turn puts in first is not in it: the words it is given, and,
+// before the first turn, all that kcodex tells the model. Each request says how
+// big it is as it goes (RequestSent.Context). ErrClosed once the session is
+// closed. Lesson 88.
+func (s *Session) ContextSize(ctx context.Context) (ContextSize, error) {
+	return s.s.ContextSize(ctx)
+}
+
 // ID is the session's id: a UUID that begins with the time it started.
 // Each of its requests carries it. Lesson 30.
 func (s *Session) ID() string { return s.s.ID() }

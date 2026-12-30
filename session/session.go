@@ -326,6 +326,9 @@ type Session struct {
 	// history fits. Only the turn running touches it, through its permit,
 	// as the history. Lesson 35.
 	last lastTurn
+	// lastTools is about what the tools took of what last counts. Written and
+	// read with it. Lesson 88.
+	lastTools int64
 	// rec writes the session down, if set (Config.Rollout); closeErr is
 	// what closing it said, for ShutdownAndWait. Lesson 38.
 	rec      threadstore.Thread
@@ -902,6 +905,8 @@ func (s *Session) handle(ctx context.Context, sub submission) (exit bool) {
 		}
 	case dynamicToolOp: // Lesson 66
 		op.reply <- s.takeResult(op.DynamicToolResponse)
+	case contextSizeOp: // Lesson 88
+		op.reply <- s.contextSize()
 	case replaceToolsOp: // Lesson 67
 		op.reply <- s.replaceHostTools(ctx, op.HostTools)
 	case suspendOp:
@@ -1063,7 +1068,7 @@ func (s *Session) turnContext(id string, p *permit) *turnContext {
 		persist:   func(items ...rollout.Item) { p.do(func() { s.persist(items...) }) },
 		pin:       &s.pin,
 		checks:    &s.checks,
-		last:      turnLast{l: &s.last, h: &s.history, p: p},
+		last:      turnLast{s: s, p: p},
 		terminals: s.terminals,
 		rules:     s.rules,
 		cells:     s.cells,

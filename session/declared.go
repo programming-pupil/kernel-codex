@@ -5,6 +5,7 @@ import (
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/declared"
+	"github.com/programming-pupil/kernel-codex/models"
 )
 
 // Lesson 85: the tools of a session are in its history, where its first turn
@@ -31,8 +32,13 @@ func (tc *turnContext) tools(items []codexapi.Item) *requestTools {
 	if tc.req != nil {
 		return tc.req
 	}
-	cfg, b, _ := tc.cfg.requests(tc.cfg.model())
-	return &requestTools{now: cfg.Tools, later: b.later, declared: tc.cfg.declares(items, cfg.ResponsesLite), whole: !tc.cfg.IncrementalExecTools}
+	return tc.cfg.requestTools(tc.cfg.model(), items)
+}
+
+// requestTools are the tools of a request to m, after items.
+func (c *Config) requestTools(m models.Info, items []codexapi.Item) *requestTools {
+	cfg, b, _ := c.requests(m) // what the catalog's words cannot do, a turn warns of
+	return &requestTools{now: cfg.Tools, later: b.later, declared: c.declares(items, cfg.ResponsesLite), whole: !c.IncrementalExecTools}
 }
 
 // changed is what to tell the model of the tools of r, after items.

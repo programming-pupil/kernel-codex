@@ -217,7 +217,7 @@ func persisted(ev Event) (rollout.Item, bool) {
 		}
 		u := r.Reply.Usage
 		p = tokenCount{"token_count", tokenInfo{tokenUsage{u.InputTokens, u.InputTokensDetails.CachedTokens,
-			u.InputTokensDetails.CacheWriteTokens, u.OutputTokens, u.OutputTokensDetails.ReasoningTokens, u.TotalTokens}}}
+			u.InputTokensDetails.CacheWriteTokens, u.OutputTokens, u.OutputTokensDetails.ReasoningTokens, u.Total()}}}
 	default:
 		return rollout.Item{}, false
 	}

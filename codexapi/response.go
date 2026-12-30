@@ -1,6 +1,9 @@
 package codexapi
 
-import "strings"
+import (
+	"cmp"
+	"strings"
+)
 
 // Response is the reply to a request sent with stream false.
 type Response struct {
@@ -69,6 +72,15 @@ type Usage struct {
 		ReasoningTokens int `json:"reasoning_tokens"`
 	} `json:"output_tokens_details"`
 	TotalTokens int `json:"total_tokens"`
+}
+
+// Total is TotalTokens; or, of a server that leaves it out, what it is the sum
+// of. 0: the server said nothing of what it counted. Lesson 88.
+func (u *Usage) Total() int {
+	if u == nil {
+		return 0
+	}
+	return cmp.Or(u.TotalTokens, u.InputTokens+u.OutputTokens)
 }
 
 // OutputText joins the text of all the assistant messages in Output, notes

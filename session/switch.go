@@ -2,12 +2,9 @@ package session
 
 import (
 	"fmt"
-	"slices"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
-	"github.com/programming-pupil/kernel-codex/history"
 	"github.com/programming-pupil/kernel-codex/models"
-	"github.com/programming-pupil/kernel-codex/tokencount"
 )
 
 // Lesson 35: the model changes between two turns, and the history the
@@ -39,24 +36,31 @@ type lastTurn struct {
 // turn's permit, as the history is, so that a turn left behind cannot
 // change it.
 type turnLast struct {
-	l *lastTurn
-	h *history.History
+	s *Session
 	p *permit
 }
 
-func (t turnLast) get() lastTurn {
-	var l lastTurn
-	t.p.do(func() { l = *t.l })
-	return l
+func (t turnLast) get() (l lastTurn, tools int64) {
+	t.p.do(func() { l, tools = t.s.last, t.s.lastTools })
+	return l, tools
 }
 
 // asked notes that the turn asks model m from now on.
-func (t turnLast) asked(m string) { t.p.do(func() { t.l.model = m }) }
+func (t turnLast) asked(m string) { t.p.do(func() { t.s.last.model = m }) }
 
-// replied notes the usage of a reply: total tokens, with the history as
-// it is now, the reply's items in it.
-func (t turnLast) replied(tokens int64) {
-	t.p.do(func() { t.l.tokens, t.l.items = tokens, t.h.Len() })
+// replied notes the usage of a reply: how many tokens the server counted,
+// with the history as it is now, the reply's items in it, and the tools the
+// request had. One without a usage, or with an empty one, notes nothing: what
+// it wrote stays with what is to be estimated. Lesson 88.
+func (t turnLast) replied(u *codexapi.Usage, tools *requestTools) {
+	n := u.Total()
+	if n == 0 {
+		return
+	}
+	t.p.do(func() {
+		t.s.last.tokens, t.s.last.items = int64(n), t.s.history.Len()
+		t.s.lastTools = tools.tokens(t.s.history.ForPrompt())
+	})
 }
 
 // TooLargeError is why a turn sent nothing: the model changed to one with
@@ -86,7 +90,7 @@ func (e *TooLargeError) Error() string {
 // compaction line (auto_compact_token_limit), since it would soon anyway,
 // where kcodex, which cannot, stops only at what the window holds.
 func (tc *turnContext) fits(m models.Info, more []codexapi.Item) error {
-	last := tc.last.get()
+	last, _ := tc.last.get()
 	if last.model == "" || last.model == m.Slug {
 		return nil
 	}
@@ -95,23 +99,9 @@ func (tc *turnContext) fits(m models.Info, more []codexapi.Item) error {
 	if limit == 0 || prev.UsableContextWindow() <= limit {
 		return nil
 	}
-	tokens := last.tokens + estimate(slices.Concat(tc.history.ForPrompt(), more), last.items)
+	tokens := tc.size(m, more).Total() // Lesson 88
 	if tokens < limit {
 		return nil
 	}
 	return &TooLargeError{Model: m.Slug, Previous: last.model, Tokens: tokens, Limit: limit}
 }
-
-// estimate is about how many tokens the items from the from-th on take, the
-// ones no reply has counted yet. Lesson 88 went from a token for every 4 bytes
-// of their JSON to what tokencount says of each.
-func estimate(items []codexapi.Item, from int) int64 {
-	var n int64
-	for _, it := range items[min(from, len(items)):] {
-		n += itemTokens(it)
-	}
-	return n
-}
-
-// itemTokens is about how many tokens item it takes.
-func itemTokens(it codexapi.Item) int64 { return tokencount.Item(it) }
