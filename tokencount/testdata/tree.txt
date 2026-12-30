@@ -1,0 +1,49 @@
+night
+├── report
+│   ├── report.go
+│   ├── report_test.go
+│   └── testdata
+│       └── daily.golden
+├── orders
+│   ├── orders.go
+│   ├── orders_test.go
+│   └── testdata
+│       └── lines.golden
+├── stores
+│   ├── stores.go
+│   ├── stores_test.go
+│   └── testdata
+│       └── table.golden
+├── till
+│   ├── till.go
+│   ├── till_test.go
+│   └── testdata
+│       └── session.golden
+├── clock
+│   ├── clock.go
+│   ├── clock_test.go
+│   └── testdata
+│       └── zones.golden
+└── go.mod
+
+5 directories, 21 files
+┌──────┬──────┐
+│ S17  │ 6    │
+├──────┼──────┤
+│ S29  │ 0    │
+└──────┴──────┘
+┌──────┬──────┐
+│ S17  │ 6    │
+├──────┼──────┤
+│ S29  │ 0    │
+└──────┴──────┘
+┌──────┬──────┐
+│ S17  │ 6    │
+├──────┼──────┤
+│ S29  │ 0    │
+└──────┴──────┘
+┌──────┬──────┐
+│ S17  │ 6    │
+├──────┼──────┤
+│ S29  │ 0    │
+└──────┴──────┘

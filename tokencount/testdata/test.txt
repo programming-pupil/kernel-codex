@@ -1,0 +1,57 @@
+=== RUN   TestReport/opens_at_five_one_store
+--- PASS: TestReport/opens_at_five_one_store (0.76s)
+=== RUN   TestReport/opens_at_five_forty_stores
+--- PASS: TestReport/opens_at_five_forty_stores (0.96s)
+=== RUN   TestReport/opens_at_five_empty_file
+--- PASS: TestReport/opens_at_five_empty_file (0.89s)
+=== RUN   TestReport/opens_at_five_comment_only
+--- PASS: TestReport/opens_at_five_comment_only (0.43s)
+=== RUN   TestReport/opens_at_five_two_days
+--- PASS: TestReport/opens_at_five_two_days (0.78s)
+=== RUN   TestReport/closes_past_midnight_one_store
+--- PASS: TestReport/closes_past_midnight_one_store (0.57s)
+=== RUN   TestReport/closes_past_midnight_forty_stores
+--- PASS: TestReport/closes_past_midnight_forty_stores (0.10s)
+=== RUN   TestReport/closes_past_midnight_empty_file
+--- PASS: TestReport/closes_past_midnight_empty_file (0.92s)
+=== RUN   TestReport/closes_past_midnight_comment_only
+--- PASS: TestReport/closes_past_midnight_comment_only (0.73s)
+=== RUN   TestReport/closes_past_midnight_two_days
+--- PASS: TestReport/closes_past_midnight_two_days (0.86s)
+=== RUN   TestReport/refunded_order_one_store
+--- PASS: TestReport/refunded_order_one_store (0.89s)
+=== RUN   TestReport/refunded_order_forty_stores
+--- PASS: TestReport/refunded_order_forty_stores (0.02s)
+=== RUN   TestReport/refunded_order_empty_file
+--- PASS: TestReport/refunded_order_empty_file (0.37s)
+=== RUN   TestReport/refunded_order_comment_only
+--- PASS: TestReport/refunded_order_comment_only (0.28s)
+=== RUN   TestReport/refunded_order_two_days
+--- PASS: TestReport/refunded_order_two_days (0.59s)
+=== RUN   TestReport/no_orders_one_store
+--- PASS: TestReport/no_orders_one_store (0.59s)
+=== RUN   TestReport/no_orders_forty_stores
+--- PASS: TestReport/no_orders_forty_stores (0.63s)
+=== RUN   TestReport/no_orders_empty_file
+--- PASS: TestReport/no_orders_empty_file (0.45s)
+=== RUN   TestReport/no_orders_comment_only
+--- PASS: TestReport/no_orders_comment_only (0.52s)
+=== RUN   TestReport/no_orders_two_days
+--- PASS: TestReport/no_orders_two_days (0.65s)
+=== RUN   TestReport/bad_line_one_store
+--- PASS: TestReport/bad_line_one_store (0.20s)
+=== RUN   TestReport/bad_line_forty_stores
+--- PASS: TestReport/bad_line_forty_stores (0.71s)
+=== RUN   TestReport/bad_line_empty_file
+--- PASS: TestReport/bad_line_empty_file (0.36s)
+=== RUN   TestReport/bad_line_comment_only
+--- PASS: TestReport/bad_line_comment_only (0.50s)
+=== RUN   TestReport/bad_line_two_days
+--- PASS: TestReport/bad_line_two_days (0.68s)
+ok  	night/report	8.262s	coverage: 78.0% of statements
+ok  	night/orders	6.884s	coverage: 67.1% of statements
+ok  	night/stores	3.378s	coverage: 89.6% of statements
+ok  	night/till	8.687s	coverage: 80.8% of statements
+ok  	night/cmd/daily	6.456s	coverage: 86.5% of statements
+ok  	night/internal/clock	7.569s	coverage: 92.4% of statements
+ok  	night/internal/money	4.734s	coverage: 67.8% of statements

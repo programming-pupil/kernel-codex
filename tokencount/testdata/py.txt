@@ -1,0 +1,100 @@
+"""每日报表：读某一天的订单，按门店汇总单数和金额。"""
+import argparse
+import collections
+import datetime
+import pathlib
+import sys
+import tomllib
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+
+
+class Order:
+    """订单文件里的一行。"""
+
+    def __init__(self, line):
+        fields = dict(part.split("=", 1) for part in line.split()[2:])
+        stamp = " ".join(line.split()[:2])
+        self.at = datetime.datetime.strptime(stamp, "%Y-%m-%d %H:%M:%S")
+        self.id = fields["id"]
+        self.store = fields["store"]
+        self.amount = int(fields["fen"])
+        self.status = fields["status"]
+
+
+def load_stores():
+    """门店表：编号到配置。"""
+    with open(ROOT / "config" / "stores.toml", "rb") as f:
+        return {s["id"]: s for s in tomllib.load(f)["store"]}
+
+
+def read_orders(day):
+    """一天的订单文件。空行和注释跳过；写坏的行报到标准错误，不停下来。"""
+    path = ROOT / "orders" / f"{day:%Y-%m-%d}.log"
+    if not path.exists():
+        raise SystemExit(f"没有 {path.name}：那天没有营业，或者收银机没有上传")
+    with open(path, encoding="utf-8") as f:
+        for n, line in enumerate(f, 1):
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            try:
+                yield Order(line)
+            except (KeyError, ValueError) as err:
+                print(f"{path.name} 第 {n} 行读不懂：{err}", file=sys.stderr)
+
+
+def orders_of(day):
+    """某一天的订单。退掉的和没付钱的不算。"""
+    for order in read_orders(day):
+        if order.status != "paid":
+            continue
+        if order.at.date() == day:
+            yield order
+
+
+def summarize(day):
+    """按门店汇总：单数、金额、最大的一单。"""
+    count = collections.Counter()
+    total = collections.Counter()
+    biggest = {}
+    for order in orders_of(day):
+        count[order.store] += 1
+        total[order.store] += order.amount
+        if order.amount > biggest.get(order.store, 0):
+            biggest[order.store] = order.amount
+    return count, total, biggest
+
+
+def yuan(fen):
+    """分变成元，两位小数。"""
+    return f"{fen // 100}.{fen % 100:02d}"
+
+
+def render(day, stores, count, total, biggest):
+    """报表正文：一家一行，按金额从大到小。没有单的门店排在最后，标出来。"""
+    lines = [f"{day:%Y-%m-%d} 营业日报", ""]
+    for store in sorted(stores, key=lambda s: -total[s]):
+        name = stores[store]["name"]
+        if not count[store]:
+            lines.append(f"{store} {name}：没有订单")
+            continue
+        average = total[store] // count[store]
+        lines.append(
+            f"{store} {name}：{count[store]} 单，{yuan(total[store])} 元，"
+            f"平均 {yuan(average)}，最大一单 {yuan(biggest[store])}"
+        )
+    lines += ["", f"合计 {sum(count.values())} 单，{yuan(sum(total.values()))} 元"]
+    return "\n".join(lines)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("day", type=datetime.date.fromisoformat, help="哪一天，比如 2031-05-05")
+    args = parser.parse_args()
+    stores = load_stores()
+    print(render(args.day, stores, *summarize(args.day)))
+
+
+if __name__ == "__main__":
+    main()

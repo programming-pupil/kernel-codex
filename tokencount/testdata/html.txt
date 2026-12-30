@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Night report</title></head>
+<body>
+<table class="report">
+  <tr class="store late"><td>S01</td><td><a href="/stores/S01?day=2031-05-05">Orders</a></td><td class="num">6</td><td class="num">818.25</td></tr>
+  <tr class="store late"><td>S02</td><td><a href="/stores/S02?day=2031-05-05">Orders</a></td><td class="num">3</td><td class="num">235.33</td></tr>
+  <tr class="store late"><td>S03</td><td><a href="/stores/S03?day=2031-05-05">Orders</a></td><td class="num">5</td><td class="num">858.35</td></tr>
+  <tr class="store late"><td>S04</td><td><a href="/stores/S04?day=2031-05-05">Orders</a></td><td class="num">3</td><td class="num">394.15</td></tr>
+  <tr class="store late"><td>S05</td><td><a href="/stores/S05?day=2031-05-05">Orders</a></td><td class="num">6</td><td class="num">259.57</td></tr>
+  <tr class="store late"><td>S06</td><td><a href="/stores/S06?day=2031-05-05">Orders</a></td><td class="num">1</td><td class="num">761.22</td></tr>
+  <tr class="store late"><td>S07</td><td><a href="/stores/S07?day=2031-05-05">Orders</a></td><td class="num">2</td><td class="num">244.96</td></tr>
+  <tr class="store late"><td>S08</td><td><a href="/stores/S08?day=2031-05-05">Orders</a></td><td class="num">1</td><td class="num">532.78</td></tr>
+  <tr class="store late"><td>S09</td><td><a href="/stores/S09?day=2031-05-05">Orders</a></td><td class="num">4</td><td class="num">755.13</td></tr>
+  <tr class="store late"><td>S10</td><td><a href="/stores/S10?day=2031-05-05">Orders</a></td><td class="num">3</td><td class="num">665.85</td></tr>
+  <tr class="store late"><td>S11</td><td><a href="/stores/S11?day=2031-05-05">Orders</a></td><td class="num">2</td><td class="num">465.37</td></tr>
+  <tr class="store late"><td>S12</td><td><a href="/stores/S12?day=2031-05-05">Orders</a></td><td class="num">2</td><td class="num">184.27</td></tr>
+  <tr class="store late"><td>S13</td><td><a href="/stores/S13?day=2031-05-05">Orders</a></td><td class="num">3</td><td class="num">632.02</td></tr>
+  <tr class="store late"><td>S14</td><td><a href="/stores/S14?day=2031-05-05">Orders</a></td><td class="num">2</td><td class="num">231.40</td></tr>
+  <tr class="store late"><td>S15</td><td><a href="/stores/S15?day=2031-05-05">Orders</a></td><td class="num">2</td><td class="num">832.34</td></tr>
+  <tr class="store late"><td>S16</td><td><a href="/stores/S16?day=2031-05-05">Orders</a></td><td class="num">4</td><td class="num">230.42</td></tr>
+  <tr class="store late"><td>S17</td><td><a href="/stores/S17?day=2031-05-05">Orders</a></td><td class="num">2</td><td class="num">463.93</td></tr>
+  <tr class="store late"><td>S18</td><td><a href="/stores/S18?day=2031-05-05">Orders</a></td><td class="num">5</td><td class="num">485.52</td></tr>
+  <tr class="store late"><td>S19</td><td><a href="/stores/S19?day=2031-05-05">Orders</a></td><td class="num">2</td><td class="num">694.87</td></tr>
+  <tr class="store late"><td>S20</td><td><a href="/stores/S20?day=2031-05-05">Orders</a></td><td class="num">1</td><td class="num">700.62</td></tr>
+  <tr class="store late"><td>S21</td><td><a href="/stores/S21?day=2031-05-05">Orders</a></td><td class="num">7</td><td class="num">80.49</td></tr>
+  <tr class="store late"><td>S22</td><td><a href="/stores/S22?day=2031-05-05">Orders</a></td><td class="num">1</td><td class="num">819.53</td></tr>
+  <tr class="store late"><td>S23</td><td><a href="/stores/S23?day=2031-05-05">Orders</a></td><td class="num">6</td><td class="num">630.50</td></tr>
+  <tr class="store late"><td>S24</td><td><a href="/stores/S24?day=2031-05-05">Orders</a></td><td class="num">1</td><td class="num">682.05</td></tr>
+  <tr class="store late"><td>S25</td><td><a href="/stores/S25?day=2031-05-05">Orders</a></td><td class="num">0</td><td class="num">722.33</td></tr>
+  <tr class="store late"><td>S26</td><td><a href="/stores/S26?day=2031-05-05">Orders</a></td><td class="num">3</td><td class="num">896.45</td></tr>
+  <tr class="store late"><td>S27</td><td><a href="/stores/S27?day=2031-05-05">Orders</a></td><td class="num">0</td><td class="num">655.95</td></tr>
+  <tr class="store late"><td>S28</td><td><a href="/stores/S28?day=2031-05-05">Orders</a></td><td class="num">1</td><td class="num">135.63</td></tr>
+  <tr class="store late"><td>S29</td><td><a href="/stores/S29?day=2031-05-05">Orders</a></td><td class="num">5</td><td class="num">111.87</td></tr>
+  <tr class="store late"><td>S30</td><td><a href="/stores/S30?day=2031-05-05">Orders</a></td><td class="num">3</td><td class="num">146.74</td></tr>
+</table>
+</body>
+</html>

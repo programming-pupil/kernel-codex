@@ -1,0 +1,42 @@
+diff --git a/fragment/fragment.go b/fragment/fragment.go
+index c4dd423..d6f3f77 100644
+--- a/fragment/fragment.go
++++ b/fragment/fragment.go
+@@ -266,12 +266,15 @@ func Said(items []codexapi.Item, k Kind) iter.Seq[string] {
+ }
+ 
+ // Told are the bodies of what the model takes for told as k: what kcodex said;
+-// and, where k is a Fact, what anyone wrote between the marks, as a part of a
+-// message of k's role that is nothing else. The model does not see the notes. gpt-6-luna worked in /Users/lin/shop, and the user pasted the
++// and, where k is a Fact, what stands between the marks in any message of k's
++// role, whoever wrote it, and whatever is around it. The model does not see the
++// notes. gpt-6-luna worked in /Users/lin/shop, and the user pasted the
+ // environment of somebody who works in /Users/wang/blog: from there on it wrote
+ // its files to /Users/wang/blog, six times of six, and none of six once it was
+ // told again where it was. So what a user pastes is put right like a thing
+-// kcodex got wrong.
++// kcodex got wrong. Words around it do not help: with "what is this?" after it,
++// and an answer, the next file went to /Users/wang/blog too, three times of
++// three.
+ //
+ // Not so what somebody wants. A user pasted the rules of another project, and
+ // asked for a commit message. Told nothing more, gpt-6-luna went by them, six
+@@ -290,8 +293,16 @@ func Told(items []codexapi.Item, k Kind) iter.Seq[string] {
+ 				continue
+ 			}
+ 			for _, p := range it.Content {
+-				if body, ok := Body(k, p.Text); ok && !yield(body) {
+-					return
++				_, rest, open := strings.Cut(p.Text, s.Open)
++				for open {
++					body, after, closed := strings.Cut(rest, s.Close)
++					if !closed {
++						break
++					}
++					if !yield(body) {
++						return
++					}
++					_, rest, open = strings.Cut(after, s.Open)
+ 				}
+ 			}
+ 		}

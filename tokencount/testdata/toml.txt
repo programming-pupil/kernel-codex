@@ -1,0 +1,321 @@
+# 门店表。opens 和 closes 是营业时间；closes 比 opens 早，说明打烊在第二天。
+
+[[store]]
+id = "S01"
+name = "桂花一店"
+opens = "16:00"
+closes = "22:30"
+seats = 48
+manager = "店长01"
+
+[[store]]
+id = "S02"
+name = "望江一店"
+opens = "11:00"
+closes = "22:00"
+seats = 36
+manager = "店长02"
+
+[[store]]
+id = "S03"
+name = "南门一店"
+opens = "16:00"
+closes = "23:00"
+seats = 92
+manager = "店长03"
+
+[[store]]
+id = "S04"
+name = "北桥一店"
+opens = "11:00"
+closes = "22:00"
+seats = 92
+manager = "店长04"
+
+[[store]]
+id = "S05"
+name = "老街一店"
+opens = "10:30"
+closes = "22:30"
+seats = 24
+manager = "店长05"
+
+[[store]]
+id = "S06"
+name = "书院一店"
+opens = "17:00"
+closes = "22:00"
+seats = 48
+manager = "店长06"
+
+[[store]]
+id = "S07"
+name = "青石一店"
+opens = "17:00"
+closes = "02:00"
+seats = 44
+manager = "店长07"
+
+[[store]]
+id = "S08"
+name = "河沿一店"
+opens = "16:00"
+closes = "22:30"
+seats = 36
+manager = "店长08"
+
+[[store]]
+id = "S09"
+name = "松林一店"
+opens = "10:30"
+closes = "22:30"
+seats = 92
+manager = "店长09"
+
+[[store]]
+id = "S10"
+name = "花市一店"
+opens = "17:00"
+closes = "22:00"
+seats = 52
+manager = "店长10"
+
+[[store]]
+id = "S11"
+name = "东湖一店"
+opens = "11:00"
+closes = "21:30"
+seats = 32
+manager = "店长11"
+
+[[store]]
+id = "S12"
+name = "西岭一店"
+opens = "11:00"
+closes = "23:00"
+seats = 92
+manager = "店长12"
+
+[[store]]
+id = "S13"
+name = "钟楼一店"
+opens = "10:30"
+closes = "21:30"
+seats = 48
+manager = "店长13"
+
+[[store]]
+id = "S14"
+name = "米巷一店"
+opens = "16:00"
+closes = "21:30"
+seats = 36
+manager = "店长14"
+
+[[store]]
+id = "S15"
+name = "灯塔一店"
+opens = "17:00"
+closes = "21:30"
+seats = 92
+manager = "店长15"
+
+[[store]]
+id = "S16"
+name = "梧桐一店"
+opens = "10:30"
+closes = "22:30"
+seats = 80
+manager = "店长16"
+
+[[store]]
+id = "S17"
+name = "码头一店"
+opens = "10:30"
+closes = "02:00"
+seats = 68
+manager = "店长17"
+
+[[store]]
+id = "S18"
+name = "车站一店"
+opens = "10:30"
+closes = "23:00"
+seats = 88
+manager = "店长18"
+
+[[store]]
+id = "S19"
+name = "学府一店"
+opens = "11:00"
+closes = "22:00"
+seats = 84
+manager = "店长19"
+
+[[store]]
+id = "S20"
+name = "磨坊一店"
+opens = "17:00"
+closes = "22:00"
+seats = 72
+manager = "店长20"
+
+[[store]]
+id = "S21"
+name = "桂花二店"
+opens = "10:30"
+closes = "21:30"
+seats = 28
+manager = "店长21"
+
+[[store]]
+id = "S22"
+name = "望江二店"
+opens = "17:00"
+closes = "21:30"
+seats = 68
+manager = "店长22"
+
+[[store]]
+id = "S23"
+name = "南门二店"
+opens = "17:00"
+closes = "21:30"
+seats = 56
+manager = "店长23"
+
+[[store]]
+id = "S24"
+name = "北桥二店"
+opens = "17:00"
+closes = "21:30"
+seats = 84
+manager = "店长24"
+
+[[store]]
+id = "S25"
+name = "老街二店"
+opens = "10:30"
+closes = "22:00"
+seats = 60
+manager = "店长25"
+
+[[store]]
+id = "S26"
+name = "书院二店"
+opens = "10:30"
+closes = "21:30"
+seats = 84
+manager = "店长26"
+
+[[store]]
+id = "S27"
+name = "青石二店"
+opens = "16:00"
+closes = "23:00"
+seats = 24
+manager = "店长27"
+
+[[store]]
+id = "S28"
+name = "河沿二店"
+opens = "10:30"
+closes = "23:00"
+seats = 40
+manager = "店长28"
+
+[[store]]
+id = "S29"
+name = "松林二店"
+opens = "10:30"
+closes = "02:00"
+seats = 24
+manager = "店长29"
+
+[[store]]
+id = "S30"
+name = "花市二店"
+opens = "11:00"
+closes = "21:30"
+seats = 80
+manager = "店长30"
+
+[[store]]
+id = "S31"
+name = "东湖二店"
+opens = "10:30"
+closes = "23:00"
+seats = 84
+manager = "店长31"
+
+[[store]]
+id = "S32"
+name = "西岭二店"
+opens = "10:30"
+closes = "22:00"
+seats = 52
+manager = "店长32"
+
+[[store]]
+id = "S33"
+name = "钟楼二店"
+opens = "16:00"
+closes = "22:00"
+seats = 32
+manager = "店长33"
+
+[[store]]
+id = "S34"
+name = "米巷二店"
+opens = "11:00"
+closes = "22:00"
+seats = 40
+manager = "店长34"
+
+[[store]]
+id = "S35"
+name = "灯塔二店"
+opens = "10:30"
+closes = "21:30"
+seats = 52
+manager = "店长35"
+
+[[store]]
+id = "S36"
+name = "梧桐二店"
+opens = "17:00"
+closes = "23:00"
+seats = 84
+manager = "店长36"
+
+[[store]]
+id = "S37"
+name = "码头二店"
+opens = "16:00"
+closes = "21:30"
+seats = 84
+manager = "店长37"
+
+[[store]]
+id = "S38"
+name = "车站二店"
+opens = "17:00"
+closes = "22:30"
+seats = 92
+manager = "店长38"
+
+[[store]]
+id = "S39"
+name = "学府二店"
+opens = "16:00"
+closes = "22:30"
+seats = 80
+manager = "店长39"
+
+[[store]]
+id = "S40"
+name = "磨坊二店"
+opens = "11:00"
+closes = "21:30"
+seats = 84
+manager = "店长40"
