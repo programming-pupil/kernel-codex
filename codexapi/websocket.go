@@ -127,6 +127,7 @@ type Socket struct {
 type wsMessage struct {
 	data []byte
 	err  error
+	at   time.Time // when it came: maybe before anyone read it (Lesson 90)
 }
 
 // Connect opens a WebSocket to the server's /responses: a GET at the
@@ -196,7 +197,11 @@ func (c *Client) dial(ctx context.Context, own http.Header, token string) (*Sock
 	if httpClient == nil {
 		httpClient = http.DefaultClient
 	}
+	asked := time.Now()
 	conn, resp, err := websocket.Dial(ctx, httpClient, u.String(), h)
+	if resp != nil {
+		c.hears(Heard{Asked: asked, Got: time.Now(), Header: resp.Header}) // taken or refused (Lesson 90)
+	}
 	var he *websocket.HandshakeError
 	if errors.As(err, &he) {
 		c.trace("← "+resp.Status, he.Body)
@@ -237,7 +242,7 @@ func (s *Socket) pump() {
 			err = ErrBinaryMessage
 		}
 		select {
-		case s.msgs <- wsMessage{data, err}:
+		case s.msgs <- wsMessage{data, err, time.Now()}:
 		case <-s.dropCh:
 			return
 		}
@@ -317,11 +322,18 @@ func (s *Socket) Stream(ctx context.Context, req ResponsesRequest) (*EventStream
 	s.c.trace("→ response.create", body)
 
 	ctx, cancel := context.WithCancel(ctx)
+	asked, came := time.Now(), time.Time{} // when the message in hand came
 	es := &EventStream{
-		cancel:  cancel,
-		idle:    s.c.IdleTimeout,
-		events:  serverModelNamed(s.model),
-		dec:     &wsDecoder{turnState: req.TurnState},
+		cancel: cancel,
+		idle:   s.c.IdleTimeout,
+		events: serverModelNamed(s.model),
+		dec: &wsDecoder{turnState: req.TurnState, hears: func(h Heard) { // Lesson 90
+			h.Asked, h.Got, h.Model = asked, came, req.Model
+			if came.Before(asked) {
+				h.Asked = came // left over from the reply before
+			}
+			s.c.hears(h)
+		}},
 		idleErr: ErrWebsocketIdleTimeout,
 		finish: func(whole bool) {
 			if whole {
@@ -345,7 +357,7 @@ func (s *Socket) Stream(ctx context.Context, req ResponsesRequest) (*EventStream
 			if m.err != nil {
 				return "", s.ended(m.err, gotText)
 			}
-			gotText = true
+			gotText, came = true, m.at
 			if s.c.Trace != nil {
 				fmt.Fprintf(s.c.Trace, "← %s\n", m.data)
 			}
@@ -424,7 +436,7 @@ func (req ResponsesRequest) createMessage() ([]byte, error) {
 }
 
 // wsDecoder reads the events of a reply over a WebSocket: the Responses
-// API's, as over SSE, and two more.
+// API's, as over SSE, and a few more.
 //
 //   - response.metadata carries headers a POST's reply would carry: the
 //     turn's sticky routing among them (Lesson 30), which it keeps; the
@@ -437,9 +449,13 @@ func (req ResponsesRequest) createMessage() ([]byte, error) {
 //     200 OK: it comes back as an *APIError, with that status, so that it
 //     is sorted the same way (model.Classify). Codex's
 //     map_wrapped_websocket_error_event.
+//   - codex.rate_limits says what of the account's limits is used: no part of
+//     the reply. It goes to whoever listens (Client.Heard), as the headers of
+//     a POST's reply do, and those that an error brings. Lesson 90.
 type wsDecoder struct {
 	responsesDecoder
 	turnState *TurnState
+	hears     func(Heard) // it says when, and of which model
 }
 
 // wsEvent is what wsDecoder reads of an event before the Responses
@@ -458,6 +474,9 @@ func (d *wsDecoder) next(data string) ([]Event, error) {
 	var e wsEvent
 	_ = json.Unmarshal([]byte(data), &e) // not JSON: the Responses decoder says so
 	switch {
+	case e.Type == "codex.rate_limits": // Lesson 90
+		d.heard(Heard{Event: []byte(data)})
+		return nil, nil
 	case e.Type == "response.metadata":
 		if d.turnState != nil {
 			if token := headerValue(e.Headers, TurnStateHeader); token != "" {
@@ -479,9 +498,33 @@ func (d *wsDecoder) next(data string) ([]Event, error) {
 		}
 		ae.StatusCode = e.Status
 		ae.RetryAt = adviceIn(ae.Code, ae.Message, time.Now(), inner, e.Headers)
+		d.heard(Heard{Header: asHeader(e.Headers, inner)}) // Lesson 90
 		return nil, ae
 	}
 	return d.responsesDecoder.next(data)
+}
+
+func (d *wsDecoder) heard(h Heard) {
+	if d.hears != nil {
+		d.hears(h)
+	}
+}
+
+// asHeader is headers as an event carries them, made what a reply has. Of a
+// name in two of them, the last one's.
+func asHeader(all ...map[string]any) http.Header {
+	h := http.Header{}
+	for _, headers := range all {
+		for k, v := range headers {
+			switch v := v.(type) {
+			case string:
+				h.Set(k, v)
+			case float64:
+				h.Set(k, strconv.FormatFloat(v, 'f', -1, 64))
+			}
+		}
+	}
+	return h
 }
 
 // headerValue is the value of the header name among headers, as an event

@@ -661,6 +661,8 @@ func describeMsg(msg session.Msg) string {
 			return fmt.Sprintf("Spent: not said (%s)", m.Entry.Unsaid)
 		}
 		return fmt.Sprintf("Spent: %d in, %d out", m.Entry.Counts.Input, m.Entry.Counts.Output)
+	case session.LimitLow: // Lesson 90
+		return "LimitLow: " + m.Say(time.Now())
 	case session.Error:
 		return fmt.Sprintf("Error: %v", m.Err)
 	case session.SettingsApplied:

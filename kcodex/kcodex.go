@@ -454,6 +454,10 @@ type Config struct {
 	// "" for OpenAI: what a request costs is the provider's to say
 	// (Session.Spent). Lesson 89.
 	Provider string
+	// Limits, if set, is what is known of the limits of the account the
+	// requests go out on. When one is nearly used up, Run says so with a
+	// Warning, in the turn or at the start of the next one. Lesson 90.
+	Limits *Limits
 	// Prewarm, set, has each session get its model ready as it starts
 	// (Session.Prewarm): over a WebSocket, the connection opened and the
 	// first request sent ahead, with generate false, while the user is
@@ -840,6 +844,7 @@ func New(cfg Config) (*Agent, error) {
 			InstallationID: cfg.InstallationID,
 			Metadata:       maps.Clone(cfg.Metadata),
 			Provider:       cfg.Provider, // Lesson 89
+			Limits:         cfg.Limits,   // Lesson 90
 			PrewarmWait:    cfg.PrewarmWait,
 			AskTimeout:     cfg.AskTimeout, // Lesson 61
 			Models:         cfg.Models,

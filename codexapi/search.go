@@ -177,7 +177,7 @@ func (c *Client) Search(ctx context.Context, req SearchRequest) (*SearchReply, e
 	if err != nil {
 		return nil, err
 	}
-	out := outgoing{path: "/alpha/search", body: body, header: req.Header}
+	out := outgoing{model: req.Model, path: "/alpha/search", body: body, header: req.Header}
 	if c.Trace != nil {
 		c.trace(out.line(), body)
 	}

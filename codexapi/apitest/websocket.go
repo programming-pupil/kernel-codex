@@ -189,6 +189,9 @@ func (c *wsConn) answer(ctx context.Context, data []byte) bool {
 		return c.fail(&codexapi.APIError{StatusCode: http.StatusBadRequest, Type: "invalid_request_error",
 			Message: "apitest: not a response.create: " + string(data)})
 	}
+	if ev := limitsEvent(c.s.limitsNow()); ev != nil && !c.send(ev) { // Lesson 90
+		return false
+	}
 	req := msg.ResponsesRequest
 	warmup := msg.Generate != nil && !*msg.Generate
 	rec := Request{Path: c.r.URL.Path, Query: c.r.URL.Query(), Header: c.r.Header.Clone(),

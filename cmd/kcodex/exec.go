@@ -20,6 +20,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/images"
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/models"
+	"github.com/programming-pupil/kernel-codex/quota"
 	"github.com/programming-pupil/kernel-codex/rollout"
 	"github.com/programming-pupil/kernel-codex/state"
 	"github.com/programming-pupil/kernel-codex/turndiff"
@@ -552,7 +553,9 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	if c, ok := m.(io.Closer); ok {
 		defer c.Close() // the WebSocket, with a close frame (Lesson 32)
 	}
-	cwd := "." // the tools work below the working directory
+	limits := quota.NewKeeper()
+	listen(m, limits) // Lesson 90
+	cwd := "."        // the tools work below the working directory
 	if saved != nil {
 		cwd = cmp.Or(saved.Cwd(), cwd) // where the session last ran (Lesson 39)
 		if pictures, err = seenFrom(pictures); err != nil {
@@ -631,6 +634,7 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	// waits for it as long as for a handshake (Lesson 33).
 	ac.Prewarm, ac.PrewarmWait = typed, prov.ConnectTimeout()
 	ac.Provider = providerID // Lesson 89
+	ac.Limits = limits       // Lesson 90
 	prices, err := pricesOf(cfg)
 	if err != nil {
 		fmt.Fprintln(stderr, "kcodex:", err)

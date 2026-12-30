@@ -23,6 +23,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"net"
 	"net/http"
@@ -66,6 +67,8 @@ type Server struct {
 	used     int
 
 	ws websockets // Lesson 32
+
+	limits func() http.Header // SayLimits'; nil: not a word
 
 	models     func(n int) ModelsReply // ServeModels; nil: /models is a 404
 	modelsAt   string                  // where the catalog is, if not next to the API
@@ -217,6 +220,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	path, valid, chat := s.path, s.valid, s.chat
 	models, modelsAt, search, draw := s.models, s.modelsAt, s.search, s.draw
 	s.mu.Unlock()
+	if !strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
+		maps.Copy(w.Header(), s.limitsNow()) // Lesson 90
+	}
 	if modelsAt == "" {
 		modelsAt = strings.TrimSuffix(path, s.endpoint()) + "/models"
 	}

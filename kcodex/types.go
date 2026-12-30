@@ -21,6 +21,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/plan"
 	"github.com/programming-pupil/kernel-codex/promptcache"
+	"github.com/programming-pupil/kernel-codex/quota"
 	"github.com/programming-pupil/kernel-codex/rollout"
 	"github.com/programming-pupil/kernel-codex/session"
 	"github.com/programming-pupil/kernel-codex/shellenv"
@@ -110,6 +111,11 @@ type (
 	// Prices say what it comes to (spend.Prices). Lesson 89.
 	Account = spend.Account
 	Prices  = spend.Prices
+
+	// Limits is what is known of the limits of the account (quota.Keeper):
+	// Config.Limits. Have the clients that send the requests tell it:
+	// client.Heard = limits.Heard. Lesson 90.
+	Limits = quota.Keeper
 
 	// ContextSize is about how many tokens a request has, and how many fit
 	// (tokencount.Size): Session.ContextSize, RequestSent.Context. Lesson 88.

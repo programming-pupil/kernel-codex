@@ -81,7 +81,7 @@ func (c *Client) DrawImage(ctx context.Context, req ImageRequest) (*ImageReply, 
 	if err != nil {
 		return nil, err
 	}
-	out := outgoing{path: "/images/generations", body: body, header: req.Header}
+	out := outgoing{model: req.Model, path: "/images/generations", body: body, header: req.Header}
 	if len(req.Images) > 0 {
 		out.path = "/images/edits"
 	}

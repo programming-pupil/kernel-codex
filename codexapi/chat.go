@@ -166,7 +166,7 @@ func (c *Client) ChatStream(ctx context.Context, req ChatRequest) (*EventStream,
 	if err != nil {
 		return nil, err
 	}
-	out := outgoing{path: "/chat/completions", body: body, stream: true, header: req.Header,
+	out := outgoing{model: req.Model, path: "/chat/completions", body: body, stream: true, header: req.Header,
 		turnState: req.TurnState}
 	return c.stream(ctx, out, &chatDecoder{})
 }

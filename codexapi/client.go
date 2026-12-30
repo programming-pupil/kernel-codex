@@ -59,6 +59,13 @@ type Client struct {
 	// ConnectTimeout is how long a WebSocket's handshake may take
 	// (Connect); 0 means DefaultConnectTimeout. Lesson 32.
 	ConnectTimeout time.Duration
+	// Heard, if set, is told of what the server says besides the answer
+	// (Heard), of every reply there is: one that streams, one that is an
+	// error, a WebSocket's handshake; and of the events that say it where a
+	// reply has no headers. There is one place for each of the two that a
+	// reply comes in by: send and dial. It is called before anyone sees the
+	// reply, from whichever goroutine asked, and must return soon. Lesson 90.
+	Heard func(Heard)
 }
 
 // Credentials give a request its bearer token, and another when the
@@ -118,6 +125,7 @@ func (c *Client) Create(ctx context.Context, req ResponsesRequest) (*Response, e
 
 // outgoing is one request as it goes over HTTP.
 type outgoing struct {
+	model     string // the one it asks for, if it asks for one (Lesson 90)
 	path      string // after the base URL: "/responses", "/chat/completions"
 	get       bool   // a GET, with no body: the model catalog's (Lesson 34)
 	at        string // if set, the whole address, in place of the base URL's path (Lesson 34)
@@ -134,7 +142,7 @@ func (req ResponsesRequest) outgoing() (outgoing, error) {
 		return outgoing{}, ErrWarmupOverHTTP
 	}
 	body, err := json.Marshal(req)
-	return outgoing{path: "/responses", body: body, stream: req.Stream, lite: req.ResponsesLite,
+	return outgoing{model: req.Model, path: "/responses", body: body, stream: req.Stream, lite: req.ResponsesLite,
 		header: req.Header, turnState: req.TurnState}, err
 }
 
@@ -194,7 +202,12 @@ func (c *Client) send(ctx context.Context, out outgoing, token string) (*http.Re
 	// request carries an account routing header. Lesson 29.
 	noFollow := *httpClient
 	noFollow.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	return noFollow.Do(httpReq)
+	asked := time.Now()
+	resp, err := noFollow.Do(httpReq)
+	if err == nil {
+		c.hears(Heard{Asked: asked, Got: time.Now(), Model: out.model, Header: resp.Header}) // Lesson 90
+	}
+	return resp, err
 }
 
 // newRequest is the POST of out to the server's out.path: the provider's

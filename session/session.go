@@ -21,6 +21,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/ids"
 	"github.com/programming-pupil/kernel-codex/imagegen"
 	"github.com/programming-pupil/kernel-codex/models"
+	"github.com/programming-pupil/kernel-codex/quota"
 	"github.com/programming-pupil/kernel-codex/rollout"
 	"github.com/programming-pupil/kernel-codex/shellenv"
 	"github.com/programming-pupil/kernel-codex/threadstore"
@@ -222,6 +223,12 @@ type Config struct {
 	// with each request in the account (Spent), for a price is the
 	// provider's. "": OpenAI. Lesson 89.
 	Provider string
+	// Limits, if set, is what is known of the limits of the account the
+	// requests go out on: the clients that send them tell it
+	// (codexapi.Client.Heard). The session hands on what it has to say
+	// unasked, as LimitLow. It is the account's, not the session's: several
+	// may have the same one. Read as the session starts. Lesson 90.
+	Limits *quota.Keeper
 
 	// PrewarmWait is how long a regular turn waits for a warmup on its
 	// way (Prewarm), counted from the warmup's start; past that the turn
@@ -318,6 +325,8 @@ type Session struct {
 	// watch. Lesson 34.
 	catalog chan struct{}
 	unwatch func()
+	// unlimit ends the watch of Config.Limits. Lesson 90.
+	unlimit func()
 	// checks are the checks of the catalog against a reply's ETag that the
 	// turns started on the side; shutdown waits for them. Lesson 34.
 	checks sideChecks
@@ -620,6 +629,9 @@ func Start(ctx context.Context, cfg Config) *Session {
 			// the loop runs, or a turn sent at once might start first.
 			s.fitSettings()
 		}
+	}
+	if k := cfg.Limits; k != nil { // Lesson 90
+		s.unlimit = k.Watch(func(n quota.Notice) { s.events.push(Event{Msg: LimitLow{n}}) })
 	}
 	s.commands(&cfg) // the snapshot is to be there by the first command (Lesson 54)
 	go s.loop(ctx)
@@ -1134,6 +1146,10 @@ func (s *Session) shutdown(id string) {
 // is the last event. It returns what closing the file said, kept for
 // ShutdownAndWait too. Shutdown and Suspend end with it (Lesson 40).
 func (s *Session) closeDown(id string) error {
+	if s.unlimit != nil {
+		s.unlimit() // Lesson 90
+		s.unlimit = nil
+	}
 	if s.unwatch != nil {
 		s.unwatch() // Lesson 34
 		s.unwatch = nil

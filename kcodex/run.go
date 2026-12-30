@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/programming-pupil/kernel-codex/session"
 )
@@ -116,6 +117,14 @@ func (s *Session) run(ctx context.Context, startTurn func(context.Context) (sess
 		ev, err := s.s.NextEvent(context.Background())
 		if err != nil {
 			return res, err
+		}
+		if low, ok := ev.Msg.(session.LimitLow); ok { // Lesson 90
+			// The account's, not a turn's: it has no turn's id to go by. One
+			// that waited here for the next Run to come says nothing.
+			if s := low.Say(time.Now()); s != "" && on != nil {
+				on(Warning{Message: s})
+			}
+			continue
 		}
 		if ev.ID != start.TurnID && !ofScript(ev.Msg) {
 			continue // SessionConfigured, or the answer to some other submission
