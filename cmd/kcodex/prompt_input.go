@@ -26,6 +26,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/rollout"
 	"github.com/programming-pupil/kernel-codex/threadstore"
+	"github.com/programming-pupil/kernel-codex/tokencount"
 	"github.com/programming-pupil/kernel-codex/userinput"
 )
 
@@ -47,7 +48,8 @@ kcodex's own instructions, as a rule. instructions, and the text of
 model_instructions_file, are said in their place. An administrator's,
 additional_developer_instructions in requirements.toml, comes last.
 -blocks prints it for a person instead: a table of the items, in whose voice
-each speaks, who put it there and how many bytes of the request it takes, with
+each speaks, who put it there and how many bytes of the request it takes, and
+about how many tokens (the server counts them: kcodex debug tokens), with
 the start of what it says; of the instructions the headings, each with the
 bytes under it, and of AGENTS.md the files it is made of; of instructions of
 yours or an administrator's the key, and the file it is in; then what goes
@@ -410,6 +412,9 @@ const (
 func printBlocks(w io.Writer, req codexapi.ResponsesRequest, old int, from ...origin) error {
 	all, before := 0, 0
 	sizes := make([]int, len(req.Input))
+	tokens := func(items ...codexapi.Item) string { // Lesson 88
+		return "~" + thousands(int(tokencount.Items(items))) + " tokens"
+	}
 	for i, it := range req.Input {
 		b, err := json.Marshal(it)
 		if err != nil {
@@ -421,10 +426,10 @@ func printBlocks(w io.Writer, req codexapi.ResponsesRequest, old int, from ...or
 			before = all
 		}
 	}
-	fmt.Fprintf(w, "%s: %s in the input, %s bytes\n", req.Model, plural(len(req.Input), "item"), thousands(all))
+	fmt.Fprintf(w, "%s: %s in the input, %s bytes  %s\n", req.Model, plural(len(req.Input), "item"), thousands(all), tokens(req.Input...))
 	if old > 0 { // Lesson 83
 		size := thousands(before)
-		fmt.Fprintf(w, "\n%02d–%02d  the session so far%*s bytes\n", 0, old-1, 51-len("the session so far"), size)
+		fmt.Fprintf(w, "\n%02d–%02d  the session so far%*s bytes  %14s\n", 0, old-1, 51-len("the session so far"), size, tokens(req.Input[:old]...))
 	}
 	calls := map[string]int{}
 	for i, it := range req.Input {
@@ -439,7 +444,7 @@ func printBlocks(w io.Writer, req codexapi.ResponsesRequest, old int, from ...or
 		if it.Type == "additional_tools" && declared.Any(req.Input[:i]) { // Lesson 85: not all there are
 			by = "kcodex: tools new or changed"
 		}
-		fmt.Fprintf(w, "\n%02d  %-10s %s%*s bytes\n", i, voice, by, max(41-len(by), len(size)+1), size)
+		fmt.Fprintf(w, "\n%02d  %-10s %s%*s bytes  %14s\n", i, voice, by, max(41-len(by), len(size)+1), size, tokens(it))
 		text := inputview.Item(it, calls)
 		var rest []instructions.Section
 		kind, _ := fragment.KindOf(it)
@@ -521,7 +526,7 @@ func beside(req codexapi.ResponsesRequest) []string {
 		for _, t := range req.Tools {
 			size += toolSize(t)
 		}
-		out = append(out, fmt.Sprintf("%s (%s bytes)", plural(len(req.Tools), "tool"), thousands(size)))
+		out = append(out, fmt.Sprintf("%s (%s bytes, ~%s tokens)", plural(len(req.Tools), "tool"), thousands(size), thousands(int(tokencount.Tools(req.Tools)))))
 	}
 	if r := req.Reasoning; r != nil {
 		for _, kv := range [][2]string{{"effort", r.Effort}, {"summary", r.Summary}, {"context", r.Context}} {

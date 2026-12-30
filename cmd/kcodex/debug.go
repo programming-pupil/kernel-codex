@@ -114,6 +114,9 @@ const debugUsage = `Usage:
       a session, a turn for each PROMPT: what the server reads of each
       request from its prompt cache, what the input is billed as, and where
       a request stops being what the one before it was; -dry: nothing is sent
+  kcodex debug tokens [-dry] [-yolo] [-m model] [-e effort] [-p profile] [-c key=value]... PROMPT|/SETTING...
+      a session, a turn for each PROMPT: how many tokens each request is said
+      to have before it goes, and how many it had; -dry: nothing is sent
   kcodex debug compare [-send N] [-v] [-keep DIR] [-requests] [-yolo] [-m model] [-e effort] [-p profile] [-c key=value]... FILE
       whether other words for what kcodex tells the model do better, on the
       tasks in FILE, or whether it could as well be luck; without -send it
@@ -173,6 +176,8 @@ func runDebug(args []string, stdout, stderr io.Writer) int {
 		return runDebugPromptInput(args[1:], stdout, stderr)
 	case len(args) > 0 && args[0] == "cache":
 		return runDebugCache(args[1:], stdout, stderr)
+	case len(args) > 0 && args[0] == "tokens":
+		return runDebugTokens(args[1:], stdout, stderr)
 	case len(args) > 0 && args[0] == "compare":
 		return runDebugCompare(args[1:], stdout, stderr)
 	case len(args) > 0 && args[0] == "tool-search":

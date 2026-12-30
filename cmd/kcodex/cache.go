@@ -37,20 +37,48 @@ that run commands and change files. The session is kept nowhere.
 `
 
 func runDebugCache(args []string, stdout, stderr io.Writer) int {
-	fs := flag.NewFlagSet("debug cache", flag.ContinueOnError)
+	w, code := parseWatch("debug cache", debugCacheUsage, args, stderr)
+	if w == nil {
+		return code
+	}
+	p := &cachePrinter{w: stdout}
+	err := w.run(&model.Watched{Sent: p.sent, Replied: p.replied}, func() { p.turn++ }, nil, stdout, stderr)
+	p.total() // after a turn that failed too: what was sent is billed all the same
+	if err != nil {
+		fmt.Fprintln(stderr, "kcodex:", err)
+		return 1
+	}
+	if w.dry {
+		fmt.Fprintf(stdout, "%s, none sent\n", plural(p.n, "request"))
+	}
+	return 0
+}
+
+// watch is a session to be run as exec's, here, to look at its requests: what
+// debug cache and debug tokens have in common.
+type watch struct {
+	c          configFlags
+	steps      []queueStep // a turn for each prompt; a change of settings
+	shell, dry bool
+}
+
+// parseWatch reads the command line of the debug command name. nil: it cannot
+// be run, or only its usage was asked for, and the exit code.
+func parseWatch(name, usage string, args []string, stderr io.Writer) (*watch, int) {
+	var w watch
+	fs := flag.NewFlagSet(name, flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	fs.Usage = func() { fmt.Fprint(stderr, debugCacheUsage) }
-	dry := fs.Bool("dry", false, "send nothing")
+	fs.Usage = func() { fmt.Fprint(stderr, usage) }
+	fs.BoolVar(&w.dry, "dry", false, "send nothing")
 	fs.String("m", "", "model (config key: model)")
 	fs.String("e", "", "reasoning effort (config key: model_reasoning_effort)")
-	shell := fs.Bool("dangerously-bypass-approvals-and-sandbox", false, "with the tools that run commands and change files")
-	fs.BoolVar(shell, "yolo", false, "the same as -dangerously-bypass-approvals-and-sandbox")
-	var c configFlags
-	c.add(fs)
+	fs.BoolVar(&w.shell, "dangerously-bypass-approvals-and-sandbox", false, "with the tools that run commands and change files")
+	fs.BoolVar(&w.shell, "yolo", false, "the same as -dangerously-bypass-approvals-and-sandbox")
+	w.c.add(fs)
 	if err := fs.Parse(args); err != nil {
-		return 2
+		return nil, 2
 	}
-	c.overrides = append(c.overrides, flagOverrides(fs, map[string]string{"m": "model", "e": "model_reasoning_effort"})...)
+	w.c.overrides = append(w.c.overrides, flagOverrides(fs, map[string]string{"m": "model", "e": "model_reasoning_effort"})...)
 	steps, err := queueSteps(fs.Args(), false)
 	for _, st := range steps {
 		if st.command != "" {
@@ -59,37 +87,33 @@ func runDebugCache(args []string, stdout, stderr io.Writer) int {
 	}
 	if err != nil {
 		fmt.Fprintln(stderr, "kcodex:", err)
-		return 2
+		return nil, 2
 	}
 	if len(steps) == 0 {
 		fs.Usage()
-		return 2
+		return nil, 2
 	}
-	if err := watchCache(c, steps, *shell, *dry, stdout, stderr); err != nil {
-		fmt.Fprintln(stderr, "kcodex:", err)
-		return 1
-	}
-	return 0
+	w.steps = steps
+	return &w, 0
 }
 
-// watchCache runs the steps in a session as exec's, and prints what becomes
-// of its requests.
-func watchCache(c configFlags, steps []queueStep, shell, dry bool, stdout, stderr io.Writer) error {
+// run runs the steps in a session as exec's, whose requests watched sees. turn
+// is called before each turn; on, if not nil, with what happens in it. After an
+// error nothing is on its way any more.
+func (w *watch) run(watched *model.Watched, turn func(), on func(kc.Event), stdout, stderr io.Writer) error {
 	root, err := os.OpenRoot(".")
 	if err != nil {
 		return err
 	}
 	defer root.Close()
-	p := &cachePrinter{w: stdout}
-	watched := &model.Watched{Sent: p.sent, Replied: p.replied}
 	defer watched.Close()
 	how := models.OnlineIfUncached
-	if dry {
+	if w.dry {
 		how = models.Offline
 	}
-	agent, _, err := lookAtExec(c, lookAt{shell: shell, catalog: how, root: root, live: !dry, change: func(ac *kc.Config, stack *config.Stack, cfg config.Values) error {
+	agent, _, err := lookAtExec(w.c, lookAt{shell: w.shell, catalog: how, root: root, live: !w.dry, change: func(ac *kc.Config, stack *config.Stack, cfg config.Values) error {
 		watched.Model = ac.Model
-		if dry {
+		if w.dry {
 			watched.Model = &model.Draft{As: ac.Model}
 		}
 		ac.Model = watched
@@ -102,7 +126,7 @@ func watchCache(c configFlags, steps []queueStep, shell, dry bool, stdout, stder
 	defer cancel()
 	s := agent.Start(ctx)
 	defer func() { _ = s.Close() }()
-	for _, st := range steps {
+	for _, st := range w.steps {
 		if st.change != nil {
 			if _, err := s.UpdateSettings(ctx, *st.change); err != nil {
 				return err
@@ -110,16 +134,11 @@ func watchCache(c configFlags, steps []queueStep, shell, dry bool, stdout, stder
 			fmt.Fprintf(stdout, "%s\n\n", st.change)
 			continue
 		}
-		p.turn++
-		if _, err := s.Run(ctx, st.prompt, nil); err != nil {
-			_ = s.Close() // so that nothing is on its way any more
-			p.total()     // what was sent is billed all the same
+		turn()
+		if _, err := s.Run(ctx, st.prompt, on); err != nil {
+			_ = s.Close()
 			return err
 		}
-	}
-	p.total()
-	if dry {
-		fmt.Fprintf(stdout, "%s, none sent\n", plural(p.n, "request"))
 	}
 	return nil
 }
