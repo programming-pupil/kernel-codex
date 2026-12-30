@@ -116,6 +116,7 @@
 | 94 | `course/94-full-screen` | 整屏程序：模型开着 vim、top、安装向导，给它看现在这一屏，标出哪一项亮着 |
 | 95 | `course/95-compact` | 压缩（一）：写一份交接，把聊过的历史换掉；没拿到像样的交接，一个字不动 |
 | 96 | `course/96-auto-compact` | 压缩（二）：快满了自己压，三个时候各看一眼；压了也没用就停，说清楚哪一块占的 |
+| 97 | `course/97-too-long` | 历史比窗口还长：压缩的请求自己装不下，先丢大段结果的中间；服务器说太长，缩三次为止 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -144,43 +145,42 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 96 课 压缩（二）：什么时候压，三个自动触发点，压完还超线怎么办
+## 本分支：第 97 课 历史比窗口还长：先丢哪些再压，服务器说太长怎么办
 
 | | |
 |---|---|
-| 上一课 | `course/95-compact` |
-| 下一课 | 第 97 课 历史比窗口还长：先丢哪些再压，服务器说太长怎么办（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/95-compact..course/96-auto-compact` |
+| 上一课 | `course/96-auto-compact` |
+| 下一课 | 第 98 课 换到小窗口的模型：旧历史谁来压，旧模型没了怎么办（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/96-auto-compact..course/97-too-long` |
 
-六个文件换到第三个，会话满了，任务停在一行报错上。这一课让它自己压，压完接着干。以前到线只报一句，现在真的会多发一个请求。
+一圈跑了三个工具，三大段一起回来，装不下了。压缩要把前面全部带上再加一段话，它更装不下。上一课到这儿，会话就废了。这一课先丢一点，再压。
 
-- 线是窗口的 90%（`compact/line.go`，只写在这一处）。`model_auto_compact_token_limit` 能调早，大过九成的按九成。另有一条 95%：给回信留的地方，配成什么样都算数。
-- `model_auto_compact_token_limit_scope = "body_after_prefix"`：只数头一个请求以后新添的。接了几十个工具、开头就很长时用。
-- 三个时候看一眼。开轮前：你的话先记进历史和文件，再量，再压，交接里不会有这一句。一轮中间：引擎停在两个请求之间（`engine/pause.go`），压完从停的地方接着转，不加话。一轮结束：默认关，设 `model_post_turn_compact_threshold_percent = 70` 才看，答案先给你。
-- 压不掉的那些（工具表、规矩、你的原话、上一份交接）已经过线：改成只数后来的，提醒一次。连窗口都装不下：不花请求，直接停。
-- 你这一句自己就装不下：不发，也不记进历史。记了，后面每一轮都发不出去。
-- 压完一封回信又满，连着三次，停，一共 7 个请求。数次数，不看自己估的大小。中间多干了一步，从头数。
-- 停下来说清楚哪一块占的，从大到小，再说能做什么（`session/noroom.go`）。
-- 没压成：开轮前、一轮中间，这一轮停下，历史和你的话都还在；一轮结束，只提醒一句。那时候按停，停的是压缩，这一轮照样算完成；又插了一句再按停，才算被停。
-- 不想要：`features.auto_compaction = false`。`kcodex exec compact` 照样能用。
+- 丢哪些（`compact/fit.go`）：大段的工具结果留头留尾，从最靠后的动手，前面的服务器还认得缓存；不够，图换成一句话；还不够，从最老的整步丢，调用和结果一起；最后才缩你说的话。
+- 丢多少（`session/squeeze.go`）：发之前自己数好，一次丢够。窗口减去工具表、要摘要的那段话、回信的地方（4,000，小窗口留八分之一）。装得下的，一个字不动。
+- 只丢在那一个请求里。历史和会话文件不动；压不成，还是原来的。
+- 丢了要说：丢掉的地方留一句，要摘要的那段话末尾说清少了什么，终端里也告诉你。
+- 服务器还说太长：按头一封的 80%、50%、25% 再缩，三次为止。它报了上限的，照它的数，一次缩到位。
+- 什么算「太长」（`model/toolong.go`）：OpenAI 的错误码、vLLM 的一句话、llama.cpp 的错误类型。HTTP 413 是字节太多，先把图去掉。一分钟的额度不够不算。
+- 平常的请求被拒（`session/refused.go`）：当场压一次，这一轮接着干。压完一封都没收又被拒，停，说清哪一块占的。最坏一共 4 个请求。关了自动压缩的，只报错，说怎么办。
+- 服务器收多少（`session/window.go`）：更短的那封过了，才记下来，线跟着往下挪。只在这个会话里算数；想一开始就知道，照提醒把 `model_context_window` 写进 `config.toml`。
 
 ```console
-$ kcodex exec resume -last '接着换。'
-the conversation has about 246,056 tokens, and the line is at 244,800: making it short before the turn starts
-context compacted: about 246,056 tokens → about 2,402
-5 messages of yours kept word for word
-summary
-## Task
+$ kcodex exec resume -last '报告里的温度一律写整数。'
+the conversation has about 11,050 tokens, which the server found too long: making it short, then the turn goes on
+too long for the server: the request for the summary goes with about 8,814 tokens, without the middle of 4 tool outputs. The session keeps all of it
+context compacted: about 11,050 tokens → about 2,606
+3 messages of yours kept word for word
 …
+warning: the server says that a request was too long for gpt-6-luna: it takes no more than about 11050 tokens, and kcodex took it for 272000. …
 ```
 
-- 压缩的请求自己都装不下、换到窗口更小的模型：这一课不管，如实报错。后面两课讲。
-- 和 Codex 不同：Codex v0.172 开轮前只量历史，不算你刚说的；先压，没压成再把你的话补记上；压完又满接着压，没有次数；压不掉的已经过线，照样每次都压；用户关不掉。
+- 换到窗口更小的模型：这一课不管，还是请你换回去。下一课讲。
+- 和 Codex 不同：Codex v0.172 在本机压的时候，丢最老的一条，发，被拒，再丢，没有上限，丢了什么只写进日志；平常的请求被拒，这一轮报错结束，下一轮开头才压；只认 OpenAI 的错误码。
 
 ```bash
 make test
-go test -race -v ./compact ./engine
-go test -race -v -run 'Turn|Room|Line|Goes|Compact' ./session ./kcodex ./cmd/kcodex
+go test -race -v ./compact ./model
+go test -race -v -run 'Summary|Refused|Window|TooLong' ./session ./cmd/kcodex
 ```
 
 ## 环境
