@@ -144,6 +144,9 @@ func TestNothingBigGetsIn(t *testing.T) {
 					t.Errorf("%d tokens of it went in: %.200q", excerpt.Tokens(text), text)
 				}
 				cut += strings.Count(text, " tokens truncated…")
+				if n := strings.Count(text, "Warning: truncated output"); n > 1 {
+					t.Errorf("it says %d times how much there was: %.300q", n, text)
+				}
 			}
 			if pictures != tt.pictures {
 				t.Errorf("%d pictures went in, want %d", pictures, tt.pictures)

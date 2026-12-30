@@ -114,7 +114,7 @@ func (s *turnSearch) search(ctx context.Context, cmds codexapi.SearchCommands) (
 	if today == nil {
 		today = (&Config{}).today
 	}
-	return forModel(today(), reply.Output, most)
+	return forModel(today(), reply.Output)
 }
 
 // ask sends req, and sends it again if the server had trouble or could
@@ -194,11 +194,13 @@ func shortError(err error) string {
 // "Internal Error ()", where a page would be. If there is nothing else,
 // the call failed, and says so.
 //
-// It is then cut to what the model keeps of a tool's output, and a fifth
-// more, as Codex cuts any tool's as it goes into the history: the server
-// counts four characters as a token, and a page in Chinese that it sends
-// whole has three times the bytes.
-func forModel(day, found string, tokens int64) (string, error) {
+// It is not cut here: the server was told how much the model keeps, but
+// counts four characters as a token, and a page in Chinese that it sends whole
+// has three times the bytes. What is too much of it goes where any tool's does,
+// as it goes into the history (throughGate); up to Lesson 90 it was cut here,
+// and would now be cut there again. A script that asks for the page has all of
+// it.
+func forModel(day, found string) (string, error) {
 	if strings.TrimSpace(found) == "" {
 		return "Nothing was found.", nil
 	}
@@ -212,10 +214,7 @@ func forModel(day, found string, tokens int64) (string, error) {
 	if !done {
 		return "", searchError(errors.New(strings.TrimSpace(found)))
 	}
-	c := unifiedexec.NewCapture()
-	_, _ = c.Write([]byte(found))
-	return c.Cut("Fetched on "+day+`; "today" and "ago" below count from that day.`+"\n\n",
-		excerpt.InTokens(tokens*6/5)), nil
+	return "Fetched on " + day + `; "today" and "ago" below count from that day.` + "\n\n" + found, nil
 }
 
 // tokensOf is how much of a tool's output policy keeps, in tokens.

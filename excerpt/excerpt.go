@@ -74,16 +74,19 @@ func Set(l Limit) Limit {
 // more than that in vain ("larger requests may be capped by policy", the
 // tools' descriptions say). Of a token and a limit in bytes, a token is 4.
 // Codex: model_output_policy (core/src/tools/context.rs).
-func Least(n int, l Limit) Limit {
-	l = Set(l)
-	most := l.Limit
-	if l.Mode == models.Tokens {
-		most *= 4
+func Least(n int, l Limit) Limit { return lesser(InTokens(int64(n)), Set(l)) }
+
+func lesser(a, b Limit) Limit {
+	in := func(l Limit) int64 { // in quarters
+		if l.Mode == models.Tokens {
+			return 4 * l.Limit
+		}
+		return l.Limit
 	}
-	if asked := InTokens(int64(n)); 4*asked.Limit < most {
-		return asked
+	if in(a) < in(b) {
+		return a
 	}
-	return l
+	return b
 }
 
 // Gate is how long what a tool returned may be, if the model's catalog entry
@@ -101,6 +104,28 @@ func Gate(l Limit) Limit {
 	}
 	l.Limit += max(l.Limit/5, least)
 	return l
+}
+
+// Room is l, or as much of l as the gate of a model that keeps policy leaves
+// for a text that goes out with others: what a tool says around it. So what the
+// tool returns is not cut there a second time.
+func Room(l, policy Limit, around ...string) Limit {
+	left := Gate(policy)
+	const mark = 32 // tokens: the marker of a cut, and how many parts are gone
+	if left.Mode == models.Tokens {
+		left.Limit -= mark
+	} else {
+		left.Limit -= 4 * mark
+	}
+	for _, s := range around {
+		if left.Mode == models.Tokens {
+			left.Limit -= int64(Tokens(s))
+		} else {
+			left.Limit -= int64(len(s))
+		}
+	}
+	left.Limit = max(left.Limit, 0)
+	return lesser(l, left)
 }
 
 // Middle is s cut to l, if it is longer: its start and its end, half of l

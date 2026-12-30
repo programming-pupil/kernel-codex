@@ -114,12 +114,11 @@ func (turn Turn) look(ctx context.Context, c *cell, d time.Duration, maxTokens *
 		<-c.Over()
 	}
 	out, over := c.Take()
-	policy := atMost(turn.Truncation, maxTokens)
 	if !over {
-		return runsOn(c.id, out, time.Since(start), policy, turn.Cells.kept(out)), nil
+		return runsOn(c.id, out, time.Since(start), turn.Cells.kept(out)).result(turn.Truncation, maxTokens), nil
 	}
 	turn.Cells.tell(c)
-	r := told(out, time.Since(start), policy, c.note, turn.Cells.kept(out))
+	r := told(out, time.Since(start), c.note, turn.Cells.kept(out)).result(turn.Truncation, maxTokens)
 	if out.Err != nil && !errors.Is(out.Err, errTerminated) {
 		return codexapi.Result{}, &Failure{r}
 	}
@@ -135,9 +134,8 @@ func (turn Turn) yields() bool {
 // runsOn is what the model reads of a script that is not over: what it has
 // shown since the model last looked, and, for that is often nothing, what it
 // has done and does. The first line is Codex's; Codex says no more.
-func runsOn(id int, out codemode.Outcome, took time.Duration, policy excerpt.Limit, kept string) codexapi.Result {
-	r := newReport(fmt.Sprintf("%s%d", runningCell, id), took)
-	r.show(out, policy)
+func runsOn(id int, out codemode.Outcome, took time.Duration, kept string) *report {
+	r := newReport(fmt.Sprintf("%s%d", runningCell, id), took, out)
 	if len(out.Shown) == 0 {
 		r.say("(Nothing new is shown.)")
 	}
@@ -149,7 +147,7 @@ func runsOn(id int, out codemode.Outcome, took time.Duration, policy excerpt.Lim
 		r.say("Of those, not over yet: " + now)
 	}
 	r.say(kept)
-	return r.result()
+	return r
 }
 
 // runningCell starts the answer of a script that is not over; its ID is

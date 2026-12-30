@@ -15,7 +15,6 @@ import (
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/excerpt"
 	"github.com/programming-pupil/kernel-codex/manual"
-	"github.com/programming-pupil/kernel-codex/tools/unifiedexec"
 )
 
 // Lesson 70: code mode. The model writes a script that calls the other
@@ -224,7 +223,7 @@ func (codeMode) HandleParts(ctx context.Context, call Call) (codexapi.Result, er
 	}
 	start := time.Now()
 	out := codemode.Run(ctx, s)
-	r := told(out, time.Since(start), atMost(call.Turn.Truncation, asked.MaxOutputTokens), missing(source, fns), call.Turn.Cells.kept(out))
+	r := told(out, time.Since(start), missing(source, fns), call.Turn.Cells.kept(out)).result(call.Turn.Truncation, asked.MaxOutputTokens)
 	if out.Err != nil {
 		return codexapi.Result{}, &Failure{r}
 	}
@@ -323,7 +322,7 @@ func (f *Failure) Error() string { return f.Result.String() }
 //
 // noSuch says which tools the script called that there are none of, and kept
 // what it stored (Cells.kept).
-func told(out codemode.Outcome, took time.Duration, policy excerpt.Limit, noSuch, kept string) codexapi.Result {
+func told(out codemode.Outcome, took time.Duration, noSuch, kept string) *report {
 	stopped := true
 	status := "Script completed"
 	switch {
@@ -336,8 +335,7 @@ func told(out codemode.Outcome, took time.Duration, policy excerpt.Limit, noSuch
 	default:
 		stopped = false
 	}
-	r := newReport(status, took)
-	r.show(out, policy)
+	r := newReport(status, took, out)
 	say := r.say
 	if out.Err != nil && !stopped {
 		say("Script error:\n" + clip(out.Err.Error(), 4000))
@@ -363,37 +361,19 @@ func told(out codemode.Outcome, took time.Duration, policy excerpt.Limit, noSuch
 	if r.empty() {
 		say("(The script showed nothing: text(value) shows you a value.)")
 	}
-	return r.result()
+	return r
 }
 
-// report is an answer of exec or wait in the making.
-type report struct{ parts []codexapi.ContentPart }
-
-func newReport(status string, took time.Duration) *report {
-	return &report{[]codexapi.ContentPart{codexapi.TextPart(fmt.Sprintf("%s\nWall time %.1f seconds\nOutput:", status, took.Seconds()))}}
+// report is an answer of exec or wait in the making: how it went, what the
+// script showed, and what else there is to say, a line or a few each.
+type report struct {
+	status string
+	shown  []codexapi.ContentPart
+	notes  []string
 }
 
-// say adds a line, to the text before it if it is text.
-func (r *report) say(text string) {
-	if text == "" {
-		return
-	}
-	if last := &r.parts[len(r.parts)-1]; last.Type == "input_text" {
-		last.Text += "\n" + text
-	} else {
-		r.parts = append(r.parts, codexapi.TextPart(text))
-	}
-}
-
-// show adds what the script showed, cut to policy, and what is missing.
-func (r *report) show(out codemode.Outcome, policy excerpt.Limit) {
-	for _, p := range fit(out.Shown, policy) {
-		if p.Type == "input_text" {
-			r.say(p.Text)
-		} else {
-			r.parts = append(r.parts, p)
-		}
-	}
+func newReport(status string, took time.Duration, out codemode.Outcome) *report {
+	r := &report{status: fmt.Sprintf("%s\nWall time %.1f seconds\nOutput:", status, took.Seconds()), shown: joined(out.Shown)}
 	if out.Omitted > 0 {
 		r.say(fmt.Sprintf("(%d bytes in the middle of what was shown are left out, too many to keep: show less.)", out.Omitted))
 	}
@@ -403,47 +383,64 @@ func (r *report) show(out codemode.Outcome, policy excerpt.Limit) {
 	if out.Unkept > 0 {
 		r.say(fmt.Sprintf("(%d more pictures were shown, too many to keep: show fewer.)", out.Unkept))
 	}
+	return r
 }
 
-// empty says that there is only the first three lines so far.
-func (r *report) empty() bool {
-	return len(r.parts) == 1 && strings.HasSuffix(r.parts[0].Text, "\nOutput:")
-}
-
-func (r *report) result() codexapi.Result {
-	if len(r.parts) == 1 {
-		return codexapi.Result{Text: r.parts[0].Text}
-	}
-	return codexapi.Result{Parts: r.parts}
-}
-
-// fit is shown with its text cut to policy, what the model keeps of a
-// tool's output, all of it together: the pictures between do not count.
-func fit(shown []codexapi.ContentPart, policy excerpt.Limit) []codexapi.ContentPart {
+// joined is shown with the texts that follow each other made one, a line each,
+// and without those that say nothing.
+func joined(shown []codexapi.ContentPart) []codexapi.ContentPart {
 	var parts []codexapi.ContentPart
-	for _, p := range shown { // texts that follow each other are one
+	for _, p := range shown {
 		if n := len(parts); n > 0 && p.Type == "input_text" && parts[n-1].Type == "input_text" {
 			parts[n-1].Text += "\n" + p.Text
 		} else {
 			parts = append(parts, p)
 		}
 	}
-	if policy.Limit <= 0 {
-		policy = excerpt.InTokens(unifiedexec.DefaultMaxOutputTokens)
+	return slices.DeleteFunc(parts, func(p codexapi.ContentPart) bool { return p.Type == "input_text" && p.Text == "" })
+}
+
+func (r *report) say(text string) {
+	if text != "" {
+		r.notes = append(r.notes, text)
 	}
-	texts := int64(0)
-	for _, p := range parts {
-		if p.Type == "input_text" {
-			texts++
+}
+
+// empty says that there is nothing to say yet but how it went.
+func (r *report) empty() bool { return len(r.shown) == 0 && len(r.notes) == 0 }
+
+// result is the answer to a model that keeps policy of a tool's output, and
+// asked for maxTokens (nil: it did not say).
+//
+// All of it goes through one gate as it goes into the history (Lesson 91), so
+// it is made to fit there: what was shown is cut to what was asked for, and
+// shorter if the notes need the room. They are what the script itself does not
+// tell, that it failed, and why: they stay, whatever was asked for, and take
+// half of what the model keeps at most.
+func (r *report) result(policy excerpt.Limit, maxTokens *uint) codexapi.Result {
+	policy = excerpt.Set(policy)
+	half := policy
+	half.Limit /= 2
+	notes := excerpt.Middle(strings.Join(r.notes, "\n"), half)
+
+	parts := []codexapi.ContentPart{codexapi.TextPart(r.status)}
+	add := func(p codexapi.ContentPart) {
+		if last := &parts[len(parts)-1]; p.Type == "input_text" && last.Type == "input_text" {
+			last.Text += "\n" + p.Text
+		} else {
+			parts = append(parts, p)
 		}
 	}
-	policy.Limit /= max(texts, 1)
-	for i, p := range parts {
-		if p.Type == "input_text" {
-			parts[i].Text = excerpt.Middle(p.Text, policy)
-		}
+	for _, p := range excerpt.Parts(r.shown, excerpt.Room(atMost(policy, maxTokens), policy, r.status, notes)) {
+		add(p)
 	}
-	return parts
+	if notes != "" {
+		add(codexapi.TextPart(notes))
+	}
+	if len(parts) == 1 {
+		return codexapi.Result{Text: parts[0].Text}
+	}
+	return codexapi.Result{Parts: parts}
 }
 
 // calls says how many calls of which tools there were, and how many failed:

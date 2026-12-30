@@ -16,6 +16,7 @@ import (
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/codexapi/apitest"
+	"github.com/programming-pupil/kernel-codex/excerpt"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
 	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/tools"
@@ -407,15 +408,16 @@ func TestSearchAllowedSites(t *testing.T) {
 }
 
 // What the model reads of what was found: the day, then the text, cut to
-// what it keeps of a tool's output though the server counts characters.
+// what it keeps of a tool's output though the server counts characters. It is
+// cut once, as it goes into the history (Lesson 91).
 func TestSearchForModel(t *testing.T) {
 	forModel := func(found string, tokens int64) string {
 		t.Helper()
-		got, err := forModel(time.Now().Format(time.DateOnly), found, tokens)
+		got, err := forModel(time.Now().Format(time.DateOnly), found)
 		if err != nil {
 			t.Error(err)
 		}
-		return got
+		return throughGate([]codexapi.Item{{Type: "function_call_output", CallID: "c", Output: got}}, excerpt.InTokens(tokens))[0].Output
 	}
 	day := "Fetched on " + time.Now().Format(time.DateOnly) + `; "today" and "ago" below count from that day.` + "\n\n"
 	if got := forModel("found\n", 100); got != day+"found\n" {
@@ -428,7 +430,7 @@ func TestSearchForModel(t *testing.T) {
 	if got := forModel(english, 10_000); got != day+english {
 		t.Errorf("a full reply is cut: %d bytes", len(got))
 	}
-	if got := forModel(chinese, 10_000); len(got) > 48_200 || !utf8.ValidString(got) || !strings.Contains(got, day) || !strings.HasPrefix(got, "Warning: truncated output (original token count: ") || !strings.HasSuffix(got, "页...") {
+	if got := forModel(chinese, 10_000); len(got) > 48_200 || !utf8.ValidString(got) || !strings.Contains(got, day) || !strings.HasPrefix(got, "Warning: truncated output (original token count: ") || strings.Count(got, "runcated") != 2 || !strings.HasSuffix(got, "页...") {
 		t.Errorf("%d bytes: %.120q", len(got), got)
 	}
 	for policy, want := range map[models.TruncationPolicy]int64{{}: 10_000, {Mode: models.Tokens, Limit: 500}: 500, {Mode: models.Bytes, Limit: 40_000}: 10_000} {
