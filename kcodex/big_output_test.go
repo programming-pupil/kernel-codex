@@ -18,6 +18,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/kcodex"
 	"github.com/programming-pupil/kernel-codex/kcodex/kcodextest"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
+	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/tools"
 )
 
@@ -163,6 +164,60 @@ func TestNothingBigGetsIn(t *testing.T) {
 			told := h.WaitFor("the news that it was cut", func(ev kcodex.Event) bool { _, ok := ev.(kcodex.OutputCut); return ok }).(kcodex.OutputCut)
 			if told.Read > excerpt.Default || told.Of < 3*excerpt.Default {
 				t.Errorf("the client is told %+v", told)
+			}
+		})
+	}
+}
+
+// TestWhoDecidesHowMuch: the catalog says how much a model keeps of a tool's
+// output, tool_output_token_limit puts another number in its place, and
+// max_output_tokens, in a call, can only ask for less. A tool that takes no such
+// number has the first two.
+func TestWhoDecidesHowMuch(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "big.log"), []byte(bigLog), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = root.Close() })
+	for _, tt := range []struct {
+		name          string
+		config, asked int64 // 0: not said
+		want          int
+	}{
+		{"the catalog", 0, 0, 10_000},
+		{"the config, less", 700, 0, 700},
+		{"the config, more", 15_000, 0, 15_000},
+		{"the call, less", 0, 300, 300},
+		{"the call, more", 0, 50_000, 10_000},
+		{"the call, more than the config", 700, 5000, 700},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			args := map[string]any{"cmd": "cat '" + filepath.Join(dir, "big.log") + "'"}
+			if tt.asked > 0 {
+				args["max_output_tokens"] = tt.asked
+			}
+			b, _ := json.Marshal(args)
+			h := kcodextest.NewWith(t, kcodextest.Options{Layer: kcodextest.Layers[len(kcodextest.Layers)-1], Timeout: time.Minute,
+				Config: kcodex.Config{ModelName: "gpt-6-luna", Tools: []kcodex.Tool{kcodex.ExecCommand(), kcodex.WriteStdin(), kcodex.ReadFile(root)},
+					ModelOverrides: models.Overrides{ToolOutputTokenLimit: tt.config}}},
+				modeltest.Calls(modeltest.Call("c1", "exec_command", string(b)), modeltest.Call("c2", "read_file", `{"path":"big.log"}`)), modeltest.Answer("好。"))
+			if _, err := h.Run("看看"); err != nil {
+				t.Fatal(err)
+			}
+			ps := h.Prompts()
+			in := ps[len(ps)-1].Input
+			file := excerpt.Default
+			if tt.config > 0 {
+				file = int(tt.config)
+			}
+			for i, want := range []int{tt.want, file} {
+				if n := excerpt.Tokens(in[len(in)-2+i].Output); n < want || n > want+100 {
+					t.Errorf("result %d has %d tokens, want %d and a few lines", i+1, n, want)
+				}
 			}
 		})
 	}

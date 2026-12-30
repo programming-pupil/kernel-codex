@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"time"
@@ -386,11 +387,17 @@ func yieldOf(ms *uint64, def time.Duration) time.Duration {
 	return time.Duration(min(*ms, uint64(time.Hour/time.Millisecond))) * time.Millisecond // clamped later anyway
 }
 
-// maxTokensOf is n, or the default if the model did not say. 0 is 0: an
-// answer with no output, only the header.
+// maxTokensOf is n, or, if the model did not say, as many as it keeps of a
+// tool's output, however many that are. 0 is 0: an answer with no output, only
+// the header.
+//
+// Codex has 10,000 for a model that did not say, whatever the catalog and the
+// config have: a user who raises tool_output_token_limit finds commands cut
+// where they were (openai/codex#64408). So had kcodex, up to Lesson 91.
 func maxTokensOf(n *uint) int {
+	const all = math.MaxInt32
 	if n == nil {
-		return unifiedexec.DefaultMaxOutputTokens
+		return all
 	}
-	return int(min(*n, 1<<31))
+	return int(min(*n, all))
 }

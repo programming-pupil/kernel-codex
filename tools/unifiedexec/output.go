@@ -102,7 +102,8 @@ func (b *headTail) text() string {
 func omissionMarker(n int) string { return fmt.Sprintf("... %d bytes omitted ...", n) }
 
 // DefaultMaxOutputTokens is how many tokens of output the model reads
-// when it does not say (max_output_tokens).
+// when nobody says: not it, in the call (max_output_tokens), nor its catalog
+// entry.
 const DefaultMaxOutputTokens = excerpt.Default
 
 // render is the output as the model reads it, cut to l. text is what was
