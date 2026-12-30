@@ -20,9 +20,10 @@ import (
 
 // Lesson 83: what the model is told of the commands it left running. They are
 // real processes, each with a time limit of its own, and end when the test
-// says so: untilFile waits for a file.
+// says so: untilFile waits for a file. Ctrl+C ends it too, whenever it comes: without the
+// trap bash goes on if a sleep was just over, about one time in 12.
 
-const untilFile = `i=0; while [ ! -e done ] && [ $i -lt 1500 ]; do i=$((i+1)); sleep 0.02; done; echo ok`
+const untilFile = `trap 'exit 130' INT; i=0; while [ ! -e done ] && [ $i -lt 1500 ]; do i=$((i+1)); sleep 0.02; done; echo ok`
 
 // startsOne is a reply that starts one, in dir, and waits a quarter of a
 // second for it.
