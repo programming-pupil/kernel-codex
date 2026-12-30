@@ -52,7 +52,7 @@ type Info struct {
 	EffectiveContextWindowPercent int64 `json:"effective_context_window_percent"`
 
 	// TruncationPolicy is how much of a tool's output goes into the
-	// history (a later lesson truncates it).
+	// history (package excerpt, Lesson 91).
 	TruncationPolicy TruncationPolicy `json:"truncation_policy"`
 
 	// DefaultReasoningLevel is the effort the model uses when none is set.

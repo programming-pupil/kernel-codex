@@ -65,7 +65,8 @@ func filed(it codexapi.Item) rollout.Item {
 // (submitInput), and images.Prepare has its answer still. Lesson 60.
 func (s *Session) record(items ...codexapi.Item) {
 	c := s.cfg.Load()
-	recordItems(&s.history, s.rec, readyImages(items, c.pictureBudget(c.model()))...)
+	m := c.model()
+	recordItems(&s.history, s.rec, throughGate(readyImages(items, c.pictureBudget(m)), m.TruncationPolicy)...)
 }
 
 // deliver puts ev on the event queue, written to the file first if it is

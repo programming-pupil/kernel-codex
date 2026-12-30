@@ -129,7 +129,7 @@ func TestSizeFollowsTheCount(t *testing.T) {
 			t.Errorf("request %d is said to be %+v, and is %d of 258,400", i+2, n, has(ps[i+1]))
 		}
 	}
-	if n := got[1].Estimated; n < 20_000 || n > 30_000 {
+	if n := got[1].Estimated; n < 10_000 || n > 10_200 { // of aLog, what the model keeps (Lesson 91)
 		t.Errorf("the log is said to be %d tokens", n)
 	}
 	if n := got[2].Estimated; n != tokencount.Item(codexapi.UserMessage("还有吗？")) {

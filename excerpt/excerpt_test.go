@@ -19,6 +19,11 @@ func TestMiddleKeepsBothEnds(t *testing.T) {
 	if Middle(s, InTokens(14)) != s {
 		t.Error("cut what fits")
 	}
+	// Longer than 24 tokens, and half of it is not longer than 12, whichever.
+	s = "é\n" + strings.Repeat("a", 90) + "\r"
+	if got, want := Middle(s, InTokens(24)), "é\n"+strings.Repeat("a", 44)+"…1 tokens truncated…"+strings.Repeat("a", 45)+"\r"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
 }
 
 func TestMiddleCutsBetweenRunes(t *testing.T) {
@@ -46,7 +51,7 @@ func TestLeast(t *testing.T) {
 		{50_000, tokens, InTokens(10_000)}, // asked for more than the policy: capped
 		{1_000, bytes, InTokens(1_000)},    // 4000 bytes < 10000
 		{10_000, bytes, bytes},
-		{50_000, models.TruncationPolicy{}, InTokens(50_000)}, // no policy: no cap
+		{50_000, models.TruncationPolicy{}, InTokens(Default)}, // no policy: Default, not no cap
 	} {
 		if got := Least(c.max, c.model); got != c.want {
 			t.Errorf("Least(%d, %v) = %v, want %v", c.max, c.model, got, c.want)

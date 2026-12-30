@@ -1075,7 +1075,7 @@ func (s *Session) admitAndRun(ctx context.Context, tc *turnContext, t task) (eng
 func (s *Session) turnContext(id string, p *permit) *turnContext {
 	cfg := *s.cfg.Load()
 	budget, refused := cfg.toolImages(cfg.model()) // Lesson 59
-	h := turnHistory{h: &s.history, p: p, rec: s.rec, images: cfg.pictureBudget(cfg.model())}
+	h := turnHistory{h: &s.history, p: p, rec: s.rec, images: cfg.pictureBudget(cfg.model()), policy: cfg.model().TruncationPolicy}
 	tc := &turnContext{
 		id:        id,
 		sessionID: s.id,

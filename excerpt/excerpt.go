@@ -61,20 +61,45 @@ func Fits(s string, l Limit) bool {
 	return int64(len(s)) <= l.Limit
 }
 
+// Set is l, or Default if nobody set it.
+func Set(l Limit) Limit {
+	if l.Limit <= 0 {
+		return InTokens(Default)
+	}
+	return l
+}
+
 // Least is the smaller of the two: n tokens, what a call asks for, and l, what
 // the model's catalog entry lets stay of a tool's output. A model asks for
 // more than that in vain ("larger requests may be capped by policy", the
-// tools' descriptions say). An l not set caps nothing. Of a token and a limit
-// in bytes, a token is 4. Codex: model_output_policy
-// (core/src/tools/context.rs).
+// tools' descriptions say). Of a token and a limit in bytes, a token is 4.
+// Codex: model_output_policy (core/src/tools/context.rs).
 func Least(n int, l Limit) Limit {
-	most := 4 * l.Limit
-	if l.Mode != models.Tokens {
-		most = l.Limit
+	l = Set(l)
+	most := l.Limit
+	if l.Mode == models.Tokens {
+		most *= 4
 	}
-	if asked := InTokens(int64(n)); l.Limit <= 0 || 4*asked.Limit < most {
+	if asked := InTokens(int64(n)); 4*asked.Limit < most {
 		return asked
 	}
+	return l
+}
+
+// Gate is how long what a tool returned may be, if the model's catalog entry
+// lets l stay of it: a fifth more than l, and 100 tokens at least.
+//
+// Some tools cut what they return themselves, for the model can ask them for
+// less than l, and then add a few lines of their own: how long a command took,
+// how it ended. What such a tool returned was cut once, to l, and must not be
+// cut again for those lines. Codex allows a fifth, for the JSON around it.
+func Gate(l Limit) Limit {
+	l = Set(l)
+	least := int64(100)
+	if l.Mode != models.Tokens {
+		least *= 4
+	}
+	l.Limit += max(l.Limit/5, least)
 	return l
 }
 
@@ -90,14 +115,31 @@ func Middle(s string, l Limit) string {
 	if Fits(s, l) {
 		return s
 	}
-	half := l.Limit / 2
+	start, end := middle(s, l)
+	return s[:start] + marker(s[start:end], l) + s[end:]
+}
+
+// middle is where the middle of s starts and ends, that l leaves no room for.
+func middle(s string, l Limit) (start, end int) {
 	if l.Mode != models.Tokens {
-		start, end := floorRune(s, int(half)), ceilRune(s, len(s)-int(l.Limit-half))
-		return s[:start] + fmt.Sprintf("…%d chars truncated…", utf8.RuneCountInString(s[start:end])) + s[end:]
+		half := l.Limit / 2
+		return floorRune(s, int(half)), ceilRune(s, len(s)-int(l.Limit-half))
 	}
 	room := 4 * l.Limit
-	start, end := head(s, room/2), tail(s, room-room/2)
-	return s[:start] + fmt.Sprintf("…%d tokens truncated…", Tokens(s[start:end])) + s[end:]
+	start, end = head(s, room/2), tail(s, room-room/2)
+	// By the second ruler a text can be longer than its two halves are
+	// together, when it is halves of words that they come to: then the two
+	// meet, or more, and still something has to go.
+	_, next := utf8.DecodeRuneInString(s[start:])
+	return start, max(end, start+next)
+}
+
+// marker is what stands where gone was.
+func marker(gone string, l Limit) string {
+	if l.Mode != models.Tokens {
+		return fmt.Sprintf("…%d chars truncated…", utf8.RuneCountInString(gone))
+	}
+	return fmt.Sprintf("…%d tokens truncated…", Tokens(gone))
 }
 
 // head is where the longest start of s ends that is no longer than room
@@ -123,7 +165,12 @@ func Warned(s string, l Limit) string {
 	if Fits(s, l) {
 		return s
 	}
-	return Warning(Tokens(s)) + fmt.Sprintf("Total output lines: %d\n\n", Lines(s)) + Middle(s, l)
+	return warning(s) + Middle(s, l)
+}
+
+// warning is what stands before what is left of s.
+func warning(s string) string {
+	return Warning(Tokens(s)) + fmt.Sprintf("Total output lines: %d\n\n", Lines(s))
 }
 
 // Warning is the line a text that was cut starts with; it was of so many

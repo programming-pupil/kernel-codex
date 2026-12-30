@@ -4,6 +4,7 @@ import (
 	"sync"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/excerpt"
 	"github.com/programming-pupil/kernel-codex/history"
 	"github.com/programming-pupil/kernel-codex/images"
 	"github.com/programming-pupil/kernel-codex/threadstore"
@@ -54,13 +55,17 @@ type turnHistory struct {
 	// images is how big the pictures recorded may be (pictureBudget).
 	// Lesson 59.
 	images images.Budget
+	// policy is how much of what a tool returned is recorded (throughGate).
+	// Lesson 91.
+	policy excerpt.Limit
 }
 
 // Record records items, unless the permit is revoked: the pictures in
-// them as they can be sent (readyImages). That is done before the permit
-// is asked for: whoever takes it back must not wait for it.
+// them as they can be sent (readyImages), what tools returned no longer than
+// the model reads (throughGate). That is done before the permit is asked for:
+// whoever takes it back must not wait for it.
 func (t turnHistory) Record(items ...codexapi.Item) {
-	items = readyImages(items, t.images)
+	items = throughGate(readyImages(items, t.images), t.policy)
 	t.p.do(func() {
 		recordItems(t.h, t.rec, items...)
 		t.p.wrote = true
