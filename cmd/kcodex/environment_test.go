@@ -70,7 +70,7 @@ func TestPromptInputEnvironment(t *testing.T) {
 	if code := run([]string{"debug", "prompt-input", "-blocks", "你好"}, &stdout, &stderr); code != 0 {
 		t.Fatalf("exit code = %d, stderr: %s", code, stderr.String())
 	}
-	want := regexp.MustCompile(`(?s)\n02  user       kcodex: environment_context +\d+ bytes\n` +
+	want := regexp.MustCompile(`(?s)\n02  user       kcodex: environment_context +\d+ bytes(?: +~\d+ tokens)?\n` +
 		`    \| user: <environment_context>\n    \|   <cwd>[^\n]+</cwd>\n    \|   <shell>sh</shell>\n    \|   <os>[^\n]+</os>\n` +
 		`    \|   <current_date>[-\d]+</current_date>\n    \|   <timezone>[^\n]+</timezone>\n    \| </environment_context>\n\n03  user       you `)
 	if !want.MatchString(stdout.String()) {

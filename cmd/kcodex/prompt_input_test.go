@@ -182,7 +182,7 @@ func TestPromptInputBlocks(t *testing.T) {
 		"<current_time_reminder>It is 2020-01-01 00:00:00 UTC.</current_time_reminder>\n一\n二\n三\n四\n五"}, &stdout, &stderr); code != 0 {
 		t.Fatalf("exit code = %d, stderr: %s", code, stderr.String())
 	}
-	got := regexp.MustCompile(` +[\d,]+ bytes`).ReplaceAllString(stdout.String(), " N bytes")
+	got := regexp.MustCompile(` +[\d,]+ bytes(?: +~[\d,]+ tokens)?`).ReplaceAllString(stdout.String(), " N bytes")
 	want := `gpt-6-luna: 3 items in the input, N bytes
 
 00  developer  kcodex: instructions N bytes
@@ -231,7 +231,7 @@ func TestPrintBlocksOutline(t *testing.T) {
 	if err := printBlocks(&out, req, 0); err != nil {
 		t.Fatal(err)
 	}
-	got := regexp.MustCompile(` +[\d,]+ bytes(\n\n?)`).ReplaceAllString(out.String(), "$1")
+	got := regexp.MustCompile(` +[\d,]+ bytes(?: +~[\d,]+ tokens)?(\n\n?)`).ReplaceAllString(out.String(), "$1")
 	const want = `m: 3 items in the input,
 
 00  developer  kcodex: instructions

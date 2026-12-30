@@ -131,7 +131,7 @@ func TestPromptInputWhose(t *testing.T) {
 	}
 	out := shown("-context", "open_file=a.go", "-trusted", "style=写短句。", "-c", "developer_instructions=\"注释用中文写。\"", "你好")
 	q := regexp.QuoteMeta
-	const size = ` +[\d,]+ bytes\n`
+	const size = ` +[\d,]+ bytes(?: +~[\d,]+ tokens)?\n`
 	want := regexp.MustCompile(`(?s)\n00  developer  kcodex: instructions` + size + `.*?    \| instructions, user ` + q(filepath.Join(home, "config.toml")) + `\n` +
 		`\n01  developer  kcodex: the tools` + size + `.*?` +
 		`\n02  developer  kcodex: developer_instructions` + size + `.*?    \| developer_instructions, flags\n` +

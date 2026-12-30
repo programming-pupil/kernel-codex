@@ -60,7 +60,7 @@ func TestPromptInputResume(t *testing.T) {
 	if code := run([]string{"debug", "prompt-input", "-blocks", "-yolo", "-resume", id, "把首页标题改成 Lin's Shop"}, &stdout, &stderr); code != 0 {
 		t.Fatalf("exit code = %d, stderr: %s", code, stderr.String())
 	}
-	got := regexp.MustCompile(` +[\d,]+ bytes`).ReplaceAllString(stdout.String(), " N bytes")
+	got := regexp.MustCompile(` +[\d,]+ bytes(?: +~[\d,]+ tokens)?`).ReplaceAllString(stdout.String(), " N bytes")
 	got = strings.ReplaceAll(got, work, "WORK")
 	want := `gpt-6-luna: 11 items in the input, N bytes
 
@@ -174,7 +174,7 @@ developer  kcodex: tools new or changed N bytes
 		if code := run(args, &stdout, &stderr); code != 0 {
 			t.Fatalf("exit code = %d, stderr: %s", code, stderr.String())
 		}
-		got := regexp.MustCompile(` +[\d,]+ bytes`).ReplaceAllString(stdout.String(), " N bytes")
+		got := regexp.MustCompile(` +[\d,]+ bytes(?: +~[\d,]+ tokens)?`).ReplaceAllString(stdout.String(), " N bytes")
 		got = regexp.MustCompile(`(?m)^\d\d  `).ReplaceAllString(got, "")
 		if !strings.Contains(got, tt.want) || strings.Contains(got, "kcodex: the tools") {
 			t.Errorf("%q: it shows\n%s\nwant in it\n%s", tt.args, stdout.String(), tt.want)
@@ -195,7 +195,7 @@ func TestPromptInputExec(t *testing.T) {
 	if code := run(args, &stdout, &stderr); code != 0 {
 		t.Fatalf("exit code = %d, stderr: %s", code, stderr.String())
 	}
-	got := regexp.MustCompile(` +[\d,]+ bytes`).ReplaceAllString(stdout.String(), " N bytes")
+	got := regexp.MustCompile(` +[\d,]+ bytes(?: +~[\d,]+ tokens)?`).ReplaceAllString(stdout.String(), " N bytes")
 	for _, want := range []string{`
 developer  kcodex: exec_tools N bytes
     | developer: <exec_tools>

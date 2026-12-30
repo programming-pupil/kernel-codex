@@ -103,7 +103,7 @@ func TestPromptInputAgentsMD(t *testing.T) {
 		t.Fatalf("exit code = %d, stderr: %s", code, stderr.String())
 	}
 	q := regexp.QuoteMeta
-	want := regexp.MustCompile(`(?s)\n02  user       kcodex: agents_md +\d+ bytes\n    \| user: # AGENTS\.md instructions for ` + q(cwd) + `\n.*?` +
+	want := regexp.MustCompile(`(?s)\n02  user       kcodex: agents_md +\d+ bytes(?: +~\d+ tokens)?\n    \| user: # AGENTS\.md instructions for ` + q(cwd) + `\n.*?` +
 		`\n    \|    19 bytes  ` + q(filepath.Join(home, "AGENTS.md")) + `\n    \|     0 bytes  ` + q(filepath.Join(filepath.Dir(cwd), "AGENTS.md")) + `  \(cut: the file has 24\)` +
 		`\n    \|    21 bytes  ` + q(filepath.Join(cwd, "AGENTS.md")) + `\n\n03  user       kcodex: environment_context `)
 	if !want.MatchString(stdout.String()) {
