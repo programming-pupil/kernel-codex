@@ -5,6 +5,7 @@ import (
 	"sync"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/fragment"
 	"github.com/programming-pupil/kernel-codex/hostcontext"
 	"github.com/programming-pupil/kernel-codex/models"
@@ -65,10 +66,25 @@ func (t *startedNotes) has(text string) bool {
 	return t.texts[text]
 }
 
-// tellStarted is what to put after a summary: what the model has going. No item:
+// goingOn is s, and the questions that wait in items, for the user. nil: nothing.
+func goingOn(s worldstate.Started, items []codexapi.Item) *engine.Going {
+	g := &engine.Going{Stored: len(s.Stored), Questions: len(openQuestions(items))}
+	for _, c := range s.Commands {
+		g.Commands = append(g.Commands, c.ID)
+	}
+	for _, c := range s.Scripts {
+		g.Scripts = append(g.Scripts, c.Cell)
+	}
+	if len(g.Commands)+len(g.Scripts)+g.Stored+g.Questions == 0 {
+		return nil
+	}
+	return g
+}
+
+// tellStarted is what to put after a summary: s, what the model has going. No item:
 // nothing.
-func (tc *turnContext) tellStarted() []codexapi.Item {
-	text := tc.started().Text()
+func (tc *turnContext) tellStarted(s worldstate.Started) []codexapi.Item {
+	text := s.Text()
 	if text == "" {
 		return nil
 	}

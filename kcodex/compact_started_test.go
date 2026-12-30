@@ -4,6 +4,7 @@ package kcodex_test
 
 import (
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -78,9 +79,16 @@ func TestStartedOutlivesSummary(t *testing.T) {
 		}
 	}
 
+	goes := func(when string, want *kcodex.Going) {
+		t.Helper()
+		if got := compacts(t, s).Going; !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: the user is told of %+v, want %+v", when, got, want)
+		}
+	}
+
 	say(t, s, "一")
 	check("nothing was made short")
-	compacts(t, s)
+	goes("made short", &kcodex.Going{Commands: []int{1000, 1001}, Scripts: []int{1}, Stored: 1})
 	say(t, s, "二")
 	first := server(1000, "") + server(1001, " (in "+web+")") + rest
 	check("made short", first)
@@ -90,11 +98,11 @@ func TestStartedOutlivesSummary(t *testing.T) {
 	}
 	say(t, s, "三")
 	check("a session is stopped: that is for command_sessions to say", first)
-	compacts(t, s)
+	goes("made short again", &kcodex.Going{Commands: []int{1001}, Scripts: []int{1}, Stored: 1})
 	say(t, s, "四")
 	check("made short again", server(1001, " (in "+web+")")+rest)
 	say(t, s, "五")
-	compacts(t, s)
+	goes("all of it is over", &kcodex.Going{Stored: 1})
 	say(t, s, "六")
 	check("all of it is over", "stored by scripts, for load: \"bad\" (4 B)")
 }

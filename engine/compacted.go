@@ -105,10 +105,22 @@ type Compacted struct {
 	// Said is how many messages of the user's stayed, word for word; Left how
 	// many did not, this time and before.
 	Said, Left int
+	// Going is what goes on: the calls that started it are gone, and the model was told
+	// anew what it is. nil: nothing does. Lesson 99.
+	Going *Going
 	// Before is about how big the next request would have been, and After about
 	// how big it is now: with what the user has said, if that is what it is for
 	// (BeforeTurn), else but for what they will say.
 	Before, After tokencount.Size
+}
+
+// Going is what of the model's outlives a summary.
+type Going struct {
+	Commands []int // the IDs of the sessions of exec_command
+	Scripts  []int // the cell IDs of exec's
+	// Stored is how many values the scripts keep, Questions how many questions wait for
+	// an answer of the user's (request_user_input_async).
+	Stored, Questions int
 }
 
 func (Compacting) isEvent() {}

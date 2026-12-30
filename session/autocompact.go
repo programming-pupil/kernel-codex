@@ -115,7 +115,8 @@ func (tc *turnContext) warn(format string, args ...any) {
 func (tc *turnContext) least(m models.Info, fresh int, opening bool) (a inRequest) {
 	items := tc.history.ForPrompt()
 	old := items[:len(items)-fresh]
-	short := tc.shortOf(old, "", m).Items
+	made, _ := tc.shortOf(old, "", m)
+	short := made.Items
 	if i := fragment.Last(old, fragment.ConversationSummary); i >= 0 {
 		short[fragment.Last(short, fragment.ConversationSummary)] = old[i]
 	}

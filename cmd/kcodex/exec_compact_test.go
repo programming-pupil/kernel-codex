@@ -195,7 +195,8 @@ func TestExecCompactQuestions(t *testing.T) {
 	}
 	atTerminal(t, "")
 	useTerminal(t, false)
-	if _, stderr := exec0(t, "exec", "compact", "-yolo", id[1]); strings.Contains(stderr, "warning") {
+	if _, stderr := exec0(t, "exec", "compact", "-yolo", id[1]); strings.Contains(stderr, "warning") ||
+		!strings.Contains(stderr, "\n1 message of yours kept word for word\ngoes on, and the model is told of it: not answered yet: 1 question\nsummary\n") {
 		t.Errorf("stderr:\n%s", stderr)
 	}
 	p := runs(t, "exec", "resume", "-yolo", "-color", "never", id[1])
@@ -354,5 +355,21 @@ func TestExecHandover(t *testing.T) {
 	const nor = "is as it was: gpt-6.1-sol could not sum it up (HTTP 404 model_not_found: The model `gpt-6.1-sol` does not exist or you do not have access to it.), nor could gpt-6-luna (there is no room to ask"
 	if code != 1 || !strings.Contains(errs.String(), no) || !strings.Contains(errs.String(), nor) {
 		t.Errorf("exit code %d:\n%s", code, errs.String())
+	}
+}
+
+// TestGoingOn: what the user reads of what goes on.
+func TestGoingOn(t *testing.T) {
+	for _, tt := range []struct {
+		g    kc.Going
+		want string
+	}{
+		{kc.Going{Commands: []int{1000}}, "goes on, and the model is told of it: 1 command (1000)"},
+		{kc.Going{Commands: []int{1000, 1001}, Scripts: []int{3}, Stored: 1, Questions: 2},
+			"goes on, and the model is told of it: 2 commands (1000, 1001); 1 script (3); stored: 1 value; not answered yet: 2 questions"},
+	} {
+		if got := goingOn(tt.g); got != tt.want {
+			t.Errorf("%+v: %q, want %q", tt.g, got, tt.want)
+		}
 	}
 }

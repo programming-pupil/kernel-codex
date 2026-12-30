@@ -106,6 +106,9 @@ func (p *execPrinter) compacted(ev engine.Compacted) {
 		said += fmt.Sprintf(", %d older not", ev.Left)
 	}
 	fmt.Fprintln(p.w, p.style(said, dim))
+	if ev.Going != nil {
+		fmt.Fprintln(p.w, p.style(goingOn(*ev.Going), dim))
+	}
 	summary := harmless(strings.TrimSpace(ev.Summary))
 	fmt.Fprintln(p.w, p.style("summary", italic, magenta))
 	if ev.Phase == engine.Asked {
@@ -113,4 +116,28 @@ func (p *execPrinter) compacted(ev engine.Compacted) {
 	} else {
 		p.lines(summary, 6, dim)
 	}
+}
+
+// goingOn says what goes on though the conversation does not say any more how it
+// began: the user may wonder whether the server is still up, and the model still knows
+// of it. Lesson 99.
+func goingOn(g engine.Going) string {
+	var s []string
+	if n := len(g.Commands); n > 0 {
+		s = append(s, plural(n, "command")+" "+numbers(g.Commands))
+	}
+	if n := len(g.Scripts); n > 0 {
+		s = append(s, plural(n, "script")+" "+numbers(g.Scripts))
+	}
+	if g.Stored > 0 {
+		s = append(s, "stored: "+plural(g.Stored, "value"))
+	}
+	if g.Questions > 0 {
+		s = append(s, "not answered yet: "+plural(g.Questions, "question"))
+	}
+	return "goes on, and the model is told of it: " + strings.Join(s, "; ")
+}
+
+func numbers(ids []int) string {
+	return "(" + strings.Trim(strings.ReplaceAll(fmt.Sprint(ids), " ", ", "), "[]") + ")"
 }

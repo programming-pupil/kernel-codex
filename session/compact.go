@@ -15,6 +15,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/rollout"
 	"github.com/programming-pupil/kernel-codex/spend"
 	"github.com/programming-pupil/kernel-codex/tokencount"
+	"github.com/programming-pupil/kernel-codex/worldstate"
 )
 
 // Lesson 95: the conversation is made short (package compact). It is a turn of
@@ -192,7 +193,7 @@ func (tc *turnContext) makeShort(ctx context.Context, how *shortening) error {
 	if n, long := sq.tooMuch(); n > 0 {
 		tc.cfg.windows.refused(cfg.ModelName, n, long)
 	}
-	short := tc.shortOf(old, summary, tc.cfg.model())
+	short, now := tc.shortOf(old, summary, tc.cfg.model())
 	fresh := how.fresh
 	if fresh > 0 {
 		all := tc.withOpening(short.Items)
@@ -203,7 +204,7 @@ func (tc *turnContext) makeShort(ctx context.Context, how *shortening) error {
 	if after.Total() >= before.Total() && !how.longer {
 		return ErrNotShorter
 	}
-	done := engine.Compacted{Phase: how.phase, Summary: summary, Said: short.Said, Left: short.Left, Before: before, After: after}
+	done := engine.Compacted{Phase: how.phase, Summary: summary, Said: short.Said, Left: short.Left, Going: goingOn(now, short.Items), Before: before, After: after}
 	if ctx.Err() != nil || !tc.replace(short, done, tc.contextLine(tc.asks)) {
 		return context.Cause(ctx)
 	}
@@ -212,11 +213,12 @@ func (tc *turnContext) makeShort(ctx context.Context, how *shortening) error {
 }
 
 // shortOf is the conversation that takes the place of old, for m to go on with: the
-// summary, and what the model has going (Lesson 99).
-func (tc *turnContext) shortOf(old []codexapi.Item, summary string, m models.Info) compact.Short {
+// summary, and what the model has going, which it returns too (Lesson 99).
+func (tc *turnContext) shortOf(old []codexapi.Item, summary string, m models.Info) (compact.Short, worldstate.Started) {
 	short := compact.Replace(old, tc.startsWith(old), summary, tc.keeps(m), tc.dropped)
-	short.Items = append(short.Items, tc.tellStarted()...)
-	return short
+	now := tc.started()
+	short.Items = append(short.Items, tc.tellStarted(now)...)
+	return short, now
 }
 
 // summaryRequest is the request that asks for the summary, but for what asks for
