@@ -131,7 +131,7 @@ func unasked(h heard) error {
 	if h.err != nil {
 		return h.err
 	}
-	return errNonsense{fmt.Sprintf("a %q, and nobody had asked", short(h.Type, 60))}
+	return errNonsense{fmt.Sprintf("a %q, and nobody had asked", lines.Short(h.Type, 60))}
 }
 
 // ask has the plugin make a line of s. It is started if it does not run.
@@ -148,7 +148,7 @@ func (r *runner) ask(s State) (string, error) {
 	case err != nil:
 		return "", err
 	case m.Type != msgLine:
-		return "", errNonsense{fmt.Sprintf("a %q, and was asked for a %q", short(m.Type, 60), msgLine)}
+		return "", errNonsense{fmt.Sprintf("a %q, and was asked for a %q", lines.Short(m.Type, 60), msgLine)}
 	case m.ID != r.c.id:
 		return "", errNonsense{fmt.Sprintf("the answer to question %d, and was asked question %d", m.ID, r.c.id)}
 	}
@@ -175,7 +175,7 @@ func (r *runner) start() error {
 	case err != nil:
 		return err
 	case m.Type != msgReady:
-		return errNonsense{fmt.Sprintf("a %q first, and that is to be a %q", short(m.Type, 60), msgReady)}
+		return errNonsense{fmt.Sprintf("a %q first, and that is to be a %q", lines.Short(m.Type, 60), msgReady)}
 	case m.Protocol != protocol:
 		return fmt.Errorf("it speaks version %d, and this is version %d", m.Protocol, protocol)
 	}

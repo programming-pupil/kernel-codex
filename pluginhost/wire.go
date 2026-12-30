@@ -4,9 +4,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"strings"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/programming-pupil/kernel-codex/internal/lines"
 )
@@ -88,33 +85,10 @@ func next(r *lines.Reader) (m message, err error) {
 		return m, err
 	}
 	if err := json.Unmarshal(line, &m); err != nil || m.Type == "" {
-		return m, errNonsense{fmt.Sprintf("\"%s\", and that is no message", short(clean(string(line)), 60))}
+		return m, errNonsense{fmt.Sprintf("\"%s\", and that is no message", lines.Short(clean(string(line)), 60))}
 	}
 	return m, nil
 }
 
-// clean is what of a plugin's text is shown: one line, not too long, and
-// nothing in it that a terminal would obey rather than show. ESC ]52 could
-// otherwise write to the clipboard, and U+202E turns what follows around.
-func clean(text string) string {
-	text = strings.Map(func(r rune) rune {
-		switch {
-		case r == '\n' || r == '\t':
-			return ' '
-		case unicode.Is(unicode.C, r) || r == utf8.RuneError || r == '\u2028' || r == '\u2029':
-			return -1
-		}
-		return r
-	}, text)
-	return short(strings.TrimSpace(text), maxText)
-}
-
-// short is s, or its first n characters.
-func short(s string, n int) string {
-	for i := range s {
-		if n--; n < 0 {
-			return s[:i] + "…"
-		}
-	}
-	return s
-}
+// clean is what of a plugin's text is shown.
+func clean(text string) string { return lines.Plain(text, maxText) }
