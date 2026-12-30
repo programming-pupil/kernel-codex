@@ -108,6 +108,7 @@
 | 86 | `course/86-exec-definitions` | exec 的说明书拆开记：模型只剩 exec 时，加一个工具只补一条 |
 | 87 | `course/87-context-fragments` | 上下文片段：每段话记一笔账，是什么、谁写的；用户照抄标签也不认错 |
 | 88 | `course/88-token-count` | 历史管理与 token 计数：下一次请求有多少 token，发之前就知道 |
+| 89 | `course/89-usage-cost` | 用量与花费：一次会话花了多少 token、多少钱，没报用量的也数出来 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -136,41 +137,46 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 88 课 历史管理与 token 计数：下一次请求有多少 token
+## 本分支：第 89 课 用量与花费：一次会话花了多少 token、多少钱
 
 | | |
 |---|---|
-| 上一课 | `course/87-context-fragments` |
-| 下一课 | 第 89 课 用量与花费：一次会话花了多少 token、多少钱，额度还剩多少（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/87-context-fragments..course/88-token-count` |
+| 上一课 | `course/88-token-count` |
+| 下一课 | 第 90 课 额度：还剩多少、几点重置，怎么告诉用户（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/88-token-count..course/89-usage-cost` |
 
-一个请求有多少 token，服务器数完才告诉你。可发之前就得知道：装不装得下，该不该先压缩。这一课发之前先报一个数：**上一封回信里服务器数过的，加上之后新来的几条**。只有新来的几条要估。
+上一课问的是「下一次请求多大」，只看最后一封回信。这一课问「到现在花了多少」：每个请求都要算，漏一个就少一笔。难就难在漏：断了线的、被插话的、按停的、预热的、画图的，都花了钱，都容易忘。
 
-- `tokencount.Text`：一段字有多少 token。看是什么字，不看多少字节：短单词算一个，数字三位一个，汉字四个算三个。原来 4 字节算一个，英文、中文、代码差不多，日志、JSON 只估到一半多。
-- `tokencount.Item`、`Tools`：只算模型看得见的。id 不算；图按尺寸；加密的推理按长度折；`web_search` 在请求里只有一个名字，服务器替它写了四千多 token。
-- `tokencount.Size`：服务器数过多少，估了多少，窗口多大，还剩百分之几。
-- 数到哪儿为止，**只有带着用量的回信能往前挪**。断在半路的、没带用量的、被停掉的，写下的那几条留着估。
-- 续上、分叉、退回、换模型、换工具，都接着用。拿不准的往大了说，下一封回信就改回来。
-- `RequestSent.Context`：每个请求发出去之前有多大。`Session.ContextSize`：随时问。换模型时「装不装得下」也用它。
+- **发出去一个请求，就结一张单**（`engine.Bill`）。写完、写到上限、失败、断线、按停，不管怎么收尾，只有一张。服务器没接的（429、503、连不上）不算。
+- **没报用量的，数出来**：几个、为什么、估的有多少。不当 0，也不混进总数里。
+- `spend.Account`：会话的总账。按「哪家、哪个模型、哪一档、是不是超过 272,000 token」分开加，因为单价就是这么分的。每个请求在会话文件里一行（Codex 的 `token_usage_record`，多记了模型、档位、为什么没报）。
+- `spend.Prices`：单价照抄官方价格页（2026-12-30 读的），钱用整数算。没有价的模型就说没有价。别家的模型，自己在配置里写价。
+- 续上接着加；分叉从零算，之前的是原来那个会话花的；退回只退对话，不退钱。
+- `kcodex exec` 收尾说这次花了多少；`kcodex sessions usage` 看整个会话，`-requests` 一个请求一行。
 
 ```console
-$ kcodex debug tokens '店长说……少了几单。' '把 orders 里两天的订单都看一遍……' …
-request  turn    counted + estimated =    said    it had      off   all estimated      off
-      1     1          0 +     1,050 =   1,050     1,040    +1.0%           1,050    +1.0%
-      5     1      1,428 +       940 =   2,368     2,307    +2.6%           2,321    +0.6%
-      8     2      3,084 +     1,892 =   4,976     4,928    +1.0%           5,043    +2.3%
-     13     5     10,693 +        22 =  10,715    10,714    +0.0%          10,956    +2.3%
-
-off by 61 tokens at most; guessing at all of it, by 242
+$ kcodex sessions usage -requests 会话号
+   #  turn   for       model     tier   input  cached  written  output         cost
+   5     2  turn  gpt-6-luna  default     696       0        0      70     $0.00010
+   6     2  turn  gpt-6-luna        -    ~933       0        0    ~250      cut off
+   7     2  turn  gpt-6-luna  default   1,056       0        0     272     $0.00024
+   8     3  turn  gpt-6-luna        -  ~1,352       0        0    ~105  spoken over
+   9     3  turn  gpt-6-luna  default   1,364   1,348       13     108    $0.000069
+  10     5  turn  gpt-6-luna        -  ~1,500       0        0    ~279      stopped
+…
+in all: $0.00076 for 9 requests
+  not in it: 3 requests with no usage (1 cut off, 1 spoken over, 1 stopped), about 3,785 tokens in, 634 out
+OpenAI's prices are those of 2026-12-30; what it charges is on its own bill.
 ```
 
-- 这个会话 13 个请求（gpt-6-luna），发之前说的，最多差 61 个 token。要是每次都把整份历史按字节重估，最后一个请求会多说 9,523 个。
-- 和 Codex 不同：Codex 也是「上次的数加上新的」，新的按 4 字节一个估。kcodex 换了估法；还剩百分之几，也不照抄 Codex 先减 12,000。
+- 上面是真请求：一次断线、一次插话、一次按停。报了用量的 9 个里，8 个和服务器发来的逐个对过，一个不差；最后一个，转发的那头没来得及记。没报的 3 个，照估的数算，差不多也值这么多钱。
+- 账是自己记的，不是账单。真正收多少钱，看 OpenAI 的账单。
+- 和 Codex 不同：Codex 没拿到用量就跳过，不提；预热、独立的搜索、画图不进总数；分叉接着原来的总数往上加。kcodex 都记，分叉从零开始。
 
 ```bash
 make test
-go test -v ./tokencount
-go test -race -v -run 'Size|Count' ./session ./kcodex
+go test -race -v ./spend
+go test -race -v -run 'Bill|Spent|Usage' ./engine ./session ./kcodex ./cmd/kcodex
 ```
 
 ## 环境
