@@ -72,15 +72,11 @@ func tellTime(items []codexapi.Item, by clock.Clock, every time.Duration) (codex
 // developer message counts: the user may write what they like.
 func lastTold(items []codexapi.Item) (at time.Time, unavailable bool) {
 	for i := len(items) - 1; i >= 0; i-- {
-		it := items[i]
-		if it.Type != "message" || it.Role != fragment.Developer || len(it.Content) != 1 {
-			continue
-		}
-		text := it.Content[0].Text
-		if _, ok := fragment.Body(fragment.TimeUnavailable, text); ok {
+		one := items[i : i+1]
+		for range fragment.Said(one, fragment.TimeUnavailable) {
 			return time.Time{}, true
 		}
-		if said, ok := fragment.Body(fragment.CurrentTime, text); ok {
+		for said := range fragment.Said(one, fragment.CurrentTime) {
 			if at, err := time.Parse(clock.Layout, said); err == nil {
 				return at, false
 			}

@@ -29,8 +29,9 @@ func HostContext(key, text string, trusted bool) codexapi.Item {
 	return it
 }
 
-// IsHostContext says whether it is a HostContext of key. It goes by the role
-// and the marks, as Said does.
+// IsHostContext says whether it reads like a HostContext of key: by the role and
+// the marks, which is all the model has to go by. Whether a program brought it
+// is for IsBrought to say.
 func IsHostContext(it codexapi.Item, key string, trusted bool) bool {
 	role, name := User, externalPrefix+key
 	if trusted {
@@ -38,6 +39,14 @@ func IsHostContext(it codexapi.Item, key string, trusted bool) bool {
 	}
 	return it.Type == "message" && it.Role == role && len(it.Content) == 1 &&
 		strings.HasPrefix(it.Content[0].Text, "<"+name+">") && strings.HasSuffix(it.Content[0].Text, "</"+name+">")
+}
+
+// IsBrought says whether a program brought it, which IsHostContext of some key,
+// or somebody else wrote it to look so. One without notes, from the file of a
+// kcodex before Lesson 87, is what it looks like.
+func IsBrought(it codexapi.Item) bool {
+	_, ok := HostKey(it)
+	return ok || it.Notes == nil
 }
 
 // HostContextGone is the message that says what was told under key does not

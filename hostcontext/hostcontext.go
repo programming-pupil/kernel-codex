@@ -75,13 +75,17 @@ func Check(cs []Context) error {
 // marks: for a server that does not take the first.
 func Tell(items []codexapi.Item, cs []Context, asMessages bool) (told []codexapi.Item, cut []string) {
 	for _, c := range cs {
-		last, how := lastOf(items, c.Key)
 		if c.Text == "" {
-			if how != never && how != gone {
+			// Only what a program brought is a program's to take back: a user who
+			// wrote the like between the same marks meant what they wrote. Lesson 87.
+			if _, how := lastOf(items, c.Key, fragment.IsBrought); how != never && how != gone {
 				told = append(told, fragment.HostContextGone(c.Key))
 			}
 			continue
 		}
+		// Whoever wrote it, it is what the model read last: what a program brought
+		// before that is not what it goes by any more.
+		last, how := lastOf(items, c.Key, func(codexapi.Item) bool { return true })
 		text := strings.ToValidUTF8(c.Text, "\uFFFD")
 		short := unifiedexec.Truncate(text, models.TruncationPolicy{Mode: models.Tokens, Limit: Limit})
 		as := output
@@ -92,7 +96,7 @@ func Tell(items []codexapi.Item, cs []Context, asMessages bool) (told []codexapi
 			as = external
 		}
 		// Told already? As it was told then: it may go another way now.
-		if c.Trusted == (how == trusted) && how != never && how != gone && says(last, how.item(c.Key, short)) {
+		if c.Trusted == (how == trusted) && fragment.IsBrought(last) && how != never && how != gone && says(last, how.item(c.Key, short)) {
 			continue
 		}
 		told = append(told, as.item(c.Key, short))
@@ -124,8 +128,9 @@ func (f form) item(key, text string) codexapi.Item {
 	return codexapi.ContextOutput(key, text)
 }
 
-// lastOf is the last item that tells of key, and how it does.
-func lastOf(items []codexapi.Item, key string) (codexapi.Item, form) {
+// lastOf is the last item that tells of key, of those that count, and how it
+// does.
+func lastOf(items []codexapi.Item, key string, counts func(codexapi.Item) bool) (codexapi.Item, form) {
 	forGone := fragment.HostContextGone(key)
 	for _, it := range slices.Backward(items) {
 		switch {
@@ -135,6 +140,7 @@ func lastOf(items []codexapi.Item, key string) (codexapi.Item, form) {
 			}
 		case says(it, forGone):
 			return it, gone
+		case !counts(it):
 		case fragment.IsHostContext(it, key, false):
 			return it, external
 		case fragment.IsHostContext(it, key, true):

@@ -159,16 +159,19 @@ func (e Context) Say(told []string) string {
 	return body
 }
 
-// lastOf is what was last told of each thing: its line, letter for letter.
+// lastOf is what was last told of each thing: its line, as lines has it. Who
+// wrote it may not have kept to kcodex's lines (fragment.Told).
 func lastOf(told []string) map[string]string {
 	last := map[string]string{}
 	for _, body := range told {
-		for line := range strings.Lines(body) {
-			line = strings.TrimSuffix(line, "\n")
-			for _, thing := range things {
-				if line == gone(thing) || strings.HasPrefix(line, "  <"+thing+">") {
-					last[thing] = line
-				}
+		for _, thing := range things {
+			opening, closing := "<"+thing+">", "</"+thing+">"
+			at := strings.LastIndex(body, opening)
+			if value, _, ok := strings.Cut(body[at+1:], closing); at >= 0 && ok {
+				last[thing] = "  <" + value + closing
+			}
+			if strings.LastIndex(body, strings.TrimSpace(gone(thing))) > at {
+				last[thing] = gone(thing)
 			}
 		}
 	}

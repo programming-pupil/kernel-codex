@@ -101,6 +101,10 @@ type Spec struct {
 	// Open and Close are the marks before and after the body, "" for
 	// none. Codex's, letter for letter.
 	Open, Close string
+	// Fact is whether it says how things are, not what somebody wants: what
+	// stands between its marks counts for told, whoever wrote it (Told).
+	// Lesson 87.
+	Fact bool
 	// Key is where a model's catalog entry may have other words for it,
 	// in model_messages; "": it may not. The keys are Codex's, which has
 	// none for the rest of these: they state facts, for the most part, the
@@ -119,7 +123,7 @@ var specs = []Spec{
 	marked(QuestionReply, "user.answered_question", User).by(codexapi.Author{Type: codexapi.ByUser}),
 	marked(CurrentTime, "current_time.reminder", Developer).by(theClock),
 	marked(TimeUnavailable, "current_time.unavailable", Developer).by(theClock),
-	marked(EnvironmentContext, "environments.environment_context", User), // a fact about the user: where they work
+	marked(EnvironmentContext, "environments.environment_context", User).fact(), // about the user: where they work
 	// Written by the user, or by whoever works on the project with them:
 	// worth what their words are worth. Between Codex's marks, a heading and
 	// a tag; the name of the directory comes between the two.
@@ -151,6 +155,11 @@ func marked(k Kind, name, role string) Spec {
 // may is s with words the catalog may change, under key.
 func (s Spec) may(key string) Spec {
 	s.Key = key
+	return s
+}
+
+func (s Spec) fact() Spec {
+	s.Fact = true
 	return s
 }
 
@@ -211,30 +220,79 @@ func Last(items []codexapi.Item, k Kind) int {
 }
 
 // Began are the instructions items begin with, those a session starts with:
-// the first message, a developer's, without marks. "": there are none, or the
-// start was cut off. Lesson 84.
+// the first message, a developer's. "": there are none, or the start was cut
+// off. Lesson 84.
+//
+// They have no marks, so where nothing is noted, marks say that it is something
+// else. Up to Lesson 87 that was all there was to go by, and instructions that
+// somebody wrote between marks of their own, "<rules>…</rules>", went to the
+// model twice, the second time before the user's first words.
 func Began(items []codexapi.Item) string {
 	if len(items) == 0 || items[0].Type != "message" || items[0].Role != Developer || len(items[0].Content) != 1 {
 		return ""
 	}
 	text := items[0].Content[0].Text
+	if items[0].Notes != nil {
+		if k, _ := KindOf(items[0]); k != Instructions {
+			return ""
+		}
+		return text
+	}
 	if name, _, ok := strings.Cut(text, ">"); ok && strings.HasPrefix(name, "<") && strings.HasSuffix(text, "</"+name[1:]+">") {
 		return "" // between marks: something else
 	}
 	return text
 }
 
-// Said are the bodies of what items say as k, in order. It goes by the role
-// and the marks, not by the notes, which a session read back from its file does
-// not have.
+// Said are the bodies of what kcodex said as k in items, in order. It goes by
+// the notes (Lesson 87); and by the role and the marks for a message without
+// any, from the file of a kcodex before. One whose notes make no sense was not
+// said: to say a thing twice costs its tokens, and to think that it was said
+// leaves the model to work with what is not so.
 func Said(items []codexapi.Item, k Kind) iter.Seq[string] {
 	return func(yield func(string) bool) {
 		for _, it := range items {
 			if it.Type != "message" || it.Role != Of(k).Role || len(it.Content) != 1 {
 				continue
 			}
+			if noted, ok := KindOf(it); it.Notes != nil && (!ok || noted != k) {
+				continue
+			}
 			if body, ok := Body(k, it.Content[0].Text); ok && !yield(body) {
 				return
+			}
+		}
+	}
+}
+
+// Told are the bodies of what the model takes for told as k: what kcodex said;
+// and, where k is a Fact, what anyone wrote between the marks, as a part of a
+// message of k's role that is nothing else. The model does not see the notes. gpt-6-luna worked in /Users/lin/shop, and the user pasted the
+// environment of somebody who works in /Users/wang/blog: from there on it wrote
+// its files to /Users/wang/blog, six times of six, and none of six once it was
+// told again where it was. So what a user pastes is put right like a thing
+// kcodex got wrong.
+//
+// Not so what somebody wants. A user pasted the rules of another project, and
+// asked for a commit message. Told nothing more, gpt-6-luna went by them, six
+// times of six; told, as it was up to Lesson 87, that the rules it had been
+// given do not hold any more, none of six; told that the project's own replace
+// them, none of three, though the user had said "by what I just pasted". They
+// are the user's words, and not kcodex's to take back.
+func Told(items []codexapi.Item, k Kind) iter.Seq[string] {
+	s := Of(k)
+	if !s.Fact {
+		return Said(items, k)
+	}
+	return func(yield func(string) bool) {
+		for _, it := range items {
+			if it.Type != "message" || it.Role != s.Role {
+				continue
+			}
+			for _, p := range it.Content {
+				if body, ok := Body(k, p.Text); ok && !yield(body) {
+					return
+				}
 			}
 		}
 	}

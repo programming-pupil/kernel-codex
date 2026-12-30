@@ -44,7 +44,7 @@ type Section interface {
 	// before every request.
 	Kind() fragment.Kind
 	// Say is what to tell of it a model that was told told before, oldest
-	// first: what stood between the marks each time. "": nothing, for it
+	// first: what stood between the marks each time (fragment.Told). "": nothing, for it
 	// knows. Something that was told and cannot be made out, by a kcodex of
 	// another version, say, was told all the same: what is said now has to
 	// take its place.
@@ -70,7 +70,7 @@ func Tell(items []codexapi.Item, world ...Section) []codexapi.Item {
 			panic(fmt.Sprintf("worldstate: two sections are %s", k))
 		}
 		kinds = append(kinds, k)
-		body := s.Say(slices.Collect(fragment.Said(items, k)))
+		body := s.Say(slices.Collect(fragment.Told(items, k)))
 		if o, ok := s.(over); ok && body == "" {
 			body = o.again(items, out)
 		}
