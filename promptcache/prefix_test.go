@@ -161,6 +161,10 @@ func answers(n int) []modeltest.Reply {
 // then says the same 60 times.
 const drawsProgress = `{"cmd":"i=1; while [ $i -le 70 ]; do printf '\\r%d of 70' $i; i=$((i+1)); done; echo; i=0; while [ $i -lt 60 ]; do echo bye; i=$((i+1)); done","yield_time_ms":30000}`
 
+// fillsTheScreen has exec_command run a program that draws on the whole screen, and goes on
+// until a key is typed.
+const fillsTheScreen = `{"cmd":"stty raw -echo; printf '\\033[?1049h\\033[H\\033[2J\\033[7mopen\\033[m\\033[2;1Hclosed'; dd bs=1 count=1 >/dev/null 2>&1; printf '\\033[?1049lbye'","tty":true,"yield_time_ms":1000}`
+
 // TestPrefix: what happens between two requests of a session, and where the
 // second stops being what the first was (apitest's Breaks). "" is what is
 // wanted; a row with another says why it is so.
@@ -678,6 +682,37 @@ func TestPrefix(t *testing.T) {
 				}
 			},
 			want: []string{"", "", "", ""},
+		},
+		{
+			// Lesson 94: each look at a program that fills the screen stays in the
+			// history as it was, however the screen looks later on: polled again, after
+			// it left, in a session gone on with where nobody looks, and in a fork.
+			name: "a program fills the screen, is looked at, and leaves; resumed, nobody looks; forked",
+			config: func(c *kcodex.Config) {
+				c.Tools = append(c.Tools, kcodex.ExecCommand(), kcodex.WriteStdin())
+			},
+			replies: []modeltest.Reply{
+				modeltest.Calls(modeltest.Call("c1", "exec_command", fillsTheScreen)),
+				modeltest.Calls(modeltest.Call("c2", "write_stdin", `{"session_id":1000,"chars":""}`)),
+				modeltest.Calls(modeltest.Call("c3", "write_stdin", `{"session_id":1000,"chars":"q","yield_time_ms":10000}`)), modeltest.Answer("好。"),
+				modeltest.Answer("好。"), modeltest.Answer("好。"),
+			},
+			do: func(s *scene) {
+				s.say("一")
+				s.reopen(func(c *kcodex.Config) { c.Features = map[string]bool{"terminal_screens": false} })
+				s.say("二")
+				s.reopen(func(c *kcodex.Config) { c.Features = nil })
+				s.goOn(s.agent.Fork(s.t.Context(), s.session.ID(), kcodex.ForkParams{SameCache: true}))
+				s.say("三")
+				last := s.api.Requests()[5].Body
+				for said, times := range map[string]int{`:]\n⟦open⟧\nclosed\n[kcodex: What is between ⟦ and ⟧ is highlighted. The cursor is in row 2, after \"closed\", at the end.]`: 2,
+					`the same as before this call`: 1, `Output:\nbye`: 1} {
+					if n := bytes.Count(last, []byte(said)); n != times {
+						s.t.Errorf("the last request has %s %d times, want %d", said, n, times)
+					}
+				}
+			},
+			want: []string{"", "", "", "", ""},
 		},
 		{
 			// It says how hard to think in words of its own, before

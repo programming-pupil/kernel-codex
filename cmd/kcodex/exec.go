@@ -212,6 +212,12 @@ times and more in a row, or a few that do so together, once, with a line that sa
 how often. You get what the command wrote, and so do the saved outputs. The
 feature washed_outputs, off, has the model read the bytes.
 
+A program that fills the screen of its terminal, an editor, a menu or top, does not
+write one line after the other. Of such a program the model reads what is on the
+screen at the end of each call: 24 rows of 80 columns, what is highlighted, and where
+the cursor is. The feature terminal_screens, off, has it read the bytes, of a terminal
+that is said to be a dumb one, where most of these programs do not start.
+
 An index of the sessions, state_1.json in the kcodex home, is read from
 their files as they are written: exec resume finds a session by it, and
 -last reads only the files it needs to, not all of them. Each file it

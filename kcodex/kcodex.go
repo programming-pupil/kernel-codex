@@ -172,7 +172,8 @@ type Config struct {
 	// MiB of an output, and 256 MiB of a session's. When nothing can be written,
 	// no turn fails for it. kcodex exec's is tool_outputs in the kcodex home. The
 	// feature saved_outputs, off, saves none. Lesson 92. They are saved as they were
-	// written; the model reads them washed (feature washed_outputs). Lesson 93.
+	// written; the model reads them washed (feature washed_outputs), Lesson 93, and
+	// what is drawn on the whole screen as it looks (terminal_screens), Lesson 94.
 	OutputsDir   string
 	OutputLimits OutputLimits
 	// Instructions, if not "", is a developer message each session starts
@@ -632,6 +633,7 @@ func (a *Agent) setFeatures(c *session.Config, on features.Set) {
 		c.OutputsDir = a.outputsDir
 	}
 	c.WashOutputs = on.Enabled(features.WashedOutputs) // Lesson 93
+	c.Screens = on.Enabled(features.TerminalScreens)   // Lesson 94
 	c.Access.Auto = on.Enabled(features.CliDaybreak)
 	c.UntrustedAsMessages = !on.Enabled(features.UntrustedAsToolOutput) // Lesson 82
 	c.TellCommands = on.Enabled(features.CommandSessions)               // Lesson 83

@@ -32,6 +32,7 @@ local_thread_store_compression  under development  false
 saved_outputs                   stable             true
 shell_snapshot                  stable             true
 sleep_tool                      stable             true
+terminal_screens                stable             true
 ui_plugins                      experimental       false
 unbounded_connection_retries    stable             true
 unified_exec_tty                stable             true
@@ -55,6 +56,7 @@ local_thread_store_compression  under development  false
 saved_outputs                   stable             true
 shell_snapshot                  stable             true
 sleep_tool                      stable             true
+terminal_screens                stable             true
 ui_plugins                      experimental       false
 unbounded_connection_retries    stable             false
 unified_exec_tty                stable             true
@@ -79,6 +81,7 @@ local_thread_store_compression  under development  false
 saved_outputs                   stable             true
 shell_snapshot                  stable             true
 sleep_tool                      stable             true
+terminal_screens                stable             true
 ui_plugins                      experimental       false
 unbounded_connection_retries    stable             false
 unified_exec_tty                stable             true
@@ -101,6 +104,7 @@ local_thread_store_compression  under development  false
 saved_outputs                   stable             true
 shell_snapshot                  stable             true
 sleep_tool                      stable             true
+terminal_screens                stable             true
 ui_plugins                      experimental       false
 unbounded_connection_retries    stable             true
 unified_exec_tty                stable             true

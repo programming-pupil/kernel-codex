@@ -158,6 +158,11 @@ const (
 	// colors, and lines that are the same once. kcodex's own flag: Codex hands the
 	// model the bytes. Lesson 93.
 	WashedOutputs = "washed_outputs"
+	// TerminalScreens: of a program that fills the screen of its terminal, an editor or
+	// a menu, the model reads what is on it when a call ends, not what was written to
+	// draw it; and the terminal is said to be one that can be drawn on. kcodex's own
+	// flag: Codex hands the model the bytes, of a terminal it calls dumb. Lesson 94.
+	TerminalScreens = "terminal_screens"
 	// UIPlugins: the programs of the config's [ui_plugins] may write a line
 	// into kcodex's screen. kcodex's own flag: Codex's plugin host has none,
 	// for nothing starts it yet. Lesson 75.
@@ -165,9 +170,8 @@ const (
 )
 
 // All is kcodex's features. Their stages and defaults are Codex's, but
-// for SavedOutputs, WashedOutputs and UIPlugins, which Codex does not have, and
-// the defaults of
-// ImageGeneration, and of CommandSessions and IncrementalExecTools, which Codex
+// for SavedOutputs, WashedOutputs, TerminalScreens and UIPlugins, which Codex does
+// not have, and the defaults of ImageGeneration, and of CommandSessions and IncrementalExecTools, which Codex
 // turned on after v0.172 (PRs 65746 and 68665): its instant_interrupt is under
 // development, yet on by default.
 var All = Registry{
@@ -238,6 +242,10 @@ var All = Registry{
 	{
 		Key: WashedOutputs, Stage: Stable, Default: true,
 		Doc: "of what commands write, give the model what is to be seen in the end, and lines that are the same once",
+	},
+	{
+		Key: TerminalScreens, Stage: Stable, Default: true,
+		Doc: "of a program that fills the screen of its terminal, give the model what is on it",
 	},
 	{
 		Key: ImageGeneration, Stage: Stable, Default: false,

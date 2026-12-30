@@ -74,6 +74,10 @@
           "description": "Let the model wait without holding a process, until something comes in. Stable; on by default.",
           "type": "boolean"
         },
+        "terminal_screens": {
+          "description": "Of a program that fills the screen of its terminal, give the model what is on it. Stable; on by default.",
+          "type": "boolean"
+        },
         "ui_plugins": {
           "description": "Let the programs of [ui_plugins] write a line into kcodex's screen. Experimental; off by default.",
           "type": "boolean"
