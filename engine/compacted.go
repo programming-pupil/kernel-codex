@@ -24,6 +24,25 @@ const (
 	AfterTurn Phase = "post_turn"
 )
 
+// Handover is why the summary is asked of the model that answered last, and not of the
+// one the turn asks. Lesson 98.
+type Handover string
+
+const (
+	// NoHandover: the turn's own model writes it.
+	NoHandover Handover = ""
+	// SmallerWindow: the turn's model takes less than the one before, and the
+	// conversation is over its line. Codex's CompactionReason::ModelDownshift.
+	SmallerWindow Handover = "smaller_window"
+	// TookLess: the turn's model was thought to take as much, and its server refused the
+	// first request. The one before has read all of that.
+	TookLess Handover = "took_less"
+	// Sealed: the server has made a part of the conversation into something that only the
+	// models of one family read, and the turn's is of another. Codex's
+	// CompactionReason::CompHashChanged.
+	Sealed Handover = "sealed"
+)
+
 // Compacting: the conversation is about to be made short, by itself: the model is
 // asked for the summary next. That takes some seconds in which nothing else
 // happens, so whoever waits is told why. Lesson 96.

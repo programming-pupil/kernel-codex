@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
 	"github.com/programming-pupil/kernel-codex/models"
@@ -136,5 +137,43 @@ func TestWhoAnsweredWithoutCounting(t *testing.T) {
 	want := answerer{model: "gpt-6-luna"}
 	if r, _ := fromFile(t, path); s.last.by != want || r.last.by != want {
 		t.Errorf("%+v, and in the file %+v; want %+v", s.last.by, r.last.by, want)
+	}
+}
+
+// TestHandover: who sums up the conversation, and why.
+func TestHandover(t *testing.T) {
+	m := func(name string, window int64, hash string) models.Info {
+		return models.Info{Slug: name, ContextWindow: window, EffectiveContextWindowPercent: 95, CompHash: hash}
+	}
+	big, small, same := m("big", 100_000, "a"), m("small", 20_000, "a"), m("same", 20_000, "a")
+	other, old := m("other", 100_000, "b"), m("old", 100_000, "")
+	for _, tt := range []struct {
+		name string
+		h    handing
+		want engine.Handover
+	}{
+		{"nobody has answered", handing{now: small, due: true}, ""},
+		{"it fits", handing{was: big, now: small}, ""},
+		{"it does not, and it fitted before", handing{was: big, now: small, due: true}, engine.SmallerWindow},
+		{"to a larger one, which is full too", handing{was: small, now: big, due: true}, ""},
+		{"to one as large", handing{was: small, now: same, due: true}, ""},
+		{"the same model", handing{was: big, now: big, due: true}, ""},
+		{"as large, the server said no, and the one before has room", handing{was: small, now: same, due: true, refused: true, size: 15_000}, engine.TookLess},
+		{"nor has that", handing{was: small, now: same, due: true, refused: true, size: 19_500}, ""},
+		{"another family, and it is all text", handing{was: big, now: other}, ""},
+		{"another family, and a part is sealed", handing{was: big, now: other, sealed: true}, engine.Sealed},
+		{"the same model, of another family by now", handing{was: big, now: m("big", 100_000, "c"), sealed: true}, engine.Sealed},
+		{"the same family", handing{was: big, now: m("next", 100_000, "a"), sealed: true}, ""},
+		{"nobody knows the family of the one before", handing{was: old, now: other, sealed: true}, ""},
+		{"nor of the new one", handing{was: other, now: old, sealed: true}, ""},
+		{"nobody knows, and it does not fit", handing{was: old, now: small, due: true, sealed: true}, engine.SmallerWindow},
+		{"no window is known", handing{was: m("x", 0, ""), now: m("y", 0, ""), due: true, refused: true, size: 10}, ""},
+	} {
+		if got := tt.h.why(); got != tt.want {
+			t.Errorf("%s: %q, want %q", tt.name, got, tt.want)
+		}
+	}
+	if sealed([]codexapi.Item{codexapi.UserMessage("一"), {Type: "reasoning"}}) || !sealed([]codexapi.Item{codexapi.UserMessage("一"), {Type: "compaction"}}) {
+		t.Error("sealed")
 	}
 }
