@@ -261,3 +261,95 @@ func TestScreenAnswersAreNobodyElses(t *testing.T) {
 		}
 	})
 }
+
+// TestScreenIsWaitedFor: a call that ends while the program draws waits for it to be done,
+// if that is soon.
+func TestScreenIsWaitedFor(t *testing.T) {
+	const ms = time.Millisecond
+	type draw struct {
+		at   time.Duration
+		what string
+	}
+	for _, c := range []struct {
+		name  string
+		draws []draw
+		wall  time.Duration
+		want  string // on the screen
+	}{
+		{"drawn long ago", []draw{{10 * ms, "\x1b[?1049hall"}}, 250 * ms, "all"},
+		{"drawn just now", []draw{{10 * ms, "\x1b[?1049h"}, {240 * ms, "all"}}, 290 * ms, "all"},
+		{"in the middle of it", []draw{{230 * ms, "\x1b[?1049ha"}, {260 * ms, "l"}, {300 * ms, "l"}}, 350 * ms, "all"},
+		{"no more of it for a while", []draw{{200 * ms, "\x1b[?1049hal"}, {260 * ms, "l"}}, 250 * ms, "al"},
+		{"it says that it draws", []draw{{10 * ms, "\x1b[?1049h\x1b[?2026ha"}, {520 * ms, "ll\x1b[?2026l"}}, 570 * ms, "all"},
+		{"and never that it is done", []draw{{10 * ms, "\x1b[?1049h\x1b[?2026hall"}}, 750 * ms, "all"},
+		{"it left meanwhile", []draw{{240 * ms, "\x1b[?1049hall"}, {260 * ms, "\x1b[?1049lbye"}}, 290 * ms, ""},
+		{"no program fills the screen", []draw{{240 * ms, "all"}, {260 * ms, "more"}}, 250 * ms, ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				m, fs := fakeManager(t)
+				m.startTTY = m.start
+				fs.onScreen(true, func(f *fake, _ string) {
+					go func() {
+						begin := time.Now()
+						for _, d := range c.draws {
+							time.Sleep(time.Until(begin.Add(d.at)))
+							f.say(d.what)
+						}
+					}()
+				})
+				if _, err := m.ExecTTY(t.Context(), "fake", "/w", 0); err != nil {
+					t.Fatal(err)
+				}
+				out, err := m.Write(t.Context(), 1000, "x", 0)
+				if err != nil || out.Wall != c.wall {
+					t.Errorf("%v: it took %v, want %v", err, out.Wall, c.wall)
+				}
+				got := ""
+				if out.screen != nil {
+					got = strings.Join(out.screen.Lines, "|")
+				}
+				if got != c.want {
+					t.Errorf("on the screen: %q, want %q", got, c.want)
+				}
+			})
+		})
+	}
+}
+
+// TestScreenNeverDone: one that draws all the time is looked at in time, and the turn can
+// be stopped while a call waits for it; one that ends is not waited for.
+func TestScreenNeverDone(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		m, fs := fakeManager(t)
+		m.startTTY = m.start
+		f := fs.onScreen(true, func(f *fake, s string) {
+			if s == "q" {
+				time.AfterFunc(305*time.Millisecond, func() { f.say("\x1b[?1049lbye"); f.end(0) })
+			}
+		})
+		drawn := make(chan struct{})
+		go func() {
+			defer close(drawn)
+			f.say("\x1b[?1049h")
+			for i := 0; !f.hasExited(); i++ {
+				f.say(fmt.Sprintf("\r%d", i))
+				time.Sleep(10 * time.Millisecond)
+			}
+		}()
+		out, err := m.ExecTTY(t.Context(), "fake", "/w", 0)
+		if err != nil || out.Wall != minYield+drawingWait || out.screen == nil {
+			t.Errorf("%v: %+v", err, out)
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
+		defer cancel()
+		if out, err = m.Write(ctx, 1000, "x", 0); err == nil || out.Wall != 300*time.Millisecond || out.SessionID != 1000 {
+			t.Errorf("stopped: %v, %+v", err, out)
+		}
+		out, err = m.Write(t.Context(), 1000, "q", 0)
+		if err != nil || out.Wall != 305*time.Millisecond || out.SessionID != 0 || body(t, out) != "bye" {
+			t.Errorf("it ended: %v, %+v, %q", err, out, body(t, out))
+		}
+		<-drawn
+	})
+}

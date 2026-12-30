@@ -1,9 +1,11 @@
 package unifiedexec
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/programming-pupil/kernel-codex/excerpt"
 	"github.com/programming-pupil/kernel-codex/vt"
@@ -39,6 +41,52 @@ func (c *command) look() *drawn {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.pending.look()
+}
+
+// A program draws in many small writes, and what is on the screen between two of them is
+// half of the old and half of the new. One that has written nothing for drawnWait has
+// drawn what it was going to: vim, less, pico and a menu in curses were done within a
+// millisecond or so of their first byte. One that draws without end, a clock or a game,
+// is looked at in the middle of it after drawingWait.
+const (
+	drawnWait   = 50 * time.Millisecond
+	drawingWait = 500 * time.Millisecond
+)
+
+// drawing waits for c to be done with what it is drawing, if it fills the screen. It
+// never makes a call shorter: a program may think before it draws, and how long only
+// the model can guess (yield_time_ms).
+func drawing(ctx context.Context, c *command) error {
+	end := time.Now().Add(drawingWait)
+	for {
+		d := min(c.drawnIn(), time.Until(end))
+		if d <= 0 {
+			return nil
+		}
+		t := time.NewTimer(d)
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return ctx.Err()
+		case <-c.exited:
+			t.Stop()
+			return wait(ctx, c, time.Now().Add(postExitWait))
+		case <-t.C:
+		}
+	}
+}
+
+// drawnIn is how long to wait before looking whether c is done drawing; 0: it is.
+func (c *command) drawnIn() time.Duration {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	switch t := c.pending.term; {
+	case c.hasExited() || t == nil || !t.Full():
+		return 0
+	case t.Painting(): // it says so
+		return drawnWait
+	}
+	return drawnWait - time.Since(c.wrote)
 }
 
 // answers is what the terminal answers the command, since it was last asked.

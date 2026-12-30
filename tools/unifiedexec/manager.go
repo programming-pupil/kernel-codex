@@ -175,7 +175,9 @@ func (m *Manager) Run(ctx context.Context, c Command, yield time.Duration) (Outp
 			m.letGo(s, answered)
 		}()
 	}
-	err = wait(ctx, cmd, begin.Add(yield))
+	if err = wait(ctx, cmd, begin.Add(yield)); err == nil {
+		err = drawing(ctx, cmd)
+	}
 	out := Output{Wall: time.Since(begin), fromSaved: c.FromSaved}
 	if err != nil {
 		if s == nil {
@@ -267,6 +269,9 @@ func (m *Manager) Write(ctx context.Context, id int, chars string, yield time.Du
 		return Output{}, ErrStdinClosed
 	}
 	err := wait(ctx, c, deadline)
+	if err == nil {
+		err = drawing(ctx, c)
+	}
 	out := Output{Wall: time.Since(begin)}
 	// Typing at a command that just exited fails: then its last output is
 	// the answer, not that. Codex does the same.

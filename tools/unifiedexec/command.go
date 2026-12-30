@@ -30,6 +30,7 @@ type command struct {
 	// of the next, and read how many it had ended when it was last read.
 	ends, read int
 	midLine    bool
+	wrote      time.Time // when it last wrote anything
 
 	exited chan struct{} // closed once it exited
 	closed chan struct{} // closed once its output is closed: no more comes
@@ -69,6 +70,7 @@ func (c *command) write(p []byte) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	_, _ = c.pending.Write(p) // never fails
+	c.wrote = time.Now()
 	if a := c.pending.answers(); len(a) > 0 {
 		c.reply(a)
 	}
