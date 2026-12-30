@@ -11,6 +11,7 @@ import (
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/rollout"
+	"github.com/programming-pupil/kernel-codex/spend"
 	"github.com/programming-pupil/kernel-codex/userinput"
 )
 
@@ -40,8 +41,11 @@ import (
 // looked for in dir, the sessions folder, and the archived one beside it.
 // So may a file a rollback left (Lesson 46), with no turn of its own yet:
 // the folder, model and reasoning effort are then those the history it
-// points at last ran with (inherit), as they were before the rollback;
-// the tokens, those of its own file's turns.
+// points at last ran with (inherit), as they were before the rollback.
+//
+// The tokens are those of the session's own requests, wherever their lines
+// are (spend.Reader, Lesson 89): what the session a fork was made from used
+// is not the fork's, and what a rollback dropped was used all the same.
 func project(r *Row, path, dir string) error {
 	f, err := rollout.OpenRead(path)
 	if err != nil {
@@ -68,6 +72,7 @@ func project(r *Row, path, dir string) error {
 		src = io.LimitReader(f.File, size-r.Offset)
 	}
 	br := bufio.NewReader(src)
+	var used *spend.Reader
 	for {
 		b, err := br.ReadBytes('\n')
 		if errors.Is(err, io.EOF) {
@@ -89,6 +94,12 @@ func project(r *Row, path, dir string) error {
 		apply(r, l)
 		if first && r.ID != "" {
 			inherit(r, path, dir)
+		}
+		if used == nil && r.ID != "" {
+			used = spend.NewReader(r.ID)
+		}
+		if used != nil {
+			r.use(used.Read(l))
 		}
 	}
 	r.RolloutPath = rollout.PlainPath(path)
@@ -155,28 +166,27 @@ func apply(r *Row, l rollout.Line) {
 				Effort string `json:"reasoning_effort"`
 				Cwd    string `json:"cwd"`
 			} `json:"thread_settings"`
-			Info struct {
-				Last struct {
-					Total int64 `json:"total_tokens"`
-				} `json:"last_token_usage"`
-			} `json:"info"`
 		}
 		if json.Unmarshal(l.Payload, &e) != nil {
 			return
 		}
-		switch e.Type {
-		case "thread_settings_applied":
+		if e.Type == "thread_settings_applied" {
 			r.Model, r.ReasoningEffort = e.Settings.Model, e.Settings.Effort
 			if e.Settings.Cwd != "" {
 				r.Cwd = e.Settings.Cwd
 			}
-		case "token_count":
-			r.TokensUsed += e.Info.Last.Total
 		}
 	case rollout.ResponseItemLine:
 		if r.Title == "" {
 			r.Title, _ = userText(l)
 		}
+	}
+}
+
+// use adds what a request used, if there was one and it is known.
+func (r *Row) use(e spend.Entry, ok bool) {
+	if ok && e.Counts != nil {
+		r.TokensUsed += e.Counts.Total()
 	}
 }
 
@@ -202,8 +212,8 @@ func userText(l rollout.Line) (string, bool) {
 
 // inherit applies to r what the history the fork's file at path points
 // at says: its title, the first message from the user there; the folder,
-// model and reasoning effort it last ran with (Lesson 46); not its
-// tokens. Nothing if it points at none, or it cannot be read (the file
+// model and reasoning effort it last ran with (Lesson 46); and of its
+// tokens, those the session itself used, before a rollback. Nothing if it points at none, or it cannot be read (the file
 // it points at is gone, say: the fork is still listed, with its own).
 func inherit(r *Row, path, dir string) {
 	lines, err := rollout.Inherited(path, dir)
@@ -215,9 +225,10 @@ func inherit(r *Row, path, dir string) {
 			r.Title = t
 		}
 		if l.Type == rollout.TurnContextLine || l.Type == rollout.EventMsgLine {
-			tokens := r.TokensUsed
 			apply(r, l)
-			r.TokensUsed = tokens
 		}
+	}
+	for _, e := range spend.In(r.ID, lines) {
+		r.use(e, true)
 	}
 }

@@ -50,7 +50,7 @@ func turn(id, cwd, model, text string, tokens int) []rollout.Item {
 		{Type: rollout.TurnContextLine, Payload: map[string]any{"turn_id": id, "cwd": cwd, "model": model, "effort": "low"}},
 		{Type: rollout.ResponseItemLine, Payload: codexapi.UserMessage(text)},
 		{Type: rollout.EventMsgLine, Payload: map[string]any{"type": "token_count",
-			"info": map[string]any{"last_token_usage": map[string]any{"total_tokens": tokens}}}},
+			"info": map[string]any{"last_token_usage": map[string]any{"input_tokens": tokens, "total_tokens": tokens}}}},
 		{Type: rollout.EventMsgLine, Payload: map[string]any{"type": "task_complete", "turn_id": id}},
 	}
 }
@@ -166,7 +166,7 @@ func TestSyncWholeLines(t *testing.T) {
 	x, _ := open(t, dir)
 	whole := size(t, path)
 
-	line := `{"timestamp":"2026-12-23T08:00:00.000Z","ordinal":6,"type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"total_tokens":7}}}}` + "\n"
+	line := `{"timestamp":"2026-12-23T08:00:00.000Z","ordinal":6,"type":"event_msg","payload":{"type":"token_count","info":{"last_token_usage":{"input_tokens":7,"total_tokens":7}}}}` + "\n"
 	appendText(t, path, line[:40]) // the writer is in the middle of it
 	if err := x.Sync(path); err != nil {
 		t.Fatal(err)

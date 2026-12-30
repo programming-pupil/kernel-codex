@@ -30,10 +30,10 @@ type Staged struct {
 	Temp string
 }
 
-// Stage writes a new file of session meta.ID, its first line meta and no
-// other, named as New would name it with opts, under Temp. No writer
+// Stage writes a new file of session meta.ID, its first line meta, then
+// more, named as New would name it with opts, under Temp. No writer
 // lock is taken: the caller holds the session's.
-func Stage(dir string, meta SessionMeta, opts Options) (*Staged, error) {
+func Stage(dir string, meta SessionMeta, opts Options, more ...Item) (*Staged, error) {
 	opts.LockDir, opts.Written = "", nil
 	r, err := New(dir, meta, opts)
 	if err != nil {
@@ -41,7 +41,7 @@ func Stage(dir string, meta SessionMeta, opts Options) (*Staged, error) {
 	}
 	s := &Staged{Path: r.path, Temp: StagedName(r.path)}
 	r.path = s.Temp
-	if err := r.Persist(); err != nil {
+	if err := errors.Join(r.Append(more...), r.Persist()); err != nil {
 		_ = r.Close()
 		return nil, errors.Join(err, s.Discard())
 	}

@@ -65,7 +65,7 @@ func TestRowOfNewestFile(t *testing.T) {
 	if !o.Built || o.Files != 1 {
 		t.Errorf("Open = %+v, want one file read", o)
 	}
-	if r := row(t, x, id); r.RolloutPath != newer || r.Cwd != "/v" || r.Title != "hello" || r.TokensUsed != 7 {
+	if r := row(t, x, id); r.RolloutPath != newer || r.Cwd != "/v" || r.Title != "hello" || r.TokensUsed != 12 {
 		t.Fatalf("row = %+v, want it of the newer file, titled from the history it points at", r)
 	}
 	if _, err := x.Refresh(); err != nil {
@@ -124,14 +124,15 @@ func TestRepoint(t *testing.T) {
 
 // TestRowOfRolledBack: the row of a file a rollback left, with no turn of
 // its own yet, has the folder, model and reasoning effort the history it
-// points at last ran with, its title; the tokens of its own turns only.
+// points at last ran with, its title; and its tokens, for they were used
+// (Lesson 89).
 func TestRowOfRolledBack(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "sessions")
 	items := append(turn("1", "/w", "gpt-6-luna", "hello", 5), turn("2", "/v", "gpt-6", "again", 7)...)
 	first, id := session(t, dir, "/w", items...)
 	newer := keeping(t, dir, first, 1+5) // the session_meta, turn 1
 	x, _ := open(t, dir)
-	if r := row(t, x, id); r.RolloutPath != newer || r.Cwd != "/w" || r.Model != "gpt-6-luna" || r.ReasoningEffort != "low" || r.Title != "hello" || r.TokensUsed != 0 {
-		t.Errorf("row = %+v, want that of turn 1, no tokens", r)
+	if r := row(t, x, id); r.RolloutPath != newer || r.Cwd != "/w" || r.Model != "gpt-6-luna" || r.ReasoningEffort != "low" || r.Title != "hello" || r.TokensUsed != 5 {
+		t.Errorf("row = %+v, want that of turn 1", r)
 	}
 }

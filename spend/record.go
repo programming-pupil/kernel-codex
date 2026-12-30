@@ -145,7 +145,24 @@ func In(id string, lines []rollout.Line) []Entry {
 	return es
 }
 
-// Add up es.
+// Dropped are the lines that keep, in the file of session id, what it sent
+// in the lines of its history from the n-th on, which a rollback drops: the
+// conversation goes back, the money does not. Codex's thread/revert goes on
+// from the total that the history it keeps ends with, and what the turns it
+// drops used is in no total any more.
+func Dropped(id string, lines []rollout.Line, n int) []rollout.Item {
+	r := NewReader(id)
+	var its []rollout.Item
+	for i, l := range lines {
+		if e, ok := r.Read(l); ok && i >= n {
+			e.Dropped = true
+			its = append(its, Line(id, e))
+		}
+	}
+	return its
+}
+
+// Sum is the account of es.
 func Sum(es []Entry) Account {
 	var a Account
 	for _, e := range es {

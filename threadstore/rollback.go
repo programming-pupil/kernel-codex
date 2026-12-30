@@ -8,6 +8,7 @@ import (
 
 	"github.com/programming-pupil/kernel-codex/ids"
 	"github.com/programming-pupil/kernel-codex/rollout"
+	"github.com/programming-pupil/kernel-codex/spend"
 )
 
 // Lesson 46: a session rolled back. Its last turns are dropped from its
@@ -29,6 +30,9 @@ import (
 // because the user went back three turns. Codex's thread/revert goes back to
 // the tools of the line it cuts at (local/revert_thread.rs); its old
 // rollback, a mark in the file, leaves the tools alone, as here.
+//
+// Nor is what they cost: the lines that say so go on in what the session is
+// left with (spend.Dropped, Lesson 89).
 
 // RollbackParams say which turns a rollback drops: the last Turns, or
 // turn Before and every one after it. One of the two.
@@ -178,7 +182,7 @@ func (l *Local) Rollback(p RollbackParams) (*rollout.Saved, error) {
 	meta.SetDynamicTools(src.HostTools()) // Lesson 67
 	opts := l.options()
 	opts.FileID = newerFileID(path)
-	staged, err := rollout.Stage(l.dir, meta, opts)
+	staged, err := rollout.Stage(l.dir, meta, opts, spend.Dropped(p.ID, src.Lines, n)...)
 	if err != nil {
 		return nil, err
 	}
@@ -245,18 +249,21 @@ func (m *Memory) Rollback(p RollbackParams) (*rollout.Saved, error) {
 		return nil, err
 	}
 	ts := saved(p.ID, s.lines).HostTools()
+	more := spend.Dropped(p.ID, s.lines, n)
 	dropped := s.lines[n:]
 	s.lines = slices.Clone(s.lines[:n])
 	s.touched = m.now()
 	if slices.ContainsFunc(dropped, func(l rollout.Line) bool { return l.Type == rollout.DynamicToolsLine }) {
 		// There is no new first line to say what tools it has: a line at
 		// the end does. Lesson 67.
-		it := rollout.ToolsReplaced(p.ID, ts)
+		more = append(more, rollout.ToolsReplaced(p.ID, ts))
+	}
+	for i, it := range more {
 		payload, err := rollout.Payload(it.Payload)
 		if err != nil {
 			return nil, err
 		}
-		s.lines = append(s.lines, rollout.Line{Timestamp: rollout.Stamp(s.touched), Ordinal: uint64(n), Type: it.Type, Payload: payload})
+		s.lines = append(s.lines, rollout.Line{Timestamp: rollout.Stamp(s.touched), Ordinal: uint64(n + i), Type: it.Type, Payload: payload})
 	}
 	return saved(p.ID, s.lines), nil
 }

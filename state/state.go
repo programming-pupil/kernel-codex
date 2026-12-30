@@ -83,7 +83,8 @@ type Row struct {
 	// session was set to.
 	Model           string `json:"model,omitempty"`
 	ReasoningEffort string `json:"reasoning_effort,omitempty"`
-	// TokensUsed adds up the tokens of each reply.
+	// TokensUsed adds up the tokens of the session's requests, those the
+	// server gave: package spend has the whole account.
 	TokensUsed int64  `json:"tokens_used"`
 	CLIVersion string `json:"cli_version"`
 	Originator string `json:"originator"`
