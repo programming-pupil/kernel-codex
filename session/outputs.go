@@ -1,6 +1,10 @@
 package session
 
 import (
+	"slices"
+
+	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/excerpt"
 	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/spill"
 	"github.com/programming-pupil/kernel-codex/tools"
@@ -38,4 +42,60 @@ func (v saving) log() *spill.File {
 		return nil
 	}
 	return v.folder.New()
+}
+
+// save goes before the gate (throughGate): what is too long for that is saved
+// whole, and cut here, so that there is room for the note that says where it is.
+// What a tool has cut itself is not too long any more: that tool has saved it.
+func (v saving) save(items []codexapi.Item, policy excerpt.Limit) []codexapi.Item {
+	if v.how == "" {
+		return items
+	}
+	policy = excerpt.Set(policy)
+	most := excerpt.Gate(policy)
+	out := slices.Clone(items)
+	for i := range out {
+		it := &out[i]
+		if !it.IsToolOutput() || it.Type == "tool_search_output" {
+			continue
+		}
+		if s := readable(it.Output); !excerpt.Fits(s, most) {
+			k, note, left := v.keep(it.Output, policy)
+			if _, _, ok := it.Notice(); ok {
+				it.Output = excerpt.Middle(s, left)
+			} else {
+				it.Output, it.Cut = excerpt.Warned(s, left)
+				k.On(&it.Cut)
+			}
+			if note != "" {
+				it.Output = spill.After(it.Output, note)
+			}
+		}
+		if it.OutputParts == nil {
+			continue
+		}
+		parts := slices.Clone(it.OutputParts)
+		for j := range parts {
+			parts[j].Text = readable(parts[j].Text)
+		}
+		if !excerpt.FitsParts(parts, most) {
+			k, note, left := v.keep(excerpt.Text(it.OutputParts), policy) // the pictures stay as they are
+			it.OutputParts, it.Cut = excerpt.WarnedParts(parts, left)
+			k.On(&it.Cut)
+			if note != "" {
+				it.OutputParts = append(it.OutputParts, codexapi.TextPart(note))
+			}
+		}
+	}
+	return out
+}
+
+// keep saves text. note is what the model is told of it, "" if it could not be
+// saved, and left how much of the text it gets beside that.
+func (v saving) keep(text string, policy excerpt.Limit) (k spill.Kept, note string, left excerpt.Limit) {
+	k = v.folder.Save(text)
+	if note = k.Note(spill.Part{}, v.how); note == "" {
+		return k, "", policy
+	}
+	return k, note, excerpt.Room(policy, policy, excerpt.Warning(1<<40), "Total output lines: 1000000000\n\n", note)
 }

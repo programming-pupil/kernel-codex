@@ -29,7 +29,7 @@ func Start(ctx context.Context, s Script) *Cell {
 	ctx, stop := context.WithCancelCause(ctx)
 	r := &run{ctx: ctx, tools: s.Tools, limits: s.Limits.orDefault(), kept: cmp.Or(s.Store, &Store{}), tell: s.Notify,
 		stuck: make(chan struct{}), yield: make(chan bool, 1), looked: true} // whoever starts it looks first
-	r.shown.limit = r.limits.Shown
+	r.shown.limit, r.shown.log = r.limits.Shown, s.Log
 	c := &Cell{r: r, stop: stop, over: make(chan struct{}), gone: make(chan struct{})}
 	done := make(chan error, 1)
 	if h := cmp.Or(s.Host, everyScript); h != nil { // Lesson 74

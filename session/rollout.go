@@ -66,7 +66,8 @@ func filed(it codexapi.Item) rollout.Item {
 func (s *Session) record(items ...codexapi.Item) {
 	c := s.cfg.Load()
 	m := c.model()
-	items, _ = throughGate(readyImages(items, c.pictureBudget(m)), m.TruncationPolicy)
+	items = s.saving(c).save(readyImages(items, c.pictureBudget(m)), m.TruncationPolicy) // Lesson 92
+	items, _ = throughGate(items, m.TruncationPolicy)
 	recordItems(&s.history, s.rec, items...)
 }
 

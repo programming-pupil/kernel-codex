@@ -71,7 +71,7 @@ type turnHistory struct {
 // the model reads (throughGate). That is done before the permit is asked for:
 // whoever takes it back must not wait for it.
 func (t turnHistory) Record(items ...codexapi.Item) {
-	items, cuts := throughGate(readyImages(items, t.images), t.policy)
+	items, cuts := throughGate(t.saving.save(readyImages(items, t.images), t.policy), t.policy)
 	t.p.do(func() {
 		recordItems(t.h, t.rec, items...)
 		t.p.wrote = true

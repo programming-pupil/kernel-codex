@@ -15,6 +15,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/excerpt"
 	"github.com/programming-pupil/kernel-codex/manual"
+	"github.com/programming-pupil/kernel-codex/spill"
 )
 
 // Lesson 70: code mode. The model writes a script that calls the other
@@ -211,8 +212,12 @@ func (codeMode) HandleParts(ctx context.Context, call Call) (codexapi.Result, er
 			},
 			Doc: func() string { return f.doc(maxDoc) }})
 	}
+	w := call.Turn.whole(source) // Lesson 92
+	if w.log != nil {
+		s.Log = w.log
+	}
 	if call.Turn.yields() { // Lesson 72
-		c, err := call.Turn.Cells.start(call.Turn.Outlive(ctx), s, call, missing(source, fns))
+		c, err := call.Turn.Cells.start(call.Turn.Outlive(ctx), s, w, call, missing(source, fns))
 		if err != nil {
 			return codexapi.Result{}, err
 		}
@@ -223,7 +228,9 @@ func (codeMode) HandleParts(ctx context.Context, call Call) (codexapi.Result, er
 	}
 	start := time.Now()
 	out := codemode.Run(ctx, s)
-	r := told(out, time.Since(start), missing(source, fns), call.Turn.Cells.kept(out)).result(call.Turn.Truncation, asked.MaxOutputTokens)
+	w.log.Close()
+	defer w.log.Drop()
+	r := told(out, time.Since(start), missing(source, fns), call.Turn.Cells.kept(out)).saved(w).result(call.Turn.Truncation, asked.MaxOutputTokens)
 	if out.Err != nil {
 		return codexapi.Result{}, &Failure{r}
 	}
@@ -370,12 +377,55 @@ type report struct {
 	status string
 	shown  []codexapi.ContentPart
 	notes  []string
+	// whole has all that was shown; more says that the script runs on. omitted,
+	// if not "", is the one of the notes that says that there was more than is in
+	// shown. Lesson 92.
+	whole   whole
+	more    bool
+	omitted string
+}
+
+// saved says that w has all that was shown.
+func (r *report) saved(w whole) *report {
+	r.whole = w
+	return r
+}
+
+// whole is where all goes that a script shows: log, if it is saved, for the
+// model to read the way reader says; or it is not, because the script reads a
+// saved output itself. Lesson 92.
+type whole struct {
+	log    *spill.File
+	reader spill.Reader
+	again  bool
+}
+
+// whole is that of a script about to run.
+func (turn Turn) whole(source string) whole {
+	if turn.Outputs.Named(source) {
+		return whole{again: turn.Reader != ""}
+	}
+	return whole{log: turn.log(), reader: turn.Reader}
+}
+
+// note tells the model where all of it is; more: the script runs on.
+func (w whole) note(more bool, cut *codexapi.Cut) string {
+	switch {
+	case w.again:
+		return spill.NotAgain
+	case w.log == nil || w.reader == "":
+		return ""
+	}
+	k := w.log.Keep()
+	k.On(cut)
+	return k.Note(spill.Part{More: more}, w.reader)
 }
 
 func newReport(status string, took time.Duration, out codemode.Outcome) *report {
 	r := &report{status: fmt.Sprintf("%s\nWall time %.1f seconds\nOutput:", status, took.Seconds()), shown: joined(out.Shown)}
 	if out.Omitted > 0 {
-		r.say(fmt.Sprintf("(%d bytes in the middle of what was shown are left out, too many to keep: show less.)", out.Omitted))
+		r.omitted = fmt.Sprintf("(%d bytes in the middle of what was shown are left out, too many to keep: show less.)", out.Omitted)
+		r.say(r.omitted)
 	}
 	if out.Quiet > 0 { // Lesson 73
 		r.say(fmt.Sprintf("(notify() reaches you at once twenty times a script; %d more are above, like text().)", out.Quiet))
@@ -417,6 +467,9 @@ func (r *report) empty() bool { return len(r.shown) == 0 && len(r.notes) == 0 }
 // shorter if the notes need the room. They are what the script itself does not
 // tell, that it failed, and why: they stay, whatever was asked for, and take
 // half of what the model keeps at most.
+//
+// If it gets a part of what was shown, the last line says where all of it is.
+// Lesson 92.
 func (r *report) result(policy excerpt.Limit, maxTokens *uint) codexapi.Result {
 	policy = excerpt.Set(policy)
 	half := policy
@@ -432,6 +485,17 @@ func (r *report) result(policy excerpt.Limit, maxTokens *uint) codexapi.Result {
 		}
 	}
 	shown, cut := excerpt.Parts(r.shown, excerpt.Room(atMost(policy, maxTokens), policy, r.status, notes))
+	if cut.Of > 0 || r.omitted != "" {
+		var where codexapi.Cut
+		if note := r.whole.note(r.more, &where); note != "" {
+			if where.File != "" { // what was too much to keep is there
+				notes = strings.TrimPrefix(strings.Replace(notes, r.omitted, "", 1), "\n")
+			}
+			notes = strings.TrimPrefix(notes+"\n"+note, "\n")
+			shown, cut = excerpt.Parts(r.shown, excerpt.Room(atMost(policy, maxTokens), policy, r.status, notes))
+		}
+		cut.File, cut.NotSaved = where.File, where.NotSaved
+	}
 	for _, p := range shown {
 		add(p)
 	}

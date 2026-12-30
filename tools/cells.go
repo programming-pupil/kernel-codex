@@ -55,6 +55,8 @@ type cell struct {
 	id   int
 	note string // of tools it calls that there are none of (missing)
 	told bool   // somebody has its end
+	// whole is where all goes that it shows. Lesson 92.
+	whole whole
 }
 
 // NewCells returns the scripts of a session that has none yet. last is the
@@ -93,7 +95,7 @@ var (
 )
 
 // start starts s, the script of call, under the next ID, if there is room.
-func (t *Cells) start(ctx context.Context, s codemode.Script, call Call, note string) (*cell, error) {
+func (t *Cells) start(ctx context.Context, s codemode.Script, w whole, call Call, note string) (*cell, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if t.closed {
@@ -111,7 +113,7 @@ func (t *Cells) start(ctx context.Context, s codemode.Script, call Call, note st
 		}
 		s.Notify = func(text string) { t.notice(codexapi.ScriptNotice(it, id, text)) }
 	}
-	c := &cell{Cell: codemode.Start(ctx, s), id: t.next, note: note}
+	c := &cell{Cell: codemode.Start(ctx, s), id: t.next, note: note, whole: w}
 	t.next++
 	t.cells = append(t.cells, c)
 	return c, nil
@@ -156,6 +158,7 @@ func (t *Cells) sweep() {
 		if c := t.cells[i]; !c.told && closed(c.Over()) {
 			if over++; over > maxKept {
 				c.told, t.letGo = true, append(t.letGo, c.id)
+				c.whole.log.Drop()
 			}
 		}
 	}
@@ -231,6 +234,11 @@ func (t *Cells) Close() {
 	t.closed = true
 	t.mu.Unlock()
 	t.Stop(context.Background())
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for _, c := range t.cells {
+		c.whole.log.Drop() // Lesson 92: nobody asks any more
+	}
 }
 
 func closed(c <-chan struct{}) bool {

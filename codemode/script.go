@@ -3,6 +3,7 @@ package codemode
 import (
 	"cmp"
 	"context"
+	"io"
 	"strings"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
@@ -28,6 +29,10 @@ type Script struct {
 	// there, and die of it. nil: it runs in this process, and one that gets
 	// the better of the engine ends this program. Lesson 74.
 	Host *Host
+	// Log, if not nil, gets all the text the script shows, a line end between
+	// one text() and the next, none of it left out. It is written to while the
+	// script stands still; its errors are not looked at. Lesson 92.
+	Log io.Writer
 }
 
 // Outcome is what came of a script.

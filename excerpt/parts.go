@@ -78,6 +78,9 @@ func FitsParts(parts []codexapi.ContentPart, l Limit) bool { return Fits(text(pa
 
 const textPart = "input_text"
 
+// Text is all the text in parts, as it is measured and cut. Lesson 92.
+func Text(parts []codexapi.ContentPart) string { return text(parts) }
+
 // text is all the text in parts.
 func text(parts []codexapi.ContentPart) string {
 	var b strings.Builder

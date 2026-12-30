@@ -3,6 +3,7 @@ package codemode
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"unicode/utf8"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
@@ -19,6 +20,8 @@ const maxPictures = 20
 // limit bytes. Past that, half of them are its start, the others its end.
 type shown struct {
 	limit int
+	log   io.Writer // gets all of the text, whatever is left out here. Lesson 92
+	any   bool      // of it
 
 	head    []piece // the start, once something was left out
 	between []piece // the pictures of what was left out
@@ -45,6 +48,10 @@ func (s *shown) text(t string) {
 		s.rest[n-1].text = append(s.rest[n-1].text, '\n')
 		s.bytes++
 	}
+	if s.log != nil && s.any {
+		_, _ = io.WriteString(s.log, "\n")
+	}
+	s.any = true
 	s.more(t)
 }
 
@@ -52,6 +59,9 @@ func (s *shown) text(t string) {
 func (s *shown) more(t string) {
 	if n := len(s.rest); n == 0 || s.rest[n-1].picture != "" {
 		s.rest = append(s.rest, piece{}) // it was taken in between
+	}
+	if s.log != nil {
+		_, _ = io.WriteString(s.log, t)
 	}
 	last := &s.rest[len(s.rest)-1]
 	last.text = append(last.text, t...)
@@ -129,6 +139,6 @@ func (s *shown) take() (parts []codexapi.ContentPart, omitted, unkept int) {
 		}
 	}
 	omitted, unkept = s.omitted, s.unkept
-	*s = shown{limit: s.limit}
+	*s = shown{limit: s.limit, log: s.log, any: s.any}
 	return parts, omitted, unkept
 }

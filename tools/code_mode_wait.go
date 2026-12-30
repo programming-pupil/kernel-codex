@@ -115,10 +115,12 @@ func (turn Turn) look(ctx context.Context, c *cell, d time.Duration, maxTokens *
 	}
 	out, over := c.Take()
 	if !over {
-		return runsOn(c.id, out, time.Since(start), turn.Cells.kept(out)).result(turn.Truncation, maxTokens), nil
+		return runsOn(c.id, out, time.Since(start), turn.Cells.kept(out)).saved(c.whole).result(turn.Truncation, maxTokens), nil
 	}
 	turn.Cells.tell(c)
-	r := told(out, time.Since(start), c.note, turn.Cells.kept(out)).result(turn.Truncation, maxTokens)
+	c.whole.log.Close()
+	defer c.whole.log.Drop() // Lesson 92
+	r := told(out, time.Since(start), c.note, turn.Cells.kept(out)).saved(c.whole).result(turn.Truncation, maxTokens)
 	if out.Err != nil && !errors.Is(out.Err, errTerminated) {
 		return codexapi.Result{}, &Failure{r}
 	}
@@ -136,6 +138,7 @@ func (turn Turn) yields() bool {
 // has done and does. The first line is Codex's; Codex says no more.
 func runsOn(id int, out codemode.Outcome, took time.Duration, kept string) *report {
 	r := newReport(fmt.Sprintf("%s%d", runningCell, id), took, out)
+	r.more = true
 	if len(out.Shown) == 0 {
 		r.say("(Nothing new is shown.)")
 	}
