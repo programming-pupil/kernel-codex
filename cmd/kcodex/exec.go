@@ -554,9 +554,12 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	if c, ok := m.(io.Closer); ok {
 		defer c.Close() // the WebSocket, with a close frame (Lesson 32)
 	}
-	limits := quota.NewKeeper()
-	listen(m, limits) // Lesson 90
-	cwd := "."        // the tools work below the working directory
+	limits, err := openLimits(prov) // Lesson 90
+	if err != nil {
+		limits = quota.NewKeeper()
+	}
+	listen(m, limits)
+	cwd := "." // the tools work below the working directory
 	if saved != nil {
 		cwd = cmp.Or(saved.Cwd(), cwd) // where the session last ran (Lesson 39)
 		if pictures, err = seenFrom(pictures); err != nil {

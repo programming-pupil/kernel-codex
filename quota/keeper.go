@@ -20,12 +20,23 @@ type Keeper struct {
 	mu       sync.Mutex
 	board    Board
 	skew     time.Duration // the last reply's: an event has no Date
+	file     *file         // nil: kept in memory only
 	watchers map[int]func(Notice)
 	last     int
 }
 
-// NewKeeper is a Keeper that has heard nothing yet.
+// NewKeeper is a Keeper that has heard nothing yet, and forgets all of it with
+// the process.
 func NewKeeper() *Keeper { return &Keeper{watchers: map[int]func(Notice){}} }
+
+// Open is the Keeper of account, a digest that says which one, kept in the
+// file at path with the others: it knows what other processes heard, and they
+// know what it hears.
+func Open(path, account string) *Keeper {
+	k := NewKeeper()
+	k.file = &file{path: path, account: account}
+	return k
+}
 
 // Heard takes in what a server said, if it is about limits.
 func (k *Keeper) Heard(h codexapi.Heard) {
@@ -39,12 +50,38 @@ func (k *Keeper) Heard(h codexapi.Heard) {
 	if g, ok := Event(h.Event, s, k.skew); ok {
 		gs = append(gs, g)
 	}
-	for _, g := range gs {
-		for _, n := range k.board.Take(g, h.Got) {
-			for _, tell := range k.watchers {
-				tell(n)
-			}
+	if len(gs) == 0 {
+		return // most replies: nothing to write
+	}
+	var news []Notice
+	took := false
+	take := func(b Board) Board {
+		k.join(b, h.Got)
+		for _, g := range gs {
+			news = append(news, k.board.Take(g, h.Got)...)
 		}
+		took = true
+		return k.board
+	}
+	if k.file != nil {
+		_ = k.file.update(take, h.Got)
+	}
+	if !took {
+		// Without the file, in memory: a home that is full, or read only, is
+		// no reason for a turn to fail, nor to bother anybody.
+		take(Board{})
+	}
+	for _, n := range news {
+		for _, tell := range k.watchers {
+			tell(n)
+		}
+	}
+}
+
+// join adds what the file has, other processes' doing, to what is known here.
+func (k *Keeper) join(b Board, now time.Time) {
+	for _, g := range b.Groups {
+		k.board.Take(g, now)
 	}
 }
 
@@ -65,9 +102,14 @@ func (k *Keeper) Watch(tell func(Notice)) (stop func()) {
 	}
 }
 
-// Groups is all that is known now.
+// Groups is all that is known now, by this process and the others.
 func (k *Keeper) Groups() []Group {
 	k.mu.Lock()
 	defer k.mu.Unlock()
+	if k.file != nil {
+		if all, err := k.file.read(); err == nil {
+			k.join(all[k.file.account], time.Now())
+		}
+	}
 	return slices.Clone(k.board.Groups) // what they point to is never changed, only replaced
 }

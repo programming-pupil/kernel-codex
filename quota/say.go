@@ -88,14 +88,14 @@ func (w *Window) Say(now time.Time) string {
 	case Over:
 		s := "started over"
 		if !w.Resets.IsZero() {
-			s += " " + clockAt(w.Resets, now) + ", " + ago(now.Sub(w.Resets))
+			s += " " + clockAt(w.Resets, now) + ", " + Ago(now.Sub(w.Resets))
 		}
 		return s + "; nothing said of it since"
 	case Old:
 		if now.Before(w.Got) {
 			return left + " when it was last said, but the clock was put back since" + w.ends(now)
 		}
-		return left + " " + clockAt(w.Got, now) + ", " + ago(now.Sub(w.Got)) + ", maybe less by now" + w.ends(now)
+		return left + " " + clockAt(w.Got, now) + ", " + Ago(now.Sub(w.Got)) + ", maybe less by now" + w.ends(now)
 	}
 	return left + w.ends(now)
 }
@@ -130,7 +130,7 @@ func (r *Rate) Say(now time.Time) string {
 		if r.Full.IsZero() || now.Before(r.Got) {
 			return s // what was left then is long since something else
 		}
-		s += "; " + grouped(r.Left) + " left " + clockAt(r.Got, now) + ", " + ago(now.Sub(r.Got))
+		s += "; " + grouped(r.Left) + " left " + clockAt(r.Got, now) + ", " + Ago(now.Sub(r.Got))
 	default:
 		s += "; " + grouped(r.Left) + " left"
 	}
@@ -152,7 +152,7 @@ func (c *Credits) Say(now time.Time) string {
 		s = "some left"
 	}
 	if age := now.Sub(c.Got); age > StaleAfter {
-		s += " " + clockAt(c.Got, now) + ", " + ago(age)
+		s += " " + clockAt(c.Got, now) + ", " + Ago(age)
 	}
 	return s
 }
@@ -209,7 +209,8 @@ func clockAt(t, now time.Time) string {
 	return t.Format("at 15:04 on 2 Jan 2006")
 }
 
-func ago(d time.Duration) string {
+// Ago is how long ago something d old was.
+func Ago(d time.Duration) string {
 	if d < time.Second {
 		return "just now"
 	}

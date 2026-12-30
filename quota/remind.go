@@ -34,18 +34,29 @@ func (w *Window) level() int {
 	return at
 }
 
-// told is what the user was told of already, of the window new is one of.
-func told(had, new *Window) int {
+// told is what the user was told of already, of the window w is one of; other
+// is what else is known, of the same one or not.
+func told(w, other *Window) int {
+	t := w.Told
+	if w.same(other) {
+		t = max(t, other.Told)
+	}
+	if w.Used < float64(t-backBy) {
+		return w.level()
+	}
+	return t
+}
+
+// same reports whether a and b are of one window, not of two that follow each
+// other.
+func (a *Window) same(b *Window) bool {
 	switch {
-	case had.Resets.IsZero():
-	case new.Resets.IsZero() && !new.Got.Before(had.Resets),
-		!new.Resets.IsZero() && new.Resets.Sub(had.Resets).Abs() > new.apart():
-		return 0 // that was another one
+	case a.Resets.IsZero():
+		return b.Resets.IsZero() || a.Got.Before(b.Resets)
+	case b.Resets.IsZero():
+		return b.Got.Before(a.Resets)
 	}
-	if new.Used < float64(had.Told-backBy) {
-		return new.level()
-	}
-	return had.Told
+	return a.Resets.Sub(b.Resets).Abs() <= a.apart()
 }
 
 // Notice is a word on a limit that nobody asked for: it is nearly used up.

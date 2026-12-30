@@ -27,12 +27,14 @@ type reason struct {
 	where string // and the page to do it on
 }
 
+const platform = "https://platform.openai.com/settings/"
+
+// OpenAI's pages, for the account and for what no reply says.
 const (
-	platform = "https://platform.openai.com/settings/"
-	balance  = platform + "organization/billing/overview"
-	limits   = platform + "organization/limits"
-	keys     = platform + "organization/api-keys"
-	chatgpt  = "https://chatgpt.com/codex/settings/usage"
+	BalancePage = platform + "organization/billing/overview"
+	LimitsPage  = platform + "organization/limits"
+	keysPage    = platform + "organization/api-keys"
+	chatgptPage = "https://chatgpt.com/codex/settings/usage"
 )
 
 // reasons are by the error's code, or its type where it has none. All but the
@@ -51,36 +53,36 @@ var reasons = map[string]reason{
 	"flex_unavailable":     {"No room at the flex price just now. Nothing is used up: waiting helps, and so does another service_tier.", "", ""},
 
 	"credit_balance_exhausted": {"The balance this request is paid from is used up. Waiting does not help.",
-		"Whoever pays for the organization can add credits; they take a few minutes to count", balance},
+		"Whoever pays for the organization can add credits; they take a few minutes to count", BalancePage},
 	"billing_not_active": {"Billing is not active for the organization that pays. Waiting does not help.",
-		"Its owner can look at the billing settings", balance},
+		"Its owner can look at the billing settings", BalancePage},
 	"api_key_spend_limit_exceeded": {"This API key has spent what it may in a month. Waiting does not help before the next one.",
-		"Whoever has the key, or an administrator, can raise its limit", keys},
+		"Whoever has the key, or an administrator, can raise its limit", keysPage},
 	"project_spend_limit_exceeded": {"The project has spent what it may in a month. Waiting does not help before the next one.",
 		"Its limit can be raised in the project's settings, under Limits", platform},
 	"organization_spend_limit_exceeded": {"The organization has spent what it may in a month. Waiting does not help before the next one.",
-		"An owner can raise its limit", limits},
+		"An owner can raise its limit", LimitsPage},
 	"organization_usage_limit_exceeded": {"The organization has used what OpenAI lets it use in a month: OpenAI's limit, not one that you set. Waiting does not help before the next one.",
-		"Ask OpenAI for a higher usage limit; raising a spending limit does not raise it", limits},
+		"Ask OpenAI for a higher usage limit; raising a spending limit does not raise it", LimitsPage},
 	"insufficient_quota": {"The balance is used up, or a spending limit is reached: this error does not say which. Waiting does not help.",
-		"See the balance on " + balance + " and the limits", limits},
+		"See the balance on " + BalancePage + " and the limits", LimitsPage},
 
 	"usage_limit_reached": {"What the plan has for Codex is used up.",
-		"Credits, or a larger plan, go on at once", chatgpt},
+		"Credits, or a larger plan, go on at once", chatgptPage},
 	"usage_not_included": {"The plan does not have Codex in it. Waiting does not help.",
 		"A plan that has it", "https://chatgpt.com/explore/plus"},
 	"workspace_owner_credits_depleted": {"The workspace is out of credits. Waiting does not help.",
-		"You own it: add credits", chatgpt},
+		"You own it: add credits", chatgptPage},
 	"workspace_member_credits_depleted": {"The workspace is out of credits. Waiting does not help.",
 		"Ask its owner to add some", ""},
 	"workspace_owner_usage_limit_reached": {"You have spent what the workspace lets you. Waiting does not help before the next month.",
-		"You own it: raise the limit", chatgpt},
+		"You own it: raise the limit", chatgptPage},
 	"workspace_member_usage_limit_reached": {"You have spent what the workspace lets you. Waiting does not help before the next month.",
 		"Ask its owner to raise the limit", ""},
 }
 
 // paid is for a provider that says no more than 402 Payment Required.
-var paid = reason{"The provider wants to be paid first. Waiting does not help.", "Whoever pays can see the balance", balance}
+var paid = reason{"The provider wants to be paid first. Waiting does not help.", "Whoever pays can see the balance", BalancePage}
 
 // Explain is what the user should know of err, a request's that failed, if a
 // limit is why: what ran out and whether waiting helps, then who can do what
@@ -136,7 +138,7 @@ func explain(err error, at Place, skew time.Duration, now time.Time) []string {
 		}
 	}
 	if asked, limit, ok := codexapi.OverLimit(api.Message); ok && kind == "rate_limit_exceeded" {
-		more := "for a higher limit: " + limits
+		more := "for a higher limit: " + LimitsPage
 		if !at.OpenAI {
 			more = at.Name + " for a higher limit."
 		}

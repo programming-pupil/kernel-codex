@@ -14,7 +14,7 @@ func at(asked, got int) Span {
 func board(gs ...Group) *Board {
 	b := &Board{}
 	for _, g := range gs {
-		b.Take(g, g.heard())
+		b.Take(g, g.Heard())
 	}
 	return b
 }

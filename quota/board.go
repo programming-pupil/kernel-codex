@@ -43,7 +43,7 @@ func (b *Board) Take(g Group, now time.Time) []Notice {
 	if len(b.Groups) > maxBoard {
 		oldest := 0
 		for i, g := range b.Groups {
-			if g.heard().Before(b.Groups[oldest].heard()) {
+			if g.Heard().Before(b.Groups[oldest].Heard()) {
 				oldest = i
 			}
 		}
@@ -61,8 +61,8 @@ func own(w *Window) *Window {
 	return &c
 }
 
-// heard is when g was last spoken of.
-func (g Group) heard() time.Time {
+// Heard is when g was last spoken of.
+func (g Group) Heard() time.Time {
 	var last time.Time
 	for _, s := range g.spans() {
 		if s.Got.After(last) {
@@ -150,7 +150,7 @@ func mergeWindow(had, new, other *Window, now time.Time) *Window {
 	if w.Resets.IsZero() && w.Used >= had.Used && had.Resets.After(new.Got) {
 		w.Resets = had.Resets
 	}
-	w.Told = told(had, &w)
+	w.Told = told(&w, had)
 	return &w
 }
 

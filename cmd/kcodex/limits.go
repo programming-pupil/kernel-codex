@@ -2,8 +2,11 @@ package main
 
 import (
 	"net/url"
+	"os"
+	"path/filepath"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/config"
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/provider"
 	"github.com/programming-pupil/kernel-codex/quota"
@@ -41,4 +44,20 @@ func placeOf(id string, p provider.Info) quota.Place {
 		return quota.Place{Name: host}
 	}
 	return quota.Place{Name: p.Name}
+}
+
+// openLimits is what is known of the limits of the account that p's requests
+// go out on, by every kcodex with this home: the account is where they go and
+// what they carry (CatalogIdentity: another key, organization or project has
+// limits of its own).
+func openLimits(p provider.Info) (*quota.Keeper, error) {
+	account, err := p.CatalogIdentity(os.LookupEnv)
+	if err != nil {
+		return nil, err
+	}
+	home, err := config.Home(os.Getenv("KCODEX_HOME"))
+	if err != nil {
+		return nil, err
+	}
+	return quota.Open(filepath.Join(home, quota.File), account), nil
 }

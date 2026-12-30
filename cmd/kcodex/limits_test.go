@@ -1,8 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"net/http"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -101,5 +104,24 @@ func TestPlaceOf(t *testing.T) {
 		if got := placeOf(c.id, provider.Info{Name: c.name, BaseURL: c.base}); got != c.want {
 			t.Errorf("%s at %q: %+v", c.id, c.base, got)
 		}
+	}
+}
+
+// TestExecLimitsKept: exec is gone, and the next one goes on from what it
+// heard: it does not tell the user again. No key is in the file.
+func TestExecLimitsKept(t *testing.T) {
+	srv := apitest.New(t, modeltest.Answer("好。"), modeltest.Answer("好。"))
+	srv.SayLimits(func() http.Header { return fiveHours(91) })
+	code, _, stderr := execTo(t, fmt.Sprintf(wire[0].config, srv.URL()), map[string]string{"OPENAI_API_KEY": "test-key-1"})
+	if code != 0 || strings.Count(stderr, "5h limit: 9% left") != 1 {
+		t.Fatalf("exit %d: %s", code, stderr)
+	}
+	var out, errOut bytes.Buffer
+	if code := run([]string{"exec", "再说"}, &out, &errOut); code != 0 || strings.Contains(errOut.String(), "5h limit") {
+		t.Errorf("again: exit %d: %s", code, errOut.String())
+	}
+	b, err := os.ReadFile(filepath.Join(os.Getenv("KCODEX_HOME"), quota.File))
+	if err != nil || !bytes.Contains(b, []byte(`"used_percent": 91`)) || bytes.Contains(b, []byte("test-key")) {
+		t.Errorf("%v: %s", err, b)
 	}
 }
