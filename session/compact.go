@@ -221,6 +221,7 @@ func (tc *turnContext) shortOf(old []codexapi.Item, summary string, m models.Inf
 	old = tc.asRead(old)
 	short := compact.Replace(tc.asGoesOn(m, old), tc.startsWith(old), summary, tc.keeps(m), tc.dropped)
 	now, had := tc.started(), tc.had(old, short.Items)
+	had.Tools = tc.hadTools(m, old, short.Items)
 	short.Items = slices.Concat(short.Items, tc.tellStarted(now), tc.tellHad(had))
 	return short, now
 }

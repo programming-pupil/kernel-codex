@@ -8,10 +8,13 @@ import (
 	"strings"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/compact"
 	"github.com/programming-pupil/kernel-codex/fragment"
 	"github.com/programming-pupil/kernel-codex/hostcontext"
 	"github.com/programming-pupil/kernel-codex/manual"
+	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/spill"
+	"github.com/programming-pupil/kernel-codex/tokencount"
 	"github.com/programming-pupil/kernel-codex/tools"
 	"github.com/programming-pupil/kernel-codex/userinput"
 	"github.com/programming-pupil/kernel-codex/worldstate"
@@ -210,6 +213,63 @@ func argument(call codexapi.Item, name string) string {
 	_ = json.Unmarshal([]byte(call.Arguments), &args)
 	s, _ := args[name].(string)
 	return s
+}
+
+// hadTools are the tools that scripts in old called, and that m would have to look for
+// again: how it calls them, as they are now, the last called at the end. One that is gone is
+// not among them, and one that is in m's request anyway is not, nor one that short has as
+// tool_search gave it, if m has that (compact.Replace).
+//
+// gpt-6-luna, with nothing but exec and that before it, looked up the refund it was asked
+// for with the first script. Without, it was looking for a tool still after two, once in
+// Chinese among descriptions in English.
+func (tc *turnContext) hadTools(m models.Info, old, short []codexapi.Item) (had []worldstate.HadTool) {
+	cfg, b := tc.requestsNow(m)
+	if len(b.later) == 0 || !tools.WritesScripts(b.scripts) {
+		return nil
+	}
+	has := map[string]bool{}
+	if slices.ContainsFunc(cfg.Tools, func(t codexapi.Tool) bool { return t.Type == codexapi.ToolSearchTool }) {
+		for _, it := range short {
+			for _, t := range it.LoadedTools() {
+				for _, name := range t.QualifiedNames() {
+					has[name] = true
+				}
+			}
+		}
+	}
+	var called []string // the first first
+	last := fragment.Last(old, fragment.ConversationSummary)
+	for i, it := range old {
+		if key, _ := fragment.HostKey(it); key == fragment.HadEarlier {
+			for _, t := range worldstate.ReadHad(fragment.HostText(it)).Tools {
+				called = append(called, t.Name)
+			}
+		}
+		if i < last { // called before that, by the model itself (compact.Replace)
+			for _, t := range it.LoadedTools() {
+				called = append(called, t.QualifiedNames()...)
+			}
+		}
+		if it.IsToolCall() {
+			if called = append(called, it.QualifiedName()); it.QualifiedName() == manual.Exec {
+				called = append(called, tools.Called(scriptOf(it))...)
+			}
+		}
+	}
+	docs, room := tools.Docs(b.scripts, b.later), tc.keeps(m)/2
+	for _, name := range slices.Backward(called) {
+		i := slices.IndexFunc(docs, func(d tools.Doc) bool { return d.Name == name || d.Itself == name })
+		if i < 0 || has[docs[i].Itself] {
+			continue
+		}
+		has[docs[i].Itself] = true
+		if n := tokencount.Text(docs[i].Text); len(had) < compact.MostTools && n <= room {
+			had, room = append(had, worldstate.HadTool{Name: docs[i].Name, Doc: docs[i].Text}), room-n
+		}
+	}
+	slices.Reverse(had)
+	return had
 }
 
 // looking finds the calls of view_image in a script that have the path written out.

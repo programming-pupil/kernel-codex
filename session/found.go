@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/models"
 )
 
@@ -49,11 +50,7 @@ func (tc *turnContext) foundNow(m models.Info, old []codexapi.Item) []codexapi.I
 	if !slices.ContainsFunc(old, found) {
 		return old
 	}
-	c := tc.cfg
-	if now := tc.inForce(); now.toolsets != c.toolsets {
-		c.Engine.SetToolset(now.Engine.Toolset())
-	}
-	_, b, _ := c.requests(m) // what the catalog's words cannot do, a turn warns of
+	_, b := tc.requestsNow(m)
 	if len(b.later) == 0 {
 		return old
 	}
@@ -62,4 +59,15 @@ func (tc *turnContext) foundNow(m models.Info, old []codexapi.Item) []codexapi.I
 		old[i] = asNow(it, b.later)
 	}
 	return old
+}
+
+// requestsNow is what the requests of m have, with the tools of the program as they are
+// now: a turn has those it started with.
+func (tc *turnContext) requestsNow(m models.Info) (engine.Config, besides) {
+	c := tc.cfg
+	if now := tc.inForce(); now.toolsets != c.toolsets {
+		c.Engine.SetToolset(now.Engine.Toolset())
+	}
+	cfg, b, _ := c.requests(m) // what the catalog's words cannot do, a turn warns of
+	return cfg, b
 }

@@ -16,6 +16,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/fragment"
 	"github.com/programming-pupil/kernel-codex/kcodex"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
+	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/spill"
 )
 
@@ -220,5 +221,138 @@ func TestHadNothing(t *testing.T) {
 	say(t, s, "好")
 	if got := hadIn(t, m.now(), home); got != nil || slices.ContainsFunc(m.now(), codexapi.Item.IsContextOutput) {
 		t.Errorf("told %q", got)
+	}
+}
+
+// toolsIn are the names of the tools in lines, as scripts call them (hadIn).
+func toolsIn(lines []string) (names []string) {
+	for _, l := range lines {
+		if name, ok := strings.CutPrefix(l, "tools."); ok {
+			name, _, _ = strings.Cut(name, "(")
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// TestScriptToolsOutliveSummary: a script called tools that the model had looked for. How
+// it did is told after the summary, and after the next; so is what it called since, as the
+// last. What it found and passed over is not, nor a tool that exec tells of. If the model
+// can call them itself, and has them as it found them, that is all it has.
+func TestScriptToolsOutliveSummary(t *testing.T) {
+	const refund = "// Give money back.\ntools.billing__create_refund(args?: { order_id?: string }): string"
+	for name, mode := range map[string]string{"scripts alone": kcodex.ToolModeCodeModeOnly, "beside the tools": kcodex.ToolModeCodeMode} {
+		t.Run(name, func(t *testing.T) {
+			shop := &shop{}
+			home, m, a := hoarder(t, func(c *kcodex.Config) {
+				c.Tools, c.ToolMode, c.ToolSearchFrom = append(shop.tools(), kcodex.CodeMode()), mode, 1
+			})
+			s := opened(t)(a.Start(t.Context()), nil)
+			told := func() []string { return hadIn(t, m.now(), home) }
+			say(t, s, `exec {"code":"text(await tools.tool_search({query: \"refund invoice\"})); await tools.note({});"}`)
+			compacts(t, s)
+			say(t, s, "好")
+			if got := told(); got != nil {
+				t.Errorf("it has called none, and is told %q", got)
+			}
+			say(t, s, `exec {"code":"await tools.note({}); text(await tools.billing__create_refund({order_id: \"O-1\"}));"}`)
+			compacts(t, s)
+			say(t, s, "好")
+			if got, want := strings.Join(told(), "\n"), "tools you found, and called in scripts:\n"+refund; got != want {
+				t.Errorf("told\n%s\nwant\n%s", got, want)
+			}
+			say(t, s, `exec {"code":"await tools.parcels__track({}); await tools.parcels__lost?.({});"}`)
+			for range 2 {
+				compacts(t, s)
+				say(t, s, "好")
+				if got, want := toolsIn(told()), []string{"billing__create_refund", "parcels__track", "parcels__lost"}; !slices.Equal(got, want) {
+					t.Errorf("told of %q, want %q", got, want)
+				}
+			}
+			if len(shop.ran) != 5 {
+				t.Errorf("ran %q", shop.ran)
+			}
+			if mode == kcodex.ToolModeCodeMode {
+				m.Model = modeltest.New(t, modeltest.Calls(lookForRefund("c1")), modeltest.Calls(refundCall("c2")), modeltest.Answer(wordy), modeltest.Answer(summary), modeltest.Answer("好。"))
+				say(t, s, "O-2 也退")
+				compacts(t, s)
+				say(t, s, "好")
+				if got := toolsIn(told()); !slices.Equal(got, []string{"parcels__track", "parcels__lost"}) {
+					t.Errorf("one it has as it found it: told of %q", got)
+				}
+			}
+		})
+	}
+}
+
+// TestScriptToolsMost: eight are told of, the last ones called; and one that the program
+// has taken back is not.
+func TestScriptToolsMost(t *testing.T) {
+	ns := kcodex.DynamicTool{Type: "namespace", Name: "many", Description: "Many."}
+	for i := range 10 {
+		ns.Tools = append(ns.Tools, kcodex.DynamicTool{Type: "function", Name: fmt.Sprintf("t%d", i), Description: "One of many.", InputSchema: json.RawMessage(`{"type":"object","properties":{}}`), DeferLoading: true})
+	}
+	home, m, a := hoarder(t, func(c *kcodex.Config) {
+		c.Tools, c.ToolMode, c.ToolSearchFrom, c.RunDynamicTool = []kcodex.Tool{kcodex.CodeMode()}, kcodex.ToolModeCodeModeOnly, 1, ranIt
+	})
+	s := opened(t)(a.StartWith(t.Context(), kcodex.StartOptions{DynamicTools: []kcodex.DynamicTool{ns}}))
+	for i := range 10 {
+		say(t, s, fmt.Sprintf(`exec {"code":"await tools.many__t%d();"}`, i))
+	}
+	say(t, s, `exec {"code":"await tools.many__t1();"}`)
+	compacts(t, s)
+	say(t, s, "好")
+	if got, want := toolsIn(hadIn(t, m.now(), home)), []string{"many__t3", "many__t4", "many__t5", "many__t6", "many__t7", "many__t8", "many__t9", "many__t1"}; !slices.Equal(got, want) {
+		t.Errorf("told of %q, want %q", got, want)
+	}
+	ns.Tools = ns.Tools[:5]
+	replaceTools(t, s, ns)
+	compacts(t, s)
+	say(t, s, "好")
+	if got, want := toolsIn(hadIn(t, m.now(), home)), []string{"many__t3", "many__t4", "many__t1"}; !slices.Equal(got, want) {
+		t.Errorf("some are gone: told of %q, want %q", got, want)
+	}
+}
+
+// TestScriptToolsAnotherModel: the model that found the tool had it as it was found, still
+// after a summary; the one that goes on has scripts alone, and no use for that. It is told how
+// they call it; and what was found stays, for the first, once it is back.
+func TestScriptToolsAnotherModel(t *testing.T) {
+	all := models.BundledCatalog()
+	for i := range all.Models {
+		switch all.Models[i].Slug {
+		case "gpt-6-luna":
+			all.Models[i].ToolMode = kcodex.ToolModeCodeMode
+		case "gpt-6.1-sol":
+			all.Models[i].ToolMode = kcodex.ToolModeCodeModeOnly
+		}
+	}
+	shop := &shop{}
+	home, m, a := hoarder(t, func(c *kcodex.Config) {
+		c.Tools, c.ToolMode, c.ToolSearchFrom, c.Catalog = append(shop.tools(), kcodex.CodeMode()), "", 1, &all
+		c.Model.(*noting).Model = modeltest.New(t, modeltest.Calls(lookForRefund("c1")), modeltest.Calls(refundCall("c2")), modeltest.Answer(wordy), modeltest.Answer(summary),
+			modeltest.Answer("好。"), modeltest.Answer(wordy), modeltest.Answer(summary), modeltest.Answer("好。"), modeltest.Answer(wordy), modeltest.Answer(summary), modeltest.Answer("好。"), modeltest.Answer(wordy))
+	})
+	s := opened(t)(a.Start(t.Context()), nil)
+	say(t, s, "O-1 退款")
+	for _, tt := range []struct {
+		model string
+		told  []string
+	}{{"gpt-6-luna", nil}, {"gpt-6.1-sol", []string{"billing__create_refund"}}, {"gpt-6-luna", nil}} {
+		if _, err := s.UpdateSettings(t.Context(), kcodex.SettingsUpdate{Model: kcodex.Value(tt.model)}); err != nil {
+			t.Fatal(err)
+		}
+		compacts(t, s)
+		say(t, s, "好")
+		var got []string
+		for _, it := range m.now() {
+			for _, lt := range it.LoadedTools() {
+				got = append(got, lt.QualifiedNames()...)
+			}
+		}
+		if told := toolsIn(hadIn(t, m.now(), home)); !slices.Equal(got, []string{"billing.create_refund"}) || !slices.Equal(told, tt.told) {
+			t.Errorf("%s has found %q, and is told of %q, want %q", tt.model, got, told, tt.told)
+		}
+		say(t, s, "再说")
 	}
 }

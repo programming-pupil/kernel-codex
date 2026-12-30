@@ -173,3 +173,32 @@ func missing(source string, fns []scriptFn) string {
 	}
 	return strings.Join(said, "\n")
 }
+
+// Doc is how a script calls a tool that the model has to look for: what a search tells it.
+type Doc struct {
+	Name   string // in a script: shop__get_order
+	Itself string // where the model calls it by itself: shop.get_order
+	Text   string
+}
+
+// Docs are those of later, of which exec's description has nothing, beside ts, what the
+// model's request has. In a history of scripts there is no record of a tool that was
+// found, as there is of one that tool_search gave the model itself: what a script printed
+// is words among words. So who wants to keep it makes it anew, as it is now. Lesson 100.
+func Docs(ts, later []codexapi.Tool) (docs []Doc) {
+	for _, f := range scriptable(ts, later) {
+		if f.later {
+			docs = append(docs, Doc{f.name, codexapi.QualifiedName(f.namespace, f.fn.Name), f.doc(maxListed)})
+		}
+	}
+	return docs
+}
+
+// Called are the names of the tools that script calls, as it calls them, in order. Those
+// it works out (tools[name](…)), nobody sees in it.
+func Called(script string) (names []string) {
+	for _, m := range called.FindAllStringSubmatch(script, -1) {
+		names = append(names, m[1])
+	}
+	return names
+}

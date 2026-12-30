@@ -26,7 +26,14 @@ type Had struct {
 	Pictures []HadPicture
 	// MoreOutputs and MorePictures are how many there were before those.
 	MoreOutputs, MorePictures int
+	// Tools are the ones that scripts called and that the model had to look for. They are
+	// in no file, but it is the same question: what it has been told once already.
+	Tools []HadTool
 }
+
+// HadTool is how a script calls a tool: comments, and then the call, tools.Name(…, on a
+// line of its own (tools.Doc).
+type HadTool struct{ Name, Doc string }
 
 // HadOutput is a saved output of which the model has read a part.
 type HadOutput struct {
@@ -47,7 +54,10 @@ type HadPicture struct {
 // Code tells of five files.
 const MostHad = 5
 
-const hadHead = "What you had before the summary, and where it still is:"
+const (
+	hadHead  = "What you had before the summary, and where it still is:"
+	hadTools = "tools you found, and called in scripts:"
+)
 
 // Text is what to tell of it, "" for nothing. The paths are quoted as Go does it, for a file
 // may be called anything, and ReadHad reads them.
@@ -75,6 +85,12 @@ func (h Had) Text() string {
 		}
 		fmt.Fprintf(&b, "picture%s: %q\n", by, p.Path)
 	}
+	if len(h.Tools) > 0 {
+		b.WriteString(hadTools + "\n")
+	}
+	for _, t := range h.Tools {
+		b.WriteString(t.Doc + "\n")
+	}
 	if b.Len() == 0 {
 		return ""
 	}
@@ -99,6 +115,7 @@ func Quoted(s string) string { return strconv.Quote(oneLine(s)) }
 var (
 	hadOutput  = regexp.MustCompile(`^(all|the first) ([\d,]+) lines?( so far)? of (.+): ("(?:[^"\\]|\\.)*")$`)
 	hadPicture = regexp.MustCompile(`^picture(?: (.+?))?: ("(?:[^"\\]|\\.)*")$`)
+	hadCall    = regexp.MustCompile(`^tools\.([A-Za-z_$][\w$]*)\(`)
 	hadMore    = regexp.MustCompile(`^([\d,]+) (saved output|picture)s? from before these, not listed$`)
 )
 
@@ -108,6 +125,15 @@ func ReadHad(text string) (h Had) {
 	number := func(s string) int {
 		n, _ := strconv.Atoi(strings.ReplaceAll(s, ",", ""))
 		return n
+	}
+	text, docs, _ := strings.Cut(text, "\n"+hadTools+"\n")
+	var doc []string
+	for l := range strings.Lines(docs) {
+		doc = append(doc, strings.TrimSuffix(l, "\n"))
+		if m := hadCall.FindStringSubmatch(l); m != nil { // the others are comments
+			h.Tools = append(h.Tools, HadTool{Name: m[1], Doc: strings.Join(doc, "\n")})
+			doc = nil
+		}
 	}
 	for l := range strings.Lines(text) {
 		l = strings.TrimSuffix(l, "\n")
