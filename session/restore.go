@@ -54,6 +54,10 @@ type Restored struct {
 	hosted []dynamic.Tool
 	// spent is what the session has used. Lesson 89.
 	spent spend.Account
+	// window counts how often the conversation gave way to a summary, and
+	// dropped the user's messages that it has no more since. Lesson 95.
+	window  int64
+	dropped int
 }
 
 // Restore reads a session's file, read back already (rollout.Load), into
@@ -80,6 +84,15 @@ func Restore(saved *rollout.Saved) *Restored {
 				answered[it.CallID] = true
 			}
 			items = append(items, it)
+		case rollout.CompactedLine: // Lesson 95
+			c, ok := rollout.CompactedIn(l)
+			if !ok {
+				r.skipped++
+				continue
+			}
+			items, r.window, r.dropped = c.Items(), c.Window, c.Dropped
+			// What was counted before was the conversation that is gone.
+			r.last.tokens, tokensAt = 0, -1
 		case rollout.TurnContextLine:
 			var tc turnContextLine
 			if json.Unmarshal(l.Payload, &tc) != nil {

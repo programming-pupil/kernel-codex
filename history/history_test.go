@@ -92,3 +92,22 @@ func TestActionIsTheHistorys(t *testing.T) {
 		t.Errorf("the action is %s, want %s", got, want)
 	}
 }
+
+// TestReplace: all of it gives way, and to the caller's items no more than
+// Record would. What was read before stays as it was. Lesson 95.
+func TestReplace(t *testing.T) {
+	var h History
+	h.Record(codexapi.UserMessage("一"), codexapi.UserMessage("二"), codexapi.UserMessage("三"))
+	before := h.ForPrompt()
+	short := []codexapi.Item{codexapi.UserMessage("二"), codexapi.UserMessage("摘要")}
+	h.Replace(short...)
+	short[0].Content[0].Text = "changed by the caller"
+	h.Record(codexapi.UserMessage("四"))
+	var got string
+	for _, it := range h.ForPrompt() {
+		got += it.Content[0].Text + " "
+	}
+	if got != "二 摘要 四 " || h.Len() != 3 || before[0].Content[0].Text != "一" || len(before) != 3 {
+		t.Errorf("history %q (Len %d); read before: %d items, the first %q", got, h.Len(), len(before), before[0].Content[0].Text)
+	}
+}

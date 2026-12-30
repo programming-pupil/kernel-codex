@@ -11,8 +11,9 @@ import (
 	"github.com/programming-pupil/kernel-codex/codexapi"
 )
 
-// History is a conversation that only grows at the end. Record appends;
-// nothing changes or removes an item once it is recorded. Editing an item
+// History is a conversation that only grows at the end, but for the one time
+// all of it gives way to a shorter one (Replace). Record appends; nothing
+// changes or removes an item by itself once it is recorded. Editing an item
 // changes the prefix of everything after it: the server reuses less of its
 // prompt cache, and from GPT-6.2 on it drops the reasoning items that come
 // after the edit (prefix_mismatch). A change goes at the end, as a new item.
@@ -28,6 +29,15 @@ func (h *History) Record(items ...codexapi.Item) {
 	for _, it := range items {
 		h.items = append(h.items, clone(it))
 	}
+}
+
+// Replace puts items in the place of the whole conversation: a summary of it,
+// say, and what goes with it. The server has none of it in its cache then, but
+// for a start that is the same, and that is paid for once: it is not done for
+// one item, but for all that can go. Lesson 95.
+func (h *History) Replace(items ...codexapi.Item) {
+	h.items = nil // not [:0]: the old one would stay in memory behind it
+	h.Record(items...)
 }
 
 // ForPrompt returns the whole conversation for the next request: every item

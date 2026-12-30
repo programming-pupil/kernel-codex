@@ -31,8 +31,8 @@ import (
 )
 
 // The kinds of line: the "type" of each. Codex's RolloutItem has these
-// and more (compacted, token_usage_record, world_state, ...), for what
-// kcodex has not built yet. DynamicToolsLine is in tools.go.
+// and more (token_usage_record, world_state, ...), for what kcodex has not
+// built yet. DynamicToolsLine is in tools.go, CompactedLine in compacted.go.
 const (
 	// SessionMetaLine is the first line of every file: SessionMeta.
 	SessionMetaLine = "session_meta"
