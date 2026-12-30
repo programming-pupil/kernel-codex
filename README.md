@@ -110,6 +110,7 @@
 | 88 | `course/88-token-count` | 历史管理与 token 计数：下一次请求有多少 token，发之前就知道 |
 | 89 | `course/89-usage-cost` | 用量与花费：一次会话花了多少 token、多少钱，没报用量的也数出来 |
 | 90 | `course/90-quota` | 额度：还剩多少、几点重置，旧数不当现在的说；用完了告诉你等有没有用、找谁 |
+| 91 | `course/91-truncation` | 输出截断：工具吐出几 MB 怎么办，历史门口一道闸，一份输出只截一次 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -138,50 +139,44 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 90 课 额度：还剩多少、几点重置，怎么告诉用户
+## 本分支：第 91 课 输出截断：工具吐出几 MB 怎么办
 
 | | |
 |---|---|
-| 上一课 | `course/89-usage-cost` |
-| 下一课 | 第 91 课 输出截断：工具吐出几 MB 怎么办（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/89-usage-cost..course/90-quota` |
+| 上一课 | `course/90-quota` |
+| 下一课 | 第 92 课 截掉的放哪儿：全文存成文件，让模型自己回去翻（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/90-quota..course/91-truncation` |
 
-花了多少，自己能算；还剩多少，算不出来：额度是整个账号的，网页、手机、另一台电脑也在用。只能听服务器说，而它说的那句话，到手就开始过时。这一课全在对付「过时」。
+工具吐多少，谁也管不住：一份 3 MB 的日志是 120 万 token，哪个模型都装不下，进了历史还每个请求都带着。以前命令、网页、脚本各截各的，读文件、列目录、别人写的工具、报错，一个都不截。这一课把截断理成一套规矩。
 
-- `quota.Headers`、`quota.Event`：服务器有三种说法，各一个读法。`x-codex-*` 头（ChatGPT 登录的五小时、一周），WebSocket 上的 `codex.rate_limits` 事件，`x-ratelimit-*` 头（API 钥匙每次最多发多少）。没说的是「没说」，不是 0。
-- `Window.State`：旧不旧、过没过重置，只有这一处判断。一刻钟以内当现在的；再旧就写明是几点的数；窗口已经重置，旧数一个字不提。
-- `quota.Board`：没提的留着，几组分开；两份里谁是后说的，看它们什么时候问、什么时候到，不看谁先到，也不看谁大。
-- 提醒：用到 50%、75%、90%、95% 各说一次，窗口重置就从头算。
-- `quota.Keeper`：一个账号一份，存在家目录的 `limits.json` 里，几个 kcodex 共用，只提醒一次。
-- `Keeper.Explain`：十几种拒绝，都说清三件事：等有没有用，谁能解决，去哪一页。不认得的码不猜。
+- `excerpt.Middle`、`excerpt.Parts`：留开头和结尾，中间写上少了多少。不切坏字；几段文字夹着图片的，当一份截，图片不动。
+- 两把尺子一起量：4 字节算 1 个 token（Codex 的），和按字符种类数的（`tokencount.Text`）。日志、JSON、哈希按 4 字节算会少算将近一半，哪把先到上限算哪把。
+- `throughGate`：工具结果写进历史只有一个口子，在这里截。以后加的工具不用管截断。
+- 一份输出只截一次：模型能说「只要 500」的（命令、脚本）自己截，闸口给它们多留五分之一；别的全交给闸口。
+- 截成什么样，写进历史、写进会话文件的就是什么样。续上、分叉、换到上限不同的模型，都不再动它。
+- `OutputCut`：截了多少，客户端也收到一份。
 
 ```console
-$ kcodex exec 退押金要几天？
+$ kcodex exec '跑一遍 ./check.sh，把没过的用例都列出来：名字和原因。'
 …
-warning: 5h limit: 23% left; resets at 16:55, in 1h10m
-…
-$ kcodex limits                       # 刚跑完
-Demo, last heard just now
-  5h limit      22% left; resets at 16:55, in 1h10m
-  weekly limit  61% left; resets at 19:45 on 2 Jan 2027, in 3 days
-$ kcodex limits                       # 过了 20 分钟
-Demo, last heard 20 minutes ago
-  5h limit      22% left at 15:45, 20 minutes ago, maybe less by now; resets at 16:55, in 50 minutes
-  weekly limit  61% left at 15:45, 20 minutes ago, maybe less by now; resets at 19:45 on 2 Jan 2027, in 3 days
-$ kcodex limits                       # 过了 100 分钟，五小时那个窗口已经重置
-Demo, last heard 1h40m ago
-  5h limit      started over at 16:55, 29 minutes ago; nothing said of it since
-  weekly limit  61% left at 15:45, 1h40m ago, maybe less by now; resets at 19:45 on 2 Jan 2027, in 3 days
+exec_command {"cmd": "./check.sh"}
+ succeeded in 122ms:
+Chunk ID: 0387f9
+Wall time: 0.1174 seconds
+Process exited with code 1
+… +665 lines
+… the model got the start and the end: 10,000 of 21,803 tokens (1,440 lines in all)
 ```
 
-- 上面的服务器、账号和数字都是编的。
-- 用 OpenAI 的 API 钥匙时，`kcodex limits` 平时没东西可看：exec 走 WebSocket，那里一个额度的数都不说（真请求试过）；余额和花费上限，哪个回信都不说。命令会照实说，并给出网页地址。
-- 和 Codex 不同：Codex 的提醒档位只加不减，窗口重置以后不再提醒；回信里没提窗口，会把上一份冲掉；`codex exec` 不提醒额度。这三处 kcodex 都改了。
+- 上限来自模型目录，自带的模型都是 10,000 token；`config.toml` 里 `tool_output_token_limit = 4000` 换掉那个数。
+- 截掉的那一段，现在哪儿也没有：模型想看只能再跑一遍。下一课把全文存成文件。
+- 和 Codex 不同：Codex 只按 4 字节一个 token 算；几段文字的结果从头留起，最后几段整段丢掉；`codex exec` 不告诉用户截了多少。
 
 ```bash
 make test
-go test -race -v ./quota
-go test -race -v -run 'Limit|Refused|PlaceOf' ./session ./cmd/kcodex
+go test -race -v ./excerpt
+go test -race -v -run 'Gate|ThreeCopies' ./session
+go test -race -v -run NothingBig ./kcodex
 ```
 
 ## 环境
