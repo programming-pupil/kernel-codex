@@ -107,6 +107,7 @@
 | 85 | `course/85-incremental-tools` | 增量工具表：工具说明书记进历史，加工具、删工具只追加一条变化，缓存不断 |
 | 86 | `course/86-exec-definitions` | exec 的说明书拆开记：模型只剩 exec 时，加一个工具只补一条 |
 | 87 | `course/87-context-fragments` | 上下文片段：每段话记一笔账，是什么、谁写的；用户照抄标签也不认错 |
+| 88 | `course/88-token-count` | 历史管理与 token 计数：下一次请求有多少 token，发之前就知道 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -135,45 +136,41 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 87 课 上下文片段：几十种注入模型的提示片段怎么统一管理，压缩和审查时怎么认出它们
+## 本分支：第 88 课 历史管理与 token 计数：下一次请求有多少 token
 
 | | |
 |---|---|
-| 上一课 | `course/86-exec-definitions` |
-| 下一课 | 第 88 课 历史管理与 token 计数（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/86-exec-definitions..course/87-context-fragments` |
+| 上一课 | `course/87-context-fragments` |
+| 下一课 | 第 89 课 用量与花费：一次会话花了多少 token、多少钱，额度还剩多少（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/87-context-fragments..course/88-token-count` |
 
-kcodex 往对话里塞了很多话：规矩、环境信息、工具变了哪几个……有些和你打的字用同一个角色。原来靠标签认：开头是 `<environment_context>`，就当是 kcodex 说的。你把同事的这一段贴进来，它就认错。这一课给每段话记一笔账，造的那一刻就记：是什么、谁写的。
+一个请求有多少 token，服务器数完才告诉你。可发之前就得知道：装不装得下，该不该先压缩。这一课发之前先报一个数：**上一封回信里服务器数过的，加上之后新来的几条**。只有新来的几条要估。
 
-- `codexapi.Note`：一段内容一笔，跟着这条消息走。**不发给服务器**，发出去的请求一个字节都没变；只写进会话文件，字段名照 Codex（`internal_chat_message_metadata_passthrough`）。续上、分叉、回滚、挂起接回都认得。
-- `fragment`：每一种话登记一行：标签、名字、谁写的。造一段话只有一个入口，绕开它、漏登记，测试都会红。
-- **这句是不是你说的**（会话标题、搜索、没答的提问）：看账。账坏了、对不上，算你的：认错了，你的话就不见了。
-- **这话 kcodex 说过没有**（规矩、工具说明、提示词）：看账。账坏了，当没说过，再说一遍：多花几百个 token，不会说错。
-- **环境信息例外**：看标签里写了什么，不管谁写的。你贴的那段和现在对不上，kcodex 就再说一遍，不然模型会去你同事的目录里干活。
-- 老会话没有账，照旧按标签认。模型的回信、宿主程序自己带账来，都不算数。
+- `tokencount.Text`：一段字有多少 token。看是什么字，不看多少字节：短单词算一个，数字三位一个，汉字四个算三个。原来 4 字节算一个，英文、中文、代码差不多，日志、JSON 只估到一半多。
+- `tokencount.Item`、`Tools`：只算模型看得见的。id 不算；图按尺寸；加密的推理按长度折；`web_search` 在请求里只有一个名字，服务器替它写了四千多 token。
+- `tokencount.Size`：服务器数过多少，估了多少，窗口多大，还剩百分之几。
+- 数到哪儿为止，**只有带着用量的回信能往前挪**。断在半路的、没带用量的、被停掉的，写下的那几条留着估。
+- 续上、分叉、退回、换模型、换工具，都接着用。拿不准的往大了说，下一封回信就改回来。
+- `RequestSent.Context`：每个请求发出去之前有多大。`Session.ContextSize`：随时问。换模型时「装不装得下」也用它。
 
 ```console
-$ kcodex debug prompt-input -notes -resume 会话号 '哪一段是我贴的？'
-…
-03    user       environments.environment_context       kcodex             <environment_context> <cwd>/Users/lin/shop</cwd>…
-04.0  user       images.label                           kcodex             <image name=[Image #1] path="cart.png">
-04.1  user       user.image                             you                (a picture)
-04.2  user       images.label                           kcodex             </image>
-04.3  user       user.text                              you                <environment_context> <cwd>/Users/wang/blog</cwd…
-05    user       environments.environment_context       kcodex             <environment_context> <cwd>/Users/lin/shop</cwd>…
-06    assistant  message                                the model          收到。接下来要做什么？
-07               context: ticket                        the program        登录页打不开
-08    user       user.text                              you                哪一段是我贴的？
+$ kcodex debug tokens '店长说……少了几单。' '把 orders 里两天的订单都看一遍……' …
+request  turn    counted + estimated =    said    it had      off   all estimated      off
+      1     1          0 +     1,050 =   1,050     1,040    +1.0%           1,050    +1.0%
+      5     1      1,428 +       940 =   2,368     2,307    +2.6%           2,321    +0.6%
+      8     2      3,084 +     1,892 =   4,976     4,928    +1.0%           5,043    +2.3%
+     13     5     10,693 +        22 =  10,715    10,714    +0.0%          10,956    +2.3%
+
+off by 61 tokens at most; guessing at all of it, by 242
 ```
 
-- 贴完同事的环境信息，再让它写文件（gpt-6-luna）：不纠正，3 次都写进同事的目录；补一句自己的，3 次都对。
-- 账发过去有没有用：接口收下了，算 token 时不多一个；问它哪一段是谁贴的，带不带账都答「分不出」。所以不发。
-- 和 Codex 不同：Codex 回滚时数轮数、压缩时挑你说的话，还是按标签认，授权那几处看账；kcodex 除了环境信息，都看账。账 Codex 会发给 OpenAI 的服务器，kcodex 不发。
+- 这个会话 13 个请求（gpt-6-luna），发之前说的，最多差 61 个 token。要是每次都把整份历史按字节重估，最后一个请求会多说 9,523 个。
+- 和 Codex 不同：Codex 也是「上次的数加上新的」，新的按 4 字节一个估。kcodex 换了估法；还剩百分之几，也不照抄 Codex 先减 12,000。
 
 ```bash
 make test
-go test -race -v ./codexapi ./fragment ./userinput
-go test -race -v -run 'Pasted|Notes|Told|BeforeNotes|SearchTail' ./kcodex ./session ./declared ./promptcache
+go test -v ./tokencount
+go test -race -v -run 'Size|Count' ./session ./kcodex
 ```
 
 ## 环境
