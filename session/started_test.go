@@ -25,7 +25,7 @@ func TestLeastHasWhatWasStarted(t *testing.T) {
 	tc := s.turnContext("9", &permit{})
 	tc.pending = newPendingInput()
 	tc.setUp(tc.cfg.model(), func(error) {})
-	if items := tc.least(tc.cfg.model(), 0, false).items; !slices.ContainsFunc(items, func(it codexapi.Item) bool {
+	if items := tc.least(tc.cfg.model(), tc.history.ForPrompt(), false).items; !slices.ContainsFunc(items, func(it codexapi.Item) bool {
 		key, _ := fragment.HostKey(it)
 		return key == fragment.StartedEarlier
 	}) {

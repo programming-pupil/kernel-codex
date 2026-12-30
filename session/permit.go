@@ -26,11 +26,17 @@ type permit struct {
 	// regular task records its input first. Read it once the permit is
 	// revoked (Lesson 40).
 	wrote bool
+	// before, if not nil, is called each time before the permit is asked for: a test
+	// stops the turn there, and has it left behind (Session.beforePermit). Lesson 99.
+	before func()
 }
 
 // do runs f, unless the permit is revoked. f runs with the permit held,
 // so revoke waits for it.
 func (p *permit) do(f func()) {
+	if p.before != nil {
+		p.before()
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.revoked {
@@ -84,6 +90,11 @@ func (t turnHistory) Record(items ...codexapi.Item) {
 // ForPrompt returns every item; nil once the permit is revoked. A turn
 // left behind reading the history while the next turn writes it would be
 // a data race too.
+//
+// So whoever has counted how many of them are what reads them once, and looks
+// before it cuts them by that: if the turn's context goes on after they were read,
+// they were all there, for the context ends before the permit is revoked. To look
+// first does not help: the permit may go in between. Lesson 99.
 func (t turnHistory) ForPrompt() []codexapi.Item {
 	var items []codexapi.Item
 	t.p.do(func() { items = t.h.ForPrompt() })

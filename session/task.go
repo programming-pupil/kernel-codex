@@ -232,8 +232,12 @@ func (regularTask) run(ctx context.Context, tc *turnContext, _ string) (engine.R
 			if err := tc.refused(err); err != nil {
 				return engine.Result{Requests: res.Requests}, err
 			}
+			now := len(tc.history.ForPrompt())
+			if ctx.Err() != nil { // left behind, maybe, and nothing was read (turnHistory.ForPrompt)
+				return engine.Result{Requests: res.Requests}, context.Cause(ctx)
+			}
 			if tc.short.replies == replies && how.fresh > 0 { // what the user said is not answered yet
-				next.phase, next.fresh, next.since = how.phase, how.fresh, how.since+len(tc.history.ForPrompt())-began
+				next.phase, next.fresh, next.since = how.phase, how.fresh, how.since+now-began
 			}
 		}
 		how = next

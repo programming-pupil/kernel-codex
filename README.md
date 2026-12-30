@@ -165,6 +165,7 @@ make lint test build           # 格式检查、静态检查、测试、构建
 - 续上、分叉以后（`startedGone`）：历史里还写着「1001 在跑」，进程早没了。在后面补一句都不在了，前面的不改，缓存还认得。脚本的号接着往上数，压掉的也算。
 - 也告诉你：压完多一行，还有什么开着（`engine.Compacted.Going`）。
 - 顺带修一处：服务器嫌太长、当场压的时候，脚本刚好报信，那句没有调用的结果会混进新的历史，以后每封请求都被拒。
+- 再修一处更老的，第 96 课留下的：按了停，等 100 毫秒没停下来，这一轮就被丢在后面，历史也收走了；压缩的代码还照先前数好的条数去切，切到空的，整个 kcodex 崩掉。现在先读，读完看一眼自己停了没有，再切（`session/permit.go`）。测试让它在每一次碰历史之前都被丢下一回（`session/left_test.go`）。
 - 没有新开关、新配置项，会话文件里没有新的行。
 
 ```console
@@ -182,7 +183,7 @@ goes on, and the model is told of it: 2 commands (1002, 1003); 1 script (1); sto
 ```bash
 make test
 go test -race -v ./compact ./worldstate
-go test -race -v -run 'Started|Notify|Notice|Question|Going' ./session ./kcodex ./cmd/kcodex
+go test -race -v -run 'Started|Notify|Notice|Question|Going|LeftBehind' ./session ./kcodex ./cmd/kcodex
 ```
 
 ## 环境

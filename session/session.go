@@ -426,6 +426,8 @@ type Session struct {
 	// startedHere are the notes this session made of what it has going, for a
 	// conversation made short. Lesson 99.
 	startedHere startedNotes
+	// beforePermit is for tests: permit.before of the turns that start. Lesson 99.
+	beforePermit func()
 	// notices is what they say while nobody waits for them. Lesson 73.
 	notices notices
 	// late are what the turns that are over wait for, by turn, while a
@@ -1041,7 +1043,7 @@ func (s *Session) startTaskWith(ctx context.Context, id string, t task, input ut
 		s.apply(id, *st)
 	}
 	taskCtx, cancel := context.WithCancel(ctx)
-	p := &permit{}
+	p := &permit{before: s.beforePermit}
 	pending := newPendingInput()
 	s.active = &activeTurn{id: id, task: t, cancel: cancel, permit: p, pending: pending, input: input}
 	s.materialize() // Lesson 38

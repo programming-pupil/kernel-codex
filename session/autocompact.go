@@ -78,7 +78,11 @@ func (tc *turnContext) look(m models.Info, fresh int, coming ...codexapi.Item) l
 	if line == (compact.Line{}) && !refused {
 		return look{}
 	}
-	items := slices.Concat(tc.history.ForPrompt(), coming, tc.waiting())
+	all := tc.history.ForPrompt()
+	if len(all) < fresh {
+		return look{} // left behind (turnHistory.ForPrompt): it stops before the next request
+	}
+	items := slices.Concat(all, coming, tc.waiting())
 	r := tc.tools(items)
 	last, then := tc.last.get()
 	l := look{now: inRequest{items, r, last.size(then, items, r, m.UsableContextWindow())}}
@@ -87,7 +91,7 @@ func (tc *turnContext) look(m models.Info, fresh int, coming ...codexapi.Item) l
 	if l.at == 0 && !refused {
 		return l
 	}
-	l.least = tc.least(m, fresh, len(coming) > 0)
+	l.least = tc.least(m, all[:len(all)-fresh], fresh > 0 || len(coming) > 0)
 	if refused {
 		if l.at == 0 {
 			l.counted, l.at = total, total
@@ -109,18 +113,16 @@ func (tc *turnContext) warn(format string, args ...any) {
 	tc.emit(TurnEvent{engine.Warning{Message: fmt.Sprintf(format, args...)}})
 }
 
-// least is what the turn's next request would have in it if the conversation was made
-// short first, and the summary was as long as the last one: what no summary takes the
-// place of. opening: what the user has said is not in the history yet.
-func (tc *turnContext) least(m models.Info, fresh int, opening bool) (a inRequest) {
-	items := tc.history.ForPrompt()
-	old := items[:len(items)-fresh]
+// least is what the turn's next request would have in it if old, the conversation, was
+// made short first, and the summary was as long as the last one: what no summary takes
+// the place of. opening: the user has said something after that.
+func (tc *turnContext) least(m models.Info, old []codexapi.Item, opening bool) (a inRequest) {
 	made, _ := tc.shortOf(old, "", m)
 	short := made.Items
 	if i := fragment.Last(old, fragment.ConversationSummary); i >= 0 {
 		short[fragment.Last(short, fragment.ConversationSummary)] = old[i]
 	}
-	if fresh > 0 || opening {
+	if opening {
 		short = tc.withOpening(short)
 	}
 	tc.afresh(func() {
@@ -271,7 +273,7 @@ func (tc *turnContext) tidyUp(ctx context.Context, res engine.Result) (sent int)
 	size := tc.size(m, nil)
 	last, _ := tc.last.get()
 	counted, at := line.PassedAfterTurn(size.Total(), last.first)
-	if at == 0 || tc.least(m, 0, false).size.Total() >= at {
+	if at == 0 || tc.least(m, tc.history.ForPrompt(), false).size.Total() >= at {
 		return res.Requests
 	}
 	tc.answered(&res)

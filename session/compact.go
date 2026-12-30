@@ -140,12 +140,14 @@ func (tc *turnContext) makeShort(ctx context.Context, how *shortening) error {
 	}
 	defer by.tellWindow() // Lesson 97
 	m := by.cfg.model()
-	items := tc.history.ForPrompt()
+	items, read := tc.history.ForPrompt(), by.history.ForPrompt()
+	if ctx.Err() != nil {
+		return context.Cause(ctx) // left behind, maybe, and nothing was read (turnHistory.ForPrompt)
+	}
 	end := len(items) - how.fresh - how.since
-	old := items[:end]
+	old, read := items[:end], read[:end]
 	tc.req = tc.tools(items)
-	before := tc.size(tc.cfg.model(), nil)
-	read := by.history.ForPrompt()[:end]
+	before := tc.sizeOf(tc.cfg.model(), items)
 	by.req = by.tools(read)
 	cfg, input := by.summaryRequest(read)
 	cfg.AccessProgram = by.asks
