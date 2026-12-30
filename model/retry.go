@@ -63,6 +63,9 @@ func Classify(err error) Verdict {
 	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 		return Verdict{} // stopped on purpose, or out of time: not the server's trouble
 	}
+	if _, long := AsTooLong(err); long {
+		return Verdict{} // whoever's words it says it in (Lesson 97)
+	}
 	var ae *codexapi.APIError
 	if errors.As(err, &ae) {
 		return classifyStatus(ae)
