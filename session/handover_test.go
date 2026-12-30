@@ -194,6 +194,14 @@ func TestHandover(t *testing.T) {
 // its tools as it writes them, the pictures it sees, its access program. After it, all is
 // the new one's.
 func TestAsTheOneBefore(t *testing.T) {
+	// updates: the effort of the one before may change in the conversation (Lesson 24), or
+	// goes at the top of each request.
+	for _, updates := range []bool{true, false} {
+		t.Run(fmt.Sprintf("updates %v", updates), func(t *testing.T) { asTheOneBefore(t, updates) })
+	}
+}
+
+func asTheOneBefore(t *testing.T, updates bool) {
 	pl := town()
 	pl.reply = func(n int, _ model.Prompt) modeltest.Reply {
 		if n == 1 {
@@ -212,7 +220,7 @@ func TestAsTheOneBefore(t *testing.T) {
 			m.SupportsReasoningSummaryParameter, m.DefaultReasoningLevel = true, "medium"
 			switch name {
 			case "big":
-				m.InputModalities, m.ApplyPatchToolType, m.SupportsReasoningEffortUpdates = []string{"text", "image"}, models.ApplyPatchFreeform, true
+				m.InputModalities, m.ApplyPatchToolType, m.SupportsReasoningEffortUpdates = []string{"text", "image"}, models.ApplyPatchFreeform, updates
 				m.AvailableAccessPrograms = daybreak(codexapi.ProgramStandard, codexapi.ProgramDaybreakBlue)
 			case "small":
 				m.InputModalities, m.UseResponsesLite, m.ShellType = []string{"text"}, true, models.ShellDisabled
@@ -265,6 +273,48 @@ func TestAsTheOneBefore(t *testing.T) {
 	want := answerer{model: "small", effort: "medium", summary: "concise", program: codexapi.ProgramDaybreakRed, compHash: "h-small"}
 	if r, _ := fromFile(t, path); s.last.by != want || r.last.by != want {
 		t.Errorf("last answered by %+v, and by the file %+v", s.last.by, r.last.by)
+	}
+}
+
+// TestAsItWasAllowed: the one before was asked under no access program, and the saved choice
+// has changed since. The request for the summary asks for none.
+func TestAsItWasAllowed(t *testing.T) {
+	pl := looked()
+	s, _ := at(t, pl, reads, func(c *Config) {
+		c.Lookup = func(name string) models.Info {
+			m := pl.lookup(name)
+			m.AvailableAccessPrograms = &models.AccessPrograms{Cyber: []string{codexapi.ProgramStandard, codexapi.ProgramDaybreakBlue}}
+			return m
+		}
+	})
+	turn(t, s, "看看")
+	cfg := *s.cfg.Load()
+	cfg.Access = AccessPrograms{Auto: true, Daybreak: true, Provider: ProgramsEnabled}
+	s.cfg.Store(&cfg)
+	switchTo(t, s, "small")
+	turn(t, s, "接着干")
+	var got []string
+	for _, p := range pl.prompts[1:] {
+		got = append(got, p.Model+" "+p.AccessProgram)
+	}
+	if want := []string{"big ", "big ", "small " + codexapi.ProgramDaybreakBlue}; !slices.Equal(got, want) {
+		t.Errorf("asked %q, want %q", got, want)
+	}
+}
+
+// TestHandoverByWhatIsKnown: the catalog says that the one before takes more, and the server
+// said otherwise (Lesson 97).
+func TestHandoverByWhatIsKnown(t *testing.T) {
+	pl := looked()
+	s, _ := at(t, pl, reads)
+	turn(t, s, "看看")
+	s.cfg.Load().windows.refused("big", 15_000, model.TooLong{})
+	switchTo(t, s, "small")
+	if done := turn(t, s, "接着干"); done.Err != nil {
+		t.Fatal(done.Err)
+	}
+	if want := []string{"big turn", "big turn", "small summary", "small turn"}; !slices.Equal(pl.asked, want) {
+		t.Errorf("asked %q, want %q", pl.asked, want)
 	}
 }
 
@@ -901,7 +951,8 @@ func TestSaidAndBilled(t *testing.T) {
 // TestSealed: the server has sealed a part of the conversation for the family of the one
 // before. The conversation is short, and fits; no summary of it is shorter. It gives way to
 // one all the same, or the new one would be sent what it cannot open. One of the same
-// family can, and is.
+// family can, and is. A name may be of another family by now: what counts is what it was when
+// it answered.
 func TestSealed(t *testing.T) {
 	for _, tt := range []struct {
 		to   string
@@ -909,8 +960,9 @@ func TestSealed(t *testing.T) {
 	}{
 		{"huge", []string{"big turn", "big summary", "huge turn"}},
 		{"small", []string{"big turn", "small turn"}},
+		{"big", []string{"big turn", "big summary", "big turn"}},
 	} {
-		pl := town()
+		pl, answered := town(), false
 		pl.reply = func(n int, _ model.Prompt) modeltest.Reply {
 			if n > 1 {
 				return modeltest.Answer("好。")
@@ -923,10 +975,14 @@ func TestSealed(t *testing.T) {
 				if name == "small" {
 					m.CompHash = "h-big"
 				}
+				if name == "big" && answered {
+					m.CompHash = "h-new"
+				}
 				return m
 			}
 		})
 		turn(t, s, "看看")
+		answered = true
 		switchTo(t, s, tt.to)
 		evs := hears(t, s, "接着干")
 		if ended(evs).Err != nil || !slices.Equal(pl.asked, tt.want) {
