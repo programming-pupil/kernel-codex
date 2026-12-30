@@ -12,8 +12,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/fragment"
 	"github.com/programming-pupil/kernel-codex/kcodex"
+	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
 	"github.com/programming-pupil/kernel-codex/models"
 )
@@ -110,6 +112,84 @@ func TestFoundToolNow(t *testing.T) {
 				t.Errorf("it is told %q", kinds)
 			}
 		})
+	}
+}
+
+// TestFoundToolNowWithin: the tool is another while it runs, and the conversation is made
+// short before its turn is over. The turn goes on with the tool as it is now.
+func TestFoundToolNowWithin(t *testing.T) {
+	mine := func(says string) []kcodex.DynamicTool {
+		ns := till()
+		for i := range ns.Tools {
+			ns.Tools[i].DeferLoading, ns.Tools[i].Description = true, ns.Tools[i].Description+says
+		}
+		return []kcodex.DynamicTool{ns}
+	}
+	var s *kcodex.Session
+	m := &noting{Model: modeltest.New(t, modeltest.Calls(lookForRefund("c1")), tillCall("c2", "refund"), modeltest.Calls(modeltest.Call("c3", "big", "{}")), modeltest.Answer(summary), modeltest.Answer("好。"))}
+	cfg := kcodex.Config{Model: m, ModelName: "gpt-6-luna", ToolSearchFrom: 1, Tools: []kcodex.Tool{big()},
+		RunDynamicTool: func(ctx context.Context, _ kcodex.DynamicToolCall) (kcodex.ToolResult, error) {
+			return kcodex.ToolResult{Text: "ok"}, s.ReplaceDynamicTools(ctx, mine(" Ask first."))
+		}}
+	cfg.ModelOverrides.ContextWindow = 12_000
+	a, err := kcodex.New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s = opened(t)(a.StartWith(t.Context(), kcodex.StartOptions{DynamicTools: mine("")}))
+	say(t, s, "O-1 退款")
+	in := m.now()
+	if len(m.all()) != 5 || fragment.Last(in, fragment.ConversationSummary) < 0 {
+		t.Fatalf("%d requests, want 5: it was not made short within the turn", len(m.all()))
+	}
+	var got []string
+	for _, it := range in {
+		for _, ns := range it.LoadedTools() {
+			for _, f := range ns.Tools {
+				got = append(got, f.Description)
+			}
+		}
+	}
+	if !slices.Equal(got, []string{"Pays money back. Ask first."}) {
+		t.Errorf("it has found %q", got)
+	}
+}
+
+// TestFoundToolKept: the model that goes on has no tool_search, and does not see what the
+// one before had found. It is there still when the user goes back to that.
+func TestFoundToolKept(t *testing.T) {
+	all := models.BundledCatalog()
+	for i := range all.Models {
+		if all.Models[i].Slug == "gpt-5.5" {
+			all.Models[i].SupportsSearchTool = false
+		}
+	}
+	shop := &shop{}
+	m := &noting{Model: modeltest.New(t, modeltest.Calls(lookForRefund("c1")), modeltest.Calls(refundCall("c2")), modeltest.Answer(wordy), modeltest.Answer(summary), modeltest.Answer("好。"), modeltest.Answer("好。"))}
+	a, err := kcodex.New(kcodex.Config{Model: m, ModelName: "gpt-6-luna", Catalog: &all, Tools: shop.tools(), ToolSearchFrom: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := opened(t)(a.Start(t.Context()), nil)
+	say(t, s, "O-1 退款")
+	for _, tt := range []struct {
+		model string
+		want  int
+	}{{"gpt-5.5", 0}, {"gpt-6-luna", 1}} {
+		if _, err := s.UpdateSettings(t.Context(), kcodex.SettingsUpdate{Model: kcodex.Value(tt.model)}); err != nil {
+			t.Fatal(err)
+		}
+		if tt.want == 0 {
+			compacts(t, s)
+		}
+		say(t, s, "好")
+		n := 0
+		for _, it := range m.now() {
+			n += len(it.LoadedTools())
+		}
+		if n != tt.want {
+			t.Errorf("%s sees %d of what was found, want %d", tt.model, n, tt.want)
+		}
 	}
 }
 
@@ -309,6 +389,31 @@ func TestUnseenPictureOutlivesSummary(t *testing.T) {
 	say(t, s, "二")
 	if got := looksIn(m.now()); got != nil {
 		t.Errorf("it has answered, and sees %q still", got)
+	}
+}
+
+// TestUnseenPictureRefused: a server for which any picture is too long, whatever kcodex
+// makes of its size. The turn goes on without it, and the model is told where it is.
+func TestUnseenPictureRefused(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "a.png"), gray(t, 64, 48), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m := &noting{Model: modeltest.NewFunc(t, func(n int, p model.Prompt) modeltest.Reply {
+		if len(looksIn(p.Input)) > 0 {
+			return modeltest.Fail(&codexapi.APIError{StatusCode: 400, Code: "context_length_exceeded", Message: "too long"})
+		}
+		return puppet(n, p)
+	})}
+	a, err := kcodex.New(kcodex.Config{Model: m, ModelName: "gpt-6-luna", Cwd: dir, Tools: []kcodex.Tool{kcodex.ViewImage(nil)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := opened(t)(a.Start(t.Context()), nil)
+	say(t, s, strings.Repeat("先记着。", 300))
+	say(t, s, `view_image {"path":"a.png"}`)
+	if in := m.now(); fragment.Last(in, fragment.ConversationSummary) < 0 || !slices.Equal(hadIn(t, in, dir), []string{`picture: "a.png"`}) {
+		t.Errorf("the turn went on with %q", hadIn(t, in, dir))
 	}
 }
 
