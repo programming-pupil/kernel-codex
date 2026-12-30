@@ -109,6 +109,7 @@
 | 87 | `course/87-context-fragments` | 上下文片段：每段话记一笔账，是什么、谁写的；用户照抄标签也不认错 |
 | 88 | `course/88-token-count` | 历史管理与 token 计数：下一次请求有多少 token，发之前就知道 |
 | 89 | `course/89-usage-cost` | 用量与花费：一次会话花了多少 token、多少钱，没报用量的也数出来 |
+| 90 | `course/90-quota` | 额度：还剩多少、几点重置，旧数不当现在的说；用完了告诉你等有没有用、找谁 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -137,46 +138,50 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 89 课 用量与花费：一次会话花了多少 token、多少钱
+## 本分支：第 90 课 额度：还剩多少、几点重置，怎么告诉用户
 
 | | |
 |---|---|
-| 上一课 | `course/88-token-count` |
-| 下一课 | 第 90 课 额度：还剩多少、几点重置，怎么告诉用户（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/88-token-count..course/89-usage-cost` |
+| 上一课 | `course/89-usage-cost` |
+| 下一课 | 第 91 课 输出截断：工具吐出几 MB 怎么办（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/89-usage-cost..course/90-quota` |
 
-上一课问的是「下一次请求多大」，只看最后一封回信。这一课问「到现在花了多少」：每个请求都要算，漏一个就少一笔。难就难在漏：断了线的、被插话的、按停的、预热的、画图的，都花了钱，都容易忘。
+花了多少，自己能算；还剩多少，算不出来：额度是整个账号的，网页、手机、另一台电脑也在用。只能听服务器说，而它说的那句话，到手就开始过时。这一课全在对付「过时」。
 
-- **发出去一个请求，就结一张单**（`engine.Bill`）。写完、写到上限、失败、断线、按停，不管怎么收尾，只有一张。服务器没接的（429、503、连不上）不算。
-- **没报用量的，数出来**：几个、为什么、估的有多少。不当 0，也不混进总数里。
-- `spend.Account`：会话的总账。按「哪家、哪个模型、哪一档、是不是超过 272,000 token」分开加，因为单价就是这么分的。每个请求在会话文件里一行（Codex 的 `token_usage_record`，多记了模型、档位、为什么没报）。
-- `spend.Prices`：单价照抄官方价格页（2026-12-30 读的），钱用整数算。没有价的模型就说没有价。别家的模型，自己在配置里写价。
-- 续上接着加；分叉从零算，之前的是原来那个会话花的；退回只退对话，不退钱。
-- `kcodex exec` 收尾说这次花了多少；`kcodex sessions usage` 看整个会话，`-requests` 一个请求一行。
+- `quota.Headers`、`quota.Event`：服务器有三种说法，各一个读法。`x-codex-*` 头（ChatGPT 登录的五小时、一周），WebSocket 上的 `codex.rate_limits` 事件，`x-ratelimit-*` 头（API 钥匙每次最多发多少）。没说的是「没说」，不是 0。
+- `Window.State`：旧不旧、过没过重置，只有这一处判断。一刻钟以内当现在的；再旧就写明是几点的数；窗口已经重置，旧数一个字不提。
+- `quota.Board`：没提的留着，几组分开；两份里谁是后说的，看它们什么时候问、什么时候到，不看谁先到，也不看谁大。
+- 提醒：用到 50%、75%、90%、95% 各说一次，窗口重置就从头算。
+- `quota.Keeper`：一个账号一份，存在家目录的 `limits.json` 里，几个 kcodex 共用，只提醒一次。
+- `Keeper.Explain`：十几种拒绝，都说清三件事：等有没有用，谁能解决，去哪一页。不认得的码不猜。
 
 ```console
-$ kcodex sessions usage -requests 会话号
-   #  turn   for       model     tier   input  cached  written  output         cost
-   5     2  turn  gpt-6-luna  default     696       0        0      70     $0.00010
-   6     2  turn  gpt-6-luna        -    ~933       0        0    ~250      cut off
-   7     2  turn  gpt-6-luna  default   1,056       0        0     272     $0.00024
-   8     3  turn  gpt-6-luna        -  ~1,352       0        0    ~105  spoken over
-   9     3  turn  gpt-6-luna  default   1,364   1,348       13     108    $0.000069
-  10     5  turn  gpt-6-luna        -  ~1,500       0        0    ~279      stopped
+$ kcodex exec 退押金要几天？
 …
-in all: $0.00076 for 9 requests
-  not in it: 3 requests with no usage (1 cut off, 1 spoken over, 1 stopped), about 3,785 tokens in, 634 out
-OpenAI's prices are those of 2026-12-30; what it charges is on its own bill.
+warning: 5h limit: 23% left; resets at 16:55, in 1h10m
+…
+$ kcodex limits                       # 刚跑完
+Demo, last heard just now
+  5h limit      22% left; resets at 16:55, in 1h10m
+  weekly limit  61% left; resets at 19:45 on 2 Jan 2027, in 3 days
+$ kcodex limits                       # 过了 20 分钟
+Demo, last heard 20 minutes ago
+  5h limit      22% left at 15:45, 20 minutes ago, maybe less by now; resets at 16:55, in 50 minutes
+  weekly limit  61% left at 15:45, 20 minutes ago, maybe less by now; resets at 19:45 on 2 Jan 2027, in 3 days
+$ kcodex limits                       # 过了 100 分钟，五小时那个窗口已经重置
+Demo, last heard 1h40m ago
+  5h limit      started over at 16:55, 29 minutes ago; nothing said of it since
+  weekly limit  61% left at 15:45, 1h40m ago, maybe less by now; resets at 19:45 on 2 Jan 2027, in 3 days
 ```
 
-- 上面是真请求：一次断线、一次插话、一次按停。报了用量的 9 个里，8 个和服务器发来的逐个对过，一个不差；最后一个，转发的那头没来得及记。没报的 3 个，照估的数算，差不多也值这么多钱。
-- 账是自己记的，不是账单。真正收多少钱，看 OpenAI 的账单。
-- 和 Codex 不同：Codex 没拿到用量就跳过，不提；预热、独立的搜索、画图不进总数；分叉接着原来的总数往上加。kcodex 都记，分叉从零开始。
+- 上面的服务器、账号和数字都是编的。
+- 用 OpenAI 的 API 钥匙时，`kcodex limits` 平时没东西可看：exec 走 WebSocket，那里一个额度的数都不说（真请求试过）；余额和花费上限，哪个回信都不说。命令会照实说，并给出网页地址。
+- 和 Codex 不同：Codex 的提醒档位只加不减，窗口重置以后不再提醒；回信里没提窗口，会把上一份冲掉；`codex exec` 不提醒额度。这三处 kcodex 都改了。
 
 ```bash
 make test
-go test -race -v ./spend
-go test -race -v -run 'Bill|Spent|Usage' ./engine ./session ./kcodex ./cmd/kcodex
+go test -race -v ./quota
+go test -race -v -run 'Limit|Refused|PlaceOf' ./session ./cmd/kcodex
 ```
 
 ## 环境
