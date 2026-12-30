@@ -151,6 +151,8 @@ type Config struct {
 	// toolsets counts how often it did: a turn sees by it that the tools
 	// of its next request are others.
 	toolsets int
+	// windows is what the session learned of how much its models take. Lesson 97.
+	windows *windows
 	// Clock is what the model reads the time from, with clock.curr_time.
 	// nil: the system's. Lesson 68.
 	Clock clock.Clock
@@ -642,6 +644,7 @@ func Start(ctx context.Context, cfg Config) *Session {
 	if s.id == "" {
 		s.id = ids.NewV7()
 	}
+	cfg.windows = &windows{}   // Lesson 97
 	cfg.Engine.CacheKey = s.id // Lesson 77
 	if cfg.CacheKey != nil {
 		cfg.Engine.CacheKey = cfg.CacheKey(s.id)

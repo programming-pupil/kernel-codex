@@ -71,9 +71,13 @@ func (s *strict) answer(n int, p model.Prompt) modeltest.Reply {
 // answer once it has what that returned, or a summary of it.
 func asksFor(n int) func(int, model.Prompt) modeltest.Reply {
 	return func(req int, p model.Prompt) modeltest.Reply {
-		last := p.Input[len(p.Input)-1]
-		if k, _ := fragment.KindOf(last); last.IsToolOutput() || k == fragment.ConversationSummary {
-			return modeltest.Answer("好了。")
+		for _, it := range slices.Backward(p.Input) {
+			if k, _ := fragment.KindOf(it); it.IsToolOutput() || k == fragment.ConversationSummary {
+				return modeltest.Answer("好了。")
+			}
+			if userinput.ByUser(it) {
+				break
+			}
 		}
 		var calls []codexapi.Item
 		for i := range n {

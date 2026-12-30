@@ -46,6 +46,7 @@ type squeeze struct {
 	refusals int   // how often the server found it too long
 	first    int64 // how many tokens it had the first time
 	err      error // what the server said last
+	last     int64 // how big that one was, as the server counts
 
 	left compact.LeftOut // what it does without now
 	news bool            // that is something else than before
@@ -96,6 +97,17 @@ func (q *squeeze) fit() ([]codexapi.Item, error) {
 	return items, nil
 }
 
+// tooMuch is how big the last request was that the server found too long, and what it said;
+// 0: it found none. It is asked once a shorter one went through: before that, all there is
+// is a server that says no.
+func (q *squeeze) tooMuch() (int64, model.TooLong) {
+	long, is := model.AsTooLong(q.err)
+	if !is {
+		return 0, long
+	}
+	return q.last, long
+}
+
 // shorter says whether the request, which failed with err, is to be sent again with less
 // in it, and has fit see to it: the server found it too long, or there was no room for all
 // of the reply.
@@ -107,7 +119,7 @@ func (q *squeeze) shorter(err error) bool {
 	if !is && !noRoom {
 		return false
 	}
-	q.err = err
+	q.err, q.last = err, q.size.Total()
 	if q.refusals++; q.refusals > len(squeezes) {
 		return false
 	}
@@ -140,5 +152,5 @@ func (q *squeeze) failed(err error) error {
 	if q.refusals < 2 {
 		return err
 	}
-	return fmt.Errorf("the request for the summary was sent %d times, shorter each time, and was still too long: %w", q.refusals, err)
+	return fmt.Errorf("the request for the summary was sent %d times, shorter each time, and was still too long, the last with about %d tokens. If the model takes that little, say so: model_context_window in config.toml. The server said: %w", q.refusals, q.last, err)
 }

@@ -144,8 +144,8 @@ func (tc *turnContext) waiting() []codexapi.Item {
 // does not hold it, or if it is too long again one reply later, and that refills times
 // in a row, the turn stops, and says what takes the room.
 func (tc *turnContext) makeRoom(ctx context.Context, how shortening) (sent int, _ error) {
-	m := tc.cfg.model()
 	for s := &tc.short; ; s.tried, s.replies = true, 0 {
+		m := tc.cfg.model() // each time: its window may turn out to be smaller (Lesson 97)
 		l := tc.look(m, how.fresh)
 		if l.at == 0 {
 			return how.sent, nil

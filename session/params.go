@@ -249,12 +249,14 @@ func withoutShell(cfg *engine.Config) {
 }
 
 // model is the catalog's entry for the model c asks for; the zero Info
-// without Lookup.
+// without Lookup. Its window is as large as the server takes, if that is known
+// to be less (Lesson 97).
 func (c *Config) model() models.Info {
-	if c.Lookup == nil {
-		return models.Info{}
+	var m models.Info
+	if c.Lookup != nil {
+		m = c.Lookup(c.Engine.ModelName)
 	}
-	return c.Lookup(c.Engine.ModelName)
+	return c.windows.on(c.Engine.ModelName, m)
 }
 
 // Model is the catalog's entry for the model in force: the one the next

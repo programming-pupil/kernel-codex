@@ -114,6 +114,7 @@ type shortening struct {
 // was said. It returns how many requests the turn has sent by then. An error: the
 // conversation is what it was, item for item.
 func (tc *turnContext) makeShort(ctx context.Context, how shortening) (sent int, _ error) {
+	defer tc.tellWindow() // Lesson 97
 	m := tc.cfg.model()
 	items := tc.history.ForPrompt()
 	old := items[:len(items)-how.fresh]
@@ -159,7 +160,10 @@ func (tc *turnContext) makeShort(ctx context.Context, how shortening) (sent int,
 			return sent, none
 		}
 	}
-	short := compact.Replace(old, tc.startsWith(old), summary, compact.Room(m.UsableContextWindow()), tc.dropped)
+	if n, long := sq.tooMuch(); n > 0 {
+		tc.cfg.windows.refused(cfg.ModelName, n, long)
+	}
+	short := compact.Replace(old, tc.startsWith(old), summary, compact.Room(tc.cfg.model().UsableContextWindow()), tc.dropped)
 	if how.fresh > 0 {
 		short.Items = tc.withOpening(short.Items)
 	}
