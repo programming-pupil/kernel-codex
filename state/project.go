@@ -188,15 +188,11 @@ func userText(l rollout.Line) (string, bool) {
 	if l.Type != rollout.ResponseItemLine {
 		return "", false
 	}
-	var m struct {
-		Type    string                 `json:"type"`
-		Role    string                 `json:"role"`
-		Content []codexapi.ContentPart `json:"content"`
-	}
+	var m codexapi.Filed
 	if json.Unmarshal(l.Payload, &m) != nil || m.Type != "message" || m.Role != "user" {
 		return "", false
 	}
-	words, pictures := userinput.Said(m.Content)
+	words, pictures := userinput.SaidIn(codexapi.Item(m)) // by the notes (Lesson 87)
 	text := strings.TrimSpace(strings.Join(words, "\n"))
 	if text == "" && pictures > 0 {
 		text = "[Image]"

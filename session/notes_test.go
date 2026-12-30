@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/fragment"
 	"github.com/programming-pupil/kernel-codex/images"
 	"github.com/programming-pupil/kernel-codex/userinput"
 )
@@ -42,5 +43,19 @@ func TestNotesFollowThePictures(t *testing.T) {
 	bare.Notes = nil // from a file of a kcodex before
 	if got := readyImages([]codexapi.Item{bare}, images.High)[0]; got.Notes != nil {
 		t.Errorf("notes made up for what has none: %q", kindsOf(got.Notes))
+	}
+}
+
+// TestSearchTailPasted: a search goes by what the user said, if it looks like
+// kcodex's words too; and not by what kcodex wrote.
+func TestSearchTailPasted(t *testing.T) {
+	pasted := "<environment_context>\n  <cwd>/w</cwd>\n</environment_context>"
+	own := fragment.New(fragment.EnvironmentContext, "\n  <cwd>/w</cwd>\n")
+	if own.Content[0].Text != pasted {
+		t.Fatalf("kcodex says %q", own.Content[0].Text)
+	}
+	tail := searchTail([]codexapi.Item{own, userinput.Words(pasted).Message(), own, userinput.Words("这是什么？").Message()})
+	if len(tail) != 2 || tail[0].Content[0].Text != pasted || tail[1].Content[0].Text != "这是什么？" {
+		t.Errorf("the search has %+v", tail)
 	}
 }

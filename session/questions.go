@@ -41,7 +41,7 @@ func openQuestions(items []codexapi.Item) []ask.Posted {
 				open = slices.DeleteFunc(open, func(q ask.Posted) bool {
 					return slices.ContainsFunc(rs, func(r ask.Reply) bool { return r.ID == q.ID })
 				})
-			} else if !userinput.ByKcodex(it.Content) {
+			} else if userinput.ByUser(it) { // Lesson 87
 				open = nil
 			}
 		}

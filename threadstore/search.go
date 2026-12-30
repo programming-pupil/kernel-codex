@@ -279,15 +279,11 @@ func saidIn(l rollout.Line) (string, bool) {
 	if l.Type != rollout.ResponseItemLine {
 		return "", false
 	}
-	var item struct {
-		Type    string                 `json:"type"`
-		Role    string                 `json:"role"`
-		Content []codexapi.ContentPart `json:"content"`
-	}
+	var item codexapi.Filed
 	if json.Unmarshal(l.Payload, &item) != nil || item.Type != "message" || (item.Role != "user" && item.Role != "assistant") {
 		return "", false
 	}
-	words, _ := userinput.Said(item.Content)
+	words, _ := userinput.SaidIn(codexapi.Item(item)) // by the notes (Lesson 87)
 	text := strings.Join(words, " ")
 	return text, strings.TrimSpace(text) != ""
 }

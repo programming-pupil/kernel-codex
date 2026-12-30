@@ -239,12 +239,12 @@ func isOpen(p codexapi.ContentPart) bool {
 
 func isClose(p codexapi.ContentPart) bool { return p.Type == "input_text" && p.Text == closeLabel }
 
-// Said is what a person said in the content of a message, and how many
-// pictures came with it: not the labels, nor what stands between them, a
-// line on a picture's size say. A title is made of it, and a search looks
-// in it. What tells a label from words that look like one is where it
-// stands, not what it says: a picture right after it, and the closing one
-// at most one part further. Codex's user_input_parts
+// Said is what a person said in the content of a message that has no notes, and
+// how many pictures came with it (SaidIn is for one that may have them): not
+// the labels, nor what stands between them, a line on a picture's size say. A
+// title is made of it, and a search looks in it. What tells a label from words
+// that look like one is where it stands, not what it says: a picture right
+// after it, and the closing one at most one part further. Codex's user_input_parts
 // (core/src/event_mapping.rs) goes by what is next to it too. Replies to
 // the model's questions are said as a person reads them, each under its
 // question (ask.Quote), not in the JSON that carries them (Lesson 62). What
@@ -253,6 +253,10 @@ func Said(content []codexapi.ContentPart) (words []string, pictures int) {
 	if ByKcodex(content) {
 		return nil, 0
 	}
+	return said(content)
+}
+
+func said(content []codexapi.ContentPart) (words []string, pictures int) {
 	for i := 0; i < len(content); i++ {
 		p := content[i]
 		if end := labelled(content[i:]); end > 0 {
@@ -264,21 +268,25 @@ func Said(content []codexapi.ContentPart) (words []string, pictures int) {
 		case "input_image":
 			pictures++
 		case "input_text", "output_text":
-			if rs, ok := ask.ParseMessage(p.Text); ok { // Lesson 62
-				words = append(words, ask.Quote(rs))
-				continue
-			}
-			words = append(words, p.Text)
+			words = append(words, asRead(p.Text))
 		}
 	}
 	return words, pictures
 }
 
-// ByKcodex says whether the content of a user's message is what kcodex wrote
-// in their place: that they stopped a turn, that a command of theirs ran,
-// where they work, which rules hold there; or what the program brought with
-// their words (Lesson 82). They said none of it. With the first thing they did
-// say a session has its title.
+// asRead is text as a person reads it. Lesson 62.
+func asRead(text string) string {
+	if rs, ok := ask.ParseMessage(text); ok {
+		return ask.Quote(rs)
+	}
+	return text
+}
+
+// ByKcodex says whether the content of a user's message that has no notes looks
+// like what kcodex wrote in their place: that they stopped a turn, that a
+// command of theirs ran, where they work, which rules hold there; or what the
+// program brought with their words (Lesson 82). They said none of it. With the
+// first thing they did say a session has its title.
 func ByKcodex(content []codexapi.ContentPart) bool {
 	if len(content) != 1 || content[0].Type != "input_text" {
 		return false

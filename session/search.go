@@ -236,10 +236,10 @@ func searchTail(input []codexapi.Item) []codexapi.Item {
 	var tail []codexapi.Item // newest first
 	users := 0
 	for _, it := range slices.Backward(input) {
-		if it.Type != "message" || it.Role == "user" && userinput.ByKcodex(it.Content) {
+		if it.Type != "message" || it.Role == "user" && !userinput.ByUser(it) {
 			continue
 		}
-		words, _ := userinput.Said(it.Content)
+		words, _ := userinput.SaidIn(it)
 		text := strings.TrimSpace(strings.Join(words, "\n"))
 		switch {
 		case text == "":

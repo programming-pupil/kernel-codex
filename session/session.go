@@ -1033,7 +1033,7 @@ func (s *Session) admitAndRun(ctx context.Context, tc *turnContext, t task) (eng
 	}
 	var res engine.Result
 	for {
-		words, _ := userinput.Said(tc.said.Content)
+		words, _ := userinput.SaidIn(tc.said.Item)
 		r, err := t.run(ctx, tc, strings.Join(words, "\n"))
 		res.Requests += r.Requests
 		res.LastMessage = r.LastMessage
