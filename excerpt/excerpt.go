@@ -13,10 +13,12 @@ package excerpt
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/programming-pupil/kernel-codex/models"
+	"github.com/programming-pupil/kernel-codex/tokencount"
 )
 
 // Limit is how much of a text stays: so many tokens, or so many bytes. Codex:
@@ -31,37 +33,46 @@ const Default = 10_000
 // InTokens is a Limit of n tokens.
 func InTokens(n int64) Limit { return Limit{Mode: models.Tokens, Limit: n} }
 
-// Tokens are not counted, but guessed from bytes, 4 to a token, as Codex
-// guesses them: counting them would need the model's tokenizer, and what is
-// cut needs no more than a guess.
+// Two rulers say how long a text is, and the longer one counts.
+//
+// One is Codex's: 4 bytes are a token. The other goes by what the characters
+// are (tokencount.Text, Lesson 88). In prose, code and Chinese the two agree.
+// In what tools put out most, logs, tables and JSON, a token is 2 bytes or so:
+// by the first ruler alone, the 10,000 tokens a model's catalog entry lets
+// stay of a log are more than 16,000, and the number the model reads in the
+// warning is as wrong. The first one is there still for what the second is
+// blind to, 100,000 spaces in a row are one token to it; and so that no more
+// stays than Codex would leave.
+//
+// Everything here is in quarters of a token: a byte is one to the first ruler,
+// and to the second they are what it adds up.
 
-const bytesPerToken = 4
-
-// TokensOf guesses how many tokens n bytes are, rounding up.
-func TokensOf(n int) int { return (n + bytesPerToken - 1) / bytesPerToken }
+// quarters is how long s is.
+func quarters(s string) int64 { return max(int64(len(s)), tokencount.Quarters(s)) }
 
 // Tokens is about how many tokens s takes.
-func Tokens(s string) int { return TokensOf(len(s)) }
-
-// bytes is how many bytes of a text l lets stay.
-func bytes(l Limit) int {
-	if l.Mode == models.Tokens {
-		return int(l.Limit) * bytesPerToken
-	}
-	return int(l.Limit)
-}
+func Tokens(s string) int { return int((quarters(s) + 3) / 4) }
 
 // Fits says whether all of s may stay.
-func Fits(s string, l Limit) bool { return len(s) <= bytes(l) }
+func Fits(s string, l Limit) bool {
+	if l.Mode == models.Tokens {
+		return quarters(s) <= 4*l.Limit
+	}
+	return int64(len(s)) <= l.Limit
+}
 
 // Least is the smaller of the two: n tokens, what a call asks for, and l, what
 // the model's catalog entry lets stay of a tool's output. A model asks for
 // more than that in vain ("larger requests may be capped by policy", the
-// tools' descriptions say). An l not set caps nothing. Codex:
-// model_output_policy (core/src/tools/context.rs).
+// tools' descriptions say). An l not set caps nothing. Of a token and a limit
+// in bytes, a token is 4. Codex: model_output_policy
+// (core/src/tools/context.rs).
 func Least(n int, l Limit) Limit {
-	asked := InTokens(int64(n))
-	if l.Limit <= 0 || bytes(asked) < bytes(l) {
+	most := 4 * l.Limit
+	if l.Mode != models.Tokens {
+		most = l.Limit
+	}
+	if asked := InTokens(int64(n)); l.Limit <= 0 || 4*asked.Limit < most {
 		return asked
 	}
 	return l
@@ -69,40 +80,39 @@ func Least(n int, l Limit) Limit {
 
 // Middle is s cut to l, if it is longer: its start and its end, half of l
 // each, and between them how much is gone, in tokens, or in characters for an l
-// in bytes. It cuts between characters only. Codex: truncate_text, with
-// plan_token_truncation and truncate_middle_chars.
+// in bytes. It cuts between characters only: no half of one is left.
+//
+// The words are Codex's (truncate_text), the number is not: Codex says how
+// much s was over l, which is less than what is gone if a character was in the
+// way of the cut. Here it is the length of the piece that was taken out, by
+// the ruler everything else is measured with.
 func Middle(s string, l Limit) string {
-	limit := bytes(l)
-	if len(s) <= limit {
+	if Fits(s, l) {
 		return s
 	}
-	left := limit / 2
-	right := limit - left
-	if l.Mode == models.Tokens {
-		start := floorRune(s, left)
-		end := ceilRune(s, len(s)-right)
-		removed := TokensOf(len(s) - limit) // what is over the budget, not what was cut
-		return s[:start] + fmt.Sprintf("…%d tokens truncated…", removed) + s[end:]
+	half := l.Limit / 2
+	if l.Mode != models.Tokens {
+		start, end := floorRune(s, int(half)), ceilRune(s, len(s)-int(l.Limit-half))
+		return s[:start] + fmt.Sprintf("…%d chars truncated…", utf8.RuneCountInString(s[start:end])) + s[end:]
 	}
-	// Codex's split_string: the runes that end within left, the runes that
-	// start at len-right or after, and the count of those in between.
-	prefixEnd, suffixStart, removed := 0, len(s), 0
-	suffixStarted := false
-	for i, r := range s {
-		end := i + utf8.RuneLen(r)
-		switch {
-		case end <= left:
-			prefixEnd = end
-		case i >= len(s)-right:
-			if !suffixStarted {
-				suffixStart, suffixStarted = i, true
-			}
-		default:
-			removed++
-		}
-	}
-	suffixStart = max(suffixStart, prefixEnd)
-	return s[:prefixEnd] + fmt.Sprintf("…%d chars truncated…", removed) + s[suffixStart:]
+	room := 4 * l.Limit
+	start, end := head(s, room/2), tail(s, room-room/2)
+	return s[:start] + fmt.Sprintf("…%d tokens truncated…", Tokens(s[start:end])) + s[end:]
+}
+
+// head is where the longest start of s ends that is no longer than room
+// quarters.
+func head(s string, room int64) int {
+	most := floorRune(s, int(min(room, int64(len(s))))) // by the first ruler
+	over := sort.Search(most+1, func(i int) bool { return tokencount.Quarters(s[:floorRune(s, i)]) > room })
+	return floorRune(s, over-1)
+}
+
+// tail is where the longest end of s starts that is no longer than room
+// quarters.
+func tail(s string, room int64) int {
+	from := len(s) - int(min(room, int64(len(s))))
+	return ceilRune(s, from+sort.Search(len(s)-from, func(i int) bool { return tokencount.Quarters(s[ceilRune(s, from+i):]) <= room }))
 }
 
 // Warned is Middle, and of a text that was cut it says so before it begins:

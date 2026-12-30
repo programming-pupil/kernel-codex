@@ -68,9 +68,16 @@ func (b *headTail) Write(p []byte) (int, error) {
 // total is how many bytes were written, the dropped ones included.
 func (b *headTail) total() int { return len(b.head) + len(b.tail) + b.omitted }
 
-// tokens is about how many tokens all that was written is, with so many bytes
-// before it.
-func (b *headTail) tokens(before int) int { return excerpt.TokensOf(before + b.total()) }
+// tokens is about how many tokens all that was written is, after before. What
+// was dropped is taken to be like what was kept.
+func (b *headTail) tokens(before string) int {
+	n := excerpt.Tokens(before + string(b.head) + string(b.tail))
+	if b.omitted == 0 {
+		return n
+	}
+	kept := len(b.head) + len(b.tail)
+	return int((int64(n)*int64(b.total()) + int64(kept) - 1) / int64(kept))
+}
 
 // empty says whether nothing was written.
 func (b *headTail) empty() bool { return b.total() == 0 }

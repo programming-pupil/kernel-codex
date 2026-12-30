@@ -97,7 +97,7 @@ func TestExecReturnsOnceTheCommandExits(t *testing.T) {
 		if out.Wall != time.Second || out.SessionID != 0 || out.ExitCode != 0 || out.text != "hi\n" {
 			t.Errorf("got %+v, want 1 s, exited 0, hi", out)
 		}
-		if out.OriginalTokens != 1 || len(out.ChunkID) != 6 {
+		if out.OriginalTokens != 2 || len(out.ChunkID) != 6 {
 			t.Errorf("tokens %d, chunk %q", out.OriginalTokens, out.ChunkID)
 		}
 		if l := m.List(); len(l) != 0 {

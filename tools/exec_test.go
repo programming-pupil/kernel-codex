@@ -108,7 +108,7 @@ func TestExecCommandStoppedSaysTheSession(t *testing.T) {
 func TestExecCommandCutsItsOutput(t *testing.T) {
 	r, ctx, _ := execTurn(t)
 	out, _ := r.RunCall(ctx, call("exec_command", `{"cmd":"seq 1 3000","max_output_tokens":10}`))
-	if !strings.Contains(out, "Output:\nWarning: truncated output (original token count: 3474)\nTotal output lines: 3000\n\n") ||
+	if !strings.Contains(out, "Output:\nWarning: truncated output (original token count: 8001)\nTotal output lines: 3000\n\n") ||
 		!strings.Contains(out, "tokens truncated") || !strings.HasSuffix(out, "\n3000\n") {
 		t.Errorf("max_output_tokens 10: %q", out)
 	}

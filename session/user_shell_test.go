@@ -236,23 +236,24 @@ func TestUserShellTimeout(t *testing.T) {
 
 // TestUserShellTruncated: the model reads as much of a command's output as
 // its policy keeps of a tool's: the start and the end, with a line that
-// says so. The client gets all of it. The numbers are Codex's own, 100
-// tokens of seq 1 400 (user_shell_command_output_is_truncated_in_history,
-// core/tests/suite/user_shell_cmd.rs). Beside a turn, it is that turn's
-// model's policy. Lesson 52.
+// says so. The client gets all of it. The case is Codex's own, 100 tokens of
+// seq 1 400 (user_shell_command_output_is_truncated_in_history,
+// core/tests/suite/user_shell_cmd.rs); the numbers are not, from Lesson 91 on:
+// the server counts 800 tokens there, and Codex 373. Beside a turn, it is that
+// turn's model's policy. Lesson 52.
 func TestUserShellTruncated(t *testing.T) {
 	var all, head, tail strings.Builder
 	for i := 1; i <= 400; i++ {
 		fmt.Fprintln(&all, i)
-		if i <= 69 {
+		if i <= 25 {
 			fmt.Fprintln(&head, i)
 		}
-		if i >= 352 {
+		if i >= 376 {
 			fmt.Fprintln(&tail, i)
 		}
 	}
-	want := "Output:\nWarning: truncated output (original token count: 373)\nTotal output lines: 400\n\n" +
-		head.String() + "70…273 tokens truncated…351\n" + tail.String() + "\n</result>"
+	want := "Output:\nWarning: truncated output (original token count: 800)\nTotal output lines: 400\n\n" +
+		head.String() + "…700 tokens truncated…" + tail.String() + "\n</result>"
 	check := func(t *testing.T, done ShellDone, record string) {
 		t.Helper()
 		if done.Output != all.String() {

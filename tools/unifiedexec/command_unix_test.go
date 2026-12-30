@@ -136,11 +136,11 @@ func TestRealBigOutput(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if out.omitted != 3_000_005-maxOutputBytes || out.OriginalTokens != 750_002 {
+	if out.omitted != 3_000_005-maxOutputBytes || out.OriginalTokens != 750_005 {
 		t.Errorf("omitted %d, tokens %d", out.omitted, out.OriginalTokens)
 	}
 	text := out.Text(DefaultMaxOutputTokens, models.TruncationPolicy{Mode: models.Tokens, Limit: 10_000})
-	if !strings.Contains(text, "Original token count: 750002\nOutput:\nWarning: truncated output (original token count: 750002)\n... ") ||
+	if !strings.Contains(text, "Original token count: 750005\nOutput:\nWarning: truncated output (original token count: 750005)\n... ") ||
 		!strings.HasSuffix(text, "a\nend\n") || len(text) > 41_000 {
 		t.Errorf("%d bytes:\n%.300s\n…\n%s", len(text), text, text[len(text)-100:])
 	}

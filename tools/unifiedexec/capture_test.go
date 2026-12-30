@@ -23,10 +23,10 @@ func TestCapture(t *testing.T) {
 		policy models.TruncationPolicy
 		marker string
 	}{
-		{models.TruncationPolicy{Mode: models.Tokens, Limit: 2}, "…2 tokens truncated…"},
+		{models.TruncationPolicy{Mode: models.Tokens, Limit: 4}, "\n…2 tokens truncated…"},
 		{models.TruncationPolicy{Mode: models.Bytes, Limit: 8}, "…5 chars truncated…"},
 	} {
-		want := "Warning: truncated output (original token count: 4)\nTotal output lines: 3\n\nnote" + tt.marker + "two\n"
+		want := "Warning: truncated output (original token count: 6)\nTotal output lines: 3\n\nnote" + tt.marker + "two\n"
 		if got := c.Cut("note\n", tt.policy); got != want {
 			t.Errorf("Cut to %d %s = %q, want %q", tt.policy.Limit, tt.policy.Mode, got, want)
 		}
@@ -50,7 +50,7 @@ func TestCaptureKeepsBothEnds(t *testing.T) {
 		t.Errorf("String: %d bytes, starts %q, ends %q; want 1 MiB, both ends, the marker", len(got), got[:10], got[len(got)-10:])
 	}
 	cut := c.Cut("", models.TruncationPolicy{Mode: models.Tokens, Limit: 100})
-	if !strings.HasPrefix(cut, "Warning: truncated output (original token count: 786435)\n"+marker+"\n") || !strings.HasSuffix(cut, "LAST\n") || len(cut) > 600 {
+	if !strings.HasPrefix(cut, "Warning: truncated output (original token count: 786438)\n"+marker+"\n") || !strings.HasSuffix(cut, "LAST\n") || len(cut) > 600 {
 		t.Errorf("Cut: %d bytes, %q", len(cut), cut[:min(len(cut), 200)])
 	}
 }

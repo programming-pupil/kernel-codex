@@ -41,11 +41,11 @@ import (
 // a tool puts out logs, tables and JSON: full of numbers and marks, they take
 // a token for every 2 bytes or so, and it finds half of them. testdata has
 // texts of twenty kinds, each with what the server counted.
-func Text(s string) int64 { return (quarters(s) + 3) / 4 }
+func Text(s string) int64 { return (Quarters(s) + 3) / 4 }
 
-// quarters is Text in quarters of a token, so that nothing is rounded before
+// Quarters is Text in quarters of a token, so that nothing is rounded before
 // all of it is added up.
-func quarters(s string) int64 {
+func Quarters(s string) int64 {
 	var n int64
 	for i := 0; i < len(s); {
 		c := s[i]

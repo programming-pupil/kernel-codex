@@ -30,5 +30,5 @@ func (c *Capture) Cut(before string, policy excerpt.Limit) string {
 	if policy.Limit <= 0 {
 		policy = excerpt.InTokens(DefaultMaxOutputTokens)
 	}
-	return render(before+c.String(), c.kept.omitted, policy, c.kept.tokens(len(before)))
+	return render(before+c.String(), c.kept.omitted, policy, c.kept.tokens(before))
 }
