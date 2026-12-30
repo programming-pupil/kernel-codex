@@ -264,3 +264,41 @@ func TestUnseenPictureBlindModel(t *testing.T) {
 		})
 	}
 }
+
+// TestTakenBackIsNotUnknown: the model was told of a tool before the summary, and the
+// program that resumes the session has it no more. Called all the same, for the summary may
+// have its name, it is not one there never was: the model is not to look for a typo.
+func TestTakenBackIsNotUnknown(t *testing.T) {
+	m := &noting{Model: modeltest.NewFunc(t, puppet)}
+	shop, dir := &shop{}, filepath.Join(t.TempDir(), "sessions")
+	agent := func(ts ...kcodex.Tool) *kcodex.Agent {
+		a, err := kcodex.New(kcodex.Config{Model: m, ModelName: "gpt-6-luna", Tools: ts, SessionsDir: dir})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return a
+	}
+	s := opened(t)(agent(shop.tool("note", "Write something down."), shop.tool("track", "Follow a parcel.")).Start(t.Context()), nil)
+	say(t, s, "note {}")
+	compacts(t, s)
+	say(t, s, "好")
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s = opened(t)(agent(shop.tool("track", "Follow a parcel.")).ResumeID(t.Context(), s.ID()))
+	compacts(t, s)
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s = opened(t)(agent(shop.tool("track", "Follow a parcel.")).ResumeID(t.Context(), s.ID()))
+	for name, want := range map[string]string{"note": "error: note is no longer one of your tools", "nota": "error: "} {
+		say(t, s, name+" {}")
+		in := m.now()
+		if out := in[len(in)-1].Output; !strings.HasPrefix(out, want) || (name == "nota") == strings.Contains(out, "no longer") {
+			t.Errorf("%s: it reads %q", name, out)
+		}
+	}
+	if len(shop.ran) != 1 {
+		t.Errorf("ran %q", shop.ran)
+	}
+}

@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/declared"
 	"github.com/programming-pupil/kernel-codex/dynamic"
 	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/rollout"
@@ -53,6 +54,9 @@ type Restored struct {
 	// hosted are the tools the file says its host had, those it took away
 	// since among them. Lesson 67.
 	hosted []dynamic.Tool
+	// given are the names of the tools that the model was told of in what a summary took
+	// the place of; items has the others. Lesson 100.
+	given []string
 	// spent is what the session has used. Lesson 89.
 	spent spend.Account
 	// window counts how often the conversation gave way to a summary, and
@@ -108,6 +112,7 @@ func Restore(saved *rollout.Saved) *Restored {
 				continue
 			}
 			r.scripted.See(items)
+			r.given = append(r.given, declared.Given(items)...)
 			items, r.window, r.dropped = c.Items(), c.Window, c.Dropped
 			for _, it := range items { // a question that waits is there with its output (Lesson 99)
 				if it.IsToolOutput() {

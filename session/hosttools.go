@@ -169,11 +169,10 @@ func (g *hostGate) add(ts []dynamic.Tool) {
 	dynamic.Each(ts, func(ns, fn dynamic.Tool) { g.ever[codexapi.QualifiedName(ns.Name, fn.Name)] = true })
 }
 
-// told notes the names of the tools the history before tells the model of: a
-// program that resumes the session may have fewer of its own. Nobody else has g
-// yet.
-func (g *hostGate) told(before []codexapi.Item) {
-	for _, name := range declared.Given(before) {
+// told notes the names of the tools the model was told of before: a program that
+// resumes the session may have fewer of its own. Nobody else has g yet.
+func (g *hostGate) told(names []string) {
+	for _, name := range names {
 		g.ever[name] = true
 	}
 }

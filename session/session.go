@@ -14,6 +14,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/codemode"
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/compact"
+	"github.com/programming-pupil/kernel-codex/declared"
 	"github.com/programming-pupil/kernel-codex/dynamic"
 	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/environment"
@@ -662,8 +663,11 @@ func Start(ctx context.Context, cfg Config) *Session {
 	s.outputs = spill.Open(cfg.OutputsDir, s.id, cfg.OutputsFrom, cfg.OutputLimits) // Lesson 92
 	s.passing = cfg.Rollout == nil && cfg.Restored == nil
 	s.cfg.Store(&cfg)
-	s.host.add(cfg.HostTools) // Lesson 67
-	s.host.told(before)       // Lesson 85
+	s.host.add(cfg.HostTools)           // Lesson 67
+	s.host.told(declared.Given(before)) // Lesson 85
+	if cfg.Restored != nil {
+		s.host.told(cfg.Restored.given) // Lesson 100
+	}
 	if cfg.Pinned.Model != "" {
 		s.pin.pinned(cfg.Pinned) // Lesson 45
 	}
