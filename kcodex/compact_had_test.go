@@ -144,6 +144,25 @@ func TestSavedOutputsOutliveSummary(t *testing.T) {
 	check("resumed, and one is gone", slices.Delete(slices.Clone(want), 2, 3))
 }
 
+// TestSavedOutputKeepsItsName: a command is over that was not when the conversation was made
+// short, and prints more on the way. Its call is gone, and so is its session; what it was
+// called the last time is what it is called.
+func TestSavedOutputKeepsItsName(t *testing.T) {
+	home, m, a := hoarder(t)
+	s := opened(t)(a.Start(t.Context()), nil)
+	command := `read a; ` + lots + `; read a; ` + lots
+	call, _ := json.Marshal(map[string]any{"cmd": command, "tty": true, "yield_time_ms": 250})
+	say(t, s, "exec_command "+string(call))
+	for _, want := range []string{`lines so far of %q: "outputs/%s/1.txt"`, `lines of %q: "outputs/%s/1.txt"`} {
+		say(t, s, `write_stdin {"session_id":1000,"chars":"go\n","yield_time_ms":1000}`)
+		compacts(t, s)
+		say(t, s, "好")
+		if got, want := hadIn(t, m.now(), home), fmt.Sprintf(want, command, s.ID()); len(got) != 1 || !strings.HasSuffix(got[0], want) {
+			t.Errorf("told %q, want %q", got, want)
+		}
+	}
+}
+
 // TestHadMost: of many the last are told, and how many there were before; what is asked for
 // again is one of the last then. The next time counts on.
 func TestHadMost(t *testing.T) {
@@ -209,6 +228,9 @@ func TestPicturesOutliveSummary(t *testing.T) {
 				if got, want := hadIn(t, m.now(), home), []string{`picture: "b.png"`, `picture: "a.png"`}; !slices.Equal(got, want) {
 					t.Errorf("told %q, want %q", got, want)
 				}
+				if slices.ContainsFunc(m.now(), codexapi.Item.IsContextOutput) != (name == "an output") {
+					t.Errorf("not told in %s", name)
+				}
 			}
 		})
 	}
@@ -224,6 +246,54 @@ func TestHadNothing(t *testing.T) {
 	say(t, s, "好")
 	if got := hadIn(t, m.now(), home); got != nil || slices.ContainsFunc(m.now(), codexapi.Item.IsContextOutput) {
 		t.Errorf("told %q", got)
+	}
+}
+
+// TestHadGoesOnWithLess: a session that goes on with less than it had is told of what there is
+// a tool for. A model that sees nothing is told of the picture all the same: view_image says
+// so itself, and the next model may see, while what a summary left out stays out.
+func TestHadGoesOnWithLess(t *testing.T) {
+	const file, picture = `all 3,000 lines of list "{\"of\":\"a\"}": "outputs/%s/1.txt"`, `picture: "a.png"`
+	for name, tt := range map[string]struct {
+		model func(*models.Info)
+		tools int
+		want  []string
+	}{
+		"with all of it":             {func(*models.Info) {}, 4, []string{file, picture}},
+		"a model without a shell":    {func(m *models.Info) { m.ShellType = models.ShellDisabled }, 4, []string{picture}},
+		"a model that sees nothing":  {func(m *models.Info) { m.InputModalities = []string{"text"} }, 4, []string{file, picture}},
+		"no tool to look at it with": {func(*models.Info) {}, 3, []string{file}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			home, _, a := hoarder(t, func(c *kcodex.Config) { c.ToolMode = "" })
+			if err := os.WriteFile(filepath.Join(home, "a.png"), gray(t, 8, 8), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			s := opened(t)(a.Start(t.Context()), nil)
+			say(t, s, `list {"of":"a"}`)
+			say(t, s, `view_image {"path":"a.png"}`)
+			if err := s.Close(); err != nil {
+				t.Fatal(err)
+			}
+			_, m, a := hoarder(t, func(c *kcodex.Config) {
+				all := models.BundledCatalog()
+				for i := range all.Models {
+					tt.model(&all.Models[i])
+				}
+				c.Catalog, c.Cwd, c.SessionsDir, c.OutputsDir = &all, home, filepath.Join(home, "sessions"), filepath.Join(home, "outputs")
+				c.Tools, c.ToolMode = c.Tools[:tt.tools], ""
+			})
+			s = opened(t)(a.ResumeID(t.Context(), s.ID()))
+			compacts(t, s)
+			say(t, s, "好")
+			var want []string
+			for _, l := range tt.want {
+				want = append(want, strings.Replace(l, "%s", s.ID(), 1))
+			}
+			if got := hadIn(t, m.now(), home); !slices.Equal(got, want) {
+				t.Errorf("told %q, want %q", got, want)
+			}
+		})
 	}
 }
 

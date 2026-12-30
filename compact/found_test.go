@@ -220,7 +220,7 @@ func TestReplaceUnseen(t *testing.T) {
 	short := Replace(items, "", "s", UserTokens, 0)
 	want := []string{"user: 一", "b calls view_image", "b returned", "c calls view_image", "c returned", "summary"}
 	if got := looks(short.Items); !slices.Equal(got, want) {
-		t.Errorf("got\n%q\nwant\n%q", got, want)
+		t.Fatalf("got\n%q\nwant\n%q", got, want)
 	}
 	if !short.Items[2].Result().HasImage() || short.Items[1].ID != "" {
 		t.Errorf("it is there as %+v, %+v", short.Items[1], short.Items[2])

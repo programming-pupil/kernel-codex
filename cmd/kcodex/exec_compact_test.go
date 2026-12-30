@@ -374,6 +374,19 @@ func TestGoingOn(t *testing.T) {
 	}
 }
 
+// TestExecCompactStill: what a command printed is in a file, and the user reads that the
+// model knows where.
+func TestExecCompactStill(t *testing.T) {
+	configHome(t, "", "")
+	useModel(t, modeltest.New(t, modeltest.Calls(modeltest.Call("c1", "exec_command", `{"cmd":"i=0; while [ $i -lt 4000 ]; do i=$((i+1)); echo \"$i sent, and the next\"; done"}`)),
+		modeltest.Answer(strings.Repeat("都发完了。", 100)), modeltest.Answer("## Task\n发通知")))
+	workDir(t)
+	id, _ := execRun(t, "-yolo", "发一下通知")
+	if _, stderr := exec0(t, "exec", "compact", id); !strings.Contains(stderr, "\n1 message of yours kept word for word\nthe model still has: where to find 1 saved output\nsummary\n") {
+		t.Errorf("stderr:\n%s", stderr)
+	}
+}
+
 // TestStillHas: what the user reads of what the model has still.
 func TestStillHas(t *testing.T) {
 	for _, tt := range []struct {

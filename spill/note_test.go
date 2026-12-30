@@ -37,9 +37,11 @@ func TestNotes(t *testing.T) {
 			}
 		}
 	}
-	two := Notes(k.Note(Part{}, ByShell) + "\n" + part.Note(Part{}, ByShell))
-	if len(two) != 2 || two[1].Path != part.Path {
-		t.Errorf("of two: %+v", two)
+	both := k.Note(Part{}, ByShell) + "\n" + part.Note(Part{}, ByShell)
+	for _, text := range []string{both, fmt.Sprintf("%q", both)} { // a script may print them on one line
+		if two := Notes(text); len(two) != 2 || two[1].Path != part.Path {
+			t.Errorf("of two: %+v, of\n%s", two, text)
+		}
 	}
 	for _, none := range []string{"", "All of it is in the kitchen.", strings.TrimSuffix(k.Note(Part{}, ByShell), "."), NotAgain, Kept{Why: errors.New("no room")}.Note(Part{}, ByShell)} {
 		if got := Notes(none); got != nil {
