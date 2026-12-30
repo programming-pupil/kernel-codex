@@ -107,3 +107,57 @@ func TestFoundToolNow(t *testing.T) {
 		})
 	}
 }
+
+// TestBroughtOutlivesSummary: the program says once which file is open. After the summary
+// the model knows it still, where it was said, and once; the program saying it again adds
+// nothing, another file does; and once it is closed, the next summary is without it.
+func TestBroughtOutlivesSummary(t *testing.T) {
+	m := &noting{Model: modeltest.NewFunc(t, puppet)}
+	a, err := kcodex.New(kcodex.Config{Model: m, ModelName: "gpt-6-luna", SessionsDir: filepath.Join(t.TempDir(), "sessions")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := opened(t)(a.Start(t.Context()), nil)
+	brings := func(words string, cs ...kcodex.Context) {
+		t.Helper()
+		in := kcodex.Input{kcodex.InputText(words)}
+		for _, c := range cs {
+			in = append(in, kcodex.InputContext(c))
+		}
+		if _, err := s.RunInput(t.Context(), in, kcodex.SettingsUpdate{}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(when string, want ...string) {
+		t.Helper()
+		var got []string
+		for _, it := range m.now() {
+			if key, ok := fragment.HostKey(it); ok {
+				got = append(got, key+": "+it.Output)
+			}
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: it was told %q, want %q", when, got, want)
+		}
+	}
+	cart, tax := kcodex.Context{Key: "open_file", Text: "cart.py"}, kcodex.Context{Key: "open_file", Text: "tax.py"}
+	brings("一", cart, kcodex.Context{Key: "ticket", Text: "打不开"})
+	compacts(t, s)
+	brings("二")
+	check("after a summary", "open_file: cart.py", "ticket: 打不开")
+	if in := m.now(); slices.ContainsFunc(in[fragment.Last(in, fragment.ConversationSummary):], func(it kcodex.Item) bool { return it.IsContextOutput() }) {
+		t.Error("it is told after the summary")
+	}
+	brings("三", cart)
+	check("said again", "open_file: cart.py", "ticket: 打不开")
+	brings("四", tax, kcodex.Context{Key: "ticket"})
+	compacts(t, s)
+	brings("五")
+	check("another file, and no ticket", "open_file: tax.py")
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s = opened(t)(a.ResumeID(t.Context(), s.ID()))
+	brings("六", tax)
+	check("resumed", "open_file: tax.py")
+}

@@ -106,6 +106,27 @@ func Tell(items []codexapi.Item, cs []Context, asMessages bool) (told []codexapi
 	return told, cut
 }
 
+// InForce are the places in items of what a program brought and has not taken back: of
+// each key, where it was told last. "A Key that a turn does not bring stays as it was"
+// (Context): so it does when the conversation is made short, and nobody can ask the
+// program, for it owes no answer between two turns. What kcodex itself says under such a
+// key (fragment.Own) is not among them. Lesson 100.
+func InForce(items []codexapi.Item) (at []int) {
+	seen := map[string]bool{}
+	for i, it := range slices.Backward(items) {
+		key, ok := fragment.HostKey(it)
+		if !ok || seen[key] || fragment.Own(key) {
+			continue
+		}
+		seen[key] = true
+		if gone := fragment.HostContextGone(key); !slices.ContainsFunc(items[i+1:], func(o codexapi.Item) bool { return says(o, gone) }) {
+			at = append(at, i)
+		}
+	}
+	slices.Reverse(at)
+	return at
+}
+
 // Untrusted is text as Tell brings what is not Trusted, whatever was told before:
 // for what kcodex brings so itself (fragment.StartedEarlier). Lesson 99.
 func Untrusted(key, text string, asMessages bool) codexapi.Item {

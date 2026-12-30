@@ -169,3 +169,35 @@ func TestReplaceFoundRoom(t *testing.T) {
 		}
 	}
 }
+
+// TestReplaceBrought: what a program brought and holds still stays, where it was said
+// last; and so the next time.
+func TestReplaceBrought(t *testing.T) {
+	open := func(text string) codexapi.Item { return fragment.HostContext("open_file", text, false) }
+	rule := fragment.HostContext("tone", "短一点", true)
+	ticket := codexapi.ContextOutput("ticket", "打不开")
+	items := []codexapi.Item{open("a.go"), says("一"), rule, ticket, model("", "好"), open("b.go"), says("二"), fragment.HostContextGone("ticket"),
+		says("三"), codexapi.ContextOutput(fragment.StartedEarlier, "session 1000: serve"), codexapi.ContextOutput(fragment.ScriptSays, "好了"), says("四")}
+	want := []string{"user: 一", "developer: <tone>短一点</tone>", "user: <external_open_file>b.go</external_open_file>", "user: 二", "user: 三", "user: 四", "summary"}
+	short := Replace(items, "", "s", UserTokens, 0)
+	if got := looks(short.Items); !slices.Equal(got, want) {
+		t.Errorf("got\n%q\nwant\n%q", got, want)
+	}
+	if short.Said != 4 {
+		t.Errorf("%d messages of the user's", short.Said)
+	}
+	if got := looks(Replace(append(short.Items, codexapi.ContextOutput("ticket", "又打不开")), "", "s", UserTokens, 0).Items); !slices.Equal(got, slices.Insert(slices.Clone(want), 6, "ticket: 又打不开")) {
+		t.Errorf("the second time %q", got)
+	}
+	// It goes before the tools, and the last first, where there is no room for all.
+	items = slices.Concat([]codexapi.Item{rule, open("b.go")}, finds("s1", "shop.get"), uses("c1", "shop.get"))
+	for room, want := range map[int64][]string{
+		0:                                 {"summary"},
+		2 * tokencount.Item(open("b.go")): {"user: <external_open_file>b.go</external_open_file>", "summary"},
+		2 * tokencount.Items([]codexapi.Item{rule, open("b.go")}): {"developer: <tone>短一点</tone>", "user: <external_open_file>b.go</external_open_file>", "summary"},
+	} {
+		if got := looks(Replace(items, "", "s", room, 0).Items); !slices.Equal(got, want) {
+			t.Errorf("room for %d: %q, want %q", room, got, want)
+		}
+	}
+}

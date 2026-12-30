@@ -5,6 +5,7 @@ import (
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/fragment"
+	"github.com/programming-pupil/kernel-codex/hostcontext"
 	"github.com/programming-pupil/kernel-codex/tokencount"
 )
 
@@ -19,11 +20,22 @@ import (
 // not costs what its description takes, in every request.
 const MostTools = 8
 
-// asIs are the calls in items that stay as they are, with what came back, each where it
-// stood: by its place, the call and the output. They take no more than room tokens, and
-// what is left of that is returned.
+// asIs is what in items stays as it is, each where it stood, by its place: a message, or a
+// call and its output. It takes no more than room tokens, and what is left of that is
+// returned.
+//
+// What cannot be had again comes first. That is what the program brought and holds still:
+// the file that is open, the ticket (hostcontext.InForce). It said so once, and will not
+// say it again as long as nothing changes. It stands where the user's words about it
+// stand. Codex keeps it too (restore_compacted_items, core/src/state/additional_context.rs).
+// Then the tools (loads). Of each the latest first.
 func asIs(items []codexapi.Item, room int64) (map[int][]codexapi.Item, int64) {
 	at := map[int][]codexapi.Item{}
+	for _, i := range slices.Backward(hostcontext.InForce(items)) {
+		if n := tokencount.Item(items[i]); n <= room {
+			at[i], room = items[i:i+1:i+1], room-n
+		}
+	}
 	stays := func(outputs map[string]codexapi.Item) {
 		for i, it := range slices.Backward(items) {
 			out, ok := outputs[it.CallID]

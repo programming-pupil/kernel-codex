@@ -60,7 +60,8 @@ type Short struct {
 // kcodex told the model besides is not in it: the tools there are, the rules, the
 // directory. A turn that starts looks at what the model has been told, finds
 // nothing, and tells it all of that as it is by then (session, catchUp). In a
-// summary it would be as it was.
+// summary it would be as it was. What a program brought only that can tell again, and
+// it need not: it stays (asIs).
 //
 // The user's messages are there because a summary says what they want in the
 // model's words. They stay in the order they came, before the summary, for that
@@ -112,9 +113,10 @@ func kept(items []codexapi.Item, room int64) (stay []codexapi.Item, said, left i
 	room -= room/2 - rest
 	full := false
 	for i, it := range slices.Backward(items) {
-		if pair := as[i]; pair != nil {
-			slices.Reverse(pair) // stay has the last first
-			stay = append(stay, pair...)
+		if these := as[i]; these != nil {
+			for _, it := range slices.Backward(these) { // stay has the last first
+				stay = append(stay, it)
+			}
 			continue
 		}
 		if out, ok := asked[it.CallID]; ok && it.IsToolCall() && !full {

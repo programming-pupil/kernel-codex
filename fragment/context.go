@@ -77,10 +77,13 @@ const (
 	ScriptSays     = "script_says"     // what a script said whose call is gone
 )
 
+// Own says whether kcodex itself brings something under key, and no program.
+func Own(key string) bool { return key == StartedEarlier || key == ScriptSays }
+
 // Reserved says whether key would make marks that kcodex uses for something
 // else, or is one it brings something under itself.
 func Reserved(key string) bool {
-	return strings.HasPrefix(key, externalPrefix) || key == StartedEarlier || key == ScriptSays ||
+	return strings.HasPrefix(key, externalPrefix) || Own(key) ||
 		slices.ContainsFunc(specs, func(s Spec) bool { return s.Open == "<"+key+">" })
 }
 

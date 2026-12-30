@@ -139,6 +139,7 @@ func TestReplace(t *testing.T) {
 		"developer: 新提示词",
 		"user: <environment_context>这是我贴的</environment_context>",
 		`user: <image name=[Image #1] path="/work/a.png">|image content omitted because the conversation was summarized|</image>|这是什么？`,
+		"user: <external_open_file>menu.txt</external_open_file>", // Lesson 100
 		"user: 老会话里的话，没有账",
 		"user: 去吃饭",
 	}
