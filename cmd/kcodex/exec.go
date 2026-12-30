@@ -277,6 +277,14 @@ long again after each reply, the turn stops, and says what takes the room. If no
 summary comes of it, nothing is lost, and the turn stops as well. The feature
 auto_compaction, off, leaves all this to you.
 
+The request for the summary has the whole conversation in it. If that does not fit
+the window, it goes without the middle of long tool outputs, then without pictures,
+then without the oldest steps, and says so, to the model and to you; the session's
+file keeps all of it. If the server finds a request too long all the same, kcodex
+makes the conversation short and goes on, asks for a summary three times at most,
+with less each time, and from then on takes the window for no larger than that. It
+does not know the window of a model of your own server: model_context_window says it.
+
 Asked to quit in the middle of a turn (SIGTERM), as a service manager or
 a container's stop asks, kcodex suspends it: the turn stops where it is,
 written down as it was, with no end, and kcodex exits with 75. kcodex

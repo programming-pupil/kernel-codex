@@ -301,6 +301,8 @@ func (p *execPrinter) print(ev engine.Event) {
 		fmt.Fprintln(p.w, p.style(retrying(ev), yellow))
 	case engine.Compacting: // Lesson 96
 		fmt.Fprintln(p.w, p.style(compacting(ev), yellow))
+	case engine.SummaryCut: // Lesson 97
+		fmt.Fprintln(p.w, p.style(summaryCut(ev), yellow))
 	case engine.NoSummary: // Lesson 95
 		fmt.Fprintln(p.w, p.style(noSummary(ev), yellow))
 	case engine.Compacted:

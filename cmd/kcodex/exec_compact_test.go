@@ -250,3 +250,43 @@ func TestExecAutoCompact(t *testing.T) {
 		t.Errorf("off: stdout %q, stderr:\n%s", stdout, stderr)
 	}
 }
+
+// TestExecTooLong: what kcodex exec says as the conversation does not fit the request for
+// its summary, and as the server finds one too long that kcodex did not. Lesson 97.
+func TestExecTooLong(t *testing.T) {
+	configHome(t, "model_context_window = 40000\n", "")
+	long := modeltest.Fail(&codexapi.APIError{StatusCode: 400, Code: "context_length_exceeded", Message: "Your input exceeds the context window of this model."})
+	story := "7311。"
+	for tokencount.Item(codexapi.UserMessage(story)) < 12_200 {
+		story += "三号桥的端口改过一次。"
+	}
+	m := modeltest.New(t, modeltest.Answer(story), modeltest.Answer(story), modeltest.Answer(story),
+		modeltest.Answer("## Task\n查端口"), modeltest.Answer(story+"7314。"),
+		long, long, modeltest.Answer("## Task\n再查端口"), modeltest.Answer(story+"7315。"),
+		long, long, long, long)
+	useModel(t, m)
+	workDir(t)
+	id, _ := execRun(t, "一号桥的端口是多少？")
+	exec0(t, "exec", "resume", id, "二号呢？")
+	exec0(t, "exec", "resume", id, "三号呢？")
+	for _, tt := range []struct {
+		say  string
+		want []string
+	}{
+		{"四号呢？", []string{" tokens, and the line is at 36,000: making it short before the turn starts\nall of it does not fit the window, not even for the summary: it goes with about ",
+			" tokens, without the first ", " reply. The session keeps all of it\ncontext compacted: about ", "7314。\n"}},
+		{"五号呢？", []string{" tokens, which the server found too long: making it short before the turn starts\n", "\ntoo long for the server: the request for the summary goes with about ",
+			"\ncontext compacted: about ", "warning: the server says that a request was too long for ", "put model_context_window = ", "7315。\n"}},
+	} {
+		_, stderr := exec0(t, "exec", "resume", id, tt.say)
+		for _, want := range tt.want {
+			if !strings.Contains(stderr, want) {
+				t.Fatalf("%s: stderr has no %q:\n%s", tt.say, want, stderr)
+			}
+		}
+	}
+	var out, errs bytes.Buffer
+	if code := run([]string{"exec", "resume", id, "六号呢？"}, &out, &errs); code != 1 || !strings.Contains(errs.String(), "the conversation was not compacted, and is as it was: the request for the summary was sent 3 times, shorter each time, ") {
+		t.Errorf("exit code %d:\n%s", code, errs.String())
+	}
+}

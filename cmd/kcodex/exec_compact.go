@@ -50,7 +50,11 @@ func compacting(ev engine.Compacting) string {
 	if ev.Counted != ev.Size.Total() {
 		s = fmt.Sprintf("about %s tokens came to the conversation since it was last made short (%s in all)", thousands(int(ev.Counted)), all)
 	}
-	s += fmt.Sprintf(", and the line is at %s: making it short", thousands(int(ev.Line)))
+	if ev.Refused != nil { // Lesson 97: the line had nothing to say
+		s += ", which the server found too long: making it short"
+	} else {
+		s += fmt.Sprintf(", and the line is at %s: making it short", thousands(int(ev.Line)))
+	}
 	switch ev.Phase {
 	case engine.BeforeTurn:
 		return s + " before the turn starts"
@@ -60,6 +64,16 @@ func compacting(ev engine.Compacting) string {
 		return s + " for the next turn; this one is done"
 	}
 	return s
+}
+
+// summaryCut says what the request for the summary does without: the summary may know less
+// for it, and nobody else is going to say why. Lesson 97.
+func summaryCut(ev engine.SummaryCut) string {
+	s := "all of it does not fit the window, not even for the summary: it"
+	if ev.Refused != nil { // that one, or the turn's before it
+		s = "too long for the server: the request for the summary"
+	}
+	return fmt.Sprintf("%s goes with about %s tokens, without %s. The session keeps all of it", s, thousands(int(ev.Size)), ev.Left)
 }
 
 // noSummary says that a reply was none, and what is done about it.

@@ -65,9 +65,12 @@ type (
 
 	// Compacted and NoSummary are what Compact reports. Lesson 95. Compacting is what
 	// a turn reports before it does that by itself; NoRoomError is why one stopped that
-	// it did not help. Lesson 96.
+	// it did not help. Lesson 96. SummaryCut is what the request for the summary went
+	// without, for want of room, and LeftOut how much that was. Lesson 97.
 	Compacting  = engine.Compacting
 	Compacted   = engine.Compacted
+	SummaryCut  = engine.SummaryCut
+	LeftOut     = compact.LeftOut
 	NoSummary   = engine.NoSummary
 	NoRoomError = session.NoRoomError
 	// Event is what a turn reports while it runs (engine.Event); Run hands
