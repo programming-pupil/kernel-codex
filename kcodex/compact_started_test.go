@@ -107,12 +107,36 @@ func TestStartedOutlivesSummary(t *testing.T) {
 	check("all of it is over", "stored by scripts, for load: \"bad\" (4 B)")
 }
 
+// TestStartedExited: a command came to its end while the model did other things. It
+// has not been told how, and is to know that there is something to collect.
+func TestStartedExited(t *testing.T) {
+	dir := t.TempDir()
+	m := &noting{Model: modeltest.New(t, startsOne("c1", dir), modeltest.Answer(wordy), modeltest.Answer(summary), modeltest.Answer("好。"))}
+	cfg := shellConfig(m)
+	cfg.Cwd = dir
+	a, err := kcodex.New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := a.Start(t.Context())
+	t.Cleanup(func() { _ = s.Close() })
+	say(t, s, "一")
+	ends(t, s, dir)
+	if got, want := compacts(t, s).Going, (&kcodex.Going{Commands: []int{1000}}); !reflect.DeepEqual(got, want) {
+		t.Errorf("the user is told of %+v, want %+v", got, want)
+	}
+	say(t, s, "二")
+	if got, want := startedIn(t, m.now()), []string{"session 1000, exited, poll to collect: " + untilFile}; !slices.Equal(got, want) {
+		t.Errorf("told %q\nwant %q", got, want)
+	}
+}
+
 // TestStartedAsMessage: for a server that takes no output without a call it is a
 // message of the user's, between marks; one who does not want the model told of
 // commands has them left out.
 func TestStartedAsMessage(t *testing.T) {
 	dir := t.TempDir()
-	m := &noting{Model: modeltest.New(t, startsOne("c1", dir), modeltest.Calls(script("c2", forever)), modeltest.Answer(wordy), modeltest.Answer(summary), modeltest.Answer("好。"))}
+	m := &noting{Model: modeltest.New(t, startsOne("c1", dir), modeltest.Calls(script("c2", forever)), modeltest.Answer(wordy), modeltest.Answer(summary), modeltest.Answer("好。"), modeltest.Answer("好。"))}
 	cfg := shellConfig(m)
 	cfg.Cwd, cfg.ToolMode, cfg.Tools = dir, kcodex.ToolModeCodeMode, append(cfg.Tools, kcodex.CodeMode(), kcodex.CodeModeWait())
 	cfg.Features = map[string]bool{"untrusted_as_tool_output": false, "command_sessions_world_state": false}
@@ -133,6 +157,15 @@ func TestStartedAsMessage(t *testing.T) {
 	}
 	if slices.ContainsFunc(m.now(), codexapi.Item.IsContextOutput) {
 		t.Error("it is a tool's output as well")
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	say(t, opened(t)(a.ResumeID(t.Context(), s.ID())), "三")
+	if in := m.now(); slices.ContainsFunc(in, codexapi.Item.IsContextOutput) || !slices.ContainsFunc(in, func(it codexapi.Item) bool {
+		return it.Type == "message" && it.Role == "user" && strings.HasPrefix(it.Content[0].Text, "<external_started_earlier>Nothing that was started before the summary")
+	}) {
+		t.Error("resumed, it is not told in a message that nothing of it is there")
 	}
 }
 

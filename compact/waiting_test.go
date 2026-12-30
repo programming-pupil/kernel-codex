@@ -114,11 +114,22 @@ func TestReplaceQuestionsRoom(t *testing.T) {
 		{"for all", UserTokens, []string{"一", "asks old", "told old", "二", "asks long", "told long", said.Content[0].Text, "asks last", "told last", "summary"}, 0},
 		{"not for the long one", size(append(last, append(old, said)...)...) + size(says("二"), says("一")),
 			[]string{"一", "asks old", "told old", "二", said.Content[0].Text, "asks last", "told last", "summary"}, 0},
+		{"for the long one and what came after", size(slices.Concat(long, []codexapi.Item{said}, last)...),
+			[]string{"asks long", "told long", said.Content[0].Text, "asks last", "told last", "summary"}, 2},
 		{"for the last alone", size(last...), []string{"asks last", "told last", "summary"}, 3},
 	} {
 		short := Replace(items, "", "## Task\n一", tt.room, 0)
 		if got := left(t, short.Items); !slices.Equal(got, tt.want) || short.Left != tt.left {
 			t.Errorf("room %s: %q, %d left\nwant %q, %d", tt.name, got, short.Left, tt.want, tt.left)
 		}
+	}
+	// There is room for a short question still, and for nothing of the words after it.
+	short := asks("old", "删？")
+	if n := size(short...); n >= leastCut {
+		t.Fatalf("the short one has %d tokens", n)
+	}
+	made := Replace(slices.Concat(short, []codexapi.Item{said}, last), "", "## Task\n一", size(slices.Concat(last, short)...), 0)
+	if got, want := left(t, made.Items), []string{"asks last", "told last", "summary"}; !slices.Equal(got, want) || made.Left != 1 {
+		t.Errorf("%q, %d left\nwant %q, 1", got, made.Left, want)
 	}
 }

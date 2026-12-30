@@ -123,6 +123,7 @@ func TestCheck(t *testing.T) {
 		"": "must match", "Open": "must match", "2nd": "must match", "open file": "must match", "a><b": "must match", "文件": "must match",
 		"a\n": "must match", strings.Repeat("a", 65): "must match",
 		"managed_developer_instructions": "uses itself", "environment_context": "uses itself", "external_file": "uses itself", "additional_context": "uses itself",
+		"started_earlier": "uses itself", "script_says": "uses itself",
 		"a": "given twice",
 	} {
 		if err := hostcontext.Check(append(ok, hostcontext.Context{Key: bad})); err == nil || !strings.Contains(err.Error(), want) {
