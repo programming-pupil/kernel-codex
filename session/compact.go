@@ -215,9 +215,10 @@ func (tc *turnContext) makeShort(ctx context.Context, how *shortening) error {
 }
 
 // shortOf is the conversation that takes the place of old, for m to go on with: the
-// summary, and what the model has going, which it returns too (Lesson 99).
+// summary, what the model has of the tools it found (Lesson 100), and what it has going,
+// which it returns too (Lesson 99).
 func (tc *turnContext) shortOf(old []codexapi.Item, summary string, m models.Info) (compact.Short, worldstate.Started) {
-	short := compact.Replace(old, tc.startsWith(old), summary, tc.keeps(m), tc.dropped)
+	short := compact.Replace(tc.foundNow(m, old), tc.startsWith(old), summary, tc.keeps(m), tc.dropped)
 	now := tc.started()
 	short.Items = append(short.Items, tc.tellStarted(now)...)
 	return short, now

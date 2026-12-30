@@ -69,7 +69,10 @@ type Short struct {
 // most of what a conversation weighs, and the label says where the file is.
 //
 // A question the model asked and did not wait for stays, where it was among them,
-// for as long as nobody has answered it: Lesson 99, waiting.
+// for as long as nobody has answered it: Lesson 99, waiting. So does what the model
+// was given and could only look for again: Lesson 100, asIs. That comes first, and may
+// take half of the room; the user's words have the rest, and all of it if there is
+// nothing of the kind.
 func Replace(items []codexapi.Item, instructions, summary string, room int64, dropped int) Short {
 	var short Short
 	if instructions != "" {
@@ -101,12 +104,19 @@ func introduction(said, left int) string {
 }
 
 // kept are the user's messages in items, oldest first, the latest of them, room
-// tokens in all, and the questions among them that wait for an answer; said is how
-// many messages those are, left how many there were before.
+// tokens in all, and among them the questions that wait for an answer, and what stays
+// as it is (asIs); said is how many messages those are, left how many there were before.
 func kept(items []codexapi.Item, room int64) (stay []codexapi.Item, said, left int) {
 	asked := waiting(items)
+	as, rest := asIs(items, room/2) // Lesson 100
+	room -= room/2 - rest
 	full := false
-	for _, it := range slices.Backward(items) {
+	for i, it := range slices.Backward(items) {
+		if pair := as[i]; pair != nil {
+			slices.Reverse(pair) // stay has the last first
+			stay = append(stay, pair...)
+			continue
+		}
 		if out, ok := asked[it.CallID]; ok && it.IsToolCall() && !full {
 			it.ID, out.ID = "", "" // the server knows them by what came before them, and that is gone
 			if n := tokencount.Item(it) + tokencount.Item(out); n <= room {
