@@ -117,6 +117,7 @@
 | 95 | `course/95-compact` | 压缩（一）：写一份交接，把聊过的历史换掉；没拿到像样的交接，一个字不动 |
 | 96 | `course/96-auto-compact` | 压缩（二）：快满了自己压，三个时候各看一眼；压了也没用就停，说清楚哪一块占的 |
 | 97 | `course/97-too-long` | 历史比窗口还长：压缩的请求自己装不下，先丢大段结果的中间；服务器说太长，缩三次为止 |
+| 98 | `course/98-smaller-window` | 换到小窗口的模型：旧历史由旧模型来压，压完归新模型；旧模型叫不动，换新模型压一次 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -145,42 +146,41 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 97 课 历史比窗口还长：先丢哪些再压，服务器说太长怎么办
+## 本分支：第 98 课 换到小窗口的模型：旧历史谁来压，旧模型没了怎么办
 
 | | |
 |---|---|
-| 上一课 | `course/96-auto-compact` |
-| 下一课 | 第 98 课 换到小窗口的模型：旧历史谁来压，旧模型没了怎么办（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/96-auto-compact..course/97-too-long` |
+| 上一课 | `course/97-too-long` |
+| 下一课 | 第 99 课 压缩（三）：压完以后，还没答的题、搜到的工具、在跑的脚本怎么接着认（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/97-too-long..course/98-smaller-window` |
 
-一圈跑了三个工具，三大段一起回来，装不下了。压缩要把前面全部带上再加一段话，它更装不下。上一课到这儿，会话就废了。这一课先丢一点，再压。
+聊到一半换个便宜的模型，它窗口小，历史装不下。以前一封不发，请你换回去；旧模型要是下架了，两边都走不通。这一课让旧模型来压，压完归新模型。
 
-- 丢哪些（`compact/fit.go`）：大段的工具结果留头留尾，从最靠后的动手，前面的服务器还认得缓存；不够，图换成一句话；还不够，从最老的整步丢，调用和结果一起；最后才缩你说的话。
-- 丢多少（`session/squeeze.go`）：发之前自己数好，一次丢够。窗口减去工具表、要摘要的那段话、回信的地方（4,000，小窗口留八分之一）。装得下的，一个字不动。
-- 只丢在那一个请求里。历史和会话文件不动；压不成，还是原来的。
-- 丢了要说：丢掉的地方留一句，要摘要的那段话末尾说清少了什么，终端里也告诉你。
-- 服务器还说太长：按头一封的 80%、50%、25% 再缩，三次为止。它报了上限的，照它的数，一次缩到位。
-- 什么算「太长」（`model/toolong.go`）：OpenAI 的错误码、vLLM 的一句话、llama.cpp 的错误类型。HTTP 413 是字节太多，先把图去掉。一分钟的额度不够不算。
-- 平常的请求被拒（`session/refused.go`）：当场压一次，这一轮接着干。压完一封都没收又被拒，停，说清哪一块占的。最坏一共 4 个请求。关了自动压缩的，只报错，说怎么办。
-- 服务器收多少（`session/window.go`）：更短的那封过了，才记下来，线跟着往下挪。只在这个会话里算数；想一开始就知道，照提醒把 `model_context_window` 写进 `config.toml`。
+- 谁来压（`session/handover.go` 的 `handing.why`，只有这一处）：过了新模型的线、真的换了模型、旧的窗口更大，三样都占，旧模型来压。新模型收得比目录说的少，被拒了，也找读过全部的那个。
+- 上一个模型（`session/switch.go`）：回过信的那个，不是选过的那个。名字、推理强度、摘要档、权限档、哪一族一起记，会话文件里照样读得出来。
+- 要交接的那封穿旧模型的一身（`turnContext.as`）：强度、权限档、工具写法、能不能看图、窗口都是它的，就是它本来的下一封，缓存才认。你刚说的那句不给它看。
+- 压完归新模型：提示词、规矩、工具表、大小都按新模型的重说重算。
+- 旧模型叫不动（`model/elsewhere.go`）：下架、没权限、太忙、出错，换新模型压一次，读不全就照上一课掏空中间。你按了停、钱用完、钥匙不对、网断了、内容被安全检查拦了，不换。这个会话里不再先问它，等它自己回过信再说。
+- 都不行：历史、文件、你的话都在，两边的错都报。
+- 话只说做得到的：旧模型没了、目录里没有、管理员不让用，就不叫你换回去。
+- 关了自动压缩：不替你压，告诉你手动压。`kcodex exec compact` 照样由旧模型来。
+- 没有新开关，也没有「专门用哪个模型压」的配置：便宜的那个窗口也小，长会话它读不全。
 
 ```console
-$ kcodex exec resume -last '报告里的温度一律写整数。'
-the conversation has about 11,050 tokens, which the server found too long: making it short, then the turn goes on
-too long for the server: the request for the summary goes with about 8,814 tokens, without the middle of 4 tool outputs. The session keeps all of it
-context compacted: about 11,050 tokens → about 2,606
+$ kcodex exec resume -last -m gpt-6-luna '接着改。'
+the conversation has about 12,754 tokens, and the line is at 9,500: making it short before the turn starts. gpt-6.1-sol sums it up: it answered last, and takes more
+context compacted: about 12,754 tokens → about 2,586
 3 messages of yours kept word for word
 …
-warning: the server says that a request was too long for gpt-6-luna: it takes no more than about 11050 tokens, and kcodex took it for 272000. …
 ```
 
-- 换到窗口更小的模型：这一课不管，还是请你换回去。下一课讲。
-- 和 Codex 不同：Codex v0.172 在本机压的时候，丢最老的一条，发，被拒，再丢，没有上限，丢了什么只写进日志；平常的请求被拒，这一轮报错结束，下一轮开头才压；只认 OpenAI 的错误码。
+- 压完以后不会自己回来的那几样（没答的题、搜到的工具、在跑的脚本）：下一课。
+- 和 Codex 不同：Codex v0.172 什么时候找旧模型，和这里一样；旧模型叫不动，它只在 OpenAI 自家、让服务器压的时候才换新模型，在本机压就报错停住，每一轮都这样；上一轮选过的就算「上一个」，没回信也算；换了一族模型（`comp_hash` 不同），不管聊了多少都先压一次。
 
 ```bash
 make test
-go test -race -v ./compact ./model
-go test -race -v -run 'Summary|Refused|Window|TooLong' ./session ./cmd/kcodex
+go test -race -v ./model
+go test -race -v -run 'Handover|Switch|OneBefore|Sealed|WhoAnswered' ./session ./kcodex ./cmd/kcodex
 ```
 
 ## 环境
