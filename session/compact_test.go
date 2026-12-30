@@ -213,7 +213,7 @@ func TestCompactNoSummary(t *testing.T) {
 		{"cut off", half, 3, 0, model.ErrStreamClosed.Error()},
 		{"filtered", stopped("content_filter"), 3, 0, "content_filter"},
 		{"too long for the limit", stopped("max_output_tokens"), 1, 0, "max_output_tokens"},
-		{"refused by the server", modeltest.Fail(&codexapi.APIError{StatusCode: 400, Code: "context_length_exceeded", Message: "too long"}), 1, 0, "too long"},
+		{"refused by the server", modeltest.Fail(&codexapi.APIError{StatusCode: 400, Code: "context_length_exceeded", Message: "too long"}), 3, 0, "sent 3 times, shorter each time, and was still too long"}, // Lesson 97
 		{"server down", modeltest.Fail(&codexapi.APIError{StatusCode: 503, Message: "down"}), 3, 0, "down"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

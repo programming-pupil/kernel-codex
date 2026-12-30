@@ -44,6 +44,9 @@ type SummaryCut struct {
 	Left compact.LeftOut
 	// Size is about how many tokens the request has now, and Room how many it may have.
 	Size, Room int64
+	// Refused is what the server said to the request before, which was too long; nil: it
+	// is the first, and kcodex found out by itself.
+	Refused error
 }
 
 // NoSummary: request N was for a summary, and its reply, though it came whole,

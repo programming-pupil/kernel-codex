@@ -136,7 +136,7 @@ func TestSummaryFits(t *testing.T) {
 		t.Errorf("%d outputs, asked with %q", outs, last)
 	}
 	cuts := of[engine.SummaryCut](evs)
-	if len(cuts) != 1 || cuts[0].Left.Outputs != 4 || cuts[0].Size != srv.sizes[1] && cuts[0].Size > cuts[0].Room {
+	if len(cuts) != 1 || cuts[0].Left.Outputs != 4 || cuts[0].Refused != nil || cuts[0].Size != srv.sizes[1] && cuts[0].Size > cuts[0].Room {
 		t.Errorf("SummaryCut %+v, want one", cuts)
 	}
 	if _, saved := fromFile(t, path); saved != now(t, s) || strings.Contains(saved, "left out of this request") {
@@ -240,5 +240,92 @@ func TestSummaryNoRoom(t *testing.T) {
 	_, done := compactNow(t, s, "")
 	if done.Err == nil || !strings.Contains(done.Err.Error(), ErrNoRoomToAsk.Error()) || len(srv.got) != n || now(t, s) != before {
 		t.Errorf("%v, after %q", done.Err, srv.got[n:])
+	}
+}
+
+// TestSummaryRefused: nobody told kcodex how much this server takes. It is asked again
+// with less, three times at most, and never as often as there are items.
+func TestSummaryRefused(t *testing.T) {
+	for _, tt := range []struct {
+		name  string
+		limit int64
+		told  bool
+		sums  int
+		fails bool
+	}{
+		{"a little less", 10_000, false, 2, false},
+		{"half of it", 6_200, false, 3, false},
+		{"a quarter", 3_300, false, 4, false},
+		{"it says how much", 3_300, true, 2, false},
+		{"nothing is short enough", 1, false, 4, true},
+		{"nor as it says", 1, true, 1, true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := &strict{reply: asksFor(2)}
+			s, path := against(t, srv, 1_700)
+			for range 3 {
+				hears(t, s, "查两个")
+			}
+			srv.limit, srv.told = tt.limit, tt.told
+			before, asked := now(t, s), len(srv.got)
+			evs, done := compactNow(t, s, "")
+			got := srv.got[asked:]
+			if len(got) != tt.sums || done.Result.Requests != tt.sums || (done.Err != nil) != tt.fails {
+				t.Fatalf("%d requests of %v, then %v", len(got), srv.sizes[asked:], done.Err)
+			}
+			for i, n := range srv.sizes[asked+1:] {
+				if n >= srv.sizes[asked+i] {
+					t.Errorf("request %d is not shorter: %v", i+2, srv.sizes[asked:])
+				}
+			}
+			if n := srv.sizes[len(srv.sizes)-1]; tt.told && !tt.fails && n > tt.limit-replyRoom(tt.limit) {
+				t.Errorf("the last has %d tokens of %d, and leaves no room for the reply", n, tt.limit)
+			}
+			for _, p := range srv.sums {
+				if err := modeltest.PairingError(p.Input); err != nil {
+					t.Error(err)
+				}
+			}
+			for _, cut := range of[engine.SummaryCut](evs) {
+				if cut.Refused == nil {
+					t.Errorf("it is not said that the server refused it: %+v", cut)
+				}
+			}
+			if tt.fails {
+				if now(t, s) != before {
+					t.Error("the conversation is another")
+				}
+			} else if fragment.Last(s.history.ForPrompt(), fragment.ConversationSummary) < 0 {
+				t.Error("there is no summary")
+			}
+			if _, saved := fromFile(t, path); saved != now(t, s) {
+				t.Error("the file has something else")
+			}
+		})
+	}
+}
+
+// TestSummaryRefusedThenNone: a request that was refused got no reply, so it is none of
+// those that got one without a summary: of these there may still be as many.
+func TestSummaryRefusedThenNone(t *testing.T) {
+	bad := summaryTries - 1
+	srv := &strict{reply: asksFor(2)}
+	s, _ := against(t, srv, 1_700, func(c *Config) {
+		c.Engine.Model = modeltest.NewFunc(t, func(n int, p model.Prompt) modeltest.Reply {
+			r := srv.answer(n, p)
+			if got := srv.got[len(srv.got)-1]; got == "summary" && bad > 0 {
+				bad--
+				return weighed(p, modeltest.Answer(""))
+			}
+			return r
+		})
+	})
+	for range 3 {
+		hears(t, s, "查两个")
+	}
+	srv.limit = 6_200
+	evs, done := compactNow(t, s, "")
+	if done.Err != nil || len(of[engine.SummaryCut](evs)) != 2 || len(of[engine.NoSummary](evs)) != summaryTries-1 {
+		t.Errorf("%v, after %q", done.Err, srv.got)
 	}
 }

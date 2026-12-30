@@ -140,12 +140,16 @@ func (tc *turnContext) makeShort(ctx context.Context, how shortening) (sent int,
 			return sent, err
 		}
 		if ask.Left = sq.left; sq.news {
-			tc.emit(TurnEvent{engine.SummaryCut{Left: sq.left, Size: sq.size.Total(), Room: sq.room}})
+			tc.emit(TurnEvent{engine.SummaryCut{Left: sq.left, Size: sq.size.Total(), Room: sq.room, Refused: sq.err}})
 		}
 		var reply *codexapi.Response
 		reply, sent, err = engine.Ask(ctx, cfg, sent, append(fitted[:len(fitted):len(fitted)], ask.Message(none)))
 		if err != nil {
-			return sent, err
+			if sq.shorter(err) {
+				try-- // it was no reply
+				continue
+			}
+			return sent, sq.failed(err)
 		}
 		if summary, none = ask.Summary(reply); none == nil {
 			break

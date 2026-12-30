@@ -2,15 +2,28 @@ package session
 
 import (
 	"errors"
+	"fmt"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/compact"
+	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/tokencount"
 )
 
 // Lesson 97: the request that asks for a summary is made to fit the window. What it
-// has to do without is compact.Fit's to say. Here is how much room there is.
+// has to do without is compact.Fit's to say. Here is how much room there is, and what
+// to do when the server finds that it was not enough.
+
+// squeezes is how large the request may be, in percent of the first that the server
+// found too long, each time it says so again; after the last, that is that. Codex leaves
+// out one item more each time, and has no last time: with a server that says so whatever
+// it gets, that is a request for every item there is (openai/codex#71608).
+//
+// The first is for a guess that was a little short. The others are for a window that is
+// not what kcodex takes it for, and by how much nobody knows: three steps get down to a
+// quarter.
+var squeezes = []int64{80, 50, 25}
 
 // replyRoom is how many tokens of a window are left for the summary, and for what the
 // model thinks before it. Of a large window, the 5% that no input gets
@@ -28,6 +41,11 @@ type squeeze struct {
 	scale int64
 	// room is how many tokens the request may have, as tokencount counts; 0: all it has.
 	room int64
+	bare bool // it goes without pictures
+
+	refusals int   // how often the server found it too long
+	first    int64 // how many tokens it had the first time
+	err      error // what the server said last
 
 	left compact.LeftOut // what it does without now
 	news bool            // that is something else than before
@@ -58,15 +76,69 @@ var ErrNoRoomToAsk = errors.New("there is no room to ask for a summary: the tool
 func (q *squeeze) fit() ([]codexapi.Item, error) {
 	items, was := q.all, q.left
 	q.left = compact.LeftOut{}
+	if q.bare {
+		items, q.left = compact.WithoutPictures(items)
+	}
 	if q.room > 0 {
 		fitted, left, ok := compact.Fit(items, q.room-q.besides)
-		if !ok {
+		if !ok && q.err != nil {
+			return nil, q.failed(q.err)
+		} else if !ok {
 			return nil, ErrNoRoomToAsk
 		}
+		left.Pictures += q.left.Pictures
+		left.Tokens += q.left.Tokens
 		items, q.left = fitted, left
 	}
 	if q.news = q.left.Any() && q.left != was; q.left.Any() {
 		q.size = tokencount.Size{Estimated: (tokencount.Items(items) + q.besides) * q.scale / 100, Window: q.size.Window}
 	}
 	return items, nil
+}
+
+// shorter says whether the request, which failed with err, is to be sent again with less
+// in it, and has fit see to it: the server found it too long, or there was no room for all
+// of the reply.
+func (q *squeeze) shorter(err error) bool {
+	long, is := model.AsTooLong(err)
+	// A reply that came to its end too soon with half of the window free was not short of
+	// room: with less to read it would go on as long.
+	noRoom := model.CutShort(err) && q.size.Window > 0 && q.size.Total() > q.size.Window/2
+	if !is && !noRoom {
+		return false
+	}
+	q.err = err
+	if q.refusals++; q.refusals > len(squeezes) {
+		return false
+	}
+	was := q.size.Total() * 100 / q.scale
+	if q.first == 0 {
+		q.first = was
+	}
+	if long.Bytes && !q.bare {
+		q.bare = true
+		if _, left := compact.WithoutPictures(q.all); left.Pictures > 0 {
+			return true // that is what the bytes are
+		}
+	}
+	room := q.first * squeezes[q.refusals-1] / 100
+	if long.Limit > 0 { // it says how much it takes
+		n := long.Limit - replyRoom(long.Limit)
+		if long.Had > 0 {
+			n = was * n / long.Had // as tokencount counts
+		}
+		if n < room || long.Had > 0 && q.refusals == 1 {
+			room = n
+		}
+	}
+	q.room = max(room, 1)
+	return true
+}
+
+// failed is err, the last word on the request, and how often it was made shorter before.
+func (q *squeeze) failed(err error) error {
+	if q.refusals < 2 {
+		return err
+	}
+	return fmt.Errorf("the request for the summary was sent %d times, shorter each time, and was still too long: %w", q.refusals, err)
 }

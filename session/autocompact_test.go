@@ -230,7 +230,7 @@ func TestBeforeTurnFails(t *testing.T) {
 		{"nothing in it", modeltest.Items(), 3},
 		{"only a call", modeltest.Calls(modeltest.Call("call_9", "lookup", `{}`)), 3},
 		{"the quota is used up", modeltest.Fail(quota), 1},
-		{"too long for the server", modeltest.Fail(&codexapi.APIError{StatusCode: 400, Code: "context_length_exceeded", Message: "too long"}), 1},
+		{"too long for the server", modeltest.Fail(&codexapi.APIError{StatusCode: 400, Code: "context_length_exceeded", Message: "too long"}), 3}, // shorter each time (Lesson 97)
 		{"no network", modeltest.Fail(errors.New("connection refused")), 3},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
