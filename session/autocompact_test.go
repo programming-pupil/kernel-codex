@@ -4,12 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/compact"
 	"github.com/programming-pupil/kernel-codex/engine"
+	"github.com/programming-pupil/kernel-codex/environment"
 	"github.com/programming-pupil/kernel-codex/fragment"
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
@@ -194,6 +197,26 @@ func TestBeforeTurn(t *testing.T) {
 	}
 }
 
+// TestBeforeTurnTold: what the model has to be told again, where it works, comes after
+// the summary and before what the user said. Theirs are the last words.
+func TestBeforeTurnTold(t *testing.T) {
+	s, m, path := worked(t, func(c *Config) {
+		window(100_000, 1500)(c)
+		c.Environment = &environment.Config{NoTime: true}
+	}, sums(1700), withUsage(modeltest.Answer("好。"), 400))
+	if done := ended(hears(t, s, "第二件")); done.Err != nil {
+		t.Fatal(done.Err)
+	}
+	in := m.Prompts()[3].Input
+	n := len(in)
+	if at := fragment.Last(in, fragment.ConversationSummary); at != n-3 || fragment.Last(in, fragment.EnvironmentContext) != n-2 || textOf(in[n-1]) != "第二件" {
+		t.Errorf("the turn asks with %q", describeItems(in))
+	}
+	if _, saved := fromFile(t, path); saved != now(t, s) {
+		t.Errorf("the file has\n%s", saved)
+	}
+}
+
 // TestBeforeTurnFails: whatever comes of the summary, nothing is lost: neither what was
 // there, nor what the user has just said; not in memory, and not in the file. The turn
 // says so, and the next one goes on from there.
@@ -240,6 +263,12 @@ func TestBeforeTurnFails(t *testing.T) {
 // TestBeforeTurnStopped: Esc while the summary is written. What the user said is there,
 // and the marker, for the turn they started is stopped.
 func TestBeforeTurnStopped(t *testing.T) {
+	for _, steered := range []bool{false, true} {
+		t.Run(fmt.Sprintf("steered %t", steered), func(t *testing.T) { beforeTurnStopped(t, steered) })
+	}
+}
+
+func beforeTurnStopped(t *testing.T, steered bool) {
 	g := modeltest.NewGate()
 	s, _, path := worked(t, window(100_000, 1500), sums(1600).Hold(1, g))
 	before := s.history.ForPrompt()
@@ -250,6 +279,11 @@ func TestBeforeTurnStopped(t *testing.T) {
 	g.Wait(t)
 	if _, saved := fromFile(t, path); !strings.Contains(saved, "第二件") { // were the process to die now
 		t.Errorf("the file has\n%s", saved)
+	}
+	if steered { // nobody read it: gone with the turn
+		if _, err := s.Steer(t.Context(), "快点", r.TurnID); err != nil {
+			t.Fatal(err)
+		}
 	}
 	submit(t, s, Interrupt{})
 	evs := toEnd(t, s, r.TurnID)
@@ -262,6 +296,32 @@ func TestBeforeTurnStopped(t *testing.T) {
 	}
 	if k, _ := fragment.KindOf(items[len(items)-1]); k != fragment.TurnAborted {
 		t.Errorf("no marker: %+v", items[len(items)-1])
+	}
+	if _, saved := fromFile(t, path); saved != now(t, s) {
+		t.Errorf("the file has\n%s", saved)
+	}
+}
+
+// TestBeforeTurnSteered: the user says something more while the summary is written. The
+// first request after it ends with that, and what they said before it is there too.
+func TestBeforeTurnSteered(t *testing.T) {
+	g := modeltest.NewGate()
+	s, m, path := worked(t, window(100_000, 1500), sums(1600).Hold(1, g), withUsage(modeltest.Answer("好。"), 400))
+	r, err := s.StartTurn(t.Context(), "第二件")
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.Wait(t)
+	if _, err := s.Steer(t.Context(), "快点", r.TurnID); err != nil {
+		t.Fatal(err)
+	}
+	g.Open()
+	if done := ended(toEnd(t, s, r.TurnID)); done.Err != nil || done.Result.Requests != 2 {
+		t.Fatalf("TurnComplete %+v", done)
+	}
+	in := m.Prompts()[3].Input
+	if n := len(in); textOf(in[n-1]) != "快点" || textOf(in[n-2]) != "第二件" || fragment.Last(in, fragment.ConversationSummary) < 0 {
+		t.Errorf("it is asked with %q", describeItems(in))
 	}
 	if _, saved := fromFile(t, path); saved != now(t, s) {
 		t.Errorf("the file has\n%s", saved)
@@ -325,6 +385,79 @@ func TestWithinTurn(t *testing.T) {
 	}
 	if _, saved := fromFile(t, cfg.Rollout.Path()); saved != now(t, s) {
 		t.Errorf("the file has\n%s", saved)
+	}
+}
+
+// TestWithinTurnTold: where it works goes with the conversation, and the model is told
+// again: after the summary, and before what the user said meanwhile. The client hears of
+// it, as of all that goes into the conversation.
+func TestWithinTurnTold(t *testing.T) {
+	g := modeltest.NewGate()
+	s, m, path := worked(t, func(c *Config) {
+		window(100_000, 1600)(c)
+		c.Environment = &environment.Config{NoTime: true}
+	}, withUsage(modeltest.Calls(modeltest.Call("call_2", "lookup", `{"q":"b"}`)), 1550), sums(1700).Hold(1, g), withUsage(modeltest.Answer("都改完了。"), 600))
+	r, err := s.StartTurn(t.Context(), "还有")
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.Wait(t)
+	if _, err := s.Steer(t.Context(), "快点", r.TurnID); err != nil {
+		t.Fatal(err)
+	}
+	g.Open()
+	evs := toEnd(t, s, r.TurnID)
+	in := m.Prompts()[4].Input
+	n := len(in)
+	if fragment.Last(in, fragment.ConversationSummary) != n-3 || fragment.Last(in, fragment.EnvironmentContext) != n-2 || textOf(in[n-1]) != "快点" {
+		t.Fatalf("the turn goes on with %q", describeItems(in))
+	}
+	if !slices.ContainsFunc(of[engine.InputRecorded](evs), func(e engine.InputRecorded) bool { return textOf(e.Item) == textOf(in[n-2]) }) {
+		t.Errorf("nobody heard that the environment was told: %q", happened(evs))
+	}
+	if _, saved := fromFile(t, path); saved != now(t, s) {
+		t.Errorf("the file has\n%s", saved)
+	}
+}
+
+// TestWithinTurnDropped: made short twice in one turn, and each time the first of what
+// the user said does not fit any more. The second time counts on from the first.
+func TestWithinTurnDropped(t *testing.T) {
+	m := modeltest.New(t,
+		withUsage(modeltest.Answer("好。"), 500),
+		withUsage(modeltest.Calls(modeltest.Call("call_1", "lookup", `{"q":"a"}`)), 6_000),
+		sums(6_100),
+		withUsage(modeltest.Calls(modeltest.Call("call_2", "lookup", `{"q":"b"}`)), 6_000),
+		sums(6_100),
+		withUsage(modeltest.Answer("都改完了。"), 600),
+	)
+	cfg := config(m)
+	ids := make(chan string, 1)
+	var s *Session
+	cfg.Engine.RunTool = func(ctx context.Context, c codexapi.Item) string {
+		if c.CallID == "call_1" {
+			if _, err := s.Steer(ctx, "三"+strings.Repeat("字", 2_600), <-ids); err != nil {
+				t.Error(err)
+			}
+		}
+		return long
+	}
+	cfg.Rollout = newRollout(t, t.TempDir(), nil)
+	window(8_000, 5_500)(&cfg)
+	s = Start(t.Context(), cfg)
+	defer func() { _ = s.ShutdownAndWait(context.Background()) }()
+	hears(t, s, "一"+strings.Repeat("字", 2_600))
+	r, err := s.StartTurn(t.Context(), "二"+strings.Repeat("字", 2_600))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ids <- r.TurnID
+	evs := toEnd(t, s, r.TurnID)
+	if done := ended(evs); done.Err != nil || len(of[engine.Compacted](evs)) != 2 {
+		t.Fatalf("events %q, TurnComplete %+v", happened(evs), done)
+	}
+	if saved, _ := fromFile(t, cfg.Rollout.Path()); saved.dropped != 2 || s.dropped != 2 {
+		t.Errorf("%d of the user's messages are gone, %d in the file; want 2", s.dropped, saved.dropped)
 	}
 }
 
@@ -451,6 +584,64 @@ func TestWithinTurnSuspended(t *testing.T) {
 	}
 }
 
+// TestNotForEver: a server whose every answer has the conversation too long again. The
+// turn ends all the same, soon, and says why.
+func TestNotForEver(t *testing.T) {
+	calls := func(n int) modeltest.Reply {
+		return modeltest.Calls(modeltest.Call(fmt.Sprint("call_", n), "lookup", `{"q":"a"}`))
+	}
+	huge := strings.Repeat("一行没有用的输出\n", 1000)
+	for _, tt := range []struct {
+		name   string
+		output string
+		reply  func(n int, p model.Prompt) modeltest.Reply
+		most   int
+		part   string
+	}{
+		{"it counts more than there is", "ok", func(n int, p model.Prompt) modeltest.Reply { // openai/codex#70790
+			if asksToSum(p) {
+				return sums(9_000)
+			}
+			return withUsage(calls(n), 9_000)
+		}, 7, PartUnknown},
+		{"every output is too long", huge, func(n int, p model.Prompt) modeltest.Reply {
+			if asksToSum(p) {
+				return weighed(p, sums(0))
+			}
+			return weighed(p, calls(n))
+		}, 7, PartWork},
+		{"and no summary ever comes", huge, func(n int, p model.Prompt) modeltest.Reply {
+			if asksToSum(p) {
+				return withUsage(modeltest.Items(), 9_000)
+			}
+			return withUsage(calls(n), 9_000)
+		}, 4, ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			m := modeltest.NewFunc(t, func(n int, p model.Prompt) modeltest.Reply {
+				if n > 100 {
+					return modeltest.Fail(errors.New("for ever"))
+				}
+				return tt.reply(n, p)
+			})
+			cfg := config(m)
+			cfg.Engine.RunTool = func(context.Context, codexapi.Item) string { return tt.output }
+			window(20_000, 5_000)(&cfg)
+			s := Start(t.Context(), cfg)
+			defer func() { _ = s.ShutdownAndWait(context.Background()) }()
+			evs := hears(t, s, "查一下")
+			done := ended(evs)
+			if n := len(m.Prompts()); done.Err == nil || n > tt.most || done.Result.Requests != n {
+				t.Errorf("%d requests, want %d at most: TurnComplete %+v\n%q", n, tt.most, done, happened(evs))
+			}
+			var full *NoRoomError
+			if tt.part != "" && (!errors.As(done.Err, &full) || full.Times != 3 || full.Parts[0].What != tt.part) {
+				t.Errorf("it stopped for %v, want %s first", done.Err, tt.part)
+			}
+		})
+	}
+}
+
 // TestGoesOn: a conversation that is made short again and again, for the work goes on:
 // each time it has room for two replies. That is no reason to stop.
 func TestGoesOn(t *testing.T) {
@@ -471,6 +662,370 @@ func TestGoesOn(t *testing.T) {
 	evs := hears(t, s, "查一下")
 	if done := ended(evs); done.Err != nil || done.Result.LastMessage != "完了。" || len(of[engine.Compacted](evs)) < 5 {
 		t.Errorf("TurnComplete %+v, made short %d times", done, len(of[engine.Compacted](evs)))
+	}
+}
+
+// TestGoesOnFromZero: too long again after one reply, twice, and then the work gets on:
+// that starts the count again.
+func TestGoesOnFromZero(t *testing.T) {
+	after := []int{1, 1, 3, 1, 1, 2, 1, 1} // so many replies from one summary to the next
+	left, n := 1, 0
+	m := modeltest.NewFunc(t, func(_ int, p model.Prompt) modeltest.Reply {
+		if asksToSum(p) {
+			if left = 0; len(after) > 0 {
+				left, after = after[0], after[1:]
+			}
+			return sums(7_100)
+		}
+		if left--; left < 0 {
+			return withUsage(modeltest.Answer("完了。"), 500)
+		}
+		used := 500
+		if left == 0 {
+			used = 7_000
+		}
+		n++
+		return withUsage(modeltest.Calls(modeltest.Call(fmt.Sprint("call_", n), "lookup", `{"q":"a"}`)), used)
+	})
+	cfg := config(m)
+	cfg.Engine.RunTool = func(context.Context, codexapi.Item) string { return long }
+	window(20_000, 6_000)(&cfg)
+	s := Start(t.Context(), cfg)
+	defer func() { _ = s.ShutdownAndWait(context.Background()) }()
+	evs := hears(t, s, "查一下")
+	if done := ended(evs); done.Err != nil || done.Result.LastMessage != "完了。" || len(of[engine.Compacted](evs)) != 9 {
+		t.Errorf("TurnComplete %+v, made short %d times", done, len(of[engine.Compacted](evs)))
+	}
+}
+
+// TestNoRoom: what cannot be made short does not fit. That is known before a request is
+// sent for it, and none is; and what takes the room is said.
+func TestNoRoom(t *testing.T) {
+	big := codexapi.Tool{Type: "function", Name: "big", Description: strings.Repeat("one more thing it can do. ", 2_000), Parameters: []byte(`{"type":"object"}`)}
+	paste := strings.Repeat("一行贴进来的日志\n", 2_000)
+	for _, tt := range []struct {
+		name   string
+		change func(*Config)
+		says   string
+		alone  bool
+		part   string
+		advice string
+	}{
+		{"what the user pasted", nil, paste, true, PartUser, "Put what is long into a file"},
+		{"the tools", func(c *Config) { c.Engine.Tools = append(c.Engine.Tools, big) }, "再来", true, PartTools, "Turn off tools"},
+		{"what the model is told", func(c *Config) { c.DeveloperInstructions = paste }, "再来", true, PartTold, "Shorten AGENTS.md"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			m := modeltest.New(t)
+			cfg := config(m)
+			window(10_000, 0)(&cfg)
+			if tt.change != nil {
+				tt.change(&cfg)
+			}
+			s := Start(t.Context(), cfg)
+			defer func() { _ = s.ShutdownAndWait(context.Background()) }()
+			before := now(t, s)
+			done := ended(hears(t, s, tt.says))
+			var full *NoRoomError
+			if !errors.As(done.Err, &full) || full.Alone != tt.alone || full.Parts[0].What != tt.part || !strings.Contains(full.Error(), tt.advice) || done.Result.Requests != 0 {
+				t.Fatalf("TurnComplete %+v", done)
+			}
+			if now(t, s) != before {
+				t.Errorf("the conversation is\n%s", now(t, s))
+			}
+		})
+	}
+}
+
+// TestNoRoomLeft: what the user says while the turn runs does not fit any more, even with
+// all before it summed up: the summary is not asked for. It is in the conversation, as
+// is all the turn did.
+func TestNoRoomLeft(t *testing.T) {
+	g := modeltest.NewGate()
+	s, m, path := worked(t, window(20_000, 0), withUsage(modeltest.Calls(modeltest.Call("call_2", "lookup", `{}`)), 1600).Hold(1, g))
+	paste := strings.Repeat("一行贴进来的日志\n", 4_000)
+	r, err := s.StartTurn(t.Context(), "再来")
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.Wait(t)
+	if _, err := s.Steer(t.Context(), paste, r.TurnID); err != nil {
+		t.Fatal(err)
+	}
+	g.Open()
+	done := ended(toEnd(t, s, r.TurnID))
+	var full *NoRoomError
+	if !errors.As(done.Err, &full) || full.Alone || full.Times != 0 || full.Parts[0].What != PartUser || !strings.Contains(full.Error(), "does not help") || done.Result.Requests != 1 || len(m.Prompts()) != 3 {
+		t.Fatalf("TurnComplete %+v", done)
+	}
+	items := s.history.ForPrompt()
+	if textOf(items[len(items)-1]) != paste || !items[len(items)-2].IsToolOutput() {
+		t.Errorf("the conversation is %.300q", describeItems(items))
+	}
+	if _, saved := fromFile(t, path); saved != now(t, s) {
+		t.Errorf("the file has\n%.2000s", saved)
+	}
+}
+
+// TestNoRoomForThis: what the user pastes to start a turn would fit by itself, but not
+// with what they said before, which stays. No summary is asked for: it would be paid for
+// and be of no use.
+func TestNoRoomForThis(t *testing.T) {
+	m := modeltest.New(t, withUsage(modeltest.Answer("好。"), 5_000))
+	cfg := config(m)
+	window(20_000, 0)(&cfg)
+	s := Start(t.Context(), cfg)
+	defer func() { _ = s.ShutdownAndWait(context.Background()) }()
+	hears(t, s, about(4_500))
+	paste := about(15_000)
+	done := ended(hears(t, s, paste))
+	var full *NoRoomError
+	if !errors.As(done.Err, &full) || full.Alone || full.Times != 0 || full.Parts[0].What != PartUser || done.Result.Requests != 0 {
+		t.Fatalf("TurnComplete %+v", done)
+	}
+	items := s.history.ForPrompt()
+	if textOf(items[len(items)-1]) != paste || s.window != 0 {
+		t.Errorf("the conversation is %.300q", describeItems(items))
+	}
+}
+
+// about is a message of about that many tokens.
+func about(tokens int64) string {
+	const line = "一行贴进来的日志\n"
+	return strings.Repeat(line, int(tokens*1_000/tokencount.Item(codexapi.UserMessage(strings.Repeat(line, 1_000)))))
+}
+
+// TestFirstOverLine: the first thing the user says is over the line, and not over the
+// window. There is nothing to make short: it is sent.
+func TestFirstOverLine(t *testing.T) {
+	m := modeltest.New(t, withUsage(modeltest.Answer("好。"), 18_500))
+	cfg := config(m)
+	window(20_000, 0)(&cfg)
+	cfg.Environment = &environment.Config{NoTime: true}
+	s := Start(t.Context(), cfg)
+	defer func() { _ = s.ShutdownAndWait(context.Background()) }()
+	evs := hears(t, s, about(18_300))
+	if done := ended(evs); done.Err != nil || done.Result.Requests != 1 || len(of[engine.Compacting](evs)) != 0 {
+		t.Errorf("TurnComplete %+v", done)
+	}
+}
+
+// TestOnlyWords: what the user says is all there is, but for a word back. Their words stay
+// as they are, and so no summary would make it shorter: none is asked for, though more
+// came than the line takes since the first request.
+func TestOnlyWords(t *testing.T) {
+	m := modeltest.NewFunc(t, func(_ int, p model.Prompt) modeltest.Reply { return weighed(p, modeltest.Answer("好。")) })
+	cfg := config(m)
+	window(100_000, 2_000)(&cfg)
+	s := Start(t.Context(), cfg)
+	defer func() { _ = s.ShutdownAndWait(context.Background()) }()
+	for i := range 5 {
+		if evs := hears(t, s, about(1_000)); ended(evs).Err != nil || len(of[engine.Compacting](evs)) != 0 {
+			t.Errorf("turn %d: events %q, %v", i+1, happened(evs), ended(evs).Err)
+		}
+	}
+}
+
+// TestPastedAgain: a turn that fails keeps what the user said. They paste it again, and
+// again, and there is nothing but their words in the conversation, more than the window
+// holds. Of those a part goes, too: it is made short, and the turn goes on.
+func TestPastedAgain(t *testing.T) {
+	down := modeltest.Fail(&codexapi.APIError{StatusCode: 401, Message: "no"})
+	m := modeltest.New(t, down, down, sums(12_500), withUsage(modeltest.Answer("好。"), 8_000))
+	cfg := config(m)
+	window(20_000, 0)(&cfg)
+	s := Start(t.Context(), cfg)
+	defer func() { _ = s.ShutdownAndWait(context.Background()) }()
+	paste := about(6_500)
+	for range 2 {
+		if done := ended(hears(t, s, paste)); done.Err == nil {
+			t.Fatal("it did not fail")
+		}
+	}
+	if done := ended(hears(t, s, paste)); done.Err != nil || done.Result.LastMessage != "好。" {
+		t.Fatalf("TurnComplete %+v", done)
+	}
+	if in := m.Prompts()[3].Input; textOf(in[len(in)-1]) != paste || fragment.Last(in, fragment.ConversationSummary) != len(in)-2 {
+		t.Errorf("it is asked with %.300q", describeItems(in))
+	}
+}
+
+// TestNoSummaryShorter: the line is a little over what stays in any case, and a summary
+// is longer than the little that was done. It is tried once a turn, and said: the
+// turn goes on, and what comes after that is counted. If the window does not hold it
+// as it is, the turn stops.
+func TestNoSummaryShorter(t *testing.T) {
+	wordy := modeltest.Items(modeltest.Message("final_answer", "## Task\n"+about(3_000)))
+	t.Run("over the line", func(t *testing.T) {
+		m := modeltest.NewFunc(t, func(n int, p model.Prompt) modeltest.Reply {
+			switch {
+			case asksToSum(p):
+				return weighed(p, wordy)
+			case n < 9:
+				return weighed(p, modeltest.Calls(modeltest.Call(fmt.Sprint("call_", n), "lookup", `{"q":"a"}`)))
+			}
+			return weighed(p, modeltest.Answer("好。"))
+		})
+		cfg := config(m)
+		cfg.Engine.RunTool = func(context.Context, codexapi.Item) string { return about(100) }
+		window(100_000, 2_300)(&cfg)
+		s := Start(t.Context(), cfg)
+		defer func() { _ = s.ShutdownAndWait(context.Background()) }()
+		evs := hears(t, s, about(2_000))
+		if done := ended(evs); done.Err != nil || done.Result.LastMessage != "好。" || len(of[engine.Compacting](evs)) != 1 {
+			t.Errorf("events %q, TurnComplete %+v", happened(evs), done)
+		}
+		if w := of[engine.Warning](evs); len(w) != 1 || !strings.Contains(w[0].Message, "over the line") {
+			t.Errorf("warnings %q", w)
+		}
+	})
+	t.Run("over the window", func(t *testing.T) {
+		m := modeltest.New(t,
+			withUsage(modeltest.Items(modeltest.Message("commentary", about(19_000)), modeltest.Call("call_1", "lookup", `{"q":"a"}`)), 19_100),
+			withUsage(modeltest.Items(modeltest.Message("final_answer", "## Task\n"+about(19_500))), 19_600))
+		cfg := config(m)
+		window(20_000, 0)(&cfg)
+		s := Start(t.Context(), cfg)
+		defer func() { _ = s.ShutdownAndWait(context.Background()) }()
+		var full *NoRoomError
+		if done := ended(hears(t, s, "查一下")); !errors.As(done.Err, &full) || full.Times != 0 || full.Parts[0].What != PartWork || done.Result.Requests != 2 {
+			t.Errorf("TurnComplete %+v", done)
+		}
+	})
+}
+
+// TestSummaryOverLine: the summary by itself is over the line. No other would be
+// shorter, as far as anybody knows: the turns after it do not ask for one each.
+func TestSummaryOverLine(t *testing.T) {
+	m := modeltest.NewFunc(t, func(n int, p model.Prompt) modeltest.Reply {
+		switch {
+		case asksToSum(p):
+			return weighed(p, modeltest.Items(modeltest.Message("final_answer", "## Task\n"+about(3_000))))
+		case n == 1:
+			return weighed(p, modeltest.Calls(modeltest.Call("call_1", "lookup", `{"q":"a"}`)))
+		}
+		return weighed(p, modeltest.Answer("好。"))
+	})
+	cfg := config(m)
+	cfg.Engine.RunTool = func(context.Context, codexapi.Item) string { return about(5_000) }
+	window(100_000, 2_500)(&cfg)
+	s := Start(t.Context(), cfg)
+	defer func() { _ = s.ShutdownAndWait(context.Background()) }()
+	for i, want := range []int{1, 0, 0} {
+		evs := hears(t, s, "再来")
+		if done := ended(evs); done.Err != nil || len(of[engine.Compacting](evs)) != want {
+			t.Errorf("turn %d: events %q, TurnComplete %+v", i+1, happened(evs), done)
+		}
+		if w := of[engine.Warning](evs); want == 0 && (len(w) != 1 || !strings.Contains(w[0].Message, "("+PartSummary+" ")) {
+			t.Errorf("turn %d: warnings %q", i+1, w)
+		}
+	}
+}
+
+// TestLineTooLow: the line is under what stays in any case. The conversation is not made
+// short before every request for that: what comes after is counted. The user is told
+// once a turn.
+func TestLineTooLow(t *testing.T) {
+	big := codexapi.Tool{Type: "function", Name: "big", Description: strings.Repeat("one more thing it can do. ", 400), Parameters: []byte(`{"type":"object"}`)}
+	m := modeltest.NewFunc(t, func(n int, p model.Prompt) modeltest.Reply {
+		if asksToSum(p) {
+			return weighed(p, sums(0))
+		}
+		if n%5 != 0 {
+			return weighed(p, modeltest.Calls(modeltest.Call(fmt.Sprint("call_", n), "lookup", `{"q":"a"}`)))
+		}
+		return weighed(p, modeltest.Answer("好。"))
+	})
+	cfg := config(m)
+	cfg.Engine.Tools = append(cfg.Engine.Tools, big)
+	cfg.Engine.RunTool = func(context.Context, codexapi.Item) string { return "ok" }
+	window(100_000, 1_000)(&cfg)
+	s := Start(t.Context(), cfg)
+	defer func() { _ = s.ShutdownAndWait(context.Background()) }()
+	for range 3 {
+		evs := hears(t, s, "查一下")
+		if got := happened(evs); ended(evs).Err != nil || slices.ContainsFunc(got, func(s string) bool { return strings.HasPrefix(s, "comp") && s != "complete" }) {
+			t.Fatalf("events %q, %v", got, ended(evs).Err)
+		}
+		if w := of[engine.Warning](evs); len(w) != 1 || !strings.Contains(w[0].Message, "at 1000 tokens") || !strings.Contains(w[0].Message, "("+PartTools+" ") {
+			t.Errorf("warnings %q", w)
+		}
+	}
+	if evs := hears(t, s, strings.Repeat("一行贴进来的日志\n", 200)); len(of[engine.Compacted](evs)) != 1 { // now 1,000 did come since
+		t.Errorf("events %q", happened(evs))
+	}
+}
+
+// TestOverTurns: any server, any outputs, a line anywhere: a turn never has the
+// conversation made short twice with no reply in between, nor four times with only one
+// in between each; every request fits the window as kcodex sees it; and what the user
+// said last is in every request that answers it.
+func TestOverTurns(t *testing.T) {
+	for seed := range uint64(24) {
+		t.Run(fmt.Sprint(seed), func(t *testing.T) {
+			t.Parallel()
+			r := rand.New(rand.NewPCG(seed, 96))
+			asked := ""
+			m := modeltest.NewFunc(t, func(n int, p model.Prompt) modeltest.Reply {
+				if asksToSum(p) {
+					switch r.IntN(8) {
+					case 0:
+						return weighed(p, modeltest.Items())
+					case 1:
+						return weighed(p, modeltest.Items(modeltest.Message("final_answer", handoff+strings.Repeat("很长\n", r.IntN(4000)))))
+					}
+					return weighed(p, sums(0))
+				}
+				if !slices.ContainsFunc(p.Input, func(it codexapi.Item) bool { return textOf(it) == asked }) {
+					t.Errorf("request %d has not %.30q in it: %q", n, asked, describeItems(p.Input))
+				}
+				if r.IntN(4) == 0 {
+					return weighed(p, modeltest.Answer("好。"))
+				}
+				return weighed(p, modeltest.Calls(modeltest.Call(fmt.Sprint("call_", n), "lookup", fmt.Sprintf(`{"q":"%d"}`, n))))
+			})
+			cfg := config(m)
+			cfg.Engine.RunTool = func(context.Context, codexapi.Item) string { return strings.Repeat("一行\n", r.IntN(3000)) }
+			window(20_000, r.Int64N(20_000))(&cfg)
+			cfg.AutoCompact = compact.When{Counts: []compact.Scope{compact.Everything, compact.Since}[r.IntN(2)]}
+			cfg.Rollout = newRollout(t, t.TempDir(), nil)
+			s := Start(t.Context(), cfg)
+			defer func() { _ = s.ShutdownAndWait(context.Background()) }()
+			for i := range 8 {
+				asked = fmt.Sprintf("第 %d 件。%s", i, strings.Repeat("说明", r.IntN(1500)))
+				evs := hears(t, s, asked)
+				var full *NoRoomError
+				if err := ended(evs).Err; err != nil && !errors.As(err, &full) && !strings.Contains(err.Error(), "is as it was") {
+					t.Fatal(err)
+				}
+				replies, row, summing := 2, 0, false
+				for _, ev := range evs {
+					te, _ := ev.Msg.(TurnEvent)
+					switch e := te.Event.(type) {
+					case engine.Compacting:
+						summing = true
+					case engine.Compacted:
+						summing = false
+						if row++; replies > 1 {
+							row = 1
+						}
+						if replies == 0 || row > refills {
+							t.Fatalf("made short with %d replies in between, %d times: %q", replies, row, happened(evs))
+						}
+						replies = 0
+					case engine.ReplyReceived:
+						replies++
+					case engine.RequestSent:
+						if w := e.Context.Window; !summing && e.Context.Total() >= w {
+							t.Errorf("a request of %d, and the window has %d", e.Context.Total(), w)
+						}
+					}
+				}
+				if _, saved := fromFile(t, cfg.Rollout.Path()); saved != now(t, s) {
+					t.Fatalf("the file has\n%s\nwant\n%s", saved, now(t, s))
+				}
+			}
+		})
 	}
 }
 

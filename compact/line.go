@@ -111,6 +111,18 @@ func (l Line) Passed(total, first int64) (counted, at int64) {
 	return 0, 0
 }
 
+// Above is the line for a conversation of which least tokens stay, whatever a summary
+// says: the tools, the instructions, the user's own words. If those are over the line
+// by themselves, then so is every request, and a line that counts all of it would
+// have the conversation made short again before each. So it counts what comes after
+// them.
+func (l Line) Above(least int64) Line {
+	if l.At > 0 && least >= l.At {
+		l.Counts = Since
+	}
+	return l
+}
+
 // PassedAfterTurn is Passed for the end of a turn. total is what the next request has
 // before the user has said anything.
 func (l Line) PassedAfterTurn(total, first int64) (counted, at int64) {

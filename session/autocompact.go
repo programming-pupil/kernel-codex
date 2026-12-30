@@ -9,6 +9,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/compact"
 	"github.com/programming-pupil/kernel-codex/engine"
+	"github.com/programming-pupil/kernel-codex/fragment"
 	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/tokencount"
 )
@@ -17,30 +18,100 @@ import (
 // question, and has one answer (compact.Line); this is where a turn asks it: before
 // its first request, and between any two.
 
+// refills is how often in a row a turn may have the conversation made short only
+// for it to be too long again one reply later. Then the turn stops. Codex goes on:
+// "as long as compaction works well in getting us way below the token limit, we
+// shouldn't worry about being in an infinite loop" (core/src/session/turn.rs). It
+// does not always. There is a report of a session compacted 37 times within an hour
+// (openai/codex#59534), and one where the client made out that there was room by
+// then, each time, and the server counted otherwise (#70790). So what counts here is
+// not what kcodex makes of the size, but what comes of it. Claude Code stops after a
+// few times as well ("Autocompact is thrashing").
+const refills = 3
+
 // shortenings are how a turn fared with making the conversation short.
 type shortenings struct {
-	tried   bool // it was made short in this turn, or that would not have helped
+	tried   bool // it was made short in this turn, or that did not make it shorter
 	replies int  // how many the turn got since
+	inVain  int  // how often in a row it was too long again after one
+	// stays is how big the request was that no summary made shorter: the line is for
+	// what comes after it (compact.Line.Above). 0: there was none.
+	stays  int64
+	warned bool // that what stays is over the line
 }
 
 // look is a look at how big the turn's next request is.
 type look struct {
-	size tokencount.Size // with what waits to go with it
 	// counted is what the line counts of it, and at where that is too much; 0: it is
 	// not (compact.Line.Passed).
 	counted, at int64
+	now         inRequest
+	// least is what it would have at the least, if the conversation was made short
+	// first; nothing, if nobody had to know.
+	least inRequest
 }
 
-func (tc *turnContext) look(m models.Info) look {
+// inRequest is what a request has in it.
+type inRequest struct {
+	items []codexapi.Item
+	tools *requestTools
+	size  tokencount.Size
+}
+
+func (a inRequest) parts() []Part { return partsOf(a.items, a.tools, a.size) }
+
+// full says that the window does not hold the request, whatever the line is.
+func (l look) full() bool { return l.at > 0 && l.at == l.now.size.Window }
+
+// look looks. fresh is shortening's.
+func (tc *turnContext) look(m models.Info, fresh int) look {
 	line := tc.cfg.AutoCompact.Line(m)
 	if line == (compact.Line{}) {
 		return look{}
 	}
 	items := slices.Concat(tc.history.ForPrompt(), tc.waiting())
+	r := tc.tools(items)
 	last, then := tc.last.get()
-	l := look{size: last.size(then, items, tc.tools(items), m.UsableContextWindow())}
-	l.counted, l.at = line.Passed(l.size.Total(), last.first)
+	l := look{now: inRequest{items, r, last.size(then, items, r, m.UsableContextWindow())}}
+	total := l.now.size.Total()
+	if l.counted, l.at = line.Passed(total, last.first); l.at == 0 {
+		return l
+	}
+	l.least = tc.least(m, fresh)
+	if above := line.Above(max(l.least.size.Total(), tc.short.stays)); above != line {
+		if !tc.short.warned {
+			tc.short.warned = true
+			tc.warn("the conversation is to be made short at %d tokens, but about %d are there in any case (%s): what comes after those is counted",
+				line.At, l.least.size.Total(), partsText(l.least.parts()))
+		}
+		l.counted, l.at = above.Passed(total, last.first)
+	}
 	return l
+}
+
+func (tc *turnContext) warn(format string, args ...any) {
+	tc.emit(TurnEvent{engine.Warning{Message: fmt.Sprintf(format, args...)}})
+}
+
+// least is what the turn's next request would have in it if the conversation was made
+// short first, and the summary was as long as the last one: what no summary takes the
+// place of.
+func (tc *turnContext) least(m models.Info, fresh int) (a inRequest) {
+	items := tc.history.ForPrompt()
+	old := items[:len(items)-fresh]
+	short := compact.Replace(old, tc.startsWith(old), "", compact.Room(m.UsableContextWindow()), tc.dropped).Items
+	if i := fragment.Last(old, fragment.ConversationSummary); i >= 0 {
+		short[len(short)-1] = old[i]
+	}
+	if fresh > 0 {
+		short = tc.withOpening(short)
+	}
+	tc.afresh(func() {
+		a.items = slices.Concat(short, tc.catchUp(short), tc.waiting())
+		a.tools = tc.tools(a.items)
+	})
+	a.size = lastTurn{}.size(0, a.items, a.tools, m.UsableContextWindow())
+	return a
 }
 
 // waiting is what came in while the turn ran, as the history will have it; it goes
@@ -67,20 +138,42 @@ func (tc *turnContext) waiting() []codexapi.Item {
 // will tell the model). And nothing has to be saved if it goes wrong: not when the
 // summary fails, not when the user stops it, not when the process dies.
 //
-// Made short, and still over the line, the conversation is sent as it is: to do it
-// again would change nothing.
+// It ends, whatever the server answers. Made short, and still over the line, the
+// conversation is sent as it is, as long as the window holds it: to do it again
+// would change nothing. So it is if there is nothing to make shorter. If the window
+// does not hold it, or if it is too long again one reply later, and that refills times
+// in a row, the turn stops, and says what takes the room.
 func (tc *turnContext) makeRoom(ctx context.Context, how shortening) (sent int, _ error) {
 	m := tc.cfg.model()
 	for s := &tc.short; ; s.tried, s.replies = true, 0 {
-		l := tc.look(m)
-		if l.at == 0 || s.tried && s.replies == 0 {
+		l := tc.look(m, how.fresh)
+		if l.at == 0 {
 			return how.sent, nil
 		}
-		tc.emit(TurnEvent{engine.Compacting{Phase: how.phase, Size: l.size, Counted: l.counted, Line: l.at}})
+		asShort := s.tried && s.replies == 0 // as it gets
+		switch least := l.least.size.Total(); {
+		case l.full() && asShort:
+			return how.sent, tc.noRoom(m, l.now, l.at, 0)
+		case l.full() && least >= l.at:
+			return how.sent, tc.noRoom(m, l.least, l.at, 0)
+		case asShort, least >= l.now.size.Total():
+			return how.sent, nil
+		}
+		if s.tried && s.replies == 1 {
+			s.inVain++
+		} else {
+			s.inVain = 0
+		}
+		if s.inVain == refills {
+			return how.sent, tc.noRoom(m, l.now, l.at, refills)
+		}
+		tc.emit(TurnEvent{engine.Compacting{Phase: how.phase, Size: l.now.size, Counted: l.counted, Line: l.at}})
 		var err error
 		how.sent, err = tc.makeShort(ctx, how)
 		switch {
-		case errors.Is(err, ErrNotShorter), errors.Is(err, ErrNothingToCompact):
+		case errors.Is(err, ErrNotShorter):
+			s.stays, s.warned = l.now.size.Total(), true
+			tc.warn("%v. It goes on, over the line", fmt.Errorf(notCompacted, err))
 		case err != nil:
 			return how.sent, fmt.Errorf(notCompacted, err)
 		default:
@@ -108,4 +201,9 @@ func (tc *turnContext) goOnShort(m models.Info) {
 	for _, it := range now {
 		tc.emit(TurnEvent{engine.InputRecorded{Item: it}})
 	}
+}
+
+// noRoom is the error for a request with what a says it has, times NoRoomError's.
+func (tc *turnContext) noRoom(m models.Info, a inRequest, at int64, times int) *NoRoomError {
+	return &NoRoomError{Model: m.Slug, Size: a.size, Line: at, Times: times, Parts: a.parts()}
 }

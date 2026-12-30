@@ -70,3 +70,18 @@ func TestLineNoWindow(t *testing.T) {
 		t.Errorf("no line at 500: %+v", l)
 	}
 }
+
+// TestLineAbove: a line under what stays in any case counts what comes after that.
+// One that counts so already, or is over it, is what it was.
+func TestLineAbove(t *testing.T) {
+	all, since := compact.Line{At: 40_000, Counts: compact.Everything, Window: 95_000}, compact.Line{At: 40_000, Counts: compact.Since, Window: 95_000}
+	for _, tc := range []struct {
+		l     compact.Line
+		least int64
+		want  compact.Line
+	}{{all, 39_999, all}, {all, 40_000, since}, {since, 90_000, since}, {compact.Line{}, 90_000, compact.Line{}}} {
+		if got := tc.l.Above(tc.least); got != tc.want {
+			t.Errorf("%+v above %d: %+v", tc.l, tc.least, got)
+		}
+	}
+}

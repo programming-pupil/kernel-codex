@@ -196,6 +196,9 @@ func (regularTask) run(ctx context.Context, tc *turnContext, _ string) (engine.R
 			return engine.Result{}, err
 		}
 	}
+	if err := tc.alone(m, tc.history.ForPrompt(), slices.Concat(now, said)); err != nil {
+		return engine.Result{}, err // Lesson 96
+	}
 	tc.history.Record(slices.Concat(now, said)...)
 	// What the user said is in the history, and in the file, whatever comes of
 	// this. Lesson 96.
@@ -288,7 +291,7 @@ func (tc *turnContext) leg(ctx context.Context, m models.Info, cfg engine.Config
 	cfg.Remind = tc.remind() // Lesson 68
 	cfg.Floor = tc.floor     // Lesson 72
 	cfg.Pending = tc.came
-	cfg.Pause = func() bool { return tc.look(m).at > 0 } // Lesson 96
+	cfg.Pause = func() bool { return tc.look(m, 0).at > 0 } // Lesson 96
 	if tc.cfg.InstantInterrupt {
 		cfg.Preempt = tc.pending.arrived // Lesson 14
 	}

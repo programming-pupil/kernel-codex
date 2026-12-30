@@ -117,9 +117,6 @@ func (tc *turnContext) makeShort(ctx context.Context, how shortening) (sent int,
 	m := tc.cfg.model()
 	items := tc.history.ForPrompt()
 	old := items[:len(items)-how.fresh]
-	if !compact.Worth(old) {
-		return how.sent, ErrNothingToCompact
-	}
 	tc.req = tc.tools(items)
 	cfg, input := tc.summaryRequest(old)
 	cfg.AccessProgram = tc.asks
