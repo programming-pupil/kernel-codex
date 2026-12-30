@@ -45,7 +45,8 @@ const (
 
 // Compacting: the conversation is about to be made short, by itself: the model is
 // asked for the summary next. That takes some seconds in which nothing else
-// happens, so whoever waits is told why. Lesson 96.
+// happens, so whoever waits is told why. Lesson 96. If the user asked for it (Asked), it
+// is told only that another model does it, if one does.
 type Compacting struct {
 	Phase Phase
 	// Size is about how big the next request would be. Counted is what the line

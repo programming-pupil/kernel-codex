@@ -66,10 +66,13 @@ type (
 	// Compacted and NoSummary are what Compact reports. Lesson 95. Compacting is what
 	// a turn reports before it does that by itself; NoRoomError is why one stopped that
 	// it did not help. Lesson 96. SummaryCut is what the request for the summary went
-	// without, for want of room, and LeftOut how much that was. Lesson 97.
+	// without, for want of room, and LeftOut how much that was. Lesson 97. Handover is why
+	// the model before writes the summary, and HandedOn that it could not. Lesson 98.
 	Compacting  = engine.Compacting
 	Compacted   = engine.Compacted
 	SummaryCut  = engine.SummaryCut
+	Handover    = engine.Handover
+	HandedOn    = engine.HandedOn
 	LeftOut     = compact.LeftOut
 	NoSummary   = engine.NoSummary
 	NoRoomError = session.NoRoomError

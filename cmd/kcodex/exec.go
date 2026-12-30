@@ -285,6 +285,13 @@ makes the conversation short and goes on, asks for a summary three times at most
 with less each time, and from then on takes the window for no larger than that. It
 does not know the window of a model of your own server: model_context_window says it.
 
+If you go on with another model (-m), and the conversation is over that one's line,
+the model that answered last sums it up first, if it takes more: it has read all of it,
+and most of the request is in the server's cache for it alone. That goes for exec compact,
+too. If it is not there any more, is not allowed, or is too busy, the new one does, from
+as much as fits; asked once each. -m of a model that takes as much changes nothing but
+the price: the server reads all of it anew.
+
 Asked to quit in the middle of a turn (SIGTERM), as a service manager or
 a container's stop asks, kcodex suspends it: the turn stops where it is,
 written down as it was, with no end, and kcodex exits with 75. kcodex

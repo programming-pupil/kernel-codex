@@ -849,3 +849,51 @@ func TestWhatToSwitchBackTo(t *testing.T) {
 		}
 	}
 }
+
+// TestSaidAndBilled: a turn, and a user who asks for it, are told who sums the conversation
+// up; one who asks is told nothing if it is the model they chose. The request is that
+// model's in the account; and how large the conversation is, is measured by the new one's
+// window.
+func TestSaidAndBilled(t *testing.T) {
+	for _, asked := range []bool{false, true} {
+		pl := looked()
+		s, _ := at(t, pl, reads)
+		turn(t, s, "看看")
+		switchTo(t, s, "small")
+		var evs []Event
+		if asked {
+			evs, _ = compactNow(t, s, "")
+		} else {
+			evs = hears(t, s, "接着干")
+		}
+		var said []engine.Compacting
+		for _, ev := range evs {
+			te, _ := ev.Msg.(TurnEvent)
+			switch e := te.Event.(type) {
+			case engine.Compacting:
+				said = append(said, e)
+			case engine.Compacted:
+				if e.Before.Window != 19_000 || e.After.Window != 19_000 {
+					t.Errorf("measured by %d, then %d", e.Before.Window, e.After.Window)
+				}
+			}
+		}
+		billed := map[string]int{}
+		for k, n := range s.Spent().Kinds {
+			billed[k.Model] += n.Requests
+		}
+		if len(said) != 1 || said[0].By != "big" || said[0].Why != engine.SmallerWindow || said[0].Size.Total() < 30_000 || (said[0].Phase == engine.Asked) != asked {
+			t.Errorf("asked %v: said %+v", asked, said)
+		}
+		if billed["big"] != 3 || billed["small"] != len(pl.asked)-3 {
+			t.Errorf("billed %v of %q", billed, pl.asked)
+		}
+		if asked {
+			turn(t, s, "接着干")
+			evs, _ = compactNow(t, s, "")
+			if slices.ContainsFunc(happened(evs), func(h string) bool { return strings.HasPrefix(h, "compacting") }) {
+				t.Errorf("small sums up its own: %q", happened(evs))
+			}
+		}
+	}
+}

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -287,6 +288,56 @@ func TestExecTooLong(t *testing.T) {
 	}
 	var out, errs bytes.Buffer
 	if code := run([]string{"exec", "resume", id, "六号呢？"}, &out, &errs); code != 1 || !strings.Contains(errs.String(), "the conversation was not compacted, and is as it was: the request for the summary was sent 3 times, shorter each time, ") {
+		t.Errorf("exit code %d:\n%s", code, errs.String())
+	}
+}
+
+// TestExecHandover: what kcodex exec says as the session goes on with a model that takes
+// less: who sums the conversation up, and who does if that one cannot. Lesson 98.
+func TestExecHandover(t *testing.T) {
+	configHome(t, "", "")
+	full := func(s string) modeltest.Reply { return costing(s, 300_000, 10) }
+	m := modeltest.New(t, full("7311。"),
+		modeltest.Answer("## Task\n查端口"), modeltest.Answer("7312。"), full("7313。"),
+		modeltest.Answer("## Task\n再查端口"), full("7314。"),
+		modeltest.Fail(&codexapi.APIError{StatusCode: 404, Code: "model_not_found", Message: "The model `gpt-6.1-sol` does not exist or you do not have access to it."}))
+	useModel(t, m)
+	workDir(t)
+	id, _ := execRun(t, "-m", "gpt-6.1-sol", "一号桥的端口是多少？")
+	const sol, luna = "gpt-6.1-sol", "gpt-6-luna"
+	for _, tt := range []struct {
+		args  []string
+		asked []string
+		want  []string
+	}{
+		{[]string{"resume", "-m", luna, id, "二号呢？"}, []string{sol, luna},
+			[]string{" tokens, and the line is at 258,400: making it short before the turn starts. gpt-6.1-sol sums it up: it answered last, and takes more\ncontext compacted: about 300,", "7312。\n"}},
+		{[]string{"resume", "-m", sol, id, "三号呢？"}, []string{sol}, []string{"7313。\n"}},
+		{[]string{"compact", "-m", luna, id}, []string{sol},
+			[]string{" tokens, and the line is at 258,400: making it short. gpt-6.1-sol sums it up: it answered last, and takes more\ncontext compacted: about 300,"}},
+		{[]string{"resume", "-m", sol, id, "四号呢？"}, []string{sol}, []string{"7314。\n"}},
+	} {
+		before := len(m.Prompts())
+		_, stderr := exec0(t, append([]string{"exec"}, tt.args...)...)
+		for _, want := range tt.want {
+			if !strings.Contains(stderr, want) {
+				t.Errorf("%q: stderr has no %q:\n%s", tt.args, want, stderr)
+			}
+		}
+		var asked []string
+		for _, p := range m.Prompts()[before:] {
+			asked = append(asked, p.Model)
+		}
+		if !slices.Equal(asked, tt.asked) {
+			t.Errorf("%q: asked %q, want %q", tt.args, asked, tt.asked)
+		}
+	}
+	// What the server counted is far more than there is: nothing fits, for luna.
+	var out, errs bytes.Buffer
+	code := run([]string{"exec", "resume", "-m", luna, id, "五号呢？"}, &out, &errs)
+	const no = "gpt-6.1-sol cannot sum it up (HTTP 404 model_not_found: The model `gpt-6.1-sol` does not exist or you do not have access to it.): gpt-6-luna does, from as much of it as fits\n"
+	const nor = "is as it was: gpt-6.1-sol could not sum it up (HTTP 404 model_not_found: The model `gpt-6.1-sol` does not exist or you do not have access to it.), nor could gpt-6-luna (there is no room to ask"
+	if code != 1 || !strings.Contains(errs.String(), no) || !strings.Contains(errs.String(), nor) {
 		t.Errorf("exit code %d:\n%s", code, errs.String())
 	}
 }

@@ -50,20 +50,35 @@ func compacting(ev engine.Compacting) string {
 	if ev.Counted != ev.Size.Total() {
 		s = fmt.Sprintf("about %s tokens came to the conversation since it was last made short (%s in all)", thousands(int(ev.Counted)), all)
 	}
-	if ev.Refused != nil { // Lesson 97: the line had nothing to say
-		s += ", which the server found too long: making it short"
-	} else {
-		s += fmt.Sprintf(", and the line is at %s: making it short", thousands(int(ev.Line)))
+	switch {
+	case ev.Refused != nil: // Lesson 97: the line had nothing to say
+		s += ", which the server found too long"
+	case ev.Line > 0:
+		s += fmt.Sprintf(", and the line is at %s", thousands(int(ev.Line)))
 	}
+	s += ": making it short"
 	switch ev.Phase {
 	case engine.BeforeTurn:
-		return s + " before the turn starts"
+		s += " before the turn starts"
 	case engine.WithinTurn:
-		return s + ", then the turn goes on"
+		s += ", then the turn goes on"
 	case engine.AfterTurn:
-		return s + " for the next turn; this one is done"
+		s += " for the next turn; this one is done"
+	}
+	switch ev.Why { // Lesson 98
+	case engine.SmallerWindow:
+		s += fmt.Sprintf(". %s sums it up: it answered last, and takes more", ev.By)
+	case engine.TookLess:
+		s += fmt.Sprintf(". %s sums it up: it answered last, and has read all of it", ev.By)
+	case engine.Sealed:
+		s += fmt.Sprintf(". %s sums it up: a part of it no other kind of model can read", ev.By)
 	}
 	return s
+}
+
+// handedOn says who sums the conversation up in the end, and why not the other. Lesson 98.
+func handedOn(ev engine.HandedOn) string {
+	return fmt.Sprintf("%s cannot sum it up (%v): %s does, from as much of it as fits", ev.From, ev.Err, ev.To)
 }
 
 // summaryCut says what the request for the summary does without: the summary may know less

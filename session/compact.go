@@ -94,7 +94,11 @@ func (t compactTask) compact(ctx context.Context, tc *turnContext) (sent int, _ 
 	last, _ := tc.last.get()
 	_, at := compact.When{Counts: tc.cfg.AutoCompact.Counts}.Line(m).Passed(size, last.first)
 	how := shortening{keep: t.keep}
-	err = tc.sumUp(ctx, &how, tc.handover(m, size, at > 0))
+	why := tc.handover(m, size, at > 0)
+	if why != engine.NoHandover { // else there is nothing to say: it is what the user asked for
+		tc.emit(TurnEvent{engine.Compacting{Phase: engine.Asked, Size: tc.size(m, nil), Counted: size, Line: at, By: last.by.model, Why: why}})
+	}
+	err = tc.sumUp(ctx, &how, why)
 	return how.sent, err
 }
 
