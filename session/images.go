@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/fragment"
 	"github.com/programming-pupil/kernel-codex/images"
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/models"
@@ -78,7 +79,7 @@ func readyImages(items []codexapi.Item, b images.Budget) []codexapi.Item {
 	items = slices.Clone(items)
 	for i := range items {
 		it := &items[i]
-		it.Content = readyParts(it.Content, b)
+		it.Content, it.Notes = readyNoted(it.Content, it.Notes, b)
 		it.OutputParts = readyParts(it.OutputParts, b)
 	}
 	return items
@@ -86,18 +87,45 @@ func readyImages(items []codexapi.Item, b images.Budget) []codexapi.Item {
 
 // readyParts is readyImages for the parts of one item.
 func readyParts(in []codexapi.ContentPart, b images.Budget) []codexapi.ContentPart {
-	if !hasImage(in) {
-		return in
-	}
-	var out []codexapi.ContentPart
-	for _, p := range in {
-		if p.Type != "input_image" {
-			out = append(out, p)
-			continue
-		}
-		out = append(out, readyImage(p.ImageURL, b)...)
-	}
+	out, _ := readyNoted(in, nil, b)
 	return out
+}
+
+// readyNoted is readyParts for parts that have notes: a line kcodex adds has
+// one of its own, or every note after it would be the next part's. Lesson 87.
+func readyNoted(in []codexapi.ContentPart, notes []codexapi.Note, b images.Budget) ([]codexapi.ContentPart, []codexapi.Note) {
+	if !hasImage(in) {
+		return in, notes
+	}
+	noted := len(notes) == len(in)
+	var out []codexapi.ContentPart
+	var outNotes []codexapi.Note
+	for i, p := range in {
+		parts := []codexapi.ContentPart{p}
+		if p.Type == "input_image" {
+			parts = readyImage(p.ImageURL, b)
+		}
+		out = append(out, parts...)
+		for _, q := range parts {
+			switch {
+			case !noted:
+			case q.Type == p.Type:
+				outNotes = append(outNotes, notes[i])
+			case len(parts) == 1:
+				outNotes = append(outNotes, imageNote(fragment.ImageOmitted))
+			default:
+				outNotes = append(outNotes, imageNote(fragment.ImageResized))
+			}
+		}
+	}
+	if !noted {
+		outNotes = notes
+	}
+	return out, outNotes
+}
+
+func imageNote(kind string) codexapi.Note {
+	return codexapi.Note{Kind: kind, By: codexapi.Author{Type: codexapi.ByHarness}}
 }
 
 func hasImage(parts []codexapi.ContentPart) bool {

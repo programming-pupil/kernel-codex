@@ -11,11 +11,12 @@ import (
 // name of its own, the key: the file that is open, the ticket the user looks
 // at. The marks are made of the key; so there is no Kind for each.
 
-// FromHost is codexapi.Item.From of what a program brought.
-const FromHost = "host"
-
 // externalPrefix starts the name of the marks of what is from outside.
 const externalPrefix = "external_"
+
+// brought starts the name, in the notes, of what a program brought; the key
+// follows. Codex's (context-fragments/src/additional_context.rs).
+const brought = "additional_content."
 
 // HostContext is the message that tells of text, under key: a developer's if
 // it is trusted, the program's own words; else the user's, External.
@@ -24,7 +25,7 @@ func HostContext(key, text string, trusted bool) codexapi.Item {
 	if trusted {
 		it = codexapi.DeveloperMessage(keyed(key, text))
 	}
-	it.From = FromHost
+	it.Notes = []codexapi.Note{{Kind: brought + key, By: codexapi.Author{Type: codexapi.ByProgram}}}
 	return it
 }
 
@@ -47,16 +48,17 @@ func HostContextGone(key string) codexapi.Item {
 	return New(ContextGone, "\nThe previously provided \""+key+"\" context no longer applies.\n")
 }
 
-// HostKey is the key of what a program brought, if it is that by its From.
+// HostKey is the key of what a program brought, if that is what it is: by its
+// note, or because it is a tool's output nobody asked for, which no user can
+// send.
 func HostKey(it codexapi.Item) (string, bool) {
-	if it.From != FromHost {
-		return "", false
-	}
-	if it.IsContextOutput() {
+	if it.IsContextOutput() && it.Namespace == codexapi.ContextNamespace {
 		return it.Name, true
 	}
-	name, _, _ := strings.Cut(it.Content[0].Text, ">")
-	return strings.TrimPrefix(name[1:], externalPrefix), true
+	if len(it.Notes) != 1 {
+		return "", false
+	}
+	return strings.CutPrefix(it.Notes[0].Kind, brought)
 }
 
 // Reserved says whether key would make marks that kcodex uses for something

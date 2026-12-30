@@ -26,6 +26,10 @@
 // (collaboration-mode-templates/templates/default.md). And what must not
 // happen is kept from happening in the program, not in words.
 //
+// Since they prove nothing, New notes on each message what it is and who wrote
+// it (codexapi.Note), and that is what kcodex goes by to know its own words
+// again (notes.go). Lesson 87.
+//
 // Codex has a trait for it, ContextualUserFragment (context-fragments/src/
 // fragment.rs): a role, two markers, a body.
 //
@@ -86,6 +90,12 @@ const (
 // Spec is how a Kind is said.
 type Spec struct {
 	Kind Kind
+	// Name is what it is called in the notes, which are in the session's file:
+	// it is there to stay. Codex's name, where Codex says it too. Lesson 87.
+	Name string
+	// By is whose words they are, whoever puts them in the conversation. The
+	// zero Author is kcodex itself.
+	By codexapi.Author
 	// Role is the message's: Developer or User.
 	Role string
 	// Open and Close are the marks before and after the body, "" for
@@ -102,40 +112,51 @@ type Spec struct {
 var specs = []Spec{
 	// The instructions are the first message, and have no marks: nothing
 	// comes before them that they could be taken for.
-	{Kind: Instructions, Role: Developer, Key: "instructions_template"},
-	marked(TurnAborted, User),
-	marked(ContentFilter, Developer).by("content_filter_guidance"),
-	marked(UserShell, User),
-	marked(QuestionReply, User),
-	marked(CurrentTime, Developer),
-	marked(TimeUnavailable, Developer),
-	marked(EnvironmentContext, User), // a fact about the user: where they work
+	{Kind: Instructions, Name: "model.base_instructions", Role: Developer, Key: "instructions_template"},
+	marked(TurnAborted, "generic.turn_aborted", User),
+	marked(ContentFilter, "generic.content_filter_guidance", Developer).may("content_filter_guidance"),
+	marked(UserShell, "shell.user_command", User),
+	marked(QuestionReply, "user.answered_question", User).by(codexapi.Author{Type: codexapi.ByUser}),
+	marked(CurrentTime, "current_time.reminder", Developer).by(theClock),
+	marked(TimeUnavailable, "current_time.unavailable", Developer).by(theClock),
+	marked(EnvironmentContext, "environments.environment_context", User), // a fact about the user: where they work
 	// Written by the user, or by whoever works on the project with them:
 	// worth what their words are worth. Between Codex's marks, a heading and
 	// a tag; the name of the directory comes between the two.
-	{Kind: AgentsMD, Role: User, Open: "# AGENTS.md instructions", Close: "</INSTRUCTIONS>"},
+	{Kind: AgentsMD, Name: "agents_md.instructions", By: codexapi.Author{Type: codexapi.ByAgentsMD},
+		Role: User, Open: "# AGENTS.md instructions", Close: "</INSTRUCTIONS>"},
 	// Written by the user too, in config.toml, and said as a rule: that is
 	// what the key is for (ForUser).
-	marked(DeveloperInstructions, Developer),
-	marked(ManagedInstructions, Developer),
-	marked(ContextGone, Developer),
-	marked(CommandSessions, Developer), // which numbers there are, and nothing of what the commands say
-	marked(ModelInstructions, Developer),
-	marked(Tools, Developer),
-	marked(RemovedTools, Developer),
-	marked(RemovedNamespaces, Developer),
-	marked(NamespaceSays, Developer), // the program's words, as its tools are
-	marked(ExecTools, Developer),
-	marked(RemovedExecTools, Developer),
+	marked(DeveloperInstructions, "generic.developer_instructions", Developer).by(codexapi.Author{Type: codexapi.ByInstructions}),
+	marked(ManagedInstructions, "managed_config.developer_instructions", Developer).by(codexapi.Author{Type: codexapi.ByAdmin}),
+	marked(ContextGone, "generic.context_removed", Developer),
+	marked(CommandSessions, "exec.command_sessions", Developer), // which numbers there are, and nothing of what the commands say
+	marked(ModelInstructions, "model.instructions", Developer),
+	marked(Tools, "tools.deferred_namespaces", Developer),
+	// To Codex the first and the last of these are one, "tools.removed_definition";
+	// kcodex reads back what it said of each apart from the other.
+	marked(RemovedTools, "tools.removed_definition", Developer),
+	marked(RemovedNamespaces, "tools.removed_namespace", Developer),
+	marked(NamespaceSays, "tools.namespace_instructions", Developer), // the program's words, as its tools are
+	marked(ExecTools, "tools.incremental_update", Developer),
+	marked(RemovedExecTools, "tools.removed_exec_definition", Developer),
 }
 
-func marked(k Kind, role string) Spec {
-	return Spec{Kind: k, Role: role, Open: "<" + string(k) + ">", Close: "</" + string(k) + ">"}
+var theClock = codexapi.Author{Type: codexapi.ByTool, Namespace: "clock"} // as Codex has it
+
+func marked(k Kind, name, role string) Spec {
+	return Spec{Kind: k, Name: name, Role: role, Open: "<" + string(k) + ">", Close: "</" + string(k) + ">"}
 }
 
-// by is s with words the catalog may change, under key.
-func (s Spec) by(key string) Spec {
+// may is s with words the catalog may change, under key.
+func (s Spec) may(key string) Spec {
 	s.Key = key
+	return s
+}
+
+// by is s in the words of a.
+func (s Spec) by(a codexapi.Author) Spec {
+	s.By = a
 	return s
 }
 
@@ -159,14 +180,14 @@ func Text(k Kind, body string) string {
 	return s.Open + body + s.Close
 }
 
-// New is the message that says body, as k: k's role, k's marks, and a note
-// for kcodex itself of what it is (codexapi.Item.From).
+// New is the message that says body, as k: k's role, k's marks, and a note of
+// what it is and whose words they are (codexapi.Item.Notes).
 func New(k Kind, body string) codexapi.Item {
 	it := codexapi.UserMessage(Text(k, body))
 	if Of(k).Role == Developer {
 		it = codexapi.DeveloperMessage(Text(k, body))
 	}
-	it.From = string(k)
+	it.Notes = []codexapi.Note{Of(k).note()}
 	return it
 }
 
@@ -204,8 +225,8 @@ func Began(items []codexapi.Item) string {
 }
 
 // Said are the bodies of what items say as k, in order. It goes by the role
-// and the marks, not by Item.From, which a session read back from its file
-// does not have.
+// and the marks, not by the notes, which a session read back from its file does
+// not have.
 func Said(items []codexapi.Item, k Kind) iter.Seq[string] {
 	return func(yield func(string) bool) {
 		for _, it := range items {

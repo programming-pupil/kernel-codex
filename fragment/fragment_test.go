@@ -63,19 +63,19 @@ func TestWords(t *testing.T) {
 func TestNoted(t *testing.T) {
 	for _, s := range fragment.All() {
 		it := fragment.New(s.Kind, "好")
-		if it.From != string(s.Kind) {
-			t.Errorf("%s: noted as %q", s.Kind, it.From)
+		if k, _ := fragment.KindOf(it); k != s.Kind {
+			t.Errorf("%s: noted as %q", s.Kind, k)
 		}
 		got, err := json.Marshal(it)
 		if err != nil {
 			t.Fatal(err)
 		}
-		it.From = ""
+		it.Notes = nil
 		if want, _ := json.Marshal(it); string(got) != string(want) {
 			t.Errorf("%s: the note is sent: %s", s.Kind, got)
 		}
-		if u := codexapi.UserMessage(fragment.Text(s.Kind, "好")); u.From != "" {
-			t.Errorf("%s: the user typing the same words is noted as %q", s.Kind, u.From)
+		if u := codexapi.UserMessage(fragment.Text(s.Kind, "好")); u.Notes != nil {
+			t.Errorf("%s: the user typing the same words is noted as %+v", s.Kind, u.Notes)
 		}
 	}
 }

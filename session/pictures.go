@@ -5,6 +5,7 @@ import (
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/engine"
+	"github.com/programming-pupil/kernel-codex/fragment"
 	"github.com/programming-pupil/kernel-codex/models"
 )
 
@@ -31,7 +32,7 @@ type picturesView struct {
 func (v picturesView) ForPrompt() []codexapi.Item {
 	items := v.History.ForPrompt()
 	for i := range items {
-		items[i].Content = without(items[i].Content, v.messages)
+		items[i].Content, items[i].Notes = withoutNoted(items[i].Content, items[i].Notes, v.messages)
 		items[i].OutputParts = without(items[i].OutputParts, v.results)
 	}
 	return items
@@ -43,20 +44,36 @@ func (v picturesView) ForPrompt() []codexapi.Item {
 // may still ask a tool about it. The line that says a picture was made
 // smaller goes with the picture: it is about nothing without it.
 func without(parts []codexapi.ContentPart, why string) []codexapi.ContentPart {
+	out, _ := withoutNoted(parts, nil, why)
+	return out
+}
+
+// withoutNoted is without for parts that have notes: what goes takes its note
+// with it. Lesson 87.
+func withoutNoted(parts []codexapi.ContentPart, notes []codexapi.Note, why string) ([]codexapi.ContentPart, []codexapi.Note) {
 	if why == "" || !hasImage(parts) {
-		return parts
+		return parts, notes
 	}
+	noted := len(notes) == len(parts)
 	var out []codexapi.ContentPart
+	var outNotes []codexapi.Note
 	for i, p := range parts {
+		var n codexapi.Note
+		if noted {
+			n = notes[i]
+		}
 		switch {
 		case p.Type == "input_image":
-			out = append(out, omitted(why))
+			p, n = omitted(why), imageNote(fragment.ImageOmitted)
 		case i > 0 && parts[i-1].Type == "input_image" && strings.HasPrefix(p.Text, resizedFrom):
-		default:
-			out = append(out, p)
+			continue
 		}
+		out, outNotes = append(out, p), append(outNotes, n)
 	}
-	return out
+	if !noted {
+		outNotes = notes
+	}
+	return out, outNotes
 }
 
 // omitted stands where a picture would. The words are Codex's, but for an

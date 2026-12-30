@@ -49,6 +49,7 @@ func (h *History) Len() int { return len(h.items) }
 // else can reach into the history through them.
 func clone(it codexapi.Item) codexapi.Item {
 	it.Content = cloneParts(it.Content)
+	it.Notes = slices.Clone(it.Notes) // Lesson 87
 	it.Summary = cloneParts(it.Summary)
 	it.OutputParts = cloneParts(it.OutputParts) // Lesson 59
 	it.Action = bytes.Clone(it.Action)          // Lesson 63

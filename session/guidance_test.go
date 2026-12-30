@@ -58,8 +58,7 @@ func TestGuidanceFollowsTheModel(t *testing.T) {
 	prompts := m.Prompts()
 	var told []string
 	for _, it := range prompts[len(prompts)-1].Input {
-		if it.From == string(fragment.ContentFilter) {
-			body, _ := fragment.Body(fragment.ContentFilter, it.Content[0].Text)
+		if body, ok := fragment.Body(fragment.ContentFilter, it.Content[0].Text); ok {
 			told = append(told, strings.TrimSpace(body))
 		}
 	}

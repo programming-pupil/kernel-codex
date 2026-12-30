@@ -176,17 +176,26 @@ func readFile(path string) ([]byte, error) {
 // either, and cannot tell which file to change. The number counts the
 // message's pictures, from 1. Codex labels the pictures it reads from
 // files the same way, and leaves one given as bytes bare.
+//
+// Each part has its note (Lesson 87): the words and the pictures are the
+// user's, whatever the words look like, and the labels are not. Codex notes
+// the labels as the user's words.
 func (in Input) Message() codexapi.Item {
 	it := codexapi.Item{Type: "message", Role: "user"}
 	n := 0
+	add := func(p codexapi.ContentPart, kind, by string) {
+		it.Content = append(it.Content, p)
+		it.Notes = append(it.Notes, codexapi.Note{Kind: kind, By: codexapi.Author{Type: by}})
+	}
 	for _, p := range in {
 		switch {
 		case p.isPicture():
 			n++
-			it.Content = append(it.Content, codexapi.TextPart(openLabel(n, p.Path)),
-				codexapi.ImagePart(images.FileURL(p.Image)), codexapi.TextPart(closeLabel))
+			add(codexapi.TextPart(openLabel(n, p.Path)), fragment.ImageLabel, codexapi.ByHarness)
+			add(codexapi.ImagePart(images.FileURL(p.Image)), codexapi.UserImage, codexapi.ByUser)
+			add(codexapi.TextPart(closeLabel), fragment.ImageLabel, codexapi.ByHarness)
 		case p.Text != "":
-			it.Content = append(it.Content, codexapi.TextPart(p.Text))
+			add(codexapi.TextPart(p.Text), codexapi.UserText, codexapi.ByUser)
 		}
 	}
 	return it

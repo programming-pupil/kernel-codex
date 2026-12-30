@@ -427,13 +427,14 @@ func printBlocks(w io.Writer, req codexapi.ResponsesRequest, old int, from ...or
 		fmt.Fprintf(w, "\n%02d  %-10s %s%*s bytes\n", i, voice, by, max(41-len(by), len(size)+1), size)
 		text := inputview.Item(it, calls)
 		var rest []instructions.Section
-		switch fragment.Kind(it.From) { // Lesson 78: by its headings
+		kind, _ := fragment.KindOf(it)
+		switch kind { // Lesson 78: by its headings
 		case fragment.Instructions, fragment.ModelInstructions:
 			text, rest = outline(it.Role+":", strings.TrimPrefix(text, it.Role+": "))
 		}
 		lines := strings.Split(text, "\n")
 		shown, width := min(blockLines, len(lines)), blockWidth
-		switch fragment.Kind(it.From) {
+		switch kind {
 		case fragment.EnvironmentContext, fragment.Tools, // Lesson 80: all of it is worth a look
 			fragment.RemovedTools, fragment.RemovedNamespaces, // Lesson 85
 			fragment.RemovedExecTools:
@@ -444,7 +445,7 @@ func printBlocks(w io.Writer, req codexapi.ResponsesRequest, old int, from ...or
 			})...)
 			shown = len(lines)
 		}
-		if it.From == string(fragment.AgentsMD) { // Lesson 81: the heading says which directory
+		if kind == fragment.AgentsMD { // Lesson 81: the heading says which directory
 			width = max(width, len(lines[0]))
 		}
 		for _, l := range lines[:shown] {
@@ -457,7 +458,7 @@ func printBlocks(w io.Writer, req codexapi.ResponsesRequest, old int, from ...or
 			fmt.Fprintf(w, "    | %5s bytes  %s\n", thousands(len(s.Text)), inputview.Clip(s.Title, blockWidth))
 		}
 		for _, f := range from {
-			if it.From == string(f.kind) {
+			if kind == f.kind {
 				fmt.Fprintf(w, "    | %s\n", f.where)
 			}
 		}
@@ -483,9 +484,10 @@ func writtenBy(it codexapi.Item) string {
 	if key, ok := fragment.HostKey(it); ok { // Lesson 82
 		return "the program: " + key
 	}
+	if k, ok := fragment.KindOf(it); ok {
+		return "kcodex: " + string(k)
+	}
 	switch {
-	case it.From != "":
-		return "kcodex: " + it.From
 	case it.Type == "additional_tools":
 		return "kcodex: the tools"
 	case it.Role == fragment.User:

@@ -63,7 +63,8 @@ func TestWorldTell(t *testing.T) {
 	if it, ok := worldstate.One(items, door("open")); ok {
 		t.Errorf("told %+v again", it)
 	}
-	if it, ok := worldstate.One(items, door("shut")); !ok || it.From != string(fragment.CurrentTime) {
+	it, ok := worldstate.One(items, door("shut"))
+	if k, _ := fragment.KindOf(it); !ok || k != fragment.CurrentTime {
 		t.Errorf("told %+v, %t", it, ok)
 	}
 }

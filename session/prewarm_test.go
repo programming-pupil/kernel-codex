@@ -32,6 +32,10 @@ type warming struct {
 }
 
 func (w *warming) Prewarm(ctx context.Context, p model.Prompt) error {
+	p.Input = slices.Clone(p.Input)
+	for i := range p.Input {
+		p.Input[i].Notes = nil // not sent, as in modeltest's (Lesson 87)
+	}
 	w.mu.Lock()
 	w.warmups = append(w.warmups, p)
 	w.mu.Unlock()

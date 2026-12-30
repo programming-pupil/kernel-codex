@@ -140,7 +140,7 @@ func (v Version) apply(p model.Prompt) (model.Prompt, error) {
 	for i := range p.Input {
 		it := &p.Input[i]
 		it.Content = slices.Clone(it.Content)
-		if v.Instructions != nil && it.From == string(fragment.Instructions) {
+		if k, _ := fragment.KindOf(*it); v.Instructions != nil && k == fragment.Instructions {
 			it.Content = it.Content[:1]
 			it.Content[0].Text = *v.Instructions
 			return p, nil

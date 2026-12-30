@@ -412,6 +412,7 @@ func clonePrompt(p model.Prompt) model.Prompt {
 	for i, it := range p.Input {
 		it.Content = cloneParts(it.Content)
 		it.Summary = cloneParts(it.Summary)
+		it.Notes = nil // not sent, at either layer: the model does not see them (Lesson 87)
 		input[i] = it
 	}
 	p.Input = input

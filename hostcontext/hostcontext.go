@@ -121,9 +121,7 @@ func (f form) item(key, text string) codexapi.Item {
 	case trusted:
 		return fragment.HostContext(key, text, true)
 	}
-	it := codexapi.ContextOutput(key, text)
-	it.From = fragment.FromHost
-	return it
+	return codexapi.ContextOutput(key, text)
 }
 
 // lastOf is the last item that tells of key, and how it does.
