@@ -169,7 +169,7 @@ func (tc *turnContext) sumUp(ctx context.Context, how *shortening, why engine.Ha
 		if w.by != tc {
 			tc.absent.add(w.model)
 		}
-		tc.emit(TurnEvent{engine.HandedOn{From: w.model, To: to.model, Err: err, Of: to.of.source()}})
+		tc.emit(TurnEvent{engine.HandedOn{From: w.model, To: to.model, Err: err, Of: to.of.source(), Sealed: why == engine.Sealed && to.of == nil}})
 		before = err
 	}
 	return nil

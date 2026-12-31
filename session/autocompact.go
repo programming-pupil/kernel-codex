@@ -223,7 +223,7 @@ func (tc *turnContext) giveWay(ctx context.Context, m models.Info, how *shorteni
 	if err != nil {
 		return err
 	}
-	tc.byWhom(&was, ws[0])
+	tc.byWhom(&was, ws[0], how)
 	if was.By != "" && s.refused != nil {
 		s.unproven = s.refused
 	}
@@ -251,12 +251,16 @@ func (tc *turnContext) giveWay(ctx context.Context, m models.Info, how *shorteni
 
 // byWhom puts into ev who writes the summary, if it is not the turn's model, what of, and, if
 // that is why, what the turn's cannot open.
-func (tc *turnContext) byWhom(ev *engine.Compacting, w writer) {
+func (tc *turnContext) byWhom(ev *engine.Compacting, w writer, how *shortening) {
 	if w.by != tc {
 		ev.By = w.model
 	}
-	if ev.From = w.of.source(); ev.Why != engine.Sealed {
+	if ev.Why != engine.Sealed {
 		return
+	}
+	if ev.From = w.of.source(); w.of != nil {
+		said, _ := w.of.upTo(how.fresh > 0) // it is there: a writer has it
+		ev.Reads = tokencount.Items(withoutThoughts(said))
 	}
 	made := tc.last.madeBy()
 	ev.Unopened = &engine.Unopened{SealedFor: engine.SealedFor{Model: made.Model, CompHash: made.CompHash}, Provider: made.Provider, Said: tc.unread.sealedFor(tc.cfg.model().Slug)}

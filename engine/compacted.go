@@ -79,6 +79,9 @@ type Compacting struct {
 	// written of. Lesson 103.
 	Unopened *Unopened
 	From     Source
+	// Reads is about how many tokens of the conversation there are to be read for it, if
+	// From is not FromHistory: more than Size has, most of the time, and none of it cached.
+	Reads int64
 }
 
 // HandedOn: From, the model that answered last, was to write the summary, and could not,
@@ -89,6 +92,9 @@ type HandedOn struct {
 	From, To string
 	Err      error
 	Of       Source
+	// Sealed: a part of the conversation is as the server made it, From could not open that,
+	// and To can. Lesson 103.
+	Sealed bool
 }
 
 // SummaryCut: the request for the summary, which goes out next, does without a part of

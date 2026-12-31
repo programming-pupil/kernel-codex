@@ -40,6 +40,9 @@ func mayCompact(sessionsDir string, saved *rollout.Saved) error {
 // compacting says that the conversation is made short now, and why: there is nothing
 // else to see for some seconds. Lesson 96.
 func compacting(ev engine.Compacting) string {
+	if ev.Unopened != nil { // Lesson 103
+		return reopening(ev)
+	}
 	all := thousands(int(ev.Size.Total()))
 	s := fmt.Sprintf("the conversation has about %s tokens", all)
 	if ev.Counted != ev.Size.Total() {
@@ -65,15 +68,73 @@ func compacting(ev engine.Compacting) string {
 		s += fmt.Sprintf(". %s sums it up: it answered last, and takes more", ev.By)
 	case engine.TookLess:
 		s += fmt.Sprintf(". %s sums it up: it answered last, and has read all of it", ev.By)
-	case engine.Sealed:
-		s += fmt.Sprintf(". %s sums it up: a part of it no other kind of model can read", ev.By)
+	}
+	return s
+}
+
+// reopening says that a part of the conversation cannot be opened, what is done about it,
+// and what it takes. The user has changed something, the model, the provider, a key, and is
+// to see what came of it; and it costs more than the conversation has looked like so far.
+// Lesson 103.
+func reopening(ev engine.Compacting) string {
+	un := ev.Unopened
+	s := "a part of the conversation cannot be opened: the server made it short"
+	if un.Model != "" {
+		s += " with " + un.Model
+	}
+	if un.Said != nil {
+		s += fmt.Sprintf(", and says (%v)", un.Said)
+	} else {
+		s += ", for models of its kind"
+	}
+	s += ". Making it short again"
+	switch ev.Phase {
+	case engine.BeforeTurn:
+		s += " before the turn starts"
+	case engine.WithinTurn:
+		s += ", then the turn goes on"
+	}
+	if ev.By != "" {
+		s += ": " + ev.By + " sums it up"
+	}
+	if ev.From != engine.FromHistory {
+		s += fmt.Sprintf(", from %s: about %s tokens, read as new", writtenOf(ev.From), thousands(int(ev.Reads)))
+	} else {
+		s += ", from what the server made of it"
+	}
+	return s
+}
+
+// writtenOf says what a summary is written of.
+func writtenOf(of engine.Source) string {
+	switch of {
+	case engine.FromSaid:
+		return "all that was said, which the session's file has"
+	case engine.FromSummary:
+		return "the last summary and all that was said since, which the session's file has"
+	}
+	return "the conversation as it is"
+}
+
+// thoughtsLeftOut says that the model goes on without what was thought before. Lesson 103.
+func thoughtsLeftOut(ev engine.ThoughtsLeftOut) string {
+	s := fmt.Sprintf("the server cannot open what the model thought before (%v): asked again without that, %s. What was said and done is all there",
+		ev.Err, plural(ev.N, "item"))
+	if ev.All {
+		s += ". It is the second time in this turn: the session sends none from now on"
 	}
 	return s
 }
 
 // handedOn says who sums the conversation up in the end, and why not the other. Lesson 98.
 func handedOn(ev engine.HandedOn) string {
-	return fmt.Sprintf("%s cannot sum it up (%v): %s does, from as much of it as fits", ev.From, ev.Err, ev.To)
+	of := "as much of it as fits"
+	if ev.Of != engine.FromHistory { // Lesson 103
+		of = writtenOf(ev.Of) + ", as much as fits"
+	} else if ev.Sealed {
+		of = "what the server made of it"
+	}
+	return fmt.Sprintf("%s cannot sum it up (%v): %s does, from %s", ev.From, ev.Err, ev.To, of)
 }
 
 // summaryCut says what the request for the summary does without: the summary may know less
@@ -124,6 +185,9 @@ func (p *execPrinter) compacted(ev engine.Compacted) {
 		for _, line := range stillHas(*ev.Still) {
 			fmt.Fprintln(p.w, p.style(line, dim))
 		}
+	}
+	if ev.Of != engine.FromHistory { // Lesson 103
+		fmt.Fprintln(p.w, p.style("written of "+writtenOf(ev.Of)+": every model can read it", dim))
 	}
 	if by := ev.Sealed; by != nil { // Lesson 102
 		who := "only the server can read them, for " + by.Model

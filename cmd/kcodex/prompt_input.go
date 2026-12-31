@@ -65,7 +65,9 @@ kcodex exec resume went on with it here, now: what it has been told, and what
 has changed since that it has to be told: the instructions of the model it is on
 now, say, the tools it has or has no more, or that the command it left running is
 gone. The session's file is read, and not written to. -blocks prints what would
-be added, and of the session so far how much it is.
+be added, and of the session so far how much it is. If the conversation is made
+short first, for it is too long, or for the model cannot open a part of it, it is
+the request for the summary, and stderr has why.
 -context brings something with PROMPT, as a program does that has kcodex in it
 (an editor the open file); -trusted something the program says itself, and
 stands for. exec brings nothing.
@@ -189,11 +191,20 @@ func nextRequest(c configFlags, in kc.Input, resume string, shell bool, stderr i
 		return nil, err
 	}
 	defer func() { _ = s.Close() }()
-	if _, err := s.RunInput(ctx, in, kc.SettingsUpdate{}, nil); err != nil {
+	first := "" // what comes before the turn's own request
+	_, err = s.RunInput(ctx, in, kc.SettingsUpdate{}, func(ev kc.Event) {
+		if c, ok := ev.(kc.Compacting); ok && first == "" {
+			first = compacting(c)
+		}
+	})
+	if err != nil && (first == "" || len(draft.Requests()) == 0) {
 		return nil, err
 	}
 	next.request = draft.Requests()[0]
-	if src != nil {
+	if first != "" { // Lesson 103: the first request asks for the summary, and a Draft writes none
+		fmt.Fprintf(stderr, "kcodex: %s. This is the request for that\n", first)
+		next.old = len(next.request.Input) - 1
+	} else if src != nil {
 		if err := s.Close(); err != nil { // all of it is written
 			return nil, err
 		}

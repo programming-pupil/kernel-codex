@@ -83,7 +83,14 @@ type (
 	NoSummary   = engine.NoSummary
 	SealedFor   = engine.SealedFor   // Lesson 102
 	NotByServer = engine.NotByServer // Lesson 102
-	NoRoomError = session.NoRoomError
+	// Unopened is what the server made of the conversation and the model cannot open,
+	// Source what a summary is written of then; UnopenedError is why a turn stopped that
+	// nobody could help. ThoughtsLeftOut: the same with what a model thought. Lesson 103.
+	Unopened        = engine.Unopened
+	Source          = engine.Source
+	UnopenedError   = session.UnopenedError
+	ThoughtsLeftOut = engine.ThoughtsLeftOut
+	NoRoomError     = session.NoRoomError
 	// Event is what a turn reports while it runs (engine.Event); Run hands
 	// each one to its caller. These are its kinds.
 	Event          = engine.Event

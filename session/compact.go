@@ -105,7 +105,7 @@ func (t compactTask) compact(ctx context.Context, tc *turnContext) (sent int, _ 
 		}
 		if why != engine.NoHandover { // else there is nothing to say: it is what the user asked for
 			ev := engine.Compacting{Phase: engine.Asked, Size: tc.size(m, nil), Counted: size, Line: at, Why: why}
-			tc.byWhom(&ev, ws[0])
+			tc.byWhom(&ev, ws[0], &how)
 			tc.emit(TurnEvent{ev})
 		}
 		err = tc.sumUp(ctx, &how, why, ws)
