@@ -81,7 +81,11 @@ func TestWalkDropped(t *testing.T) {
 				if c.Phase == engine.BeforeTurn {
 					all = turns // what they have just said is none of those before the summary
 				}
-				if c.Said+c.Left != all {
+				since := 0 // of what came while it was written, that many may be the user's, and stay (Lesson 104)
+				if c.Ahead != nil {
+					since = c.Ahead.Kept
+				}
+				if n := c.Said + c.Left; n > all || n < all-since {
 					t.Errorf("seed %d, step %d, after %s: made short (%s), %d messages kept and %d not; the user said %d", seed, step, did, c.Phase, c.Said, c.Left, all)
 				}
 				phases[c.Phase]++

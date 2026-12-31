@@ -166,7 +166,8 @@ type Compacted struct {
 	// before, too, and the summary took the place of what could not be opened. Lesson 103.
 	Of Source
 	// Said is how many messages of the user's stayed, word for word; Left how
-	// many did not, this time and before.
+	// many did not, this time and before. What they said while the summary was
+	// written stays too, and is in Ahead.Kept.
 	Said, Left int
 	// Going is what goes on: the calls that started it are gone, and the model was told
 	// anew what it is. nil: nothing does. Lesson 99.
