@@ -46,9 +46,10 @@ type draft struct {
 	window int64
 	n      int
 	by     rollout.SealedBy // who writes it
-	// idle: it was begun because nobody was there, and not because the line was near.
-	// Lesson 105.
+	// idle: it was begun because nobody was there, and not because the line was near; and cost is
+	// about what it cost, in tokens of new input. Lesson 105.
 	idle bool
+	cost float64
 	// answered: the turn is over, and the model is given its answer, too, with which it ends. That is
 	// not among the first n items: it stays as it is, below the summary. Without it the last
 	// thing there is what the user asked, and a model answers that (compact.Settled). Lesson 105.
@@ -214,7 +215,7 @@ func (tc *turnContext) writeAhead(m models.Info, l look, over bool) {
 	if k := tc.cfg.Limits; k != nil && !k.RoomBeside(m.Slug, size.Total(), time.Now()) {
 		return // the turn needs what is left
 	}
-	d := &draft{n: read.items, answered: over}
+	d := &draft{n: read.items, answered: over, cost: tc.bet(m, read, nil, size.Total()).Costs()}
 	if tc.onTheSide(m, d, size) {
 		tc.emit(TurnEvent{engine.CompactingAhead{Size: size, Line: l.at}})
 	}
@@ -373,7 +374,9 @@ func (tc *turnContext) fromAhead(ctx context.Context, m models.Info, how *shorte
 		tc.noAhead(d, errMadeHere)
 		return false, nil
 	}
-	if how.phase != engine.Asked {
+	kept, _ := tc.last.sent()
+	ev.Ahead.Idle, ev.Ahead.Cold, ev.Ahead.Away = d.idle, tc.coldAhead(m), tc.cfg.since(kept.Read) // Lesson 105
+	if how.phase != engine.Asked && !ev.Ahead.Cold {
 		how.saves = worthIt(tc.cfg.AutoCompact.Line(m))
 	}
 	err = tc.putIn(ctx, how, items, tc.asRead(items[:d.n]), came, d.in, tc.dropped, ev)

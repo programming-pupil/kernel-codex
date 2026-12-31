@@ -19,7 +19,8 @@ import (
 // conversation from its cache, and whatever they say when they are back has all of it read as
 // new. So shortly before, the session looks whether a summary is worth it (compact.Bet), and has
 // one written, while to read the conversation costs little. It is kept, and changes nothing: if
-// they are back in time, they go on from the conversation as it is, word for word.
+// they are back in time, they go on from the conversation as it is, word for word. If they are
+// not, it takes its place before the first request (coldAhead).
 //
 // All of this is the loop's. The timer is one of the things it waits for, so there is no
 // goroutine to stop, and nothing can happen between the look and what comes of it.
@@ -110,7 +111,7 @@ func (s *Session) idle() {
 	read := tc.last.read()
 	d := &draft{n: read.items, idle: true, answered: true}
 	l := tc.idle()
-	if l.Not == "" && !tc.onTheSide(tc.cfg.model(), d, l.Size) {
+	if d.cost = l.Bet.Costs(); l.Not == "" && !tc.onTheSide(tc.cfg.model(), d, l.Size) {
 		l.Not = engine.NoWay
 	}
 	tc.emit(TurnEvent{l})
@@ -265,4 +266,49 @@ func (tc *turnContext) withSummary(m models.Info, n int, idle bool) int64 {
 		size += tokencount.Text(compact.Told(items[:n]))
 	}
 	return size
+}
+
+// coldAhead says whether the summary there is, for whatever reason it was written, is to be put
+// in now, before the turn's next request, because the server may have dropped the conversation
+// from its cache: that is read as new in any case, and is to be short. Not if it is hardly
+// shorter than what can be had for nothing: with that the model can look up again what is gone
+// (Lesson 101), so it has to save at least what it has cost.
+//
+// One that is still being written is not waited for. Then somebody came back while the server
+// was reading the conversation, and has it read once more for little; or the lid was closed in
+// the middle of it.
+func (tc *turnContext) coldAhead(m models.Info) bool {
+	d := tc.ahead.of(tc.window)
+	if d == nil || !d.over() || d.err != nil {
+		return false
+	}
+	last, _ := tc.last.get()
+	kept, beside := tc.last.sent()
+	if !tc.cfg.cold(last.by, kept, beside, tc.tools(tc.history.ForPrompt())) || len(tc.history.ForPrompt()) < d.n {
+		return false
+	}
+	saves := tc.forNothing(m) - tc.withSummary(m, d.n, d.idle)
+	return saves > 0 && promptcache.RatesOf(m.Slug, tc.cfg.Engine.CacheTTL).Write*float64(saves) >= d.cost
+}
+
+// coldAhead is the turn's, for when none runs.
+func (s *Session) coldAhead(m models.Info) bool {
+	if s.ahead.of(s.window) == nil {
+		return false
+	}
+	tc, done := s.asTurn()
+	defer done()
+	return tc.coldAhead(m)
+}
+
+// longAgo says that the summary there is was written while nobody was there, and that they have
+// said and done so much since that it is not what somebody wants who asks for one: more than a
+// fifth of the conversation would stay as it is.
+func (tc *turnContext) longAgo(m models.Info) bool {
+	d := tc.ahead.of(tc.window)
+	if d == nil || !d.idle {
+		return false
+	}
+	items := tc.history.ForPrompt()
+	return len(items) >= d.n && 5*tokencount.Items(items[d.n:]) > tc.size(m, nil).Total()
 }

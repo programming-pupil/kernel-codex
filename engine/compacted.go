@@ -116,6 +116,10 @@ type Ahead struct {
 	By           string        // the model that wrote it, if it is not the turn's
 	Took, Waited time.Duration // how long that took; how long of it the turn had to wait
 	Kept         int           // how many items came since, and stay as they are, after it
+	// Idle: it was written while nobody was there. Cold: it is put in for the server may have
+	// dropped the conversation from its cache; Away is how long ago it had that last. Lesson 105.
+	Idle, Cold bool
+	Away       time.Duration
 }
 
 // HandedOn: From, the model that answered last, was to write the summary, and could not,

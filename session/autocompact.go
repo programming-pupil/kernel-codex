@@ -183,7 +183,7 @@ func (tc *turnContext) makeRoom(ctx context.Context, how *shortening) error {
 			}
 			continue
 		}
-		if l.near || l.at > 0 { // Lesson 104
+		if l.near || l.at > 0 || tc.coldAhead(m) { // Lessons 104 and 105
 			switch done, err := tc.fromAhead(ctx, m, how, l, l.at > 0); {
 			case err != nil:
 				return err

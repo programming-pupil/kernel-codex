@@ -185,6 +185,32 @@ func TestIdleWritten(t *testing.T) {
 	})
 }
 
+// TestIdle: whoever is back within half an hour of the summary goes on from the conversation as it
+// is; whoever is not, from the summary, with what came after it word for word.
+func TestIdle(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d := &desk{sums: []modeltest.Reply{cached(sums(0), 200_300)}, turns: []modeltest.Reply{answered("是。", 200_100), answered("第三个。", 6_000)}}
+		s := atRest(t, d, nil)
+		same(t, "after 50 minutes", idles(away(t, s, 50*time.Minute)), []string{"begun", "there"}) // 25 after the last request, and 25 after that for the summary
+		same(t, "back in time", idles(hears(t, s, "a 是配置吗？")), []string{"request 1"})
+		if went := which(t, d.asked, 2).Input; !isPrefix(d.asked[1].Input, went) {
+			t.Errorf("they go on from %q", order(went))
+		}
+
+		same(t, "a night", idles(away(t, s, 10*time.Hour)), []string{"not: there is one"})
+		evs := hears(t, s, "接着看第三个")
+		same(t, "back too late", idles(evs), []string{"put in, 3 after it", "request 1"})
+		if a := which(t, of[engine.Compacted](evs), 0).Ahead; a == nil || !a.Idle || !a.Cold || a.Away != 10*time.Hour {
+			t.Errorf("%+v", a)
+		}
+		same(t, "they go on from", order(which(t, d.asked, 3).Input), []string{"instructions", "user 把 a 看一遍", "conversation_summary",
+			"assistant 看完了。", "user a 是配置吗？", "assistant 是。", "user 接着看第三个"})
+		if _, saved := fromFile(t, s.rec.Path()); saved != now(t, s) {
+			t.Errorf("the file has\n%s", saved)
+		}
+	})
+}
+
 // TestIdleNot: what a session sees that has no summary written, and that it looks once.
 func TestIdleNot(t *testing.T) {
 	low := func(used float64) func(*Config) {
@@ -319,6 +345,91 @@ func (d unreachable) Stream(context.Context, model.Prompt) (model.Stream, error)
 	return nil, &net.OpError{Op: "dial", Net: "tcp", Err: errors.New("no route to host")}
 }
 
+// TestIdleBackEarly: somebody is back while it is being written. The turn does not wait for it, and
+// goes on from the conversation as it is. Once it is there it is kept, for the next time.
+func TestIdleBackEarly(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		g := modeltest.NewGate()
+		d := &desk{sums: []modeltest.Reply{cached(sums(0), 200_300).Hold(0, g)}, turns: []modeltest.Reply{answered("是。", 200_100), answered("第三个。", 6_000)}}
+		s := atRest(t, d, nil)
+		same(t, "after 26 minutes", idles(away(t, s, 26*time.Minute)), []string{"begun"})
+		same(t, "back", idles(hears(t, s, "a 是配置吗？")), []string{"request 1"})
+		time.AfterFunc(time.Minute, g.Open)
+		evs := away(t, s, 2*time.Minute)
+		same(t, "then", idles(evs), []string{"there"})
+		if ready := which(t, of[engine.AheadReady](evs), 0); ready.Took != 2*time.Minute || ready.Left != 28*time.Minute+0 {
+			t.Errorf("%+v", ready)
+		}
+		away(t, s, 10*time.Hour)
+		same(t, "back too late", idles(hears(t, s, "接着看第三个")), []string{"put in, 3 after it", "request 1"})
+	})
+}
+
+// TestIdleReadyInTurn: somebody is back, and it is there while a command of their turn runs. The turn
+// has sent a request since then, and what the server has is told by that.
+func TestIdleReadyInTurn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		g := modeltest.NewGate()
+		d := &desk{sums: []modeltest.Reply{cached(sums(0), 200_300).Hold(0, g)}, turns: []modeltest.Reply{calls(2, 200_200), answered("全过了。", 200_300)}}
+		s := atRest(t, d, func(c *Config) {
+			run := c.Engine.RunTool
+			c.Engine.RunTool = func(ctx context.Context, call codexapi.Item) string {
+				if call.CallID == "call_2" {
+					time.Sleep(10 * time.Minute)
+				}
+				return run(ctx, call)
+			}
+		})
+		same(t, "after 26 minutes", idles(away(t, s, 26*time.Minute)), []string{"begun"})
+		time.AfterFunc(5*time.Minute, g.Open)
+		if _, err := s.StartTurn(t.Context(), "把测试全跑一遍"); err != nil {
+			t.Fatal(err)
+		}
+		evs := away(t, s, 6*time.Minute)
+		same(t, "while it runs", idles(evs), []string{"request 1", "there"})
+		if ready := which(t, of[engine.AheadReady](evs), 0); ready.Took != 6*time.Minute || ready.Left != 24*time.Minute {
+			t.Errorf("%+v", ready)
+		}
+		evs = away(t, s, 5*time.Minute)
+		same(t, "then", idles(evs), []string{"request 2"})
+		if got, want := time.Since(s.kept.Read), time.Minute; got != want {
+			t.Errorf("the server read it %v ago, want %v", got, want)
+		}
+	})
+}
+
+// TestIdleAndLine: near the line, there is one already: it is put in at once, and none is begun. If
+// so much came since that the conversation would not be much shorter with it, it goes, and
+// another is begun: that the user was away once does not cost them the one they need now.
+func TestIdleAndLine(t *testing.T) {
+	for name, tt := range map[string]struct {
+		said string
+		sums int
+		want []string
+	}{
+		"at once":       {"有三处要改。", 0, []string{"request 1", "put in, 5 after it", "request 2"}},
+		"it is too old": {strings.Repeat("改了 main.go 的一行。", 30_000), 1, []string{"request 1", "dropped: " + errSavesLittle.Error(), "request 2", "begun"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				d := &desk{sums: []modeltest.Reply{cached(sums(0), 200_300)}}
+				for range tt.sums {
+					d.sums = append(d.sums, cached(sums(0), 260_300))
+				}
+				d.turns = []modeltest.Reply{
+					cached(withUsage(modeltest.Items(modeltest.Message("commentary", tt.said), modeltest.Call("call_2", "lookup", `{"q":"b"}`)), 0), 250_000),
+					answered("改好了。", 251_000),
+				}
+				s := atRest(t, d, nil)
+				same(t, "after half an hour", idles(away(t, s, 26*time.Minute)), []string{"begun", "there"})
+				same(t, "the next turn", idles(hears(t, s, "把 b 也改了")), tt.want)
+				time.Sleep(time.Second) // it has been asked for
+				synctest.Wait()
+			})
+		})
+	}
+}
+
 // TestAheadAnswer: near the line, the summary for the next turn is asked for with the answer the
 // turn ended with: a model whose last word is the user's answers that, and sums up nothing. So
 // nothing is asked while a turn has not yet done anything. The answer stays as it is.
@@ -337,6 +448,208 @@ func TestAheadAnswer(t *testing.T) {
 			t.Fatalf("the summary is asked for with %q, after %q", order(side), order(last))
 		}
 		same(t, "after the last request", order(side[len(last):]), []string{"assistant 第二处最急。", "compaction_prompt"})
+	})
+}
+
+// TestIdleTold: whoever comes back too late goes on from what they were told, word for word: the
+// answers of the turns before are below the summary, and the last one stays where it was. Not so with
+// a summary that was begun because the line was near.
+func TestIdleTold(t *testing.T) {
+	for name, tt := range map[string]struct {
+		total int
+		away  time.Duration
+		told  string
+	}{
+		"nobody was there":  {200_000, 2 * time.Hour, "\n\n## What the user was told, word for word\n### 把 a 看一遍\na 有三处要改。" + strings.Repeat("第一处在 main.go。", 100)},
+		"the line was near": {250_000, 0, ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				d := &desk{sums: []modeltest.Reply{cached(sums(0), tt.total+800)}, turns: []modeltest.Reply{
+					fresh(step(1, 150_000), 150_000), answered("a 有三处要改。"+strings.Repeat("第一处在 main.go。", 100), 160_000), answered("第二处最急。", tt.total), answered("改好了。", 30_000),
+				}}
+				s := atDesk(t, d, nil, func(c *Config) {
+					window(300_000, 0)(c)
+					c.AutoCompact.Idle = compact.BeforeGone
+				})
+				hears(t, s, "把 a 看一遍")
+				hears(t, s, "哪一处最急？")
+				for _, look := range of[engine.IdleLook](away(t, s, tt.away+time.Second)) {
+					if look.Bet.With < compact.Words+tokencount.Text(tt.told) {
+						t.Errorf("with a summary, it has %d tokens, and %d of them are what they were told", look.Bet.With, tokencount.Text(tt.told))
+					}
+				}
+				if side := which(t, d.side, 0).Input; !side[len(side)-2].IsFinalAnswer() || compact.Open(side[:len(side)-1]) {
+					t.Errorf("the summary is asked for with %q", order(side))
+				}
+				hears(t, s, "把那一处改了")
+				input := which(t, d.asked, 3).Input
+				i := compact.Last(input)
+				if i < 0 {
+					t.Fatalf("no summary is in %q", order(input))
+				}
+				if got := inShortAll(input[i : i+1]); !strings.Contains(got, tt.told+"\n</conversation_summary>") || tt.told == "" && strings.Contains(got, "was told") {
+					t.Errorf("it says %q", got)
+				}
+				same(t, "after it", order(input[i+1:]), []string{"assistant 第二处最急。", "user 把那一处改了"})
+			})
+		})
+	}
+}
+
+// TestIdleStopped: they said something, and left with nothing done about it: they stopped the turn
+// at once, or the reply was empty. What they said is not in the request for the summary: it would be
+// answered, and nothing summed up. It stays below the summary, as it is; and what they were told
+// before is there, once.
+func TestIdleStopped(t *testing.T) {
+	for name, tt := range map[string]struct {
+		reply func() modeltest.Reply
+		after []string
+	}{
+		"they stopped it": {func() modeltest.Reply { return answered("改好了。", 210_000).Hold(0, modeltest.NewGate()) }, []string{"assistant 看完了。", "user 把 b 改了", "turn_aborted", "user 接着改"}},
+		"it said nothing": {func() modeltest.Reply { return cached(modeltest.Items(), 200_100) }, []string{"user 把 b 改了", "user 接着改"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				d := &desk{sums: []modeltest.Reply{cached(sums(0), 200_300)}, turns: []modeltest.Reply{tt.reply(), answered("改好了。", 30_000)}}
+				s := atRest(t, d, nil)
+				start, err := s.StartTurn(context.Background(), "把 b 改了")
+				if err != nil {
+					t.Fatal(err)
+				}
+				time.Sleep(time.Second)
+				submit(t, s, Interrupt{})
+				toEnd(t, s, start.TurnID)
+				same(t, "after half an hour", idles(away(t, s, 26*time.Minute)), []string{"begun", "there"})
+				side := which(t, d.side, 0).Input
+				if at := side[:len(side)-1]; compact.Open(at) {
+					t.Errorf("the summary is asked for with %q", order(side))
+				}
+				time.Sleep(time.Hour)
+				hears(t, s, "接着改")
+				input := which(t, d.asked, 3).Input
+				i := compact.Last(input)
+				if i < 0 {
+					t.Fatalf("there is no summary: %q", order(input))
+				}
+				same(t, "after the summary", order(input[i+1:]), tt.after)
+				if n := strings.Count(inShortAll(input[i:]), "看完了。"); n != 1 {
+					t.Errorf("what they were told before is there %d times: %q", n, inShortAll(input[i:]))
+				}
+			})
+		})
+	}
+}
+
+// TestIdleThere: there is a summary, for nobody was there, and they are back in time. Then a turn
+// ends near the line. That is what the one there is good for, too: no other is written.
+func TestIdleThere(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d := &desk{sums: []modeltest.Reply{cached(sums(0), 200_300)}, turns: []modeltest.Reply{answered("有三处要改。", 250_000)}}
+		s := atRest(t, d, nil)
+		same(t, "after half an hour", idles(away(t, s, 26*time.Minute)), []string{"begun", "there"})
+		same(t, "near the line", idles(hears(t, s, "有几处要改？")), []string{"request 1"})
+		same(t, "after that", idles(away(t, s, time.Second)), nil)
+	})
+}
+
+// TestIdleAfterFailed: the one that was begun near the line, once the turn was over, came to
+// nothing. That is no reason to have none written while nobody is there; and one that failed then
+// is none not to have one written near the line.
+func TestIdleAfterFailed(t *testing.T) {
+	down := modeltest.Fail(&codexapi.APIError{StatusCode: 400, Message: "no"})
+	synctest.Test(t, func(t *testing.T) {
+		d := &desk{sums: []modeltest.Reply{down, down, cached(sums(0), 250_300).Hold(0, modeltest.NewGate())}, turns: []modeltest.Reply{calls(1, 20_000), answered("看完了。", 250_000), calls(2, 250_500), answered("也看完了。", 250_900)}}
+		s := atDesk(t, d, nil, func(c *Config) {
+			window(300_000, 0)(c)
+			c.AutoCompact.Idle = compact.BeforeGone
+		})
+		same(t, "a turn", idles(hears(t, s, "把 a 看一遍")), []string{"request 1", "request 2", "begun"})
+		no := "dropped: " + (&codexapi.APIError{StatusCode: 400, Message: "no"}).Error()
+		same(t, "after half an hour", idles(away(t, s, 26*time.Minute)), []string{no, "begun", no})
+		s.ahead.mu.Lock()
+		s.ahead.last = 0 // as if that had been the first
+		s.ahead.mu.Unlock()
+		same(t, "the next turn", idles(hears(t, s, "把 b 看一遍")), []string{"request 1", "request 2", "begun"})
+		time.Sleep(time.Second) // it has been asked for
+		synctest.Wait()
+	})
+}
+
+// TestIdlePrewarm: a warmup is sent once somebody begins to type. If they are back in time, it is
+// of the conversation as it is, for that is what the turn goes on from. If they are not, there is
+// nothing to warm up: the turn goes on from the summary.
+func TestIdlePrewarm(t *testing.T) {
+	for name, tt := range map[string]struct {
+		away time.Duration
+		warm int
+		want []string
+	}{
+		"in time":  {40 * time.Minute, 1, []string{"request 1"}},
+		"too late": {10 * time.Hour, 0, []string{"put in, 1 after it", "request 1"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				d := &desk{sums: []modeltest.Reply{cached(sums(0), 200_300)}, turns: []modeltest.Reply{answered("是。", 6_000)}}
+				var m *warming
+				s := atRest(t, d, func(c *Config) {
+					m = &warming{Model: c.Engine.Model.(*modeltest.Model)}
+					c.Engine.Model = m
+				})
+				away(t, s, tt.away)
+				submit(t, s, Prewarm{})
+				synctest.Wait()
+				if got := m.warmed(); len(got) != tt.warm || tt.warm > 0 && !isPrefix(d.asked[1].Input, got[0].Input) {
+					t.Errorf("%d warmups", len(got))
+				}
+				same(t, "back", idles(hears(t, s, "a 是配置吗？")), tt.want)
+			})
+		})
+	}
+}
+
+// TestIdleCompact: who asks for a summary has the one there is, if little came since; else one is
+// written of all there is.
+func TestIdleCompact(t *testing.T) {
+	for name, tt := range map[string]struct {
+		said string
+		want []string
+	}{
+		"little came since": {"有三处要改。", []string{"put in, 3 after it"}},
+		"a lot did":         {strings.Repeat("改了 main.go 的一行。", 10_000), []string{"request 1", "dropped: " + errOvertaken.Error(), "compacted"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				d := &desk{sums: []modeltest.Reply{cached(sums(0), 200_300)}, turns: []modeltest.Reply{answered(tt.said, 200_900)}}
+				if len(tt.want) > 1 {
+					d.sums = append(d.sums, cached(sums(0), 201_000))
+				}
+				s := atRest(t, d, nil)
+				away(t, s, 26*time.Minute)
+				hears(t, s, "a 是配置吗？")
+				evs, done := compactNow(t, s, "")
+				if done.Err != nil {
+					t.Fatal(done.Err)
+				}
+				same(t, "asked for", idles(evs), tt.want)
+			})
+		})
+	}
+}
+
+// TestIdleSwitched: whoever is back goes on with another model, which has nothing of the
+// conversation in its cache, whenever that is: it goes on from what the one before wrote.
+func TestIdleSwitched(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d := &desk{sums: []modeltest.Reply{cached(sums(0), 200_300)}, turns: []modeltest.Reply{answered("是。", 6_000)}}
+		s := atRest(t, d, nil)
+		away(t, s, 26*time.Minute)
+		switchTo(t, s, "gpt-6.2-sol")
+		evs := hears(t, s, "a 是配置吗？")
+		same(t, "back", idles(evs), []string{"put in, 1 after it", "request 1"})
+		if a := which(t, of[engine.Compacted](evs), 0).Ahead; a == nil || a.By != "gpt-6-luna" || !a.Cold {
+			t.Errorf("%+v", a)
+		}
 	})
 }
 
@@ -371,6 +684,87 @@ func TestIdleClosed(t *testing.T) {
 		if got := paidFor(t, s.id, path); !slices.ContainsFunc(got, func(l string) bool { return strings.HasPrefix(l, "compact_idle") }) {
 			t.Errorf("paid for %q", got)
 		}
+	})
+}
+
+// TestIdleForNothing: much of a conversation are outputs of long ago. Those are made shorter for
+// nothing once the server has dropped it, and the model can look them up again. So they are no
+// reason for a summary, nor to put in the one there is, if that saves little more.
+func TestIdleForNothing(t *testing.T) {
+	pages := func(n int, p model.Prompt) modeltest.Reply {
+		if asksToSum(p) {
+			return sums(50_000)
+		}
+		r := looksUp(n, p)
+		return r.Completing(func(c *codexapi.Completed) { c.Usage.InputTokensDetails.CacheWriteTokens = c.Usage.InputTokens })
+	}
+	start := func(t *testing.T) *Session {
+		s, _, _ := archive(t, pages, window(1_000_000, 0), func(c *Config) { c.AutoCompact.Idle = compact.BeforeGone })
+		next(t, s)
+		return s
+	}
+	synctest.Test(t, func(t *testing.T) {
+		s := start(t)
+		hears(t, s, "140") // in the middle: how much it is depends on how long the paths are
+		evs := away(t, s, 26*time.Minute)
+		same(t, "after 26 minutes", idles(evs), []string{"not: too little to save"})
+		look := which(t, of[engine.IdleLook](evs), 0)
+		if all := look.Bet; all.Without > all.Kept*9/10 {
+			t.Errorf("it saw %+v", look)
+		} else if all.Without = all.Kept; !all.Worth() {
+			t.Errorf("it is too little in any case: %+v", look)
+		}
+		away(t, s, time.Hour)
+		if evs := hears(t, s, "0"); len(of[engine.Shortened](evs)) != 1 {
+			t.Errorf("%q", happened(evs))
+		}
+	})
+	for name, tt := range map[string]struct {
+		cost      float64 // of the one there is; 0: as it is
+		put, made int
+	}{
+		"it saves more":        {0, 1, 0},
+		"it saves hardly more": {1e6, 0, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				s := start(t)
+				hears(t, s, "250")
+				same(t, "after 26 minutes", idles(away(t, s, 26*time.Minute)), []string{"begun", "there"})
+				if d := s.ahead.of(s.window); d != nil && tt.cost > 0 {
+					d.cost = tt.cost
+				}
+				away(t, s, time.Hour)
+				evs := hears(t, s, "0")
+				if put, made := len(of[engine.Compacted](evs)), len(of[engine.Shortened](evs)); put != tt.put || made != tt.made {
+					t.Errorf("%d put in, %d made shorter: %q", put, made, happened(evs))
+				}
+			})
+		})
+	}
+}
+
+// TestIdleInTurn: a tool runs for an hour, in the middle of a turn, and the server has dropped the
+// conversation by then. There is a summary from before: the turn goes on from that.
+func TestIdleInTurn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		d := &desk{sums: []modeltest.Reply{cached(sums(0), 200_300)}, turns: []modeltest.Reply{calls(2, 200_200), answered("全过了。", 6_000)}}
+		s := atRest(t, d, func(c *Config) {
+			run := c.Engine.RunTool
+			c.Engine.RunTool = func(ctx context.Context, call codexapi.Item) string {
+				if call.CallID == "call_2" {
+					time.Sleep(time.Hour)
+				}
+				return run(ctx, call)
+			}
+		})
+		away(t, s, 26*time.Minute)
+		start, err := s.StartTurn(t.Context(), "把测试全跑一遍")
+		if err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Hour)
+		same(t, "the turn", idles(toEnd(t, s, start.TurnID)), []string{"request 1", "put in, 4 after it", "request 2"})
 	})
 }
 

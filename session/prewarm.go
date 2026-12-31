@@ -99,6 +99,9 @@ func (s *Session) prewarm(ctx context.Context) {
 	// A warmup asks for no access program, as Codex's: the turn that
 	// takes it over asks for its own (Lesson 37).
 	ecfg.AccessProgram = ""
+	if s.coldAhead(m) {
+		return // there is a summary, and the next turn goes on from that (Lesson 105)
+	}
 	// Lesson 101: what is old goes now if it is to go, and not when the turn starts, for
 	// nothing would go on from the warmup then.
 	s.shortenIdle(cfg, m)

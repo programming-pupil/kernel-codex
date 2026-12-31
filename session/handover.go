@@ -88,8 +88,8 @@ func (tc *turnContext) begin(ctx context.Context, m models.Info, now, said []cod
 	l := tc.look(m, 0, coming...)
 	why := tc.handover(m, l.now.size.Total(), l.at > 0)
 	// Lesson 101: what tools returned long ago can go for nothing now, if m has not had the
-	// conversation yet, and then it may fit.
-	if tc.shortenOld(ctx, m, l) {
+	// conversation yet, and then it may fit. Not if a summary is to take its place (Lesson 105).
+	if !tc.coldAhead(m) && tc.shortenOld(ctx, m, l) {
 		l = tc.look(m, 0, coming...)
 		why = tc.handover(m, l.now.size.Total(), l.at > 0)
 	}

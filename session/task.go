@@ -331,8 +331,8 @@ func (tc *turnContext) leg(ctx context.Context, m models.Info, cfg engine.Config
 		if _, _, _, due := tc.old(l); due || l.at > 0 { // Lesson 101
 			return true
 		}
-		tc.writeAhead(m, l, false) // Lesson 104
-		return tc.readyAhead(l)
+		tc.writeAhead(m, l, false)                 // Lesson 104
+		return tc.readyAhead(l) || tc.coldAhead(m) // Lesson 105
 	}
 	if tc.cfg.InstantInterrupt {
 		cfg.Preempt = tc.pending.arrived // Lesson 14
