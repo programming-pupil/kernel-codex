@@ -89,7 +89,7 @@ func TestLeftBehindAnywhere(t *testing.T) {
 		}},
 		{"what is old, within a turn", func(t *testing.T) (*Session, string, func() int, func() string) {
 			s, m, path := archive(t, nil)
-			hears(t, s, "8")
+			hears(t, s, "9") // with "8" it depends on how long the paths of the files are
 			return s, path, func() int { return len(m.Prompts()) }, asks(t, s, "4")
 		}},
 	} {
