@@ -266,6 +266,9 @@ type Config struct {
 	// unasked, as LimitLow. It is the account's, not the session's: several
 	// may have the same one. Read as the session starts. Lesson 90.
 	Limits *quota.Keeper
+	// OneTurn says that nobody goes on after the session's turn: nothing is begun for the
+	// next (AutoCompact.Ahead). Lesson 104.
+	OneTurn bool
 
 	// PrewarmWait is how long a regular turn waits for a warmup on its
 	// way (Prewarm), counted from the warmup's start; past that the turn
@@ -1160,6 +1163,7 @@ func (s *Session) admitAndRun(ctx context.Context, tc *turnContext, t task) (eng
 		res.LastMessage = r.LastMessage
 		if err == nil && t.kind() == kindRegular {
 			res.Requests = tc.tidyUp(ctx, res) // Lesson 96
+			tc.readyNext(ctx)                  // Lesson 104
 		}
 		if err != nil || t.kind() != kindRegular || tc.pending.finish() {
 			return res, err

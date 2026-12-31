@@ -113,6 +113,13 @@ func (tc *turnContext) begin(ctx context.Context, m models.Info, now, said []cod
 	}
 	tc.history.Record(said...)
 	how.fresh = len(said)
+	// Lesson 104: the one before may have summed it up already.
+	if done, err := tc.fromAhead(ctx, m, how, l, true); err != nil {
+		return err
+	} else if done {
+		tc.goOnAhead(m, how)
+		return nil
+	}
 	return tc.giveWay(ctx, m, how, l, why)
 }
 

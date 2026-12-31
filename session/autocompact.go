@@ -348,6 +348,10 @@ func (tc *turnContext) tidyUp(ctx context.Context, res engine.Result) (sent int)
 	}
 	tc.answered(&res)
 	how := shortening{phase: engine.AfterTurn, sent: res.Requests}
+	l := look{now: inRequest{size: size}, counted: counted, at: at}
+	if done, err := tc.fromAhead(ctx, m, &how, l, true); done || err != nil { // Lesson 104
+		return res.Requests
+	}
 	tc.emit(TurnEvent{engine.Compacting{Phase: engine.AfterTurn, Size: size, Counted: counted, Line: at}})
 	if err := tc.makeShort(ctx, &how); err != nil && ctx.Err() == nil {
 		tc.warn("%v", fmt.Errorf(notCompacted, err))

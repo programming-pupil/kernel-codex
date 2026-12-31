@@ -212,6 +212,26 @@ func (tc *turnContext) writeAhead(m models.Info, l look) {
 	tc.emit(TurnEvent{engine.CompactingAhead{Size: size, Line: l.at}})
 }
 
+// readyNext is writeAhead once the turn has its answer, for the next: the user is likely to
+// need longer to say something than the model does to write it. The line may have been passed by
+// that answer, and then the next turn would have had to wait. Not if there is no next turn, by
+// what the program says (Config.OneTurn).
+func (tc *turnContext) readyNext(ctx context.Context) {
+	if tc.cfg.OneTurn || ctx.Err() != nil || len(tc.pending.waitingNow()) > 0 {
+		return
+	}
+	m := tc.cfg.model()
+	line := tc.cfg.AutoCompact.Line(m)
+	if line.Ahead == 0 {
+		return
+	}
+	size := tc.size(m, nil)
+	last, _ := tc.last.get()
+	l := look{now: inRequest{size: size}, near: line.Nears(size.Total(), last.first)}
+	l.counted, l.at = line.Passed(size.Total(), last.first)
+	tc.writeAhead(m, l)
+}
+
 // readyAhead says whether there is a draft to be put in now, for l, a look at the turn's next
 // request. One that failed is let go of here.
 func (tc *turnContext) readyAhead(l look) bool {

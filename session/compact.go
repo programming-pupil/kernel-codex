@@ -97,6 +97,12 @@ func (t compactTask) compact(ctx context.Context, tc *turnContext) (sent int, _ 
 	last, _ := tc.last.get()
 	_, at := compact.When{Counts: tc.cfg.AutoCompact.Counts}.Line(m).Passed(size, last.first)
 	how := shortening{keep: t.keep}
+	if t.keep == "" { // else it says nothing of that. Lesson 104
+		l := look{now: inRequest{size: tc.size(m, nil)}, counted: size, at: at}
+		if done, err := tc.fromAhead(ctx, m, &how, l, true); done || err != nil {
+			return 0, err
+		}
+	}
 	for {
 		why := tc.handover(m, size, at > 0)
 		ws, err := tc.writers(m, &how, why)

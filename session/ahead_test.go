@@ -14,6 +14,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/compact"
 	"github.com/programming-pupil/kernel-codex/engine"
+	"github.com/programming-pupil/kernel-codex/environment"
 	"github.com/programming-pupil/kernel-codex/fragment"
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
@@ -291,6 +292,14 @@ func TestAheadRefusedStill(t *testing.T) {
 // written. What it made is of more than that: it stays.
 // TestAheadTidied: the answer is there, and the conversation is to be made short now, while the
 // user reads it (compact.When.AfterTurn). One is on its way: no other is begun.
+func TestAheadTidied(t *testing.T) {
+	g := modeltest.NewGate()
+	d := &desk{turns: []modeltest.Reply{step(1, 1_000), step(2, 1_800), answers("都改完了。", 1_900)}, sums: []modeltest.Reply{sums(1_900).Hold(0, g)}}
+	s := atDesk(t, d, nil, func(c *Config) { c.AutoCompact.AfterTurn = 1 })
+	time.AfterFunc(200*time.Millisecond, g.Open)
+	same(t, "events", aheads(hears(t, s, "把 a 和 b 都改了")), []string{"request 1", "request 2", "begun", "request 3", "waits", "put in, 3 after it"})
+}
+
 // TestAheadStopped: the user stops the turn, and the summary is written all the same. The next
 // turn starts with it, and with all that came after what it is of: the one that was stopped, that
 // it was, and what the user says now.
@@ -340,6 +349,40 @@ func TestAheadStopped(t *testing.T) {
 
 // TestAheadStoppedWaiting: the user stops a turn that waits for the summary. It ends there and
 // then, and is not left behind to wait on; and the next one has the summary.
+func TestAheadStoppedWaiting(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		g := modeltest.NewGate()
+		d := &desk{
+			turns: []modeltest.Reply{step(1, 1_000), step(2, 1_800), step(3, 2_100), answers("好。", 700)},
+			sums:  []modeltest.Reply{sums(1_900).Hold(0, g)},
+		}
+		s := atDesk(t, d, nil, nil)
+		r, err := s.StartTurn(t.Context(), "把 a 和 b 都改了")
+		if err != nil {
+			t.Fatal(err)
+		}
+		for ev := next(t, s); ; ev = next(t, s) {
+			if te, _ := ev.Msg.(TurnEvent); te.Event != nil {
+				if c, ok := te.Event.(engine.Compacting); ok && c.Ahead {
+					break
+				}
+			}
+		}
+		at := time.Now()
+		submit(t, s, Interrupt{})
+		evs := toEnd(t, s, r.TurnID)
+		if _, ok := evs[len(evs)-1].Msg.(TurnAborted); !ok || time.Since(at) > 0 {
+			t.Errorf("after %v: %q", time.Since(at), happened(evs))
+		}
+		g.Open()
+		written(s)
+		same(t, "events", aheads(hears(t, s, "只改 a")), []string{"put in, 5 after it", "request 1"})
+		if err := s.ShutdownAndWait(context.Background()); err != nil {
+			t.Error(err)
+		}
+	})
+}
+
 // TestAheadClosed: the session is over while the summary is being written. It is not waited for,
 // and what it may have cost is in the file.
 func TestAheadClosed(t *testing.T) {
@@ -369,10 +412,93 @@ func TestAheadClosed(t *testing.T) {
 
 // TestAheadOvertaken: the user wants a summary with something in it that the one that is being
 // written does not know of. Theirs is made, and the other is stopped.
+func TestAheadOvertaken(t *testing.T) {
+	g := modeltest.NewGate()
+	d := &desk{
+		turns: []modeltest.Reply{step(1, 1_000), answers("a 改完了。", 1_800), answers("好。", 700)},
+		sums:  []modeltest.Reply{sums(1_900).Hold(0, g), sums(1_900)},
+	}
+	s := atDesk(t, d, nil, nil)
+	same(t, "events", aheads(hears(t, s, "把 a 改了")), []string{"request 1", "request 2", "begun"})
+	g.Wait(t)
+	evs, done := compactNow(t, s, "b 还没改")
+	if done.Err != nil {
+		t.Fatal(done.Err)
+	}
+	same(t, "events", aheads(evs), []string{"request 1", "dropped: " + errOvertaken.Error(), "compacted"})
+	late := time.AfterFunc(5*time.Second, g.Open)
+	if s.ahead.wait(); !late.Stop() {
+		t.Error("the other went on")
+	}
+	if evs := hears(t, s, "还有 b"); ended(evs).Err != nil || s.window != 1 {
+		t.Errorf("%q", happened(evs))
+	}
+}
+
 // TestAheadAsked: the user asks for the conversation to be made short, and that is on its way.
+func TestAheadAsked(t *testing.T) {
+	g := modeltest.NewGate()
+	d := &desk{
+		turns: []modeltest.Reply{step(1, 1_000), answers("a 改完了。", 1_800)},
+		sums:  []modeltest.Reply{sums(1_900).Hold(0, g)},
+	}
+	s := atDesk(t, d, nil, nil)
+	hears(t, s, "把 a 改了")
+	g.Wait(t)
+	g.Open()
+	evs, done := compactNow(t, s, "")
+	got := aheads(evs)
+	if got = slices.DeleteFunc(got, func(s string) bool { return s == "waits" }); done.Err != nil || done.Result.Requests != 0 {
+		t.Errorf("%+v", done)
+	}
+	same(t, "events", got, []string{"put in, 1 after it"})
+	if s.lastRead != (lastRead{}) {
+		t.Errorf("the server has read %+v of a conversation it was never sent", s.lastRead)
+	}
+	same(t, "the conversation is", order(s.history.ForPrompt()), []string{"instructions", "user 把 a 改了", "conversation_summary", "assistant a 改完了。"})
+}
+
 // TestAheadForNext: what was begun as a turn ended is there when the next one starts, over the
 // line or not; the user has waited for nothing. A program that says there is no next turn has none
 // begun.
+func TestAheadForNext(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		size int
+		one  bool
+	}{{"before the line", 1_800, false}, {"over it", 2_500, false}, {"over it, and not there yet", 2_500, false}, {"one turn", 1_800, true}} {
+		t.Run(tt.name, func(t *testing.T) {
+			g, waits := modeltest.NewGate(), strings.HasSuffix(tt.name, "yet")
+			d := &desk{turns: []modeltest.Reply{step(1, 1_000), answers("a 改完了。", tt.size)}}
+			if !tt.one {
+				d.turns, d.sums = append(d.turns, answers("b 改完了。", 700)), []modeltest.Reply{sums(1_900)}
+			}
+			if waits {
+				d.sums[0] = d.sums[0].Hold(0, g)
+			}
+			s := atDesk(t, d, nil, func(c *Config) { c.OneTurn = tt.one })
+			hears(t, s, "把 a 改了")
+			if tt.one {
+				if s.ahead.of(0) != nil {
+					t.Error("it was begun")
+				}
+				return
+			}
+			want := []string{"put in, 1 after it", "request 1"}
+			if waits {
+				want = append([]string{"waits"}, want...)
+				g.Wait(t)
+				time.AfterFunc(50*time.Millisecond, g.Open)
+			} else {
+				written(s)
+			}
+			evs := hears(t, s, "还有 b")
+			same(t, "events", aheads(evs), want)
+			same(t, "it asks with", order(which(t, d.asked, 2).Input), []string{"instructions", "user 把 a 改了", "conversation_summary", "assistant a 改完了。", "user 还有 b"})
+		})
+	}
+}
+
 // TestAheadNotBegun: when none is, though the conversation is long enough for it.
 // TestAheadOldEnough: at the line, what tools returned long ago is to be made short, and that is
 // enough (Lesson 101): no summary is begun. It is if that is not enough.
@@ -428,3 +554,28 @@ func TestBegunIn(t *testing.T) {
 
 // TestAheadTold: the model was told that it works somewhere else after what the summary is of,
 // as one who knew the rest. That is gone, so it is told all of it, at the end.
+func TestAheadTold(t *testing.T) {
+	g := modeltest.NewGate()
+	d := &desk{
+		turns: []modeltest.Reply{step(1, 1_000), answers("a 改完了。", 1_800), step(3, 1_850), answers("b 改完了。", 900)},
+		sums:  []modeltest.Reply{sums(1_900).Hold(0, g)},
+	}
+	s := atDesk(t, d, map[string]func(*Session){"call_3": func(s *Session) { g.Open(); written(s) }}, func(c *Config) {
+		c.Cwd, c.Environment = t.TempDir(), &environment.Config{NoTime: true}
+	})
+	hears(t, s, "把 a 改了")
+	dir := t.TempDir()
+	if _, err := s.UpdateSettings(t.Context(), SettingsUpdate{Cwd: Value(dir)}); err != nil {
+		t.Fatal(err)
+	}
+	evs := hears(t, s, "还有 b")
+	same(t, "events", aheads(evs), []string{"request 1", "put in, 4 after it", "request 2"})
+	in := which(t, d.asked, 3).Input
+	same(t, "the turn goes on with", order(in), []string{"instructions", "user 把 a 改了", "conversation_summary", "assistant a 改完了。", "user 还有 b", "call_3", "→call_3", "environment_context"})
+	if env := textOf(in[len(in)-1]); !strings.Contains(env, dir) || !strings.Contains(env, "shell") {
+		t.Errorf("it is told %q", env)
+	}
+	if _, saved := fromFile(t, s.rec.Path()); saved != now(t, s) {
+		t.Errorf("the file has\n%s", saved)
+	}
+}
