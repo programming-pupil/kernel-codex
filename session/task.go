@@ -66,7 +66,9 @@ type turnContext struct {
 	// another may (as). Lesson 98.
 	whole engine.History
 	// fitted is how much of what each call returned there is room for. Lesson 106.
-	fitted   *fitting
+	fitted *fitting
+	// left is how much more went into the conversation as the last request did. Lesson 106.
+	left     *atomic.Pointer[compact.Remaining]
 	emit     func(Msg)     // puts an event with the turn's id on the queue, through the permit
 	pending  *pendingInput // the input steered into the turn (Lesson 12)
 	pin      *effortPin    // the session's: the effort its requests send (Lesson 24)
@@ -305,6 +307,7 @@ func (tc *turnContext) leg(ctx context.Context, m models.Info, cfg engine.Config
 			sent, read, at = tc.size(m, nil), len(tc.history.ForPrompt()), time.Now()
 			e.Context = sent              // Lesson 88
 			e.Remaining = tc.remaining(m) // Lesson 106
+			tc.left.Store(&e.Remaining)
 			tc.fit(m, e.Remaining)
 			if search != nil {
 				search.asked(e.Input)
@@ -369,6 +372,12 @@ func (tc *turnContext) leg(ctx context.Context, m models.Info, cfg engine.Config
 		}}
 	if tc.cfg.FitOutputs { // Lesson 106
 		turn.Fits = tc.fitted.of
+	}
+	turn.Remaining = func() (int64, bool) { // Lesson 106
+		if r := tc.left.Load(); r != nil {
+			return r.Tokens, r.Known
+		}
+		return 0, false
 	}
 	if search != nil {
 		turn.Search = search.search

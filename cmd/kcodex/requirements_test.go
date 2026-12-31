@@ -107,6 +107,7 @@ func TestFeaturesListPinned(t *testing.T) {
 		"shortened_outputs               stable             true\n" +
 		"sleep_tool                      stable             true\n" +
 		"terminal_screens                stable             true\n" +
+		"token_budget                    under development  false\n" +
 		"ui_plugins                      experimental       false\n" +
 		"unbounded_connection_retries    stable             true\n" +
 		"unified_exec_tty                stable             true\n" +

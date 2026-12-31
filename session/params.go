@@ -152,8 +152,12 @@ func (c *Config) allRequests(m models.Info) (engine.Config, error) {
 		cfg.Tools = tools.WithoutClock(cfg.Tools)
 	}
 	cfg.Tools = c.withDrawing(cfg.Tools, m) // Lesson 69
-	var badMessage, badPrefixes error
+	var badMessage, badPrefixes, badLeft error
 	cfg.Tools, badMessage = oneQuestionTool(cfg.Tools, m) // Lesson 62
+	// Lesson 106.
+	if i := slices.IndexFunc(cfg.Tools, func(t codexapi.Tool) bool { return t.Type == "function" && t.Name == "get_context_remaining" }); i >= 0 {
+		cfg.Tools[i], badLeft = tools.WithMessage(cfg.Tools[i], m.ModelMessages.Tools.ContextManagement.GetContextRemaining)
+	}
 	// last: the prefixes are for the tools as the model gets them
 	cfg.Tools, badPrefixes = tools.WithPrefixes(cfg.Tools, m.ModelMessages.Tools.Prefixes)
 	// Lessons 63 and 64: the server's own has no description to add to,
@@ -163,7 +167,7 @@ func (c *Config) allRequests(m models.Info) (engine.Config, error) {
 	if guidance.Catalog {
 		cfg.FilterGuidance = guidance.Text
 	}
-	return cfg, errors.Join(badMessage, badPrefixes, badGuidance)
+	return cfg, errors.Join(badMessage, badLeft, badPrefixes, badGuidance)
 }
 
 // oneQuestionTool leaves the model one way to ask the user, of the two ts

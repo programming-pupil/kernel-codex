@@ -46,6 +46,9 @@ type Turn struct {
 	// little room left in the conversation. Not for what a script calls, for that is not going
 	// there. Lesson 106.
 	Fits func(callID string) models.TruncationPolicy
+	// Remaining is about how many more tokens go into the conversation; false: nobody knows. nil:
+	// neither. For get_context_remaining. Lesson 106.
+	Remaining func() (int64, bool)
 	// NoTTY refuses a command that asks for a terminal: the feature
 	// unified_exec_tty is off (Lesson 51).
 	NoTTY bool

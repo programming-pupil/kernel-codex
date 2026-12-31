@@ -108,6 +108,10 @@
           "description": "Of a program that fills the screen of its terminal, give the model what is on it. Stable; on by default.",
           "type": "boolean"
         },
+        "token_budget": {
+          "description": "Let the model ask how much more goes into the conversation, and tell it once when there is little left. Under development; off by default.",
+          "type": "boolean"
+        },
         "ui_plugins": {
           "description": "Let the programs of [ui_plugins] write a line into kcodex's screen. Experimental; off by default.",
           "type": "boolean"

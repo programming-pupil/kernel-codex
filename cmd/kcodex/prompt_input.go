@@ -355,6 +355,9 @@ func wordsOf(m models.Info, key string) []catalogWords {
 	if t := msgs.Tools.SendUserMessageAsync; t != nil && t.Description != nil {
 		out = append(out, catalogWords{Key: "tools: send_user_message_async", Bytes: len(*t.Description), When: "what is said of " + ask.AsyncTool})
 	}
+	if t := msgs.Tools.ContextManagement.GetContextRemaining; t != nil && t.Description != nil { // Lesson 106
+		out = append(out, catalogWords{Key: "tools: get_context_remaining", Bytes: len(*t.Description), When: "what is said of get_context_remaining"})
+	}
 	return out
 }
 

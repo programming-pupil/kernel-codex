@@ -1209,6 +1209,7 @@ func (s *Session) turnContext(id string, p *permit) *turnContext {
 	tc := &turnContext{
 		id:        id,
 		fitted:    fitted,
+		left:      &atomic.Pointer[compact.Remaining]{},
 		sessionID: s.id,
 		cfg:       cfg,
 		history:   cfg.pictures(h, cfg.model()), // Lesson 60

@@ -38,6 +38,7 @@ shell_snapshot                  stable             true
 shortened_outputs               stable             true
 sleep_tool                      stable             true
 terminal_screens                stable             true
+token_budget                    under development  false
 ui_plugins                      experimental       false
 unbounded_connection_retries    stable             true
 unified_exec_tty                stable             true
@@ -67,6 +68,7 @@ shell_snapshot                  stable             true
 shortened_outputs               stable             true
 sleep_tool                      stable             true
 terminal_screens                stable             true
+token_budget                    under development  false
 ui_plugins                      experimental       false
 unbounded_connection_retries    stable             false
 unified_exec_tty                stable             true
@@ -97,6 +99,7 @@ shell_snapshot                  stable             true
 shortened_outputs               stable             true
 sleep_tool                      stable             true
 terminal_screens                stable             true
+token_budget                    under development  false
 ui_plugins                      experimental       false
 unbounded_connection_retries    stable             false
 unified_exec_tty                stable             true
@@ -125,6 +128,7 @@ shell_snapshot                  stable             true
 shortened_outputs               stable             true
 sleep_tool                      stable             true
 terminal_screens                stable             true
+token_budget                    under development  false
 ui_plugins                      experimental       false
 unbounded_connection_retries    stable             true
 unified_exec_tty                stable             true

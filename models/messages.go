@@ -40,6 +40,13 @@ type ToolMessages struct {
 	// 2026. Codex's catalog can do the same to other tools, which kcodex
 	// has not yet. Lesson 62.
 	SendUserMessageAsync *ToolMessage `json:"send_user_message_async,omitempty"`
+	// ContextManagement is for the tools about the conversation itself. Lesson 106.
+	ContextManagement ContextManagementMessages `json:"context_management,omitzero"`
+}
+
+// ContextManagementMessages are for get_context_remaining. Codex's has new_context too.
+type ContextManagementMessages struct {
+	GetContextRemaining *ToolMessage `json:"get_context_remaining,omitempty"`
 }
 
 // ToolMessage takes the place of a tool's own words, where a prefix goes
@@ -53,13 +60,15 @@ type ToolMessage struct {
 	Parameters *string `json:"parameters,omitempty"`
 }
 
-// clone is m with its own map and message. What the message points to is
+// clone is m with its own map and messages. What a message points to is
 // text nobody changes.
 func (m ToolMessages) clone() ToolMessages {
 	m.Prefixes = maps.Clone(m.Prefixes)
-	if t := m.SendUserMessageAsync; t != nil {
-		c := *t
-		m.SendUserMessageAsync = &c
+	for _, t := range []**ToolMessage{&m.SendUserMessageAsync, &m.ContextManagement.GetContextRemaining} {
+		if *t != nil {
+			c := **t
+			*t = &c
+		}
 	}
 	return m
 }

@@ -463,6 +463,11 @@ func CodeMode() Tool { return tools.CodeMode() }
 // not there any more when the session is resumed, or forked. Lesson 73.
 func CodeModeWait() Tool { return tools.CodeModeWait() }
 
+// GetContextRemaining is the tool get_context_remaining (tools.GetContextRemaining): the model asks
+// how much more goes into the conversation. The feature token_budget, which is off, has kcodex
+// exec give it one; a program puts it in Config.Tools. Lesson 106.
+func GetContextRemaining() Tool { return tools.GetContextRemaining() }
+
 // CurrTime is the tool clock.curr_time (tools.CurrTime): the time, in UTC,
 // by Config.Clock. A model whose catalog entry does not list clock is not
 // given it. Lesson 68.

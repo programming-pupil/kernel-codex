@@ -187,6 +187,11 @@ const (
 	// comes to that; in a small one it helped with one task, and was in the way of another.
 	// Lesson 106.
 	FittedOutputs = "fitted_outputs"
+	// TokenBudget: the model may ask how much more goes into the conversation, with the tool
+	// get_context_remaining, and is told once when there is little left. Codex's flag, which turns
+	// on more there: a tool to start a new window, and what to do before that. Off, as in Codex:
+	// told or not, gpt-6-luna did the same, and it never asked. Lesson 106.
+	TokenBudget = "token_budget"
 	// UIPlugins: the programs of the config's [ui_plugins] may write a line
 	// into kcodex's screen. kcodex's own flag: Codex's plugin host has none,
 	// for nothing starts it yet. Lesson 75.
@@ -291,6 +296,10 @@ var All = Registry{
 	{
 		Key: FittedOutputs, Stage: Stable, Default: false,
 		Doc: "with little room left in the conversation, give the model less of an output than usual, and the rest in a file",
+	},
+	{
+		Key: TokenBudget, Stage: UnderDevelopment, Default: false,
+		Doc: "let the model ask how much more goes into the conversation, and tell it once when there is little left",
 	},
 	{
 		Key: ImageGeneration, Stage: Stable, Default: false,
