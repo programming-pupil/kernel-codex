@@ -39,6 +39,17 @@ func Thought(server string) codexapi.Item {
 	return codexapi.Item{Type: "reasoning", ID: id, EncryptedContent: "locked:" + server + ":" + id}
 }
 
+// inWords says whether what should be sealed is what can be read beside it, as Ollama writes a
+// thought.
+func inWords(it codexapi.Item) bool {
+	for _, p := range slices.Concat(it.Summary, it.Content) {
+		if p.Text != "" && p.Text == it.EncryptedContent {
+			return true
+		}
+	}
+	return false
+}
+
 func notOpened(it codexapi.Item) error {
 	return &codexapi.APIError{StatusCode: 400, Type: "invalid_request_error", Code: "invalid_encrypted_content",
 		Message: "The encrypted content for item " + it.ID + " could not be verified. Reason: Encrypted content could not be decrypted or parsed."}
@@ -50,7 +61,7 @@ func notOpened(it codexapi.Item) error {
 // gpt-5.4-nano's answered on 2026-12-31. What a model without a comp_hash made
 // (gpt-5.4-nano has none), gpt-6-luna read: it is the other way about that it does
 // not go (Lesson 103). Nor does it take a Thought of another server's, or one that was
-// changed. The first that it cannot open is the one it names. It knows only those that
+// changed; nor one that was never sealed (gpt-6-luna, 2027-01-01). The first that it cannot open is the one it names. It knows only those that
 // Sealed and Thought made. A trigger that is not the last item is the fake's own
 // complaint: nobody has tried that.
 func SealedError(model string, input []codexapi.Item) error {
@@ -59,6 +70,9 @@ func SealedError(model string, input []codexapi.Item) error {
 	}
 	for _, it := range input {
 		if it.Type == "reasoning" && strings.HasPrefix(it.EncryptedContent, "locked:") && it.EncryptedContent != "locked::"+it.ID {
+			return notOpened(it)
+		}
+		if it.Type == "reasoning" && inWords(it) { // Lesson 108
 			return notOpened(it)
 		}
 		if !it.IsSealed() {

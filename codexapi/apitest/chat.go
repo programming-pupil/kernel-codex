@@ -76,6 +76,10 @@ func (s *Server) serveChat(w http.ResponseWriter, r *http.Request, at int) {
 	missing := s.missingReasoning(req)
 	s.mu.Unlock()
 
+	if err := openAIsChatTerms(req); err != nil { // Lesson 108
+		writeError(w, err)
+		return
+	}
 	if err := outOfPlace(req.Messages); err != nil { // Lesson 73
 		writeError(w, err)
 		return

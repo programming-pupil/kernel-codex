@@ -79,6 +79,9 @@ type Server struct {
 
 	draw  func(n int, req codexapi.ImageRequest) ImageReply // ServeImages; nil: /images/… is a 404
 	drawn []codexapi.ImageRequest
+
+	ollama bool       // Ollama's
+	heard  [][]string // Heard's
 }
 
 // Request is what a request carried besides its body: where it went, the
@@ -284,6 +287,18 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, ae)
 		return
 	}
+	s.mu.Lock()
+	ollama := s.ollama // Lesson 108
+	s.mu.Unlock()
+	if ollama {
+		if ae := s.ollamas(body); ae != nil {
+			writeError(w, ae)
+			return
+		}
+	} else if ae := openAIsTerms(req); ae != nil {
+		writeError(w, ae)
+		return
+	}
 	if ae := toolChoiceError(req); ae != nil { // Lesson 49
 		writeError(w, ae)
 		return
@@ -294,20 +309,20 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if err := modeltest.PairingError(req.Input); err != nil {
+	if err := modeltest.PairingError(req.Input); err != nil && !ollama {
 		var ae *codexapi.APIError
 		errors.As(err, &ae)
 		writeError(w, ae)
 		return
 	}
-	if err := modeltest.SealedError(req.Model, req.Input); err != nil { // Lesson 102
+	if err := modeltest.SealedError(req.Model, req.Input); err != nil && !ollama { // Lesson 102
 		var ae *codexapi.APIError
 		errors.As(err, &ae)
 		writeError(w, ae)
 		return
 	}
 
-	if se := modeltest.SearchError(req.Input, req.Tools); se != nil { // Lesson 63: 200 OK, then the error
+	if se := modeltest.SearchError(req.Input, req.Tools); se != nil && !ollama { // Lesson 63: 200 OK, then the error
 		w.Header().Set("Content-Type", "text/event-stream")
 		_, _ = w.Write(encodeStreamError(se))
 		return
@@ -342,6 +357,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	for i, ev := range reply.Events {
 		if !pass(r.Context(), reply, i) {
 			return
+		}
+		if ollama {
+			ev = ollamaSays(ev)
 		}
 		if _, err := w.Write(Encode(ev)); err != nil {
 			return

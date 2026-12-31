@@ -226,6 +226,9 @@ func (c *wsConn) answer(ctx context.Context, data []byte) bool {
 			return c.fail(ae)
 		}
 	}
+	if ae := openAIsTerms(req); ae != nil { // Lesson 108
+		return c.fail(ae)
+	}
 	if err := modeltest.PairingError(req.Input); err != nil {
 		var ae *codexapi.APIError
 		errors.As(err, &ae)
