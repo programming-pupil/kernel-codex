@@ -95,18 +95,8 @@ func says(had, want *known, news []tool) []codexapi.Item {
 // Codex sends it all to those too, the tools in both places. It is a view: the
 // history keeps them, for the model that goes by them.
 func Without(items []codexapi.Item) []codexapi.Item {
-	return slices.DeleteFunc(slices.Clone(items), func(it codexapi.Item) bool {
-		return it.Type == itemType || slices.ContainsFunc(kinds, func(k fragment.Kind) bool {
-			for range fragment.Said([]codexapi.Item{it}, k) {
-				return true
-			}
-			return false
-		})
-	})
+	return slices.DeleteFunc(slices.Clone(items), fragment.AboutTools)
 }
-
-var kinds = []fragment.Kind{fragment.RemovedTools, fragment.RemovedNamespaces, fragment.NamespaceSays,
-	fragment.ExecTools, fragment.RemovedExecTools} // Lesson 86
 
 // Given are the names of all the tools that items gave the model, also of those
 // that are gone (codexapi.QualifiedName).
