@@ -28,6 +28,7 @@ import (
 	"time"
 
 	"github.com/programming-pupil/kernel-codex/dynamic"
+	"github.com/programming-pupil/kernel-codex/handoff"
 )
 
 // The kinds of line: the "type" of each. Codex's RolloutItem has these
@@ -98,6 +99,12 @@ type SessionMeta struct {
 	// from, whose words it goes on from. A pointer, as DynamicTools is. nil: none
 	// are saved. Codex saves none, and has no such field. Lesson 92.
 	ToolOutputs *[]string `json:"tool_outputs,omitempty"`
+	// HandedOff is what the session was opened with, from another one, for a job: all of it,
+	// so it does not matter what becomes of that one. nil: it was not. The other one's file
+	// says nothing of this session: two places that say the same come to say two things
+	// (state.Row.HandedOffFrom finds it). Codex notes neither when a plan is carried out in a
+	// fresh session, nor when its model opens a task. Lesson 109.
+	HandedOff *handoff.Brief `json:"handed_off,omitempty"`
 }
 
 // Item is a line to write: its kind, and what it says, which Append

@@ -1217,6 +1217,34 @@ func TestPrefix(t *testing.T) {
 			want: []string{"", "", "input[1]", "", "", "input[4]", ""},
 		},
 		{
+			// Lesson 109. Written down for another session, the request has all that was said in
+			// front, and calls nothing; and the session goes on from where it was. The other one
+			// starts with what it is told of this one, and then goes on as any does; made short,
+			// it is told once more.
+			name: "a hand-off; this session; the other one, made short",
+			replies: append([]modeltest.Reply{modeltest.Answer("有鱼。"), modeltest.Answer("## The user said\n1\n## Found out\n只有鱼。"),
+				modeltest.Answer("好。"), modeltest.Answer("好。"), wordy, summary}, answers(1)...),
+			do: func(s *scene) {
+				s.say("看看菜单，别点辣的。")
+				b, err := s.session.Handoff(s.t.Context(), "点菜", nil)
+				if err != nil {
+					s.t.Fatal(err)
+				}
+				s.say("还有汤吗？")
+				if err := s.session.Close(); err != nil {
+					s.t.Fatal(err)
+				}
+				s.goOn(s.agent.StartWith(s.t.Context(), kcodex.StartOptions{From: b}))
+				s.say(b.Job)
+				s.say("再来一碗饭。")
+				if _, err := s.session.Compact(s.t.Context(), "", nil); err != nil {
+					s.t.Fatal(err)
+				}
+				s.say("好。")
+			},
+			want: []string{"tool_choice", "tool_choice, input[5]", "prompt_cache_key, input[2]", "", "tool_choice", "tool_choice, input[1]"},
+		},
+		{
 			// What was said is taken back. What is left was sent before, and
 			// the server has it: the Trail finds it there.
 			name:    "a turn taken back",
@@ -1300,10 +1328,6 @@ func TestPrefix(t *testing.T) {
 		note(seen, api)
 	})
 
-	// Lesson 109: a session says these once it can hand off, and none can yet.
-	for _, k := range []fragment.Kind{fragment.HandoffPrompt, fragment.HandedOff, fragment.SaidBefore} {
-		seen[k] = true
-	}
 	for _, k := range fragment.All() {
 		if !seen[k.Kind] {
 			t.Errorf("kcodex says %s, and no row above has it said between two requests: does the prefix hold when it is?", k.Kind)

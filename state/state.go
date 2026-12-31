@@ -87,7 +87,10 @@ type Row struct {
 	// server gave: package spend has the whole account.
 	TokensUsed int64  `json:"tokens_used"`
 	CLIVersion string `json:"cli_version"`
-	Originator string `json:"originator"`
+	// HandedOffFrom is the session it was opened from, for a job (rollout.SessionMeta.HandedOff),
+	// "" if from none. Codex's table has no such column. Lesson 109.
+	HandedOffFrom string `json:"handed_off_from,omitempty"`
+	Originator    string `json:"originator"`
 	// Offset is how far into the file the index has read: the end of the
 	// last whole line. Skipped counts the lines before it that could not
 	// be read. Codex's threads table has neither: its writers hand the

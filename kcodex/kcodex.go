@@ -1249,7 +1249,7 @@ func (a *Agent) thread(cfg *session.Config, told *BaseInstructions, ts []Dynamic
 		return nil
 	}
 	meta := a.newMeta(cfg)
-	meta.BaseInstructions = told
+	meta.BaseInstructions, meta.HandedOff = told, cfg.HandedOff
 	if len(ts) > 0 { // Lesson 66
 		meta.DynamicTools = &ts
 	}

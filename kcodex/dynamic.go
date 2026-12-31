@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 	"sync"
 	"time"
@@ -29,6 +30,10 @@ type StartOptions struct {
 	// sessions with different ones share nothing of it (Lesson 77).
 	// Session.ReplaceDynamicTools puts others in their place, later.
 	DynamicTools []DynamicTool
+	// From, if not nil, is what another session wrote down for this one (Session.Handoff).
+	// The model is told of it before the user's first words, which should be From.Job: the
+	// program runs that. What became of the files it speaks of is looked up now. Lesson 109.
+	From *Brief
 }
 
 // DynamicToolCall is a call of the model's to one of DynamicTools. Its
@@ -52,6 +57,13 @@ func (a *Agent) StartWith(ctx context.Context, o StartOptions) (*Session, error)
 	ts, err := a.hostTools(o.DynamicTools)
 	if err != nil {
 		return nil, fmt.Errorf("kcodex: StartWith:%w", err)
+	}
+	dir := cfg.Cwd
+	if dir == "" {
+		dir, _ = os.Getwd()
+	}
+	if cfg.HandedOff, err = opening(o.From, dir, cfg.Lookup(cfg.Engine.ModelName).UsableContextWindow()); err != nil {
+		return nil, fmt.Errorf("kcodex: StartWith: %w", err)
 	}
 	cfg.HostTools = ts.Host
 	cfg.Engine.SetToolset(ts.All)
@@ -145,6 +157,7 @@ func (a *Agent) with(ts []DynamicTool) (*tools.Registry, error) {
 func (a *Agent) goOn(ctx context.Context, cfg session.Config, saved *rollout.Saved, r *session.Restored, t threadstore.Thread) *Session {
 	cfg.Restored, cfg.Rollout = r, t
 	cfg.OutputsFrom = saved.Meta.OutputFolders() // Lesson 92: its own among them
+	cfg.HandedOff = saved.Meta.HandedOff         // Lesson 109
 	ts := saved.HostTools()
 	cfg.HostTools = ts // those too that are not used here: they are the session's
 	switch {

@@ -145,6 +145,9 @@ func apply(r *Row, l rollout.Line) {
 		}
 		r.ID, r.CreatedAt, r.Cwd = m.ID, m.Timestamp, m.Cwd
 		r.Source, r.ModelProvider, r.CLIVersion, r.Originator = m.Source, m.ModelProvider, m.CLIVersion, m.Originator
+		if m.HandedOff != nil {
+			r.HandedOffFrom = m.HandedOff.From.Session
+		}
 	case rollout.TurnContextLine:
 		var c struct {
 			Cwd    string `json:"cwd"`

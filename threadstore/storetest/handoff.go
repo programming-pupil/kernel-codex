@@ -4,19 +4,66 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/programming-pupil/kernel-codex/handoff"
 	"github.com/programming-pupil/kernel-codex/ids"
 	"github.com/programming-pupil/kernel-codex/rollout"
 	"github.com/programming-pupil/kernel-codex/threadstore"
 )
 
-// Lesson 109: which files a session has changed.
+// Lesson 109: a session opened from another one, and which files a session has changed.
 
 func init() {
-	cases = append(cases, struct {
+	cases = append(cases, []struct {
 		name string
 		run  func(*testing.T, threadstore.Store)
-	}{"FilesStayChanged", filesStayChanged})
+	}{{"HandedOff", handedOff}, {"FilesStayChanged", filesStayChanged}}...)
+}
+
+// handedOff: what a session was opened with stays its own, forked and rolled back, whatever
+// becomes of the one it is from; and it is listed by that one's id.
+func handedOff(t *testing.T, s threadstore.Store) {
+	src := twoTurns(t, s)
+	meta := Meta(ids.NewV7())
+	meta.HandedOff = &handoff.Brief{Job: "x", From: handoff.From{Session: src}, Said: []handoff.Said{{Text: "y", Asked: "z"}}, Wrote: "w"}
+	id := session(t, s, meta, 1)
+	same := func(when string, saved *rollout.Saved) {
+		t.Helper()
+		b := saved.Meta.HandedOff
+		if b == nil || b.Job != "x" || b.From.Session != src || len(b.Said) != 1 || b.Said[0] != meta.HandedOff.Said[0] || b.Wrote != "w" {
+			t.Errorf("%s: %+v", when, b)
+		}
+	}
+	saved, th, err := s.Resume(id)
+	must(t, "Resume", err)
+	same("resumed", saved)
+	Turn(t, th, 1, "task_complete")
+	must(t, "Close", th.Close())
+	saved, err = s.Rollback(threadstore.RollbackParams{ID: id, Turns: 1})
+	must(t, "Rollback", err)
+	same("rolled back", saved)
+	var forks []string
+	for _, cp := range []bool{false, true} {
+		time.Sleep(2 * time.Millisecond) // listed by when they were started
+		saved, th, err := s.Fork(threadstore.ForkParams{ID: id, Meta: Meta(ids.NewV7()), Copy: cp})
+		must(t, "Fork", err)
+		same(fmt.Sprintf("forked, copy %v", cp), saved)
+		forks = append(forks, saved.Meta.ID)
+		must(t, "Close", th.Close())
+	}
+	page := list(t, s, threadstore.ListParams{HandedOffFrom: src})
+	wantIDs(t, "opened from it", page, forks[1], forks[0], id)
+	for _, i := range page.Items {
+		if i.HandedOffFrom != src {
+			t.Errorf("%s is listed as from %q", i.ID, i.HandedOffFrom)
+		}
+	}
+	wantIDs(t, "opened from another", list(t, s, threadstore.ListParams{HandedOffFrom: id}))
+	must(t, "Delete", s.Delete(src))
+	saved, err = s.Load(id)
+	must(t, "Load", err)
+	same("the other one gone", saved)
 }
 
 // filesStayChanged: a turn is dropped, by a rollback or since a fork is from before it, and the

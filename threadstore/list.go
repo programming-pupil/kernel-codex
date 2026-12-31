@@ -58,6 +58,9 @@ type ListParams struct {
 	// Name, if not "", keeps only the sessions named that, exactly: a
 	// session found by its name (SetName).
 	Name string
+	// HandedOffFrom, if not "", keeps only the sessions opened from that one, for a job
+	// (rollout.SessionMeta.HandedOff). Lesson 109.
+	HandedOffFrom string
 	// Archived lists the archived sessions, and only them (Archive).
 	// Codex's archived of thread/list the same.
 	Archived bool
@@ -80,6 +83,8 @@ type ThreadInfo struct {
 	CreatedAt, UpdatedAt time.Time
 	// Archived: it was archived (Archive).
 	Archived bool
+	// HandedOffFrom is the session it was opened from, for a job; "": none. Lesson 109.
+	HandedOffFrom string
 }
 
 // Title is what a list shows of a session: its name, if it was named;
@@ -103,7 +108,7 @@ func Info(r state.Row) ThreadInfo {
 	created, _ := time.Parse(time.RFC3339Nano, r.CreatedAt)
 	return ThreadInfo{ID: r.ID, Path: r.RolloutPath, Preview: r.Title, Cwd: r.Cwd,
 		Provider: r.ModelProvider, Source: r.Source, Model: r.Model,
-		CreatedAt: created, UpdatedAt: r.UpdatedAt, Archived: r.Archived}
+		CreatedAt: created, UpdatedAt: r.UpdatedAt, Archived: r.Archived, HandedOffFrom: r.HandedOffFrom}
 }
 
 // listCursor is where a list goes on: after the session it names, the
@@ -211,7 +216,8 @@ func sorted(all []ThreadInfo, p ListParams) ([]ThreadInfo, error) {
 	var keep []ThreadInfo
 	for _, i := range all {
 		if i.Archived != p.Archived || (p.Cwd != "" && i.Cwd != p.Cwd) || (p.Provider != "" && i.Provider != p.Provider) ||
-			(p.Title != "" && !strings.Contains(i.Title(), p.Title)) || (p.Name != "" && i.Name != p.Name) {
+			(p.Title != "" && !strings.Contains(i.Title(), p.Title)) || (p.Name != "" && i.Name != p.Name) ||
+			(p.HandedOffFrom != "" && i.HandedOffFrom != p.HandedOffFrom) {
 			continue
 		}
 		if c != nil && newer(key)(ThreadInfo{ID: c.ID, CreatedAt: c.At, UpdatedAt: c.At}, i) >= 0 {
