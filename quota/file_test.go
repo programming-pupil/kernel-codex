@@ -23,11 +23,17 @@ func hear(k *quota.Keeper, percent float64) { ask(k, func() float64 { return per
 
 // ask has k ask a server that has used what now says when it is asked.
 func ask(k *quota.Keeper, now func() float64) {
-	asked, h := time.Now(), http.Header{}
-	for name, v := range used(now()) {
+	asked, percent := time.Now(), now()
+	heardAt(k, asked, time.Now(), percent)
+}
+
+// heardAt has k take in a reply that says percent: asked for then, and there at got.
+func heardAt(k *quota.Keeper, asked, got time.Time, percent float64) {
+	h := http.Header{}
+	for name, v := range used(percent) {
 		h.Set(name, v[0])
 	}
-	k.Heard(codexapi.Heard{Asked: asked, Got: time.Now(), Header: h})
+	k.Heard(codexapi.Heard{Asked: asked, Got: got, Header: h})
 }
 
 // TestFileShared: what one process hears the next one knows, and says when it
@@ -136,6 +142,28 @@ func TestFileNoHeaders(t *testing.T) {
 		Header: http.Header{"Date": {time.Now().UTC().Format(http.TimeFormat)}, "X-Request-Id": {"req_1"}}})
 	if es, err := os.ReadDir(dir); err != nil || len(es) != 0 {
 		t.Errorf("%v, %v", es, err)
+	}
+}
+
+// TestFileSlept: a reply is there, and before its turn at the file comes the computer
+// sleeps for a while. By then others have heard more. Theirs stays, though it is of a time
+// long after that reply's, and nobody is told once more.
+func TestFileSlept(t *testing.T) {
+	path := filepath.Join(t.TempDir(), quota.File)
+	a, b := quota.Open(path, "account"), quota.Open(path, "account")
+	var told []string
+	a.Watch(func(n quota.Notice) { told = append(told, fmt.Sprint("a ", n.Window.Used)) })
+	b.Watch(func(n quota.Notice) { told = append(told, fmt.Sprint("b ", n.Window.Used)) })
+	hear(a, 52)
+	before := time.Now().Add(-17 * time.Minute)
+	heardAt(b, before, before.Add(time.Second), 51)
+	if want := []string{"a 52"}; !slices.Equal(told, want) {
+		t.Errorf("told %q, want %q", told, want)
+	}
+	for who, k := range map[string]*quota.Keeper{"a": a, "b": b, "the next": quota.Open(path, "account")} {
+		if w := five(t, k); w.Used != 52 {
+			t.Errorf("%s knows of %v", who, w.Used)
+		}
 	}
 }
 

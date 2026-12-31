@@ -56,9 +56,15 @@ func (k *Keeper) Heard(h codexapi.Heard) {
 	var news []Notice
 	took := false
 	take := func(b Board) Board {
-		k.join(b, h.Got)
+		// It is later by now than when the reply came: it waited for the file, and the
+		// computer may have slept meanwhile. What others heard since is no time to come.
+		now := time.Now()
+		if h.Got.After(now) {
+			now = h.Got
+		}
+		k.join(b, now)
 		for _, g := range gs {
-			news = append(news, k.board.Take(g, h.Got)...)
+			news = append(news, k.board.Take(g, now)...)
 		}
 		took = true
 		return k.board
