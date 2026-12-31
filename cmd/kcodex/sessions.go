@@ -24,7 +24,7 @@ import (
 // session_archive_commands.rs), and lists, searches, names in its TUI;
 // kcodex has no TUI yet, and puts them all here.
 
-const sessionsUsage = `Usage: kcodex sessions list [-archived] [-sort created|updated] [-n N] [-cursor CURSOR]
+const sessionsUsage = `Usage: kcodex sessions list [-archived] [-from SESSION] [-sort created|updated] [-n N] [-cursor CURSOR]
        kcodex sessions search [-archived] [-sort created|updated] [-n N] [-cursor CURSOR] TERM
        kcodex sessions rename SESSION NAME
        kcodex sessions archive SESSION
@@ -35,7 +35,9 @@ const sessionsUsage = `Usage: kcodex sessions list [-archived] [-sort created|up
 
 The sessions kept in the kcodex home, newest first: each one's id, when
 it was last written to, where it last ran, its title: its name, else its
-first message. A page at a time: the next page's command follows it.
+first message. A page at a time: the next page's command follows it. One that was
+opened from another, by kcodex exec -from, says from which; -from lists those that
+were opened from SESSION, an id.
 
 search finds the sessions in which TERM was said, by you or the model, in
 any case, with the words around it. Not what a tool printed, nor what
@@ -101,6 +103,10 @@ func runSessionsList(store *threadstore.Local, cmd string, args []string, stdout
 	sort := fs.String("sort", "created", "created: by when each started; updated: by when each was last written to")
 	n := fs.Int("n", 0, "how many a page has: 25, unless set")
 	cursor := fs.String("cursor", "", "the page after the one that gave it")
+	from := "" // Lesson 109
+	if cmd == "list" {
+		fs.StringVar(&from, "from", "", "those opened from this session, by its id")
+	}
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -123,13 +129,16 @@ func runSessionsList(store *threadstore.Local, cmd string, args []string, stdout
 	if *n != 0 {
 		more += fmt.Sprintf(" -n %d", *n)
 	}
+	if from != "" {
+		more += " -from " + from
+	}
 	var next string
 	if cmd == "list" {
 		if fs.NArg() > 0 {
 			fs.Usage()
 			return 2
 		}
-		page, err := store.List(threadstore.ListParams{PageSize: *n, Cursor: *cursor, Sort: key, Archived: *archived})
+		page, err := store.List(threadstore.ListParams{PageSize: *n, Cursor: *cursor, Sort: key, Archived: *archived, HandedOffFrom: from})
 		if err != nil {
 			fmt.Fprintln(stderr, "kcodex:", err)
 			return 1
@@ -174,6 +183,9 @@ func printSession(w io.Writer, i threadstore.ThreadInfo, key threadstore.SortKey
 		title = string(r[:60]) + "…"
 	}
 	fmt.Fprintf(w, "%s  %s  %s  %s\n", i.ID, at.Local().Format("2006-01-02 15:04"), i.Cwd, title)
+	if i.HandedOffFrom != "" { // Lesson 109
+		fmt.Fprintf(w, "    opened from %s\n", i.HandedOffFrom)
+	}
 }
 
 // shellQuote is s as a shell reads it back: in single quotes, if it needs

@@ -17,12 +17,12 @@ import (
 // to start as the session's others did. Codex has /compact in its TUI, and
 // nothing in codex exec.
 
-// mayCompact says what stands in the way of making saved's conversation short:
-// there is no session, or one with a turn suspended, in the middle of its work,
-// which would never be done then.
-func mayCompact(sessionsDir string, saved *rollout.Saved) error {
+// nothingOpen says what stands in the way of cmd, which does something with the whole of
+// saved's conversation: there is no session, or one with a turn suspended, in the middle of
+// its work, which would never be done then.
+func nothingOpen(cmd, sessionsDir string, saved *rollout.Saved) error {
 	if saved == nil {
-		return errors.New("exec compact: -last: no session ran here (-all: anywhere)")
+		return errors.New(cmd + ": -last: no session ran here (-all: anywhere)")
 	}
 	dir := rollout.SuspendedDir(sessionsDir)
 	n, ok, err := rollout.TakeSuspended(dir, saved.Meta.ID)
@@ -33,7 +33,7 @@ func mayCompact(sessionsDir string, saved *rollout.Saved) error {
 		if err := rollout.SaveSuspended(dir, n); err != nil { // for exec resume
 			return err
 		}
-		return fmt.Errorf("exec compact: turn %s is suspended: kcodex exec resume %s goes on with it; after that", n.TurnID, saved.Meta.ID)
+		return fmt.Errorf("%s: turn %s is suspended: kcodex exec resume %s goes on with it; after that", cmd, n.TurnID, saved.Meta.ID)
 	}
 	return nil
 }

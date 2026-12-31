@@ -84,6 +84,10 @@ type execPrinter struct {
 	open int // the questions exec resume asks again, in place of a prompt. Lesson 62
 	// compact: the prompt is what exec compact is to keep. Lesson 95.
 	compact bool
+	// handing: the prompt is what exec handoff is to hand off for; from is what the session
+	// was opened with, by exec -from, now or before. Lesson 109.
+	handing bool
+	from    *kc.Brief
 	// anew: exec compact -no-summary. Lesson 107.
 	anew bool
 	// ephemeral: the session has no file. Lesson 107.
@@ -159,6 +163,9 @@ func (p *execPrinter) header(model, effort string, tools []codexapi.Tool, prompt
 	if p.session != "" {
 		lines = append(lines, [2]string{"session id", p.session})
 	}
+	if b := p.from; b != nil && b.From.Session != "" { // Lesson 109
+		lines = append(lines, [2]string{"opened from", b.From.Session})
+	}
 	for _, kv := range lines {
 		fmt.Fprintf(p.w, "%s %s\n", p.style(kv[0]+":", bold), kv[1])
 	}
@@ -180,6 +187,11 @@ func (p *execPrinter) header(model, effort string, tools []codexapi.Tool, prompt
 			fmt.Fprintln(p.w, p.style("to keep above all:", bold))
 			p.lines(prompt, 10)
 		}
+		return
+	}
+	if p.handing { // Lesson 109
+		fmt.Fprintf(p.w, "--------\n%s\n%s\n", p.style("hands off, for this job:", dim), p.style("next", bold))
+		p.lines(prompt, 10)
 		return
 	}
 	fmt.Fprintf(p.w, "--------\n%s\n", p.style("user", cyan))
@@ -320,6 +332,8 @@ func (p *execPrinter) print(ev engine.Event) {
 		fmt.Fprintln(p.w, p.style(compactingAhead(ev), dim))
 	case engine.AheadDropped:
 		fmt.Fprintln(p.w, p.style(aheadDropped(ev), dim))
+	case engine.HandingOff: // Lesson 109
+		fmt.Fprintln(p.w, p.style(handingOff(ev), dim))
 	case engine.HandedOn: // Lesson 98
 		fmt.Fprintln(p.w, p.style(handedOn(ev), yellow))
 	case engine.SummaryCut: // Lesson 97

@@ -88,10 +88,11 @@ import (
 // Lesson 45: kcodex exec fork starts a new session from one written down
 // before (exec_fork.go).
 
-const execUsage = `Usage: kcodex exec [-m model] [-e effort] [-p profile] [-c key=value]... [-enable NAME]... [-disable NAME]... [-strict-config] [-trust] [-oss [-local-provider ollama|lmstudio]] [-cyber-access-program PROGRAM] [-color auto|always|never] [-ephemeral] [-diff FILE] [-dangerously-bypass-approvals-and-sandbox] [-ask-wait DURATION] [-i FILE]... [PROMPT | -]
+const execUsage = `Usage: kcodex exec [-m model] [-e effort] [-p profile] [-c key=value]... [-enable NAME]... [-disable NAME]... [-strict-config] [-trust] [-oss [-local-provider ollama|lmstudio]] [-cyber-access-program PROGRAM] [-color auto|always|never] [-ephemeral] [-diff FILE] [-dangerously-bypass-approvals-and-sandbox] [-ask-wait DURATION] [-i FILE]... [PROMPT | - | -from DRAFT]
        kcodex exec resume [those flags, but -ephemeral] [-last [-all] | [-all] NAME | SESSION_ID] [PROMPT | -]
        kcodex exec fork [those flags] [-copy] [-through TURN | -before TURN] (NAME | SESSION_ID) [PROMPT | -]
        kcodex exec compact [the flags of resume] [-no-summary] [-last [-all] | [-all] NAME | SESSION_ID] [WHAT TO KEEP | -]
+       kcodex exec handoff [the flags of resume] [-o DRAFT] [-last [-all] | [-all] NAME | SESSION_ID] (WHAT IS NEXT | -)
 
 Run one turn: kcodex sends the prompt, runs the tools the model calls
 (read_file, list_dir, view_image, below the working directory), and goes
@@ -299,6 +300,17 @@ is there, it takes the place of what it is written of, and what came since stays
 is, after it. One that is not used is paid for as well. The feature async_compaction,
 off, has none written ahead.
 
+kcodex exec handoff SESSION_ID "what is next" is for the next job, when little of what
+was said in that session matters for it. The model reads all of it once more, picks what
+you said there that still holds, and writes down what it tried in vain, what it found, and
+where to look first. That makes a draft, on stdout or in the file of -o: under each heading
+is one voice, what you want, what you said before, word for word, the model's notes, what
+kcodex knows itself. Read it, and change it. Then kcodex exec -from DRAFT starts a new
+session, in this directory, with the job of the draft as your first words; -from - reads the
+draft from stdin. The session it is from stays as it was, and can go on, hand off again, or
+be deleted: the new one has what it needs in its own file. kcodex sessions list -from
+SESSION_ID says which sessions were opened from it.
+
 compact_with = "server" in config.toml has the server make the conversation short
 instead, asked with the request that would come next anyway. What it makes only it can
 read, for the same model and those of its kind: there is nothing to print, and no way
@@ -433,12 +445,14 @@ wrong; 75 the turn was suspended (SIGTERM), for exec resume to go on with.
 
 // runExec runs "kcodex exec".
 func runExec(args []string, stdout, stderr io.Writer) int {
-	compact := len(args) > 0 && args[0] == "compact"          // Lesson 95: exec_compact.go
-	resume := len(args) > 0 && args[0] == "resume" || compact // Lesson 39: exec_resume.go
-	fork := len(args) > 0 && args[0] == "fork"                // Lesson 45: exec_fork.go
+	compact := len(args) > 0 && args[0] == "compact"        // Lesson 95: exec_compact.go
+	handing := len(args) > 0 && args[0] == "handoff"        // Lesson 109: exec_handoff.go
+	apart := compact || handing                             // the turn is no part of the conversation
+	resume := len(args) > 0 && args[0] == "resume" || apart // Lesson 39: exec_resume.go
+	fork := len(args) > 0 && args[0] == "fork"              // Lesson 45: exec_fork.go
 	cmd := "exec resume"
-	if compact {
-		cmd = "exec compact"
+	if apart {
+		cmd = "exec " + args[0]
 	}
 	if resume || fork {
 		args = args[1:]
@@ -480,6 +494,12 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	if compact {
 		fs.BoolVar(&noSummary, "no-summary", false, "ask for none: the model goes on from what was said, and nothing of the work")
 	}
+	var draftFile, from string // Lesson 109: where exec handoff writes the draft, and where exec has one
+	if handing {
+		fs.StringVar(&draftFile, "o", "", "write the draft to this file, not to stdout")
+	} else if !resume && !fork {
+		fs.StringVar(&from, "from", "", "start with what this draft of exec handoff says; -: from stdin")
+	}
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -511,9 +531,31 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 			resumeID, words = words[0], words[1:]
 		}
 	}
-	if compact && len(files) > 0 {
-		fmt.Fprintln(stderr, "kcodex: exec compact: -i: a picture goes with a prompt, and this is none")
+	if apart && len(files) > 0 {
+		fmt.Fprintf(stderr, "kcodex: %s: -i: a picture goes with a prompt, and this is none\n", cmd)
 		return 2
+	}
+	if handing && draftFile != "" { // before anything is paid for
+		if err := freeFor(draftFile); err != nil {
+			fmt.Fprintln(stderr, "kcodex: exec handoff: -o:", err)
+			return 2
+		}
+	}
+	if handing && len(words) == 0 {
+		fmt.Fprintf(stderr, "kcodex: exec handoff: say what is to be done next: what is needed for it is picked out\n\n%s", execUsage)
+		return 2
+	}
+	var brief *kc.Brief // Lesson 109
+	if from != "" {
+		if len(words) > 0 {
+			fmt.Fprintln(stderr, "kcodex: -from: what is to be done is in the draft: write it there")
+			return 2
+		}
+		var err error
+		if brief, err = readBrief(from, stdin); err != nil {
+			fmt.Fprintln(stderr, "kcodex: -from:", err)
+			return 2
+		}
 	}
 	if noSummary && len(words) > 0 {
 		fmt.Fprintln(stderr, "kcodex: exec compact: -no-summary: there is none for this to be in")
@@ -563,12 +605,14 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	}
 	arg := strings.Join(words, " ")
 	// typed: the user types the prompt now, at the terminal (Lesson 33).
-	typed := arg == "-" && isTerminal(stdin) && !compact
+	typed := arg == "-" && isTerminal(stdin) && !apart
 	var prompt string
 	var noPrompt error // exec resume with none: it may go on with a turn suspended (Lesson 40)
 	switch {
 	case typed:
-	case compact && arg != "-": // what to keep, if anything: a pipe that is there anyway is not asked
+	case brief != nil:
+		prompt = brief.Job
+	case apart && arg != "-": // what to keep, if anything: a pipe that is there anyway is not asked
 		prompt = arg
 	default:
 		if prompt, err = readPrompt(arg, stdin, stderr); err != nil {
@@ -614,8 +658,8 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		if err == nil {
 			saved, err = openSession(cmd, home, index, resumeID, last, all, providerID)
 		}
-		if err == nil && compact {
-			err = mayCompact(filepath.Join(home, rollout.SubDir), saved)
+		if err == nil && apart {
+			err = nothingOpen(cmd, filepath.Join(home, rollout.SubDir), saved)
 		}
 		if err != nil {
 			fmt.Fprintln(stderr, "kcodex:", err)
@@ -626,7 +670,7 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 			resumeConfig(&cfg, saved, c.overrides)
 			// The note of a turn suspended, taken holding the lock: no
 			// other kcodex goes on with it.
-			if !compact {
+			if !apart {
 				goOn = suspendedTurn(filepath.Join(home, rollout.SubDir), saved, noPrompt == nil, stderr)
 			}
 		}
@@ -876,8 +920,9 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stdout, sess.ID())
 			return 0
 		}
-	} else {
-		sess = agent.Start(context.Background())
+	} else if sess, err = agent.StartWith(context.Background(), kc.StartOptions{From: brief}); err != nil {
+		fmt.Fprintln(stderr, "kcodex:", err)
+		return 1
 	}
 	defer func() { _ = sess.Close() }()
 	if ac.Models != nil {
@@ -913,7 +958,8 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	p.goOn, p.attached, p.open, p.compact, p.anew, p.ephemeral = goOn, attached(pictures), len(open), compact, noSummary, *ephemeral
-	given, _ := agent.ToolsFor(cfg.Model) // what is wrong with the entry's words, the turn says
+	p.handing, p.from = handing, sess.OpenedFrom() // Lesson 109
+	given, _ := agent.ToolsFor(cfg.Model)          // what is wrong with the entry's words, the turn says
 	p.header(cfg.Model, cmp.Or(params.Effort, "none"), given, prompt)
 	p.startPlugins(plugins, cwd, cfg.Model, params.Effort)
 	defer p.closePlugins()
@@ -921,6 +967,7 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	suspended := suspendOnTerm(sess, stop)
 	var res kc.Result
 	var diffErr error
+	var draft string // Lesson 109
 	turns := 0
 	run := func(turn func() (kc.Result, error)) {
 		p.diff = turndiff.Diff{}
@@ -950,6 +997,21 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		run(func() (kc.Result, error) {
 			c, err := sess.Compact(ctx, prompt, on)
 			return kc.Result{LastMessage: c.Summary}, err
+		})
+	case handing: // Lesson 109
+		run(func() (kc.Result, error) {
+			var window int64
+			b, err := sess.Handoff(ctx, prompt, func(ev kc.Event) {
+				if h, ok := ev.(kc.HandingOff); ok {
+					window = h.Size.Window
+				}
+				on(ev)
+			})
+			if err == nil {
+				draft = b.Markdown()
+				p.handedOff(b, draftFile, window)
+			}
+			return kc.Result{}, err
 		})
 	case goOn != "":
 		if asker != nil {
@@ -996,7 +1058,7 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		if errors.Is(err, kc.ErrInterrupted) || errors.Is(err, context.Canceled) {
 			p.interrupted()
 		} else {
-			if !compact && res.Requests > 0 { // the first says itself what it did not do; the second did not come to one
+			if !apart && res.Requests > 0 { // the first says itself what it did not do; the second did not come to one
 				err = fmt.Errorf("request %d: %w", res.Requests, err)
 			}
 			p.failed(err, limits.Explain(err, placeOf(providerID, prov), time.Now()))
@@ -1012,6 +1074,15 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	sameTerminal := isTerminal(stdout) && isTerminal(stderr)
 	if res.LastMessage != "" && !sameTerminal {
 		fmt.Fprintln(stdout, res.LastMessage)
+	}
+	if draft != "" { // Lesson 109
+		if draftFile == "" {
+			fmt.Fprint(stdout, draft)
+		} else if err := writeDraft(draftFile, draft); err != nil {
+			fmt.Fprintln(stderr, "kcodex: exec handoff: -o: here it is instead:", err)
+			fmt.Fprint(stdout, draft) // it is paid for
+			return 1
+		}
 	}
 	if diffErr != nil {
 		return 1

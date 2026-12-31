@@ -5,10 +5,12 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
 	"github.com/programming-pupil/kernel-codex/ids"
 	"github.com/programming-pupil/kernel-codex/rollout"
+	"github.com/programming-pupil/kernel-codex/spend"
 	"github.com/programming-pupil/kernel-codex/state"
 	"github.com/programming-pupil/kernel-codex/threadstore"
 )
@@ -87,7 +89,7 @@ func runSessionsRollback(store *threadstore.Local, args []string, stdout, stderr
 		if i+1 < len(starts) {
 			end = starts[i+1].At
 		}
-		dropped = append(dropped, fmt.Sprintf("  turn %s  %s", t.ID, titleOf(saved.Lines[t.At:end])))
+		dropped = append(dropped, fmt.Sprintf("  turn %s  %s", t.ID, titleOf(saved.Meta.ID, saved.Lines[t.At:end])))
 	}
 	fmt.Fprintf(stdout, "Rolled back session %s: dropped %d of its %d turns.\n", label, len(dropped), len(starts))
 	for _, d := range dropped {
@@ -99,8 +101,9 @@ func runSessionsRollback(store *threadstore.Local, args []string, stdout, stderr
 
 // titleOf is what turn, its lines, was about: what the user said to it, or that
 // it made the conversation short, which brings the long one back (Lesson 95). A new
-// context window is no turn of its own, if the model started it (Lesson 107).
-func titleOf(turn []rollout.Line) string {
+// context window is no turn of its own, if the model started it (Lesson 107). Or that it
+// wrote something down for another session, which that one keeps (Lesson 109).
+func titleOf(id string, turn []rollout.Line) string {
 	for _, l := range turn {
 		if c, ok := rollout.CompactedIn(l); ok {
 			if c.NewWindow != "" {
@@ -109,5 +112,9 @@ func titleOf(turn []rollout.Line) string {
 			return "(made the conversation short: it is long again)"
 		}
 	}
-	return state.RowOf(turn).Title
+	title := state.RowOf(turn).Title
+	if title == "" && slices.ContainsFunc(spend.In(id, turn), func(e spend.Entry) bool { return e.For == spend.Handoff }) {
+		return "(handed off: nothing of it was in the conversation)"
+	}
+	return title
 }
