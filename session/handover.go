@@ -52,10 +52,10 @@ type handing struct {
 // (Lesson 103): nobody else can read it.
 func (h handing) why() engine.Handover {
 	switch {
+	case h.unopened:
+		return engine.Sealed // whether it is due or not, and whoever answered last
 	case h.was.Slug == "":
 		return engine.NoHandover
-	case h.unopened:
-		return engine.Sealed // whether it is due or not
 	case !h.due || h.was.Slug == h.now.Slug:
 		return engine.NoHandover
 	case h.was.UsableContextWindow() > h.now.UsableContextWindow():
@@ -80,12 +80,16 @@ func (tc *turnContext) begin(ctx context.Context, m models.Info, now, said []cod
 	if err := tc.alone(m, tc.history.ForPrompt(), coming); err != nil {
 		return err // Lesson 96: it is not recorded
 	}
+	if _, un := tc.unopened(m); un { // Lesson 103
+		tc.history.Record(said...)
+		how.fresh = len(said)
+		return nil // makeRoom has it made short before anything is sent, or stops if that is off
+	}
 	l := tc.look(m, 0, coming...)
 	why := tc.handover(m, l.now.size.Total(), l.at > 0)
 	// Lesson 101: what tools returned long ago can go for nothing now, if m has not had the
-	// conversation yet, and then it may fit. Not if the one before has to sum it up in any
-	// case (engine.Sealed): that one has it in its cache, and writes the better the more it reads.
-	if why != engine.Sealed && tc.shortenOld(ctx, m, l) {
+	// conversation yet, and then it may fit.
+	if tc.shortenOld(ctx, m, l) {
 		l = tc.look(m, 0, coming...)
 		why = tc.handover(m, l.now.size.Total(), l.at > 0)
 	}
@@ -99,7 +103,7 @@ func (tc *turnContext) begin(ctx context.Context, m models.Info, now, said []cod
 	}
 	least := l.least.size.Total()
 	switch {
-	case why == engine.NoHandover, why != engine.Sealed && least >= l.now.size.Total():
+	case why == engine.NoHandover, least >= l.now.size.Total():
 		tc.history.Record(coming...) // makeRoom has the rest
 		how.fresh = len(coming)
 		return nil
@@ -112,54 +116,56 @@ func (tc *turnContext) begin(ctx context.Context, m models.Info, now, said []cod
 	return tc.giveWay(ctx, m, how, l, why)
 }
 
-// handover says why the model that answered last is to sum the conversation up, if it is,
-// for the turn to go on with m. size is about how big the turn's next request is, and due
-// that this is too much for m.
+// handover says why somebody else than the turn's model is to sum the conversation up, or why
+// it is to be done at all, for the turn to go on with m. size is about how big the turn's next
+// request is, and due that this is too much for m.
 func (tc *turnContext) handover(m models.Info, size int64, due bool) engine.Handover {
-	last, _ := tc.last.get()
-	if tc.cfg.Lookup == nil || last.by.model == "" || tc.absent.has(last.by.model) {
-		return engine.NoHandover
+	h := handing{now: m, due: due, refused: tc.short.refused != nil, size: size}
+	_, h.unopened = tc.unopened(m)
+	if last, _ := tc.last.get(); tc.cfg.Lookup != nil && last.by.model != "" && !tc.absent.has(last.by.model) {
+		h.was = tc.cfg.windows.on(last.by.model, tc.cfg.Lookup(last.by.model))
 	}
-	was := tc.cfg.windows.on(last.by.model, tc.cfg.Lookup(last.by.model))
-	was.CompHash = last.by.compHash
-	_, unopened := tc.unopened(m)
-	return handing{was: was, now: m, due: due, refused: tc.short.refused != nil, size: size, unopened: unopened}.why()
+	return h.why()
 }
 
-// sumUp has the conversation made short: by the model that answered last if why says so, by
-// the turn's else.
+// sumUp has the conversation made short: by ws, one after the other (writers).
 //
-// If the one before cannot do it, the turn's does. That one cannot read all of it: it gets as
-// much as fits (Lesson 97), which is a worse summary, and the turn goes on. Codex does the
-// same only where the server makes the summary, and only with OpenAI (compact_model_fallback.
-// rs): with any other provider, a model that is gone ends every turn from then on
-// (openai/codex#70411, #54423). It is one more try, and not a chain: two models, and what
-// each of them said. And the one that could not is not asked first again, next turn.
-func (tc *turnContext) sumUp(ctx context.Context, how *shortening, why engine.Handover) error {
-	if why == engine.NoHandover {
-		return tc.makeShort(ctx, how)
-	}
-	last, _ := tc.last.get()
-	by, err := tc.as(last.by)
-	if err == nil {
-		how.by, how.longer = by, why == engine.Sealed
-		err = tc.makeShort(ctx, how)
-		how.by, how.longer = nil, false
-		if err == nil || ctx.Err() != nil || errors.Is(err, ErrNotShorter) || errors.Is(err, ErrNoRoomToAsk) || !model.Elsewhere(err) {
+// If the first cannot do it, the second does. When that is the turn's own, it cannot read all
+// of it: it gets as much as fits (Lesson 97), which is a worse summary, and the turn goes on.
+// Codex does the same only where the server makes the summary, and only with OpenAI
+// (compact_model_fallback.rs): with any other provider, a model that is gone ends every turn
+// from then on (openai/codex#70411, #54423). It is one more try, and not a chain: two models,
+// and what each of them said. And one that answered last, and could not, is not asked first
+// again, next turn.
+func (tc *turnContext) sumUp(ctx context.Context, how *shortening, why engine.Handover, ws []writer) error {
+	var before error
+	for i, w := range ws {
+		err := w.no
+		if err == nil {
+			if how.from, how.longer = w.of, why == engine.Sealed; w.by != tc {
+				how.by = w.by
+			}
+			err = tc.makeShort(ctx, how)
+			how.by, how.from, how.longer = nil, nil, false
+		}
+		switch {
+		case err == nil:
+			return nil
+		case ctx.Err() != nil, errors.Is(err, ErrNotShorter):
 			return err
+		case i > 0:
+			return fmt.Errorf("%s could not sum it up (%w), nor could %s (%w)", ws[0].model, before, w.model, err)
+		case i == len(ws)-1, w.no == nil && !model.Elsewhere(err):
+			return err
+		case errors.Is(err, ErrNoRoomToAsk) && why != engine.Sealed:
+			return err // the turn's model has less, and gets the same to read
 		}
-	}
-	from, to := last.by.model, tc.cfg.Engine.ModelName
-	if from == to { // of another family by now, and that is all (Sealed)
-		return err
-	}
-	tc.absent.add(from)
-	tc.emit(TurnEvent{engine.HandedOn{From: from, To: to, Err: err}})
-	if then := tc.makeShort(ctx, how); then != nil {
-		if ctx.Err() != nil {
-			return then
+		to := ws[i+1]
+		if w.by != tc {
+			tc.absent.add(w.model)
 		}
-		return fmt.Errorf("%s could not sum it up (%w), nor could %s (%w)", from, err, to, then)
+		tc.emit(TurnEvent{engine.HandedOn{From: w.model, To: to.model, Err: err, Of: to.of.source()}})
+		before = err
 	}
 	return nil
 }

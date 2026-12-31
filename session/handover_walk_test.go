@@ -118,7 +118,7 @@ func (s *moody) answer(n int, p model.Prompt) modeltest.Reply {
 	// had: what it was asked with, the tools, and all that was said, from the start.
 	if was := s.last; summing && was != nil && was.Model == p.Model && p.Model != s.on && !slices.ContainsFunc(p.Input, func(it codexapi.Item) bool {
 		return strings.Contains(textOf(it)+it.Output, "left out of this request")
-	}) {
+	}) && sealedIn(was.Input) == sealedIn(p.Input) { // else it is asked to sum up what was said (Lesson 103)
 		if n := len(was.Input); len(p.Input) < n || asJSON(t, p.Input[:n]) != asJSON(t, was.Input) || was.Reasoning.Effort != p.Reasoning.Effort || asJSON(t, was.Tools) != asJSON(t, p.Tools) {
 			t.Errorf("%s: it does not go on from the last one:\n%s at %v\nwas\n%s at %v", what, inShort(p.Input), p.Reasoning.Effort, inShort(was.Input), was.Reasoning.Effort)
 		}

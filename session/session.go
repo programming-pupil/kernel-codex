@@ -398,6 +398,11 @@ type Session struct {
 	// did something else, or did not know what that is: it is not asked again with them. For
 	// this session only, and not in its file: the next may have another server. Lesson 102.
 	unsealed absent
+	// inWords: what the server made could not be opened once, in this session, and the model
+	// writes all summaries from then on, whatever Config.CompactBy says. A user who goes back
+	// and forth between two models would pay for the whole of the conversation each time. For
+	// this session only, and not in its file. Lesson 103.
+	inWords atomic.Bool
 	// sealedBy is who made what the server made of the conversation; nil: it made nothing of
 	// it, or nobody said who. Written and read as last is. Lesson 103.
 	sealedBy *rollout.SealedBy
@@ -1188,6 +1193,7 @@ func (s *Session) turnContext(id string, p *permit) *turnContext {
 		last:      turnLast{s: s, p: p},
 		absent:    &s.absent,
 		unsealed:  &s.unsealed, // Lesson 102
+		inWords:   &s.inWords,  // Lesson 103
 		window:    s.window,
 		terminals: s.terminals,
 		rules:     s.rules,

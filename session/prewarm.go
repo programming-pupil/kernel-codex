@@ -90,6 +90,9 @@ func (s *Session) prewarm(ctx context.Context) {
 	if by := s.last.by.model; by != "" && by != m.Slug && s.tooMuchFor(cfg, m, sent) {
 		return // it is made short first (Lesson 98): nothing would go on from the warmup
 	}
+	if sealedIn(items) && cfg.opens(m, s.madeBy()) == cannotOpen {
+		return // so it is here, and the server would not take the warmup either (Lesson 103)
+	}
 	ecfg.Billed = func(b engine.Bill) { s.billedWarmup(b, sent) } // Lesson 89
 	h := cfg.pictures(snapshot(items), m)
 	if cfg.Lookup != nil {

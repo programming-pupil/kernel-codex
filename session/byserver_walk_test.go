@@ -70,7 +70,7 @@ func oneShort(t *testing.T, items []codexapi.Item) {
 func TestByServerWalk(t *testing.T) {
 	var w walked
 	w.walks(t, compact.ByServer)
-	if w.made.Load() < 25 || w.instead.Load() < 50 || w.handedOver.Load() < 25 || w.sealedUp.Load() < 8 || w.refused.Load() < 5 {
+	if w.made.Load() < 15 || w.instead.Load() < 50 || w.handedOver.Load() < 25 || w.sealedUp.Load() < 8 || w.refused.Load() < 5 {
 		t.Errorf("made by the server %d times, not %d, handed over %d, for what is sealed %d, refused %d: the walks go nowhere near", w.made.Load(), w.instead.Load(), w.handedOver.Load(), w.sealedUp.Load(), w.refused.Load())
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"sync/atomic"
 
 	"github.com/programming-pupil/kernel-codex/agentsmd"
 	"github.com/programming-pupil/kernel-codex/ask"
@@ -71,6 +72,7 @@ type turnContext struct {
 	last     turnLast      // the session's: who answered last, and the usage (Lesson 35)
 	absent   *absent       // the session's: the models it cannot ask any more (Lesson 98)
 	unsealed *absent       // the session's: the models its server makes nothing short with (Lesson 102)
+	inWords  *atomic.Bool  // the session's: the server is not asked any more (Lesson 103)
 	// window is the session's: only a turn changes it, and none beside it. Lesson
 	// 95.
 	window int64

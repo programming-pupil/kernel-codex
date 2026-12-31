@@ -75,7 +75,7 @@ func (t compactTask) run(ctx context.Context, tc *turnContext, _ string) (engine
 
 // compact returns how many requests it sent.
 func (t compactTask) compact(ctx context.Context, tc *turnContext) (sent int, _ error) {
-	if !compact.Worth(tc.history.ForPrompt()) {
+	if _, un := tc.unopened(tc.cfg.model()); !un && !compact.Worth(tc.history.ForPrompt()) { // Lesson 103
 		return 0, ErrNothingToCompact
 	}
 	if w := tc.warm; w != nil { // as in a regular turn: the request goes on from it
@@ -98,10 +98,16 @@ func (t compactTask) compact(ctx context.Context, tc *turnContext) (sent int, _ 
 	_, at := compact.When{Counts: tc.cfg.AutoCompact.Counts}.Line(m).Passed(size, last.first)
 	how := shortening{keep: t.keep}
 	why := tc.handover(m, size, at > 0)
-	if why != engine.NoHandover { // else there is nothing to say: it is what the user asked for
-		tc.emit(TurnEvent{engine.Compacting{Phase: engine.Asked, Size: tc.size(m, nil), Counted: size, Line: at, By: last.by.model, Why: why}})
+	ws, err := tc.writers(m, &how, why)
+	if err != nil {
+		return 0, err
 	}
-	err = tc.sumUp(ctx, &how, why)
+	if why != engine.NoHandover { // else there is nothing to say: it is what the user asked for
+		ev := engine.Compacting{Phase: engine.Asked, Size: tc.size(m, nil), Counted: size, Line: at, Why: why}
+		tc.byWhom(&ev, ws[0])
+		tc.emit(TurnEvent{ev})
+	}
+	err = tc.sumUp(ctx, &how, why, ws)
 	return how.sent, err
 }
 
@@ -124,6 +130,8 @@ type shortening struct {
 	// longer: the short conversation takes the place of the long one even if it is no
 	// shorter. There is a part in that which the turn's model cannot read (engine.Sealed).
 	longer bool
+	// from is what is summed up, if not the conversation as the session has it. Lesson 103.
+	from *original
 }
 
 // makeShort asks the model for a summary, or the server to make the conversation short
@@ -134,6 +142,10 @@ type shortening struct {
 // Two may be at work here (Lesson 98). by is who writes the summary: the request is all
 // its own, its name, its tools, its window, for it is to be the next one the server had
 // from it. tc is who goes on with it: the conversation is made for that.
+//
+// And it need not be the session's conversation that is summed up (Lesson 103). how.from is
+// the same as it was before the server made something of it: read whole, by one who has not
+// read it yet, or no more. What comes of it takes the place of the session's all the same.
 func (tc *turnContext) makeShort(ctx context.Context, how *shortening) error {
 	by := how.by
 	if by == nil {
@@ -145,17 +157,31 @@ func (tc *turnContext) makeShort(ctx context.Context, how *shortening) error {
 	if ctx.Err() != nil {
 		return context.Cause(ctx) // left behind, maybe, and nothing was read (turnHistory.ForPrompt)
 	}
-	end := len(items) - how.fresh - how.since
-	old, read := items[:end], read[:end]
 	tc.req = tc.tools(items)
 	before := tc.sizeOf(tc.cfg.model(), items)
-	by.req = by.tools(read)
+	end := len(items) - how.fresh - how.since
+	old, dropped := items[:end], tc.dropped
+	var asked tokencount.Size
+	if o := how.from; o == nil {
+		read = read[:end]
+		old = tc.asRead(old)
+		by.req = by.tools(read)
+		asked = by.sizeOf(m, read)
+	} else { // Lesson 103
+		var err error
+		if old, err = o.upTo(how.fresh > 0); err != nil {
+			return err
+		}
+		read, dropped = readBy(by, old), o.dropped
+		defer func(was *requestTools) { tc.req = was }(tc.req) // what the request has is not what the turn's has
+		by.req = by.cfg.requestTools(m, read)
+		asked = lastTurn{}.size(0, read, by.req, m.UsableContextWindow())
+	}
 	cfg, input := by.summaryRequest(read)
 	cfg.AccessProgram = by.asks
-	asked := by.sizeOf(m, read)
 	ask := compact.Request{Prompt: tc.cfg.CompactPrompt, Keep: how.keep}
 	sq := newSqueeze(m, input, by.req.beside(), ask, asked) // Lesson 97
-	if r := tc.short.refused; r != nil && by == tc {
+	if r := tc.short.refused; r != nil && by == tc && how.from == nil {
 		sq.after(r)
 	}
 	cfg.Billed = func(b engine.Bill) { tc.billed(spend.Compact, b, sq.size) }
@@ -176,7 +202,7 @@ func (tc *turnContext) makeShort(ctx context.Context, how *shortening) error {
 		if ctx.Err() != nil {
 			return context.Cause(ctx)
 		}
-		never := false
+		never := errors.Is(why, errNotAll)
 		if asks {
 			var yes bool
 			if yes, never = instead(why); !yes {
@@ -198,7 +224,7 @@ func (tc *turnContext) makeShort(ctx context.Context, how *shortening) error {
 	if n, long := sq.tooMuch(); n > 0 {
 		tc.cfg.windows.refused(cfg.ModelName, n, long)
 	}
-	short := tc.shortOf(old, in, tc.cfg.model())
+	short := tc.shortOf(old, in, tc.cfg.model(), dropped)
 	brought := len(hostcontext.InForce(short.Items)) // before the turn brings more
 	fresh := how.fresh
 	if fresh > 0 {
@@ -210,7 +236,7 @@ func (tc *turnContext) makeShort(ctx context.Context, how *shortening) error {
 	if after.Total() >= before.Total() && !how.longer {
 		return ErrNotShorter
 	}
-	done := engine.Compacted{Phase: how.phase, Summary: in.summary, Said: short.Said, Left: short.Left, Going: goingOn(short.started, short.Items), Still: short.still(brought, hostcontext.Lost(items, short.Items)), Before: before, After: after}
+	done := engine.Compacted{Phase: how.phase, Summary: in.summary, Of: how.from.source(), Said: short.Said, Left: short.Left, Going: goingOn(short.started, short.Items), Still: short.still(brought, hostcontext.Lost(items, short.Items)), Before: before, After: after}
 	if in.sealed != nil {
 		done.Sealed = &engine.SealedFor{Model: cfg.ModelName, CompHash: m.CompHash, Chars: len(in.sealed.EncryptedContent)}
 	}
@@ -266,13 +292,15 @@ type madeShort struct {
 // what it had, and can have again (Lesson 100). The last two are the same whoever made it
 // short: with what the server had made alone, gpt-6-luna did not call a tool it had found,
 // 2 times of 2, and looked for a file it had saved with find.
-func (tc *turnContext) shortOf(old []codexapi.Item, in standIn, m models.Info) madeShort {
-	old = tc.asRead(old)
+//
+// old has the pictures in it that m does not take (asRead); dropped is how many of the user's
+// messages are not in it any more.
+func (tc *turnContext) shortOf(old []codexapi.Item, in standIn, m models.Info, dropped int) madeShort {
 	short := madeShort{started: tc.started()}
 	if from, first := tc.asGoesOn(m, old), tc.startsWith(old); in.sealed != nil {
-		short.Short = compact.ReplaceSealed(from, first, *in.sealed, tc.keeps(m), tc.dropped)
+		short.Short = compact.ReplaceSealed(from, first, *in.sealed, tc.keeps(m), dropped)
 	} else {
-		short.Short = compact.Replace(from, first, in.summary, tc.keeps(m), tc.dropped)
+		short.Short = compact.Replace(from, first, in.summary, tc.keeps(m), dropped)
 	}
 	short.had = tc.had(old, short.Items)
 	short.found, short.had.Tools = tc.hadTools(m, old, short.Items)

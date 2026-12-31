@@ -33,13 +33,19 @@ type standIn struct {
 var (
 	errKeepWords = errors.New("what is to be kept above all, only the model can be told")
 	errTooLong   = errors.New("the conversation does not fit the window, and the server cannot be told what was left out")
+	// errNotAll: Lesson 103. It would be the same all over again the next time.
+	errNotAll = errors.New("not every model that this session goes on with can open what it makes")
 )
 
 // serverMay says whether the server is to make the conversation short, by's model being the
 // one it is asked with. false with an error: the user wants it to, and that is why not.
 func (tc *turnContext) serverMay(by *turnContext, how *shortening, sq *squeeze) (bool, error) {
-	if tc.cfg.CompactBy != compact.ByServer || tc.unsealed.has(by.cfg.Engine.ModelName) {
-		return false, nil // the second was said when it was found out
+	if tc.cfg.CompactBy != compact.ByServer || tc.unsealed.has(by.cfg.Engine.ModelName) || tc.inWords.Load() {
+		return false, nil // the second and the third were said when they were found out
+	}
+	if how.longer { // Lesson 103
+		tc.inWords.Store(true)
+		return false, errNotAll
 	}
 	from, to := by.cfg.Engine.ModelName, tc.cfg.Engine.ModelName
 	made := rollout.SealedBy{Model: from, CompHash: by.cfg.model().CompHash, Provider: tc.cfg.provider()}

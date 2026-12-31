@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/compact"
+	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/rollout"
 )
 
@@ -28,6 +30,48 @@ type original struct {
 	// summed: it does not start where the conversation did, but at a summary, the last there
 	// was: what is before that, everybody who has read the conversation since has read so.
 	summed bool
+}
+
+// source is what a summary of it is written of.
+func (o *original) source() engine.Source {
+	switch {
+	case o == nil:
+		return engine.FromHistory
+	case o.summed:
+		return engine.FromSummary
+	}
+	return engine.FromSaid
+}
+
+// upTo is what of it is to be summed up: all of it, or, if the user has said something that
+// nobody has answered yet (fresh), what was there before the turn.
+func (o *original) upTo(fresh bool) ([]codexapi.Item, error) {
+	switch {
+	case !fresh:
+		return o.items, nil
+	case o.began <= 0:
+		return nil, errNotThere
+	}
+	return o.items[:o.began], nil
+}
+
+// readBy is items, a part of an original, as the model of by reads them for the summary: with
+// the pictures it takes, and without what another one thought: it may not open that either,
+// and what was thought is not what is to be summed up. A call without the thought before it
+// is fine with the server, id and all (2026-12-31).
+func readBy(by *turnContext, items []codexapi.Item) []codexapi.Item {
+	return by.cfg.pictures(fixed(withoutThoughts(items)), by.cfg.model()).ForPrompt()
+}
+
+// withoutThoughts is items without the reasoning that only a server can read.
+func withoutThoughts(items []codexapi.Item) []codexapi.Item {
+	return slices.DeleteFunc(slices.Clone(items), isSealedThought)
+}
+
+// isSealedThought says whether it is reasoning that has nothing in it for anybody but the
+// server that made it. A Chat Completions server's is text (Lesson 31), and stays.
+func isSealedThought(it codexapi.Item) bool {
+	return it.Type == "reasoning" && !slices.ContainsFunc(it.Content, func(p codexapi.ContentPart) bool { return p.Type == "reasoning_text" })
 }
 
 // Why there is no original to go back to.

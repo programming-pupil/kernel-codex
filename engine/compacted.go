@@ -39,9 +39,33 @@ const (
 	TookLess Handover = "took_less"
 	// Sealed: the server has made a part of the conversation into something that only the
 	// models of one family read, and the turn's is of another. Codex's
-	// CompactionReason::CompHashChanged.
+	// CompactionReason::CompHashChanged. It is not said by this that the one before sums it
+	// up: Lesson 103, Unopened.
 	Sealed Handover = "sealed"
 )
+
+// Source is what a summary is written of. Lesson 103.
+type Source string
+
+const (
+	// FromHistory: of the conversation as the session has it.
+	FromHistory Source = ""
+	// FromSaid: of all that was said, as the session's file has it.
+	FromSaid Source = "as_said"
+	// FromSummary: of the last summary there was, and all that was said since, as the file
+	// has it.
+	FromSummary Source = "since_summary"
+)
+
+// Unopened is what the server made of the conversation, and the turn's model cannot open. It
+// is the reason Sealed. Lesson 103.
+type Unopened struct {
+	SealedFor
+	// Provider is at whose server it was made.
+	Provider string
+	// Said is what the server said when it was sent that; nil: it was not, for it was known.
+	Said error
+}
 
 // Compacting: the conversation is about to be made short, by itself: the model is
 // asked for the summary next. That takes some seconds in which nothing else
@@ -61,14 +85,20 @@ type Compacting struct {
 	// why: it is the one that answered last. Lesson 98.
 	By  string
 	Why Handover
+	// Unopened is what cannot be opened, if that is why, and From what the summary is
+	// written of. Lesson 103.
+	Unopened *Unopened
+	From     Source
 }
 
 // HandedOn: From, the model that answered last, was to write the summary, and could not,
 // or may not be asked: Err says why. To, the turn's, writes it, after this. It is asked
-// once: there is nobody else. Lesson 98.
+// once: there is nobody else. Lesson 98. Since Lesson 103 it may be the other way about; and
+// Of is what To writes it of.
 type HandedOn struct {
 	From, To string
 	Err      error
+	Of       Source
 }
 
 // SummaryCut: the request for the summary, which goes out next, does without a part of
@@ -105,6 +135,9 @@ type Compacted struct {
 	// Sealed: the server made the conversation short, and there is nothing to read. nil:
 	// the model wrote Summary. Lesson 102.
 	Sealed *SealedFor
+	// Of is what Summary was written of: if it is not FromHistory, the conversation was short
+	// before, too, and the summary took the place of what could not be opened. Lesson 103.
+	Of Source
 	// Said is how many messages of the user's stayed, word for word; Left how
 	// many did not, this time and before.
 	Said, Left int

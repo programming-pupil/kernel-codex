@@ -44,6 +44,9 @@ type shortenings struct {
 	// up. It says how much that model takes once it has taken a shorter one (windows.refused);
 	// till then, how much to leave for it (keeps). Lesson 98.
 	unproven *rejection
+	// unread is what the server said when it was sent something that it could not open; nil: it
+	// was not, or there is nothing of the kind any more. Lesson 103.
+	unread error
 	// noFile says that what tools returned could not be saved, and so not made short: the
 	// turn does not try again. Lesson 101.
 	noFile bool
@@ -119,7 +122,7 @@ func (tc *turnContext) warn(format string, args ...any) {
 // made short first, and the summary was as long as the last one: what no summary takes
 // the place of. opening: the user has said something after that.
 func (tc *turnContext) least(m models.Info, old []codexapi.Item, opening bool) (a inRequest) {
-	short := tc.shortOf(old, standIn{}, m).Items
+	short := tc.shortOf(tc.asRead(old), standIn{}, m, tc.dropped).Items
 	if i := compact.Last(old); i >= 0 {
 		short[compact.Last(short)] = old[i]
 	}
@@ -166,6 +169,15 @@ func (tc *turnContext) makeRoom(ctx context.Context, how *shortening) error {
 	for s := &tc.short; ; {
 		m := tc.cfg.model() // each time: its window may turn out to be smaller (Lesson 97)
 		l := tc.look(m, how.fresh+how.since)
+		if by, un := tc.unopened(m); un { // Lesson 103: whatever the line says
+			if tc.cfg.AutoCompact.Off {
+				return &UnopenedError{Model: m.Slug, By: by, Said: s.unread, Off: true}
+			}
+			if err := tc.giveWay(ctx, m, how, l, engine.Sealed); err != nil {
+				return err
+			}
+			continue
+		}
 		if tc.shortenOld(ctx, m, l) { // Lesson 101
 			continue // it may be enough
 		}
@@ -206,19 +218,20 @@ func (tc *turnContext) giveWay(ctx context.Context, m models.Info, how *shorteni
 	if s.refused != nil {
 		was.Refused = s.refused.err
 	}
-	if why != engine.NoHandover {
-		last, _ := tc.last.get()
-		was.By = last.by.model
-		if s.refused != nil {
-			s.unproven = s.refused
-		}
+	ws, err := tc.writers(m, how, why)
+	if err != nil {
+		return err
+	}
+	tc.byWhom(&was, ws[0])
+	if was.By != "" && s.refused != nil {
+		s.unproven = s.refused
 	}
 	tc.emit(TurnEvent{was})
-	err := tc.sumUp(ctx, how, why)
+	err = tc.sumUp(ctx, how, why, ws)
 	// If the turn's model refuses that, too, it is its turn: it goes down step by step
 	// till one is taken (squeeze), which the one before had no reason to.
 	s.tried = s.refused == nil || was.By == "" || tc.absent.has(was.By)
-	s.refused, s.replies = nil, 0
+	s.refused, s.unread, s.replies = nil, nil, 0
 	if errors.Is(err, ErrNotShorter) {
 		s.stays, s.warned = l.now.size.Total(), true
 		tc.warn("%v. It goes on, over the line", fmt.Errorf(notCompacted, err))
@@ -231,6 +244,27 @@ func (tc *turnContext) giveWay(ctx context.Context, m models.Info, how *shorteni
 		how.fresh += n
 	}
 	return nil
+}
+
+// byWhom puts into ev who writes the summary, if it is not the turn's model, what of, and, if
+// that is why, what the turn's cannot open.
+func (tc *turnContext) byWhom(ev *engine.Compacting, w writer) {
+	if w.by != tc {
+		ev.By = w.model
+	}
+	if ev.From = w.of.source(); ev.Why != engine.Sealed {
+		return
+	}
+	made := tc.last.madeBy()
+	ev.Unopened = &engine.Unopened{SealedFor: engine.SealedFor{Model: made.Model, CompHash: made.CompHash}, Provider: made.Provider, Said: tc.short.unread}
+	for _, it := range tc.history.ForPrompt() {
+		if it.IsSealed() {
+			ev.Unopened.Chars = len(it.EncryptedContent)
+		}
+	}
+	if ev.Size.Total() == 0 { // there is no line, and nobody looked
+		ev.Size = tc.size(tc.cfg.model(), nil)
+	}
 }
 
 // goOnShort has the turn go on with a conversation that was made short: with the

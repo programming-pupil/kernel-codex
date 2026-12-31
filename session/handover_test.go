@@ -69,7 +69,11 @@ func (pl *place) answer(n int, p model.Prompt) modeltest.Reply {
 	}
 	switch {
 	case reply != nil:
-		return withUsage(reply(n, p), int(size))
+		r := reply(n, p)
+		if r.Err != nil && len(r.Events) == 0 {
+			return r // it says no: nothing is billed
+		}
+		return withUsage(r, int(size))
 	case what == "summary":
 		return withUsage(modeltest.Items(modeltest.Message("final_answer", handoff)), int(size))
 	case what == "sealed":
@@ -180,7 +184,7 @@ func TestHandover(t *testing.T) {
 		{"a part of it that it cannot open", handing{was: big, now: other, unopened: true}, engine.Sealed}, // Lesson 103: TestOpens has when that is
 		{"nor can the same model, of another family by now", handing{was: big, now: m("big", 100_000, "c"), unopened: true}, engine.Sealed},
 		{"and it does not fit either", handing{was: big, now: small, due: true, unopened: true}, engine.Sealed},
-		{"nobody has answered, and it cannot open it", handing{now: other, unopened: true}, ""},
+		{"nobody that can be asked has answered, and it cannot open it", handing{now: other, unopened: true}, engine.Sealed},
 		{"no window is known", handing{was: m("x", 0, ""), now: m("y", 0, ""), due: true, refused: true, size: 10}, ""},
 	} {
 		if got := tt.h.why(); got != tt.want {
@@ -953,15 +957,16 @@ func TestSaidAndBilled(t *testing.T) {
 
 // TestSealed: the server has sealed a part of the conversation for the family of the one
 // before. The conversation is short, and fits; no summary of it is shorter. It gives way to
-// one all the same, or the new one would be sent what it cannot open. One of the same
-// family can, and is. A name may be of another family by now: what counts is what it was when
-// it answered.
+// one all the same, or the new one would be sent what it cannot open; and the new one writes
+// that itself, of what was said (Lesson 103; before that, the one before did). One of the same
+// family can open it, and is sent it. A name may be of another family by now: what counts is
+// what it was when it answered.
 func TestSealed(t *testing.T) {
 	for _, tt := range []struct {
 		to   string
 		want []string
 	}{
-		{"huge", []string{"big turn", "big summary", "huge turn"}},
+		{"huge", []string{"big turn", "huge summary", "huge turn"}},
 		{"small", []string{"big turn", "small turn"}},
 		{"big", []string{"big turn", "big summary", "big turn"}},
 	} {
