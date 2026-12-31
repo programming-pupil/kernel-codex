@@ -120,6 +120,7 @@
 | 98 | `course/98-smaller-window` | 换到小窗口的模型：旧历史由旧模型来压，压完归新模型；旧模型叫不动，换新模型压一次 |
 | 99 | `course/99-after-compact` | 压缩（三）：历史压掉了，命令还在跑：后台命令、脚本连名带号重说一遍，没答的题原样留着，没主的话换个主人 |
 | 100 | `course/100-found-again` | 压缩（四）：拿到过的东西压完怎么找回来：叫过的工具、宿主说过的话、没看过的图原样留；全文和看过的图留一句在哪，文件真在才说 |
+| 101 | `course/101-shorten-old` | 旧的工具结果先缩短：白带掉的够付一次重写了，就一次全缩；缓存反正没了也缩；剩下怎么完的、报错的几行、全文在哪 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -148,50 +149,51 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 100 课 压缩（四）：拿到过的东西压完怎么找回来：搜来的工具、看过的图、存下的全文、宿主带来的话
+## 本分支：第 101 课 旧的工具结果先缩短：读过的文件、跑过的测试，攒够一批，换成一句和路径
 
 | | |
 |---|---|
-| 上一课 | `course/99-after-compact` |
-| 下一课 | 第 101 课 旧的工具结果先缩短：读过的文件、跑过的测试，隔几圈只留一句和路径（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/99-after-compact..course/100-found-again` |
+| 上一课 | `course/100-found-again` |
+| 下一课 | 第 102 课 压缩（五）：服务端压缩与失败回退（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/100-found-again..course/101-shorten-old` |
 
-给四千个客户发券，输出太长，全文存成了文件。压了一次，再问某个客户的券码，模型翻两遍目录，说找不到。文件就在盘上，是那句「在哪」压没了。这一课把拿到过的东西分两种办：小的、没处再拿的，原样留；大的、存着文件的，留一句在哪。
+修一个结算页，走了 25 封请求，最后一封两万 token，八成半是工具拿回来的，大多已经过时：改之前的文件，修好之前的报错。删掉一份，缓存就从那儿断，后面全要按没见过的价重付，那一封反而贵一倍多。这一课算清什么时候缩才划算，缩成什么样才不耽误事。
 
-- 搜到又叫过的工具（`compact/found.go`）：那次搜索连同结果原样留在历史里，只剩叫过的几个，最多 8 个。只留名字不行，模型照着名字还要再搜。宿主换过、收回过的，按现在的写（`session/found.go`）。
-- 宿主还有效的话（`hostcontext.InForce`）：原样留在原处。它说过一次就不再说，压掉就没人说了。放不下的，把名字告诉宿主（`engine.Still.Lost`），再带一次就重新说给模型听。
-- 模型还没看过的图：原样留，等它开过口。写交接的那次不算看过。服务器正嫌请求太长的时候不留，只说在哪。
-- 存下的全文、看过的图（`session/had.go`、`worldstate/had.go`）：跟在交接后面补一段，用「没人叫过的工具」的输出说。各说最近 5 个，前面的报个数。每次都去磁盘上看一眼，文件没了就不说。
-- 直接贴进来的图没有文件：占位那句写明，要再看得请用户再贴一次。
-- 只有 `exec` 的模型：补几行在脚本里叫过的工具怎么写（`tools.Docs`）。
-- 压第二次：上回补的那段先读回来，再把新的接上，不会丢，也不会越攒越长。续上、分叉、回滚都不用更正：东西还在原处。
-- 给过又收回的工具，续上以后还认得：恢复时把压掉的那段也翻一遍（`session/restore.go`）。
-- 也告诉你：压完多一行，它手里还有什么（`engine.Compacted.Still`）。
-- 没有新开关、新配置项，会话文件里没有新的行。
+- 什么时候缩（`shorten/plan.go`）：旧结果白带掉的钱，够付一次重写了，就把能缩的一次全缩。不用猜后面还有几封，也没有数要挑；最坏大约付两份。便宜缓存的模型自己就等得久。
+- 不等账的三种时候：缓存反正没了（放过半小时、换了模型、换了工具表）；快到压缩线，而且缩了够；旧图攒到 8 MB。
+- 要重写多少，从服务器还认得的地方算（`promptcache.Reached`）：它只往回看 20 个存档点，长会话里从开头就断。
+- 缩成什么样（`shorten/shorten.go`）：怎么完的、说出了毛病的行（最多 10 行）、全文在哪。叫工具的那一步不动，配对不断。
+- 先存再缩（`spill.SaveWhole`）：没存过的先存一份；存不下全部，就不缩。
+- 不缩的（`session/older.go`）：最近三次回信要来的、你回答它的话、省不下 200 token 的、没有文件的图。
+- 接在自动压缩前面：缩了够就不写交接；不够就一份不缩，交接照着完整的写。
+- 会话文件只追加一行 `tool_outputs_shortened`，原文一个字不动。续上、分叉、回滚和内存里一字不差。
+- 预热之前先缩；长连接上前面改过，整份重发。
+- 压缩以后，缩过的那几份在哪，`had_earlier` 一样会说，给当时就没读全的让位。
+- 开关 `shortened_outputs`，默认开。
+- 顺手修了第 90 课的一个毛病（`quota/keeper.go`）：回信等着写额度文件的时候电脑睡着了，醒来把别人写的新数当成假的扔掉，同一档又提醒一遍。
 
 ```console
-$ kcodex exec compact -last
-makes the conversation short
-context compacted: about 20,542 tokens → about 2,024
-2 messages of yours kept word for word
-the model still has: where to find 1 saved output; where to find 1 picture
+$ kcodex exec "会员用满减券，结算页的价钱算错了……"
+…
+older tool results: 9 made short for the model (1 picture), about 13,642 tokens → about 6,141. Sent along so far, they have cost what it costs to be rid of them. All of it is in …
 …
 ```
 
 已知的口子：
 
-- 说了全文在哪，模型不一定去看。真跑的一趟里，店里正好有一组优惠券工具，它一直去问那几个工具，没去翻文件。
-- 宿主的话放不下时，只告诉宿主和你，没告诉模型。
-- 换到没有 shell 的模型时压了一次，全文在哪就不说了，换回来也没有。看不了图的模型不受影响：图在哪照样写着。
-- 脚本里看的图，路径要是算出来的，历史里没写是哪张，压完就说不出。
-- 改过哪些文件，不另记：历史里只看得出补丁改的，命令改的看不出，缺一半的单子比没有更糟。`git status` 说得全。
+- 缓存特别便宜、会话又特别长，它等得偏久：同一趟活走到 193 封，省 32%；固定攒满 5,000 token 的省 44%。换来的是最坏的时候不难看。
+- 一轮中间换了工具表，那一封缓存也断了，现在认不出，错过一次白缩的机会。
+- 续上旧会话时，不知道上回是什么工具表，不猜。
+- 源码里正好写着 `error`、`failed` 的行也会留下来，多几行。
+- 预热没成，也当成刚发过，那一封不会按「缓存没了」来缩。
+- 缩过的图只说在哪，打开看到的是现在的文件。
 
-和 Codex 不同：Codex v0.172 本机压缩时，宿主还有效的话也原样放回；搜来的工具、全文和图的路径都不留，看交接写没写。别的 agent 刚来的信它原样留，kcodex 还没有子 agent。
+和 Codex 不同：Codex v0.172 平时不缩，工具结果进历史那一刻截一次，往后不动；只有请服务器压缩、请求自己都装不下时，才从最新的往回把结果换成一句话。它也没有对应的开关。
 
 ```bash
 make test
-go test -race -v ./compact ./hostcontext ./spill ./worldstate
-go test -race -v -run 'Outlive|Had|Found|Brought|Unseen|ScriptTools|SavedOutput|Still' ./session ./kcodex ./cmd/kcodex
+go test -race -v ./shorten ./promptcache ./spill ./history ./rollout
+go test -race -v -run 'Shorten|LeftBehind' ./session ./kcodex ./cmd/kcodex
 ```
 
 ## 环境
