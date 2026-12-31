@@ -1,8 +1,6 @@
 package shorten
 
 import (
-	"time"
-
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/promptcache"
 	"github.com/programming-pupil/kernel-codex/tokencount"
@@ -137,17 +135,4 @@ func (p Plan) Now(cold bool, over int64) (Why, bool) {
 		return Paid, true
 	}
 	return "", false
-}
-
-// Gone says whether the server may have dropped what it read at last, asked to keep it for
-// ttl (promptcache.TTL30m, or ""; TTL12h). It keeps it for so long at least, and does not say
-// for how long it did.
-func Gone(last, now time.Time, ttl string) bool {
-	d := 30 * time.Minute
-	if ttl == promptcache.TTL12h {
-		d = 12 * time.Hour
-	}
-	// By the clock on the wall: the other one stands still while the machine sleeps, and a
-	// night would be no time at all.
-	return !last.IsZero() && now.Round(0).Sub(last.Round(0)) >= d
 }

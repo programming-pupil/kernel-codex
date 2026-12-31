@@ -83,6 +83,7 @@ func (t compactTask) compact(ctx context.Context, tc *turnContext) (sent int, _ 
 		if err := w.wait(ctx, tc.cfg.prewarmWait()); err != nil {
 			return 0, err
 		}
+		tc.last.warmed(w) // Lesson 105
 	}
 	m := tc.cfg.model()
 	program, err := tc.cfg.Access.For(m)

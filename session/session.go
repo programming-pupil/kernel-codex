@@ -23,6 +23,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/ids"
 	"github.com/programming-pupil/kernel-codex/imagegen"
 	"github.com/programming-pupil/kernel-codex/models"
+	"github.com/programming-pupil/kernel-codex/promptcache"
 	"github.com/programming-pupil/kernel-codex/quota"
 	"github.com/programming-pupil/kernel-codex/rollout"
 	"github.com/programming-pupil/kernel-codex/shellenv"
@@ -159,6 +160,9 @@ type Config struct {
 	toolsets int
 	// windows is what the session learned of how much its models take. Lesson 97.
 	windows *windows
+	// ago is for tests: how long ago a time was, by a computer that sleeps, or whose clock was
+	// set. nil: since. Lesson 105.
+	ago func(time.Time) time.Duration
 	// Clock is what the model reads the time from, with clock.curr_time.
 	// nil: the system's. Lesson 68.
 	Clock clock.Clock
@@ -388,10 +392,10 @@ type Session struct {
 	// lastTools is about what the tools took of what last counts. Written and
 	// read with it. Lesson 88.
 	lastTools int64
-	// lastAt is when the server had the conversation last, in a request or a warmup: how
-	// long it has it in its cache counts from there. Zero: never, or nobody knows. It is
-	// read and written as last is. Lesson 101.
-	lastAt time.Time
+	// kept is what the server has of the conversation in its cache: when it was sent it last, in
+	// a request or a warmup. Zero: never, or nobody knows. It is read and written as last is.
+	// Lessons 101 and 105.
+	kept promptcache.Kept
 	// lastBeside are the tools that went beside the conversation then, for the server reads
 	// them first; nil: nobody knows, or none did. Lesson 101.
 	lastBeside []codexapi.Tool

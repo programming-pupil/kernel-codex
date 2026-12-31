@@ -6,7 +6,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/promptcache"
@@ -142,26 +141,6 @@ func TestNow(t *testing.T) {
 	} {
 		if why, now := tt.p.Now(tt.cold, tt.over); why != tt.want || now != (tt.want != "") {
 			t.Errorf("%s: %q, %v, want %q", tt.name, why, now, tt.want)
-		}
-	}
-}
-
-func TestGone(t *testing.T) {
-	now := time.Now() // with the other clock in it
-	for _, tt := range []struct {
-		last time.Time
-		ttl  string
-		want bool
-	}{
-		{now.Add(-29 * time.Minute), "", false},
-		{now.Add(-30 * time.Minute), "", true},
-		{now.Add(-31 * time.Minute), "30m", true},
-		{now.Add(-31 * time.Minute), "12h", false},
-		{now.Add(-12 * time.Hour), "12h", true},
-		{time.Time{}, "", false}, // nobody knows
-	} {
-		if got := shorten.Gone(tt.last, now, tt.ttl); got != tt.want {
-			t.Errorf("%v ago, kept for %q: %v", now.Sub(tt.last), tt.ttl, got)
 		}
 	}
 }

@@ -6,6 +6,7 @@ import (
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/models"
+	"github.com/programming-pupil/kernel-codex/promptcache"
 )
 
 // Lesson 35: the model changes between two turns, and the history the
@@ -79,10 +80,17 @@ func (t turnLast) get() (l lastTurn, tools int64) {
 	return l, tools
 }
 
-// sent is Session.lastAt and lastBeside. Lesson 101.
-func (t turnLast) sent() (at time.Time, beside []codexapi.Tool) {
-	t.p.do(func() { at, beside = t.s.lastAt, t.s.lastBeside })
-	return at, beside
+// sent is Session.kept and lastBeside. Lesson 101.
+func (t turnLast) sent() (kept promptcache.Kept, beside []codexapi.Tool) {
+	t.p.do(func() { kept, beside = t.s.kept, t.s.lastBeside })
+	return kept, beside
+}
+
+// warmed is settleWarm for the turn, which waited for w. Lesson 105.
+func (t turnLast) warmed(w *warmup) {
+	if w.read() {
+		t.p.do(func() { t.s.kept = w.kept(t.s.kept) })
+	}
 }
 
 // read is Session.lastRead. Lesson 104.
@@ -95,11 +103,16 @@ func (t turnLast) read() (r lastRead) {
 // with the history as it is now, the reply's items in it, and the tools the
 // request had. Of one without a usage, or with an empty one, only who: what
 // it wrote stays with what is to be estimated. Lesson 88. read is how many items of the
-// history the request had.
-func (t turnLast) replied(by answerer, u *codexapi.Usage, tools *requestTools, read int) {
+// history the request had, and at when it was sent: that is when the server read them, however
+// long it wrote after that (Lesson 105).
+func (t turnLast) replied(by answerer, u *codexapi.Usage, tools *requestTools, read int, at time.Time) {
 	n := u.Total()
 	t.p.do(func() {
-		t.s.last.by, t.s.lastAt, t.s.lastBeside = by, time.Now(), tools.beside() // Lesson 101
+		cached := 0
+		if u != nil {
+			cached = u.InputTokensDetails.CachedTokens
+		}
+		t.s.last.by, t.s.kept, t.s.lastBeside = by, t.s.kept.Asked(at, cached), tools.beside() // Lesson 101
 		t.s.lastRead = lastRead{items: read}
 		if n == 0 {
 			return

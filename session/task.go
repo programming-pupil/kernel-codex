@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"sync/atomic"
+	"time"
 
 	"github.com/programming-pupil/kernel-codex/agentsmd"
 	"github.com/programming-pupil/kernel-codex/ask"
@@ -192,6 +193,7 @@ func (regularTask) run(ctx context.Context, tc *turnContext, _ string) (engine.R
 			tc.recordInput()
 			return engine.Result{}, err
 		}
+		tc.last.warmed(w) // Lesson 105
 	}
 	var warned string
 	warn := func(err error) {
@@ -293,11 +295,12 @@ func (tc *turnContext) leg(ctx context.Context, m models.Info, cfg engine.Config
 	by := tc.answerer(m)
 	var sent tokencount.Size
 	var read int                                                        // how many items the request has. Lesson 104
+	var at time.Time                                                    // when it was sent. Lesson 105
 	cfg.Billed = func(b engine.Bill) { tc.billed(spend.Turn, b, sent) } // Lesson 89
 	cfg.Notify = func(ev engine.Event) {
 		switch e := ev.(type) {
 		case engine.RequestSent:
-			sent, read = tc.size(m, nil), len(tc.history.ForPrompt())
+			sent, read, at = tc.size(m, nil), len(tc.history.ForPrompt()), time.Now()
 			e.Context = sent // Lesson 88
 			if search != nil {
 				search.asked(e.Input)
@@ -309,7 +312,7 @@ func (tc *turnContext) leg(ctx context.Context, m models.Info, cfg engine.Config
 		case engine.ReplyReceived:
 			// Who answers, and the usage: what the next turn checks the history
 			// against (Lesson 35).
-			tc.last.replied(by, e.Reply.Usage, tc.req, read)
+			tc.last.replied(by, e.Reply.Usage, tc.req, read, at)
 			tc.absent.back(by.model)
 			tc.pin.replied()
 			tc.short.replies++ // Lesson 96

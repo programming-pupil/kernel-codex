@@ -9,6 +9,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/models"
+	"github.com/programming-pupil/kernel-codex/promptcache"
 )
 
 // Lesson 33: while the user is still typing, the session gets the model
@@ -44,6 +45,32 @@ type warmup struct {
 	started time.Time
 	cancel  context.CancelFunc
 	done    chan struct{} // closed once the warmup has ended
+	failed  bool          // it did; to be read after done
+}
+
+// over says that w has ended.
+func (w *warmup) over() bool {
+	select {
+	case <-w.done:
+		return true
+	default:
+		return false
+	}
+}
+
+// read says that the server has read what w sent it, as far as anybody knows: one that failed, or
+// was given up on, may have come to nothing. Lesson 105.
+func (w *warmup) read() bool { return w.over() && !w.failed }
+
+// kept is k once the server has read what w sent it.
+func (w *warmup) kept(k promptcache.Kept) promptcache.Kept {
+	switch {
+	case k.Read.IsZero(): // it is the first it hears of it
+		return k.Asked(w.started, 0)
+	case k.Read.Before(w.started):
+		k.Read = w.started
+	}
+	return k
 }
 
 // prewarm starts a warmup, if the session is idle and none is on its way.
@@ -53,13 +80,10 @@ func (s *Session) prewarm(ctx context.Context) {
 	if s.active != nil {
 		return // the turn's own requests keep the connection warm
 	}
-	if w := s.warm; w != nil {
-		select {
-		case <-w.done: // over: whatever it got ready, the model keeps
-		default:
-			return // on its way: the next turn takes it
-		}
+	if w := s.warm; w != nil && !w.over() {
+		return // on its way: the next turn takes it
 	}
+	s.settleWarm() // over: whatever it got ready, the model keeps
 	s.warm = nil
 	cfg := s.cfg.Load()
 	if _, ok := cfg.Engine.Model.(model.Prewarmer); !ok {
@@ -107,12 +131,19 @@ func (s *Session) prewarm(ctx context.Context) {
 	wctx, cancel := context.WithCancel(ctx)
 	w := &warmup{started: time.Now(), cancel: cancel, done: make(chan struct{})}
 	s.warm = w
-	s.lastAt = w.started // the server has all of it again (Lesson 101)
 	go func() {
 		defer close(w.done)
 		defer cancel()
-		_ = engine.Prewarm(wctx, ecfg, h) // failed: the turn goes on without
+		w.failed = engine.Prewarm(wctx, ecfg, h) != nil // then the turn goes on without
 	}()
+}
+
+// settleWarm notes what the server has read of the conversation by the warmup, once that is
+// over: all of it again, if it did not fail (Lesson 105). Nobody else is at the session then.
+func (s *Session) settleWarm() {
+	if w := s.warm; w != nil && w.read() {
+		s.kept = w.kept(s.kept)
+	}
 }
 
 // tooMuchFor says whether size is over m's line, or, with nobody to make the conversation

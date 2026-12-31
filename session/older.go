@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/programming-pupil/kernel-codex/ask"
+	"github.com/programming-pupil/kernel-codex/clock"
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/excerpt"
@@ -62,12 +63,28 @@ func (o older) look() shorten.Plan {
 // cold says that the server has nothing of the conversation that this model could go on
 // from: another one had it last, or it was too long ago, or it had other tools, now being
 // those of the next request; it reads them first. To go back to a model within the half hour
-// would find some of what that one had; nobody keeps count of that.
-func (o older) cold(last answerer, at time.Time, beside []codexapi.Tool, now *requestTools) bool {
-	if last.model != o.cfg.Engine.ModelName || shorten.Gone(at, time.Now(), o.cfg.Engine.CacheTTL) {
+// would find some of what that one had; nobody keeps count of that. If nobody knows when it had
+// it last, it is not said to be cold.
+func (c *Config) cold(last answerer, kept promptcache.Kept, beside []codexapi.Tool, now *requestTools) bool {
+	if last.model != c.Engine.ModelName || !kept.Read.IsZero() && c.left(kept) == 0 {
 		return true
 	}
 	return beside != nil && !slices.EqualFunc(beside, now.beside(), sameTool)
+}
+
+// left is for how long the server is sure to have kept in its cache yet. Lesson 105.
+func (c *Config) left(kept promptcache.Kept) time.Duration {
+	return kept.Left(c.Engine.CacheTTL, c.since)
+}
+
+// since is how long ago at was. Both of the computer's clocks count (clock.Between): the one
+// that only goes forward stands still while the machine sleeps, and a night would be no time at
+// all; the one on the wall may be set back, and then nothing would ever be over. Lesson 105.
+func (c *Config) since(at time.Time) time.Duration {
+	if c.ago != nil {
+		return c.ago(at)
+	}
+	return clock.Between(at, time.Now())
 }
 
 // short is what is to stay of it, the result of a tool, and how many bytes of pictures go.
@@ -231,8 +248,8 @@ func (tc *turnContext) old(l look) (o older, p shorten.Plan, why shorten.Why, du
 	if len(p.Old) == 0 {
 		return o, p, "", false
 	}
-	at, beside := tc.last.sent()
-	why, due = p.Now(o.cold(last.by, at, beside, tc.req), over)
+	kept, beside := tc.last.sent()
+	why, due = p.Now(o.cfg.cold(last.by, kept, beside, tc.req), over)
 	if why == shorten.Cold && newlyShort(tc.window, last) {
 		return o, p, "", false
 	}
@@ -281,7 +298,7 @@ func (s *Session) shortenIdle(cfg *Config, m models.Info) {
 		return
 	}
 	p, req := o.look(), cfg.requestTools(m, o.items)
-	why, due := p.Now(o.cold(s.last.by, s.lastAt, s.lastBeside, req), 0)
+	why, due := p.Now(cfg.cold(s.last.by, s.kept, s.lastBeside, req), 0)
 	if !due || why == shorten.Cold && newlyShort(s.window, s.last) {
 		return
 	}

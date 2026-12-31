@@ -4,12 +4,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
-	"time"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/declared"
 	"github.com/programming-pupil/kernel-codex/dynamic"
 	"github.com/programming-pupil/kernel-codex/engine"
+	"github.com/programming-pupil/kernel-codex/promptcache"
 	"github.com/programming-pupil/kernel-codex/rollout"
 	"github.com/programming-pupil/kernel-codex/spend"
 	"github.com/programming-pupil/kernel-codex/tools"
@@ -41,10 +41,11 @@ type Restored struct {
 	id    string
 	items []codexapi.Item // the history, the calls left unanswered answered
 	last  lastTurn
-	// lastAt is when the last reply came. Lesson 101.
-	lastAt time.Time
-	turns  int64     // the highest turn id given
-	set    *Settings // the settings the last thread_settings_applied wrote
+	// kept is what the server has of it in its cache, by when the replies came. Lessons 101
+	// and 105.
+	kept  promptcache.Kept
+	turns int64     // the highest turn id given
+	set   *Settings // the settings the last thread_settings_applied wrote
 	// aborted are the calls left without their output, in order: each is
 	// answered "aborted" in items.
 	aborted []string
@@ -123,7 +124,7 @@ func restore(saved *rollout.Saved, turn string, original bool) *Restored {
 			}
 			if it.FromModel() {
 				answers()
-				r.lastAt = l.At() // Lesson 101
+				r.kept.Read = l.At() // Lesson 101
 			}
 			if it.IsSealed() && asked.model != "" { // Lesson 103: by whom, but not at whose server
 				r.sealedBy = &rollout.SealedBy{Model: asked.model, CompHash: asked.compHash, Provider: saved.Meta.ModelProvider}
@@ -200,7 +201,7 @@ func restore(saved *rollout.Saved, turn string, original bool) *Restored {
 				r.open = ""
 			case ev.Type == "token_count" && ev.Info != nil && ev.Info.Last.Total > 0: // Lesson 88
 				answers()
-				r.lastAt = l.At() // Lesson 101
+				r.kept = r.kept.Asked(l.At(), ev.Info.Last.Cached) // Lesson 105
 				r.last.tokens, tokensAt = int64(ev.Info.Last.Total), len(items)
 				if r.last.first == 0 { // Lesson 96
 					r.last.first = int64(ev.Info.Last.Input)
@@ -297,7 +298,7 @@ const (
 func (s *Session) restore(r *Restored) {
 	s.history.Record(r.items...)
 	s.last, s.window, s.dropped = r.last, r.window, r.dropped
-	s.lastAt = r.lastAt     // Lesson 101
+	s.kept = r.kept         // Lesson 101
 	s.sealedBy = r.sealedBy // Lesson 103
 	s.account.a = r.spent.Clone()
 	s.lastTools = s.toolsCounted() // Lesson 88
