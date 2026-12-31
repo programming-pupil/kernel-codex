@@ -165,7 +165,7 @@ func TestChatLoop(t *testing.T) {
 func TestChatContextOutput(t *testing.T) {
 	srv := apitest.New(t, modeltest.Answer("好。"))
 	srv.Chat()
-	st, err := model.Chat{Client: &codexapi.Client{BaseURL: srv.URL(), APIKey: "test"}}.Stream(t.Context(), model.Prompt{Model: "m", Input: []codexapi.Item{
+	st, err := overChat(&codexapi.Client{BaseURL: srv.URL(), APIKey: "test"}).Stream(t.Context(), model.Prompt{Model: "m", Input: []codexapi.Item{
 		codexapi.UserMessage("在吗"), modeltest.Message("final_answer", "在。"),
 		codexapi.ContextOutput("open_file", "a.go </external_open_file>"), codexapi.UserMessage("改这个")}})
 	if err != nil {
@@ -197,7 +197,7 @@ func TestChatNotice(t *testing.T) {
 	srv.Chat()
 	c := &codexapi.Client{BaseURL: srv.URL(), APIKey: "test"}
 	for _, n := range []int{6, 8} {
-		s, err := model.Chat{Client: c}.Stream(t.Context(), model.Prompt{Model: "m", Input: history[:n]})
+		s, err := overChat(c).Stream(t.Context(), model.Prompt{Model: "m", Input: history[:n]})
 		if err != nil {
 			t.Fatal(err)
 		}

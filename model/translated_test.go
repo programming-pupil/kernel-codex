@@ -29,6 +29,12 @@ func picky(refuses ...string) func(int, model.Prompt) modeltest.Reply {
 	}
 }
 
+// overChat is Chat as a session has it: what the API has no place for is written another way
+// before Chat gets it. Lesson 108.
+func overChat(c *codexapi.Client) *model.Translated {
+	return &model.Translated{Model: model.Chat{Client: c}, Server: dialect.Knowing(0)}
+}
+
 func types(items []codexapi.Item) (out []string) {
 	for _, it := range items {
 		out = append(out, it.Type)
@@ -257,7 +263,7 @@ func TestTranslatedChat(t *testing.T) {
 	refund := modeltest.Call("c1", "refund", `{"id":"1"}`)
 	refund.Namespace = "orders"
 	patch := modeltest.CustomCall("c2", "apply_patch", "x")
-	tr := &model.Translated{Model: model.Chat{Client: &codexapi.Client{BaseURL: srv.URL(), APIKey: "test"}}, Server: dialect.Knowing(0)}
+	tr := overChat(&codexapi.Client{BaseURL: srv.URL(), APIKey: "test"})
 	s, err := tr.Stream(t.Context(), model.Prompt{Model: "m", Tools: []codexapi.Tool{codexapi.NamespaceTool("orders", "", codexapi.FunctionTool("refund", "", nil))},
 		Input: []codexapi.Item{codexapi.UserMessage("一"), codexapi.ConfigurationUpdate("high"), refund, modeltest.Search("q"), patch,
 			codexapi.ToolOutput(refund, "R-1"), codexapi.ToolOutput(patch, "ok"), codexapi.UserMessage("再退一单")}})

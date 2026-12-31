@@ -40,7 +40,7 @@ func TestChatCustomHistory(t *testing.T) {
 	c, got := recorder(t)
 	call := modeltest.CustomCall("call_1", "apply_patch", "*** Begin Patch\n*** Delete File: \"a\" & <b>\n*** End Patch\n")
 	p := model.Prompt{Model: "m", Input: []codexapi.Item{codexapi.UserMessage("删掉它"), call, codexapi.ToolOutput(call, "Success.")}}
-	if _, err := (model.Chat{Client: c}).Stream(context.Background(), p); err == nil {
+	if _, err := overChat(c).Stream(context.Background(), p); err == nil {
 		t.Fatal("the recorder answers 400: want an error")
 	}
 	if len(*got) != 1 {

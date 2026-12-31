@@ -2,13 +2,12 @@ package model
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
-	"github.com/programming-pupil/kernel-codex/fragment"
+	"github.com/programming-pupil/kernel-codex/dialect"
 )
 
 // Chat is the model behind a server that speaks Chat Completions only
@@ -66,13 +65,15 @@ func (e *Unsupported) Error() string {
 //     words around it "text" parts (Lesson 60);
 //   - a call's output is a "tool" message, its text: a picture in it is
 //     refused (Lesson 59);
-//   - a call of a custom tool, which a session that comes from a
-//     Responses server has in its history (Lesson 56), is a call of a
-//     function whose one argument, input, is the text;
 //   - the tools are functions, nested in "function";
 //   - the effort goes at the top, reasoning_effort;
 //   - Meta goes in the headers only: Chat Completions' metadata field is
 //     not client_metadata, and a server may refuse what it does not know.
+//
+// That is all it does, and it is a matter of spelling. What the API has no place for, a call to
+// a tool in a namespace, a custom tool's, a search the server ran, an output nobody called for,
+// it refuses, as before; but a session does not send it any more: Translated has written it
+// another way by then (Lesson 108, package dialect).
 //
 // It changes nothing p points to.
 func chatRequest(p Prompt) (codexapi.ChatRequest, error) {
@@ -123,7 +124,6 @@ func messages(input []codexapi.Item) ([]codexapi.ChatMessage, error) {
 			reply = nil
 		}
 	}
-	answered, said := map[string]bool{}, 0
 	for _, it := range input {
 		switch {
 		case it.Type == "message" && it.Role == "assistant":
@@ -172,84 +172,32 @@ func messages(input []codexapi.Item) ([]codexapi.ChatMessage, error) {
 				reply = &codexapi.ChatMessage{Role: "assistant"}
 			}
 			reply.ReasoningContent += text
-		case it.IsToolCall():
+		case it.Type == "function_call":
 			if it.QualifiedName() != it.Name { // Lesson 47: Chat has no namespaces
 				return nil, &Unsupported{fmt.Sprintf("a call to a tool in a namespace (%s)", it.QualifiedName())}
+			}
+			if dialect.AsksAfter(it) {
+				flush() // no part of what the model said before it, which has been sent as it is
 			}
 			if reply == nil {
 				reply = &codexapi.ChatMessage{Role: "assistant"}
 			}
-			arguments, err := chatArguments(it)
-			if err != nil {
-				return nil, err
-			}
 			reply.ToolCalls = append(reply.ToolCalls, codexapi.ChatToolCall{ID: it.CallID, Type: "function",
-				Function: codexapi.ChatFunctionCall{Name: it.Name, Arguments: arguments}})
-		case it.IsToolOutput():
+				Function: codexapi.ChatFunctionCall{Name: it.Name, Arguments: it.Arguments}})
+		case it.Type == "function_call_output" && !it.IsContextOutput():
 			flush()
 			output, err := chatOutput(it)
 			if err != nil {
 				return nil, err
 			}
-			id := it.CallID
-			if cell, _, ok := it.Notice(); ok && answered[id] {
-				said++
-				ask := noticed(cell, said)
-				id, out = ask.ToolCalls[0].ID, append(out, ask)
-			}
-			answered[id] = true
-			out = append(out, codexapi.ChatMessage{Role: "tool", ToolCallID: id, Content: &output})
-		case it.IsContextOutput(): // Lesson 82
-			// A "tool" message has to answer a call. So it is the user's,
-			// between marks that say it is from elsewhere.
-			flush()
-			output, err := chatOutput(it)
-			if err != nil {
-				return nil, err
-			}
-			output = fragment.External(it.Name, output)
-			out = append(out, codexapi.ChatMessage{Role: "user", Content: &output})
+			out = append(out, codexapi.ChatMessage{Role: "tool", ToolCallID: it.CallID, Content: &output})
 		default:
-			// configuration_update, additional_tools (Lesson 25), and any
-			// kind to come.
+			// What dialect.ChatCompletions says, and any kind to come.
 			return nil, &Unsupported{fmt.Sprintf("an item of type %q", it.Type)}
 		}
 	}
 	flush()
 	return out, nil
-}
-
-// noticed is what comes before the n'th thing a script said by itself, a
-// second output of its call (codexapi.ScriptNotice). In Chat Completions the
-// "tool" messages stand right behind the message with their calls, one for
-// each, and OpenAI's answers 400 to any other. So this is written as if the
-// model had asked after the script, cell, just then: a call of wait, which it
-// has if a script can run on. As a "user" message the words would be sent
-// with less ado, and would be the user's. Lesson 73.
-//
-// The history has nothing of the call. It is the same one each time the
-// history is sent, for that only gets longer: what the server has cached of
-// it stays good.
-func noticed(cell, n int) codexapi.ChatMessage {
-	return codexapi.ChatMessage{Role: "assistant", ToolCalls: []codexapi.ChatToolCall{{ID: fmt.Sprintf("notice_%d", n), Type: "function",
-		Function: codexapi.ChatFunctionCall{Name: "wait", Arguments: fmt.Sprintf(`{"cell_id":"%d"}`, cell)}}}}
-}
-
-// chatArguments are the arguments of call it in Chat Completions, where
-// few servers know custom tools: the text of such a call as the function
-// takes it that apply_patch is for a model without them, {"input": …}.
-// Lesson 56.
-func chatArguments(it codexapi.Item) (string, error) {
-	if it.Type != "custom_tool_call" {
-		return it.Arguments, nil
-	}
-	var b strings.Builder
-	enc := json.NewEncoder(&b)
-	enc.SetEscapeHTML(false) // <, > and & as they are: a patch has many
-	err := enc.Encode(struct {
-		Input string `json:"input"`
-	}{it.Input})
-	return strings.TrimSuffix(b.String(), "\n"), err
 }
 
 // chatOutput is the result of a call as a "tool" message holds it: text,
