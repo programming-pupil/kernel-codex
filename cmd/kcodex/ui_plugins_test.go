@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -85,6 +86,34 @@ func TestExecUIPluginHangs(t *testing.T) {
 	}
 	if !strings.Contains(stderr.String(), "\n[hangs] plugin: ") || stdout.String() != "好了。\n" {
 		t.Errorf("stdout: %q, stderr:\n%s", stdout.String(), stderr.String())
+	}
+}
+
+// TestSerial: a plugin that is late says so while exec prints what the turn
+// cost. No line is lost, and none is cut into by the other's; run with -race.
+func TestSerial(t *testing.T) {
+	var b bytes.Buffer
+	p := &execPrinter{w: &serial{w: &b}}
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			for range 50 {
+				p.pluginSays(pluginhost.Line{Plugin: "late", Text: "好了"}) // holds p.mu
+			}
+		})
+		wg.Go(func() {
+			for range 50 {
+				p.interrupted() // does not
+			}
+		})
+	}
+	wg.Wait()
+	got := map[string]int{}
+	for l := range strings.Lines(b.String()) {
+		got[l]++
+	}
+	if len(got) != 2 || got["[late] 好了\n"] != 200 || got["turn interrupted\n"] != 200 {
+		t.Errorf("%v", got)
 	}
 }
 

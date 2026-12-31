@@ -517,6 +517,19 @@ func (p *execPrinter) lines(s string, n int, codes ...string) {
 	}
 }
 
+// serial is a writer for more than one goroutine: what one writes is not cut
+// into by another. fmt's Fprint functions write once each. Lesson 75.
+type serial struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+func (s *serial) Write(b []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.w.Write(b)
+}
+
 // spent prints what exec has used, the way Codex's exec counts it
 // (blended_total): the input the cache did not cover, plus the output; then
 // what that cost, and what the whole session has, if it went on from one

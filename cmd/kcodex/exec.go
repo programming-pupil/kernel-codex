@@ -872,12 +872,15 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		asked.Effort, asked.ServiceTier = st.Effort, st.ServiceTier
 	}
 	params := info.Params(asked)
-	p := &execPrinter{w: stderr, color: color, model: info, params: params, provider: providerID,
+	// A plugin says what it has to say whenever it is ready, also while kcodex
+	// itself is printing: from here on, one line at a time (Lesson 75).
+	screen := &serial{w: stderr}
+	p := &execPrinter{w: screen, color: color, model: info, params: params, provider: providerID,
 		hideReasoning: cfg.HideAgentReasoning, session: sess.ID(), used: sess.SpentHere, search: ac.WebSearch, imageGen: ac.ImageGen}
 	if saved != nil {
 		p.workdir = cwd
 	}
-	plugins := uiPlugins(cfg, stderr) // Lesson 75
+	plugins := uiPlugins(cfg, screen) // Lesson 75
 	p.pluginNames = pluginNames(plugins)
 	on := p.print
 	if asker != nil {
@@ -886,10 +889,10 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	if typed {
 		if prompt, err = readTyped(ctx, stdin); err != nil {
 			if ctx.Err() != nil {
-				fmt.Fprintln(stderr, "kcodex: interrupted")
+				fmt.Fprintln(screen, "kcodex: interrupted")
 				return 1
 			}
-			fmt.Fprintf(stderr, "kcodex: %v\n\n%s", err, execUsage)
+			fmt.Fprintf(screen, "kcodex: %v\n\n%s", err, execUsage)
 			return 2
 		}
 	}
@@ -913,7 +916,7 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		// Failed or stopped, the turn may have changed files all the same.
 		p.changes(*diffFile) // Lesson 57
 		if err := writeDiff(*diffFile, p.diff, turns > 0); err != nil {
-			fmt.Fprintln(stderr, "kcodex:", err)
+			fmt.Fprintln(screen, "kcodex:", err)
 			diffErr = err
 		}
 		if !errors.Is(err, kc.ErrSuspended) { // then somebody waits for kcodex to be gone
@@ -957,12 +960,12 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	}
 	turn, serr := suspended()
 	if serr != nil {
-		fmt.Fprintln(stderr, "kcodex: warning: SIGTERM: the turn could not be suspended:", serr)
+		fmt.Fprintln(screen, "kcodex: warning: SIGTERM: the turn could not be suspended:", serr)
 	}
 	if errors.Is(err, kc.ErrSuspended) {
 		p.spent(sess.SpentHere(), sess.Spent(), prices)
 		if err := saveSuspended(ac.SessionsDir, sess.ID(), turn); err != nil {
-			fmt.Fprintln(stderr, "kcodex:", err)
+			fmt.Fprintln(screen, "kcodex:", err)
 			return 1
 		}
 		p.suspended(turn)
