@@ -629,6 +629,9 @@ func (p *execPrinter) cut(c engine.OutputCut, of string) {
 	if c.Lines > 0 {
 		in = fmt.Sprintf(" (%s lines in all)", thousands(c.Lines))
 	}
+	if c.ToFit { // Lesson 106
+		in += "; there is no room for more"
+	}
 	switch { // Lesson 92
 	case c.File != "" && c.NotSaved != "":
 		in += "; only the start is in " + c.File + ": " + c.NotSaved

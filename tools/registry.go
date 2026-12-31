@@ -330,6 +330,9 @@ func (r *Registry) RunOutput(ctx context.Context, call codexapi.Item) (out codex
 	c := Call{ID: call.CallID, Namespace: call.Namespace, Name: name, Arguments: call.Arguments,
 		Turn:     TurnOf(ctx), // Lesson 50: what the session put in the turn's context
 		Freeform: freeform, Input: call.Input}
+	if fits := c.Turn.Fits; fits != nil { // Lesson 106: what a script calls has no part, and Truncation goes for it
+		c.Turn.Truncation = fits(call.CallID)
+	}
 	var err error
 	if p, ok := as[PartsTool](e.tool); ok { // Lesson 59
 		out, err = p.HandleParts(ctx, c)

@@ -60,6 +60,10 @@
           "description": "Tell the model in the conversation, not in tool_search, where the tools it can look for come from. Stable; on by default.",
           "type": "boolean"
         },
+        "fitted_outputs": {
+          "description": "With little room left in the conversation, give the model less of an output than usual, and the rest in a file. Stable; off by default.",
+          "type": "boolean"
+        },
         "idle_compaction": {
           "description": "While nobody is there, write the summary before the server drops the conversation from its cache. Under development; off by default.",
           "type": "boolean"

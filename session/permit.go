@@ -70,6 +70,9 @@ type turnHistory struct {
 	cut func(engine.OutputCut)
 	// saving is where all of such a result goes. Lesson 92.
 	saving saving
+	// fitted is how much of the result of a call there is room for; nil: policy goes for all.
+	// Lesson 106.
+	fitted *fitting
 	// sealed is told, with the permit, that a part of a reply is for the server only: what it
 	// made, unasked, of what was said before. Lesson 103.
 	sealed func()
@@ -80,7 +83,7 @@ type turnHistory struct {
 // the model reads (throughGate). That is done before the permit is asked for:
 // whoever takes it back must not wait for it.
 func (t turnHistory) Record(items ...codexapi.Item) {
-	items, cuts := throughGate(t.saving.save(readyImages(items, t.images), t.policy), t.policy)
+	items, cuts := t.gate(readyImages(items, t.images))
 	t.p.do(func() {
 		recordItems(t.h, t.rec, items...)
 		if t.sealed != nil && sealedIn(items) {
@@ -91,6 +94,20 @@ func (t turnHistory) Record(items ...codexapi.Item) {
 	for _, c := range cuts {
 		t.cut(c)
 	}
+}
+
+// gate is items with the results of tools as the history gets them (throughGate), those that are
+// cut saved whole before.
+func (t turnHistory) gate(items []codexapi.Item) (out []codexapi.Item, cuts []engine.OutputCut) {
+	if t.fitted == nil {
+		return throughGate(t.saving.save(items, t.policy), t.policy)
+	}
+	for i := range items { // each has a limit of its own
+		p := t.fitted.of(items[i].CallID)
+		one, cut := throughGate(t.saving.save(items[i:i+1], p), p)
+		out, cuts = append(out, one...), append(cuts, cut...)
+	}
+	return out, t.fitted.cutsOf(cuts)
 }
 
 // ForPrompt returns every item; nil once the permit is revoked. A turn

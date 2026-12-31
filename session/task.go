@@ -64,7 +64,9 @@ type turnContext struct {
 	history   engine.History // the session's, through the turn's permit
 	// whole is history with the pictures in it that the turn's model does not take:
 	// another may (as). Lesson 98.
-	whole    engine.History
+	whole engine.History
+	// fitted is how much of what each call returned there is room for. Lesson 106.
+	fitted   *fitting
 	emit     func(Msg)     // puts an event with the turn's id on the queue, through the permit
 	pending  *pendingInput // the input steered into the turn (Lesson 12)
 	pin      *effortPin    // the session's: the effort its requests send (Lesson 24)
@@ -303,6 +305,7 @@ func (tc *turnContext) leg(ctx context.Context, m models.Info, cfg engine.Config
 			sent, read, at = tc.size(m, nil), len(tc.history.ForPrompt()), time.Now()
 			e.Context = sent              // Lesson 88
 			e.Remaining = tc.remaining(m) // Lesson 106
+			tc.fit(m, e.Remaining)
 			if search != nil {
 				search.asked(e.Input)
 			}
@@ -310,6 +313,10 @@ func (tc *turnContext) leg(ctx context.Context, m models.Info, cfg engine.Config
 				drawing.asked(e.Input)
 			}
 			ev = e
+		case engine.ToolStarted:
+			if e.Parent == "" { // Lesson 106: in their order, before any of them runs
+				tc.fitted.started(e.Call.CallID)
+			}
 		case engine.ReplyReceived:
 			// Who answers, and the usage: what the next turn checks the history
 			// against (Lesson 35).
@@ -360,6 +367,9 @@ func (tc *turnContext) leg(ctx context.Context, m models.Info, cfg engine.Config
 		Post: func(callID string, qs []ask.Posted) {
 			tc.emit(TurnEvent{engine.QuestionsPosted{CallID: callID, Questions: qs}})
 		}}
+	if tc.cfg.FitOutputs { // Lesson 106
+		turn.Fits = tc.fitted.of
+	}
 	if search != nil {
 		turn.Search = search.search
 	}

@@ -138,6 +138,9 @@ type Config struct {
 	// ShortenOutputs has what tools returned long ago give way to a few lines, and the
 	// path of a file with all of it (package shorten): where OutputsDir is. Lesson 101.
 	ShortenOutputs bool
+	// FitOutputs has the model get no more of a tool's output than there is room for before
+	// the conversation is made short. Lesson 106.
+	FitOutputs bool
 	// AskTimeout is how long a question of the model's waits for the
 	// user's answer (UserInputRequested); past it the turn goes on, and
 	// the model reads that nobody answered. 0: as long as it takes, which
@@ -1199,8 +1202,13 @@ func (s *Session) turnContext(id string, p *permit) *turnContext {
 		sealed: func() { // Lesson 103
 			s.sealedBy = &rollout.SealedBy{Model: cfg.Engine.ModelName, CompHash: cfg.model().CompHash, Provider: cfg.provider()}
 		}}
+	fitted := &fitting{keeps: h.policy}
+	if cfg.FitOutputs { // Lesson 106
+		h.fitted = fitted
+	}
 	tc := &turnContext{
 		id:        id,
+		fitted:    fitted,
 		sessionID: s.id,
 		cfg:       cfg,
 		history:   cfg.pictures(h, cfg.model()), // Lesson 60

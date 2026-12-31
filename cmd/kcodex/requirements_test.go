@@ -95,6 +95,7 @@ func TestFeaturesListPinned(t *testing.T) {
 		"command_sessions_world_state    under development  true\n" +
 		"current_time_reminder           under development  false\n" +
 		"deferred_tool_world_state       stable             true\n" +
+		"fitted_outputs                  stable             false\n" +
 		"idle_compaction                 under development  false\n" +
 		"image_generation                stable             false\n" +
 		"incremental_exec_tools          under development  true\n" +

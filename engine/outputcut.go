@@ -14,6 +14,9 @@ import "github.com/programming-pupil/kernel-codex/codexapi"
 type OutputCut struct {
 	CallID string
 	codexapi.Cut
+	// ToFit says that it got less than its model keeps where there is room: there is little
+	// left in the conversation. Lesson 106.
+	ToFit bool
 }
 
 func (OutputCut) isEvent() {}

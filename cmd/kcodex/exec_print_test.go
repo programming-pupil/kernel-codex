@@ -78,7 +78,7 @@ func TestExecPrinterCut(t *testing.T) {
 		engine.ToolStarted{Call: slow}, engine.ToolStarted{Call: read}, engine.ToolStarted{Call: list},
 		engine.ToolDone{Call: read, Output: "1\n2\n3\n4\n5\n"}, // done first, and recorded after c1
 		engine.OutputCut{CallID: "c1", Cut: codexapi.Cut{Of: 1_227_250, Read: 10_000}},
-		engine.OutputCut{CallID: "c2", Cut: codexapi.Cut{Of: 1779, Read: 1000, Lines: 180}},
+		engine.OutputCut{CallID: "c2", Cut: codexapi.Cut{Of: 1779, Read: 1000, Lines: 180}, ToFit: true},
 		engine.ToolDone{Call: slow, Output: "ok\n"},
 		engine.ToolDone{Call: list, Output: "big.log\n"},
 	} {
@@ -98,7 +98,7 @@ read_file {"path":"big.log"}
 2
 3
 … +2 lines
-… read_file: the model got the start and the end: 1,000 of 1,779 tokens (180 lines in all)
+… read_file: the model got the start and the end: 1,000 of 1,779 tokens (180 lines in all); there is no room for more
 tool
 exec_command {"cmd":"./check.sh"}
  succeeded in Nms:

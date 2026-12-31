@@ -180,6 +180,13 @@ const (
 	// path of a file with all of it, once that is cheaper than to go on sending it. kcodex's
 	// own flag: Codex keeps all of it till the conversation is compacted. Lesson 101.
 	ShortenedOutputs = "shortened_outputs"
+	// FittedOutputs: of what a tool returns the model gets no more than there is room for
+	// before the conversation is made short, where that is less than it gets as a rule. kcodex's
+	// own flag: Codex cuts at the same length however little room there is; Gemini CLI has it
+	// follow the room. Off: with a window as large as they are, and AsyncCompaction, it never
+	// comes to that; in a small one it helped with one task, and was in the way of another.
+	// Lesson 106.
+	FittedOutputs = "fitted_outputs"
 	// UIPlugins: the programs of the config's [ui_plugins] may write a line
 	// into kcodex's screen. kcodex's own flag: Codex's plugin host has none,
 	// for nothing starts it yet. Lesson 75.
@@ -187,8 +194,8 @@ const (
 )
 
 // All is kcodex's features. Their stages and defaults are Codex's, but
-// for SavedOutputs, WashedOutputs, TerminalScreens, AutoCompaction, IdleCompaction, ShortenedOutputs
-// and UIPlugins, which Codex does not have, and the defaults of ImageGeneration, of AsyncCompaction,
+// for SavedOutputs, WashedOutputs, TerminalScreens, AutoCompaction, IdleCompaction, ShortenedOutputs,
+// FittedOutputs and UIPlugins, which Codex does not have, and the defaults of ImageGeneration, of AsyncCompaction,
 // which Codex has off, and of CommandSessions
 // and IncrementalExecTools, which Codex turned on after v0.172 (PRs 65746 and
 // 68665): its instant_interrupt is under development, yet on by default.
@@ -280,6 +287,10 @@ var All = Registry{
 	{
 		Key: ShortenedOutputs, Stage: Stable, Default: true,
 		Doc: "send what tools returned long ago as a few lines and the path of a file, once that is cheaper",
+	},
+	{
+		Key: FittedOutputs, Stage: Stable, Default: false,
+		Doc: "with little room left in the conversation, give the model less of an output than usual, and the rest in a file",
 	},
 	{
 		Key: ImageGeneration, Stage: Stable, Default: false,

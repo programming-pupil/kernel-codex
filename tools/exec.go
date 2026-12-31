@@ -42,6 +42,10 @@ type Turn struct {
 	// Truncation is how much of a tool's output the turn's model keeps:
 	// the most a command's output may take (Lesson 22's catalog).
 	Truncation models.TruncationPolicy
+	// Fits, if not nil, says what Truncation is for the call callID: less than that, if there is
+	// little room left in the conversation. Not for what a script calls, for that is not going
+	// there. Lesson 106.
+	Fits func(callID string) models.TruncationPolicy
 	// NoTTY refuses a command that asks for a terminal: the feature
 	// unified_exec_tty is off (Lesson 51).
 	NoTTY bool
