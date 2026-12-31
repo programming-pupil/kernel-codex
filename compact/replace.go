@@ -73,6 +73,9 @@ type Short struct {
 	// Said is how many of the user's messages are in it, Left how many there were
 	// before those, which are not: since the conversation began.
 	Said, Left int
+	// Answers is how many of the answers to them are in it, the last ones: in a new window, for
+	// otherwise the summary has what they said (StartAnew). Lesson 107.
+	Answers int
 }
 
 // Replace is the conversation that takes the place of items: the instructions, if
@@ -99,18 +102,18 @@ type Short struct {
 // take half of the room; the user's words have the rest, and all of it if there is
 // nothing of the kind.
 func Replace(items []codexapi.Item, instructions, summary string, room int64, dropped int) Short {
-	short := replace(items, instructions, room, dropped)
+	short := replace(items, instructions, keeping{room: room}, dropped)
 	short.Items = append(short.Items, fragment.New(fragment.ConversationSummary, "\n"+introduction(short.Said, short.Left)+"\n\n"+summary+"\n"))
 	return short
 }
 
 // replace is Replace, but for the summary.
-func replace(items []codexapi.Item, instructions string, room int64, dropped int) Short {
+func replace(items []codexapi.Item, instructions string, k keeping, dropped int) Short {
 	var short Short
 	if instructions != "" {
 		short.Items = append(short.Items, fragment.New(fragment.Instructions, instructions))
 	}
-	stay, said, left := kept(items, room)
+	stay, said, left := k.kept(items)
 	left += dropped
 	short.Said, short.Left = said, left
 	short.Items = append(short.Items, stay...)
@@ -134,12 +137,21 @@ func introduction(said, left int) string {
 	return s + " Go on from what the summary says."
 }
 
+// keeping is what stays of a conversation: of the user's messages, room tokens.
+type keeping struct {
+	room int64
+	// anew: nothing sums up the rest (StartAnew). Lesson 107.
+	anew bool
+}
+
 // kept are the user's messages in items, oldest first, the latest of them, room
 // tokens in all, and among them the questions that wait for an answer, and what stays
 // as it is (asIs); said is how many messages those are, left how many there were before.
-func kept(items []codexapi.Item, room int64) (stay []codexapi.Item, said, left int) {
+func (k keeping) kept(items []codexapi.Item) (stay []codexapi.Item, said, left int) {
+	room := k.room
 	asked := waiting(items)
-	as, rest := asIs(items, room/2) // Lesson 100
+	answers, open := k.answers(items) // Lesson 107
+	as, rest := asIs(items, room/2)   // Lesson 100
 	room -= room/2 - rest
 	full := false
 	for i, it := range slices.Backward(items) {
@@ -156,14 +168,22 @@ func kept(items []codexapi.Item, room int64) (stay []codexapi.Item, said, left i
 			}
 			continue
 		}
+		if a, ok := answers[i]; ok {
+			stay = append(stay, a)
+			continue
+		}
 		if !userinput.ByUser(it) {
+			continue
+		}
+		if i >= open {
+			stay, said = append(stay, it), said+1
 			continue
 		}
 		if full {
 			left++
 			continue
 		}
-		it = withNoFile(userinput.Theirs(it, noPicture))
+		it = withNoFile(userinput.Theirs(it, k.noPicture()))
 		n := tokencount.Item(it)
 		if n > room {
 			full = true
@@ -219,6 +239,14 @@ func waiting(items []codexapi.Item) map[string]codexapi.Item {
 
 const noPicture = "image content omitted because the conversation was summarized"
 
+// noPicture is what stands in the place of a picture of the user's.
+func (k keeping) noPicture() string {
+	if k.anew {
+		return noPictureAnew
+	}
+	return noPicture
+}
+
 // noFile goes after that where no label says which file it was: pasted, it came as bytes,
 // and only the user has it. Lesson 100.
 const noFile = ". There is no file of it here: to see it again, ask the user to attach it again"
@@ -226,7 +254,7 @@ const noFile = ". There is no file of it here: to see it again, ask the user to 
 // withNoFile is it, a message of the user's, with that said of the pictures it is true of.
 func withNoFile(it codexapi.Item) codexapi.Item {
 	for i, p := range it.Content {
-		if p.Text == noPicture && (i == 0 || userinput.LabelPath(it.Content[i-1]) == "") {
+		if (p.Text == noPicture || p.Text == noPictureAnew) && (i == 0 || userinput.LabelPath(it.Content[i-1]) == "") {
 			it.Content[i].Text += noFile // Theirs has made the parts anew
 		}
 	}

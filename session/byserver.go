@@ -27,6 +27,7 @@ import (
 type standIn struct {
 	summary string
 	sealed  *codexapi.Item
+	anew    *anew // nobody sums it up. Lesson 107.
 }
 
 // Why the server was not asked, though the user wants it to do it.

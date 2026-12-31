@@ -69,6 +69,7 @@ type turnContext struct {
 	fitted *fitting
 	// left is how much more went into the conversation as the last request did. Lesson 106.
 	left     *atomic.Pointer[compact.Remaining]
+	windows  *newWindows   // Lesson 107
 	emit     func(Msg)     // puts an event with the turn's id on the queue, through the permit
 	pending  *pendingInput // the input steered into the turn (Lesson 12)
 	pin      *effortPin    // the session's: the effort its requests send (Lesson 24)
@@ -308,6 +309,7 @@ func (tc *turnContext) leg(ctx context.Context, m models.Info, cfg engine.Config
 			e.Context = sent              // Lesson 88
 			e.Remaining = tc.remaining(m) // Lesson 106
 			tc.left.Store(&e.Remaining)
+			tc.windows.blank.Store(nothingIn(tc.history.ForPrompt())) // Lesson 107
 			tc.fit(m, e.Remaining)
 			if search != nil {
 				search.asked(e.Input)
@@ -338,6 +340,9 @@ func (tc *turnContext) leg(ctx context.Context, m models.Info, cfg engine.Config
 	cfg.Floor = tc.floor      // Lesson 72
 	cfg.Pending = tc.came
 	cfg.Pause = func() bool { // Lesson 96
+		if _, _, _, asks := asksAnew(tc.history.ForPrompt()); asks { // Lesson 107
+			return true
+		}
 		l := tc.look(m, 0)
 		if _, _, _, due := tc.old(l); due || l.at > 0 { // Lesson 101
 			return true
@@ -379,6 +384,7 @@ func (tc *turnContext) leg(ctx context.Context, m models.Info, cfg engine.Config
 		}
 		return 0, false
 	}
+	turn.NewWindow = tc.mayStartAnew // Lesson 107
 	if search != nil {
 		turn.Search = search.search
 	}

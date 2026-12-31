@@ -86,6 +86,8 @@ const (
 	CompactionPrompt    Kind = "compaction_prompt"    // Lesson 95: write down what was said so far
 	ConversationSummary Kind = "conversation_summary" // what the model wrote then, in the place of it
 	LeftOut             Kind = "left_out"             // Lesson 97: what the request for that had no room for
+
+	NewWindow Kind = "new_context_window" // Lesson 107: what was said before is gone, and nothing sums it up
 )
 
 // The roles a Spec may have: the two above.
@@ -161,6 +163,9 @@ var specs = []Spec{
 	marked(CompactionPrompt, "compaction.prompt", Developer),
 	marked(ConversationSummary, "compaction.summary", User),
 	marked(LeftOut, "compaction.left_out", Developer), // in that one request only: never in a conversation
+	// kcodex's own words, all of them. What the model noted for itself before is not in it: that is
+	// where the model wrote it, in its call.
+	marked(NewWindow, "context_window.started", Developer),
 }
 
 var theClock = codexapi.Author{Type: codexapi.ByTool, Namespace: "clock"} // as Codex has it

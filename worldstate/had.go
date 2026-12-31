@@ -29,6 +29,9 @@ type Had struct {
 	// Tools are the ones that scripts called and that the model had to look for. They are
 	// in no file, but it is the same question: what it has been told once already.
 	Tools []HadTool
+	// Before is what the model had it before. ReadHad does not say: it is told of anew by then.
+	// Lesson 107.
+	Before Before
 }
 
 // HadTool is how a script calls a tool: comments, and then the call, tools.Name(…, on a
@@ -59,7 +62,7 @@ type HadPicture struct {
 const MostHad = 5
 
 const (
-	hadHead  = "What you had before the summary, and where it still is:"
+	hadHead  = "What you had before %s, and where it still is:"
 	hadTools = "tools you found, and called in scripts:"
 )
 
@@ -98,7 +101,7 @@ func (h Had) Text() string {
 	if b.Len() == 0 {
 		return ""
 	}
-	return hadHead + "\n" + strings.TrimSuffix(b.String(), "\n")
+	return fmt.Sprintf(hadHead, h.Before) + "\n" + strings.TrimSuffix(b.String(), "\n")
 }
 
 // counted is n of what: 4,002 lines, 1 line.

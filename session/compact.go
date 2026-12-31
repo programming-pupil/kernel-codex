@@ -281,6 +281,9 @@ func (tc *turnContext) putIn(ctx context.Context, how *shortening, items, old, c
 	if in.sealed != nil {
 		done.Sealed.Chars = len(in.sealed.EncryptedContent)
 	}
+	if done.New != nil { // Lesson 107
+		done.New.Answers, done.New.Calls = short.Answers, callsIn(items)-callsIn(short.Items)
+	}
 	if ctx.Err() != nil || !tc.replace(short.Short, done, tc.contextLine(tc.asks)) {
 		return context.Cause(ctx)
 	}
@@ -337,13 +340,22 @@ type madeShort struct {
 // old has the pictures in it that m does not take (asRead); dropped is how many of the user's
 // messages are not in it any more. came is what goes after all of it, as it is (Lesson 104).
 func (tc *turnContext) shortOf(old, came []codexapi.Item, in standIn, m models.Info, dropped int) madeShort {
+	if in.anew != nil { // Lesson 107: before what the model is told of its new window
+		came = in.anew.came
+	}
 	short := madeShort{started: begunIn(came, tc.started())}
-	if from, first := tc.asGoesOn(m, old), tc.startsWith(old); in.sealed != nil {
+	switch from, first := tc.asGoesOn(m, old), tc.startsWith(old); {
+	case in.anew != nil:
+		short.Short = compact.StartAnew(from, came, first, tc.keeps(m), dropped, in.anew.byUser)
+	case in.sealed != nil:
 		short.Short = compact.ReplaceSealed(from, first, *in.sealed, tc.keeps(m), dropped)
-	} else {
+	default:
 		short.Short = compact.Replace(from, first, in.summary, tc.keeps(m), dropped)
 	}
 	short.had = tc.had(old, short.Items)
+	if in.anew != nil {
+		short.started.Before, short.had.Before = worldstate.ThisWindow, worldstate.ThisWindow
+	}
 	short.found, short.had.Tools = tc.hadTools(m, old, short.Items)
 	short.Items = slices.Concat(short.Items, tc.tellStarted(short.started), tc.tellHad(short.had))
 	return short
@@ -452,6 +464,9 @@ func (s *Session) replace(tc *turnContext, short compact.Short, ev engine.Compac
 	if by := ev.Sealed; by != nil { // Lesson 102
 		s.sealedBy = &rollout.SealedBy{Model: by.Model, CompHash: by.CompHash, Provider: tc.cfg.provider()} // Lesson 103
 		line = rollout.ReplacedBySealed(*s.sealedBy, short.Items, s.window, s.dropped)
+	}
+	if by := ev.New; by != nil { // Lesson 107
+		line = rollout.StartedAnew(by.ByUser, short.Items, s.window, s.dropped)
 	}
 	s.persist(line, settings)
 	s.deliver(Event{ID: tc.id, Msg: TurnEvent{ev}})

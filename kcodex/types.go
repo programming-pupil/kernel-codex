@@ -83,6 +83,9 @@ type (
 	NoSummary   = engine.NoSummary
 	SealedFor   = engine.SealedFor   // Lesson 102
 	NotByServer = engine.NotByServer // Lesson 102
+	// NewWindow is what Compacted says of a new context window: who wanted it, and what is not in
+	// it. Lesson 107.
+	NewWindow = engine.NewWindow
 	// CompactingAhead is what a turn reports as a summary is begun while it goes on, Ahead what
 	// Compacted says of one that was put in, and AheadDropped that nothing came of it. Lesson 104.
 	CompactingAhead = engine.CompactingAhead
@@ -467,6 +470,13 @@ func CodeModeWait() Tool { return tools.CodeModeWait() }
 // how much more goes into the conversation. The feature token_budget, which is off, has kcodex
 // exec give it one; a program puts it in Config.Tools. Lesson 106.
 func GetContextRemaining() Tool { return tools.GetContextRemaining() }
+
+// NewContext is the tool new_context (tools.NewContext): the model leaves what was done so far
+// behind, and goes on in a new context window with what was said and a note of its own. The turn's
+// Compacted says so, with New. The user has not agreed to it: Agent.Rollback brings back what was
+// before. The feature token_budget, which is off, has kcodex exec give the model this one; a program
+// puts it in Config.Tools. Not with Config.AutoCompact.Off: then the model is refused. Lesson 107.
+func NewContext() Tool { return tools.NewContext() }
 
 // CurrTime is the tool clock.curr_time (tools.CurrTime): the time, in UTC,
 // by Config.Clock. A model whose catalog entry does not list clock is not

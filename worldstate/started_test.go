@@ -46,3 +46,20 @@ func TestStarted(t *testing.T) {
 		}
 	}
 }
+
+// TestBefore: both say what they are before, a summary unless told otherwise. Lesson 107.
+func TestBefore(t *testing.T) {
+	s := Started{Commands: []StartedCommand{{Command: Command{ID: 1000}, Line: "make serve"}}}
+	h := Had{Outputs: []HadOutput{{Of: `"make"`, Path: "/k/1.txt", Lines: 2}}}
+	for before, want := range map[Before]string{TheSummary: "before the summary", ThisWindow: "before this window"} {
+		s.Before, h.Before = before, before
+		for _, text := range []string{s.Text(), h.Text(), before.StartedGone()} {
+			if first, _, _ := strings.Cut(text, "\n"); strings.Count(first, want) != 1 {
+				t.Errorf("%q: %s", before, first)
+			}
+		}
+		if got := ReadHad(h.Text()); len(got.Outputs) != 1 || got.Outputs[0].Path != "/k/1.txt" {
+			t.Errorf("%q: read back it is %+v", before, got)
+		}
+	}
+}

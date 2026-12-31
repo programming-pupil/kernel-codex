@@ -1192,6 +1192,25 @@ func TestPrefix(t *testing.T) {
 			want: []string{"", "", "model, input[3]", ""}, // there one model has its effort, and the other has none (Lesson 24)
 		},
 		{
+			// Lesson 107. A new window starts with the instructions and the tools, which the server
+			// has, and then with what was said, which stood behind how things are. It goes on from
+			// there, also resumed.
+			name: "a new window; resumed",
+			config: func(c *kcodex.Config) {
+				c.Tools = append(c.Tools, kcodex.NewContext())
+				c.Environment = &kcodex.Environment{NoTime: true}
+			},
+			replies: append([]modeltest.Reply{modeltest.Calls(read("c1")), modeltest.Answer("鱼。"),
+				modeltest.Calls(modeltest.Call("c2", "new_context", `{"note":"菜单看过了，只有鱼。"}`)), modeltest.Calls(read("c3"))}, answers(2)...),
+			do: func(s *scene) {
+				s.say("有什么？")
+				s.say("换个新窗口，再看一眼。")
+				s.reopen(func(*kcodex.Config) {})
+				s.say("就这些？")
+			},
+			want: []string{"", "", "input[1]", "", ""},
+		},
+		{
 			// What was said is taken back. What is left was sent before, and
 			// the server has it: the Trail finds it there.
 			name:    "a turn taken back",

@@ -5,6 +5,7 @@ import (
 	"sync"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/compact"
 	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/fragment"
 	"github.com/programming-pupil/kernel-codex/hostcontext"
@@ -100,7 +101,11 @@ func (tc *turnContext) startedGone(items []codexapi.Item) []codexapi.Item {
 		if key, ok := fragment.HostKey(it); !ok || key != fragment.StartedEarlier {
 			continue
 		}
-		gone := hostcontext.Untrusted(fragment.StartedEarlier, worldstate.StartedGone, tc.cfg.UntrustedAsMessages)
+		before := worldstate.TheSummary
+		if compact.Summarized(items) < 0 { // Lesson 107
+			before = worldstate.ThisWindow
+		}
+		gone := hostcontext.Untrusted(fragment.StartedEarlier, before.StartedGone(), tc.cfg.UntrustedAsMessages)
 		if tc.startedHere.has(wordsOf(it)) || wordsOf(it) == wordsOf(gone) {
 			return nil
 		}

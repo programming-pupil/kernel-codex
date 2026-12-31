@@ -126,7 +126,7 @@ func (tc *turnContext) warn(format string, args ...any) {
 // the place of. opening: the user has said something after that.
 func (tc *turnContext) least(m models.Info, old []codexapi.Item, opening bool) (a inRequest) {
 	short := tc.shortOf(tc.asRead(old), nil, standIn{}, m, tc.dropped).Items
-	if i := compact.Last(old); i >= 0 {
+	if i := compact.Summarized(old); i >= 0 {
 		short[compact.Last(short)] = old[i]
 	}
 	if opening {
@@ -170,6 +170,11 @@ func (tc *turnContext) waiting() []codexapi.Item {
 // in a row, the turn stops, and says what takes the room.
 func (tc *turnContext) makeRoom(ctx context.Context, how *shortening) error {
 	for s := &tc.short; ; {
+		if done, err := tc.startAnew(ctx, how); err != nil { // Lesson 107
+			return err
+		} else if done {
+			continue // what the user said, all of it, may be too long still
+		}
 		m := tc.cfg.model() // each time: its window may turn out to be smaller (Lesson 97)
 		l := tc.look(m, how.fresh+how.since)
 		if _, un := tc.unopened(m); un { // Lesson 103: whatever the line says

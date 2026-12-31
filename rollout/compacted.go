@@ -44,6 +44,10 @@ type Compacted struct {
 	// is still in the file, above this line, for one that cannot open it (Lesson 103).
 	// Codex keeps the comp_hash alone, with the item (compaction_model_hash). Lesson 102.
 	SealedBy *SealedBy `json:"sealed_by,omitempty"`
+	// NewWindow says that nobody summed the conversation up, and who wanted that: "model", which
+	// asked for it with new_context, or "user". "": somebody did. Message is "" then, as in
+	// Codex, which does not say which of the two it was. Lesson 107.
+	NewWindow string `json:"new_window,omitempty"`
 }
 
 // SealedBy is the model the server was asked with, and its comp_hash, "" if nobody
@@ -69,6 +73,19 @@ func ReplacedBySealed(by SealedBy, items []codexapi.Item, window int64, dropped 
 	it := Replaced("", items, window, dropped)
 	c := it.Payload.(Compacted)
 	c.SealedBy = &by
+	it.Payload = c
+	return it
+}
+
+// StartedAnew is Replaced for a conversation that nobody summed up, for the model asked for that,
+// or the user did.
+func StartedAnew(byUser bool, items []codexapi.Item, window int64, dropped int) Item {
+	it := Replaced("", items, window, dropped)
+	c := it.Payload.(Compacted)
+	c.NewWindow = "model"
+	if byUser {
+		c.NewWindow = "user"
+	}
 	it.Payload = c
 	return it
 }

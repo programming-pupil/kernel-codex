@@ -169,6 +169,9 @@ type Compacted struct {
 	// Sealed: the server made the conversation short, and there is nothing to read. nil:
 	// the model wrote Summary. Lesson 102.
 	Sealed *SealedFor
+	// New: it is a new context window, and nobody summed up what was before. Summary is "" then.
+	// nil: somebody did. Lesson 107.
+	New *NewWindow
 	// Of is what Summary was written of: if it is not FromHistory, the conversation was short
 	// before, too, and the summary took the place of what could not be opened. Lesson 103.
 	Of Source
@@ -197,6 +200,18 @@ type Compacted struct {
 type SealedFor struct {
 	Model, CompHash string
 	Chars           int
+}
+
+// NewWindow is what there is to say of a new context window: next to nothing is in it, and that
+// was nobody's decision but the model's, if not ByUser. The user should see that, and what it
+// took along: all that was before is in the session's file, and can be had back (rollback).
+// Lesson 107.
+type NewWindow struct {
+	ByUser bool
+	Note   string // what the model noted for itself, as it asked for it; "" if the user did
+	// Answers is how many of the answers it gave the user are there, besides Said of their
+	// messages; Calls how many calls, with what they returned, are not there any more.
+	Answers, Calls int
 }
 
 // NotByServer: the server was to make the conversation short, and does not: Err is why.

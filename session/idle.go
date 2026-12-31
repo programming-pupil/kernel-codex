@@ -259,7 +259,7 @@ const asking = 300
 func (tc *turnContext) withSummary(m models.Info, n int, idle bool) int64 {
 	items := tc.history.ForPrompt()
 	size := tc.least(m, items[:n], false).size.Total() + tokencount.Items(items[n:])
-	if compact.Last(items[:n]) < 0 {
+	if compact.Summarized(items[:n]) < 0 {
 		size += compact.Words // least has it as long as the last one
 	}
 	if idle {

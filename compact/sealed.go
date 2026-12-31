@@ -39,8 +39,22 @@ func (b By) Check() error {
 }
 
 // Last is where in items the conversation was last made short: the summary, or what the
-// server made; -1: it never was.
+// server made, or, since Lesson 107, where a new window was started; -1: it never was.
 func Last(items []codexapi.Item) int {
+	return max(summed(items), fragment.Last(items, fragment.NewWindow))
+}
+
+// Summarized is that, if it is a summary, or what the server made: something that stands for
+// what was before it; else -1.
+func Summarized(items []codexapi.Item) int {
+	if at := summed(items); at == Last(items) {
+		return at
+	}
+	return -1
+}
+
+// summed is where the last of those is, whatever came after it.
+func summed(items []codexapi.Item) int {
 	at := fragment.Last(items, fragment.ConversationSummary)
 	for i := len(items) - 1; i > at; i-- {
 		if items[i].IsSealed() {
@@ -81,7 +95,7 @@ func FromServer(reply *codexapi.Response) (codexapi.Item, error) {
 // ReplaceSealed is Replace with what the server made, in the place of a summary. Nothing
 // is said of what it is, or of the messages before it: the model knows it for what it is.
 func ReplaceSealed(items []codexapi.Item, instructions string, sealed codexapi.Item, room int64, dropped int) Short {
-	short := replace(items, instructions, room, dropped)
+	short := replace(items, instructions, keeping{room: room}, dropped)
 	short.Items = append(slices.Clip(short.Items), sealed)
 	return short
 }

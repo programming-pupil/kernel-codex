@@ -1,6 +1,7 @@
 package worldstate
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
 	"unicode"
@@ -38,7 +39,20 @@ type Started struct {
 	// NoWait: the model has no wait to go on with the scripts. It may be another than
 	// the one that started them (Lesson 98).
 	NoWait bool
+	// Before is what they were started before. Lesson 107.
+	Before Before
 }
+
+// Before is what took the place of the conversation that Started and Had are about: they name it,
+// for the model to know which one. Lesson 107.
+type Before string
+
+const (
+	TheSummary Before = "" // nobody has to say so
+	ThisWindow Before = "this window"
+)
+
+func (b Before) String() string { return cmp.Or(string(b), "the summary") }
 
 // StartedCommand is a command the model can go on with, by write_stdin.
 type StartedCommand struct {
@@ -68,7 +82,7 @@ func (s Started) Text() string {
 		return ""
 	}
 	var b strings.Builder
-	b.WriteString("What was started before the summary, and is still there:\n")
+	fmt.Fprintf(&b, "What was started before %s, and is still there:\n", s.Before)
 	left := max(0, len(s.Commands)-MaxCommands)
 	for _, c := range s.Commands[left:] {
 		fmt.Fprintf(&b, "session %d", c.ID)
@@ -106,6 +120,11 @@ func (s Started) Text() string {
 // the summary to say so too.
 const StartedGone = "Nothing that was started before the summary is there any more for you to go on with: " +
 	"this session was resumed, or forked, since. What it did is done; look at what is there before you start any of it again."
+
+// StartedGone is that, for what was started before b. Lesson 107.
+func (b Before) StartedGone() string {
+	return strings.Replace(StartedGone, TheSummary.String(), b.String(), 1)
+}
 
 // oneLine is the start of s on one line. What the model wrote in several must not
 // look like more lines of the list.
