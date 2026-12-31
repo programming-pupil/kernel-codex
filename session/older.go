@@ -17,6 +17,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/rollout"
 	"github.com/programming-pupil/kernel-codex/shorten"
 	"github.com/programming-pupil/kernel-codex/spill"
+	"github.com/programming-pupil/kernel-codex/tools"
 )
 
 // Lesson 101: what tools returned long ago gives way to a few lines, and the path of a file
@@ -74,8 +75,8 @@ func (o older) cold(last answerer, at time.Time, beside []codexapi.Tool, now *re
 // stays as it is.
 //
 // These do: what the user answered, for those are the user's words; what a script said
-// after its call was over, which is told by its place (Lesson 73); pictures; what was too
-// long as it came in, and for its file too; and what is short already.
+// after its call was over, which is told by its place (Lesson 73); a picture that is in no
+// file; what was too long as it came in, and for its file too; and what is short already.
 // The tools a search found, which the server knows from there and from nowhere else (Lesson
 // 65), are no text: with a note for it, they would only be longer.
 func (o older) short(it codexapi.Item, save func(body string) (note string, ok bool)) (_ codexapi.Item, bytes int64, _ bool) {
@@ -92,7 +93,7 @@ func (o older) short(it codexapi.Item, save func(body string) (note string, ok b
 		return it, 0, false
 	}
 	if it.Result().HasImage() {
-		return it, 0, false
+		return o.picture(call, it)
 	}
 	if it.OutputParts != nil {
 		text = excerpt.Text(it.OutputParts)
@@ -118,6 +119,29 @@ func (o older) short(it codexapi.Item, save func(body string) (note string, ok b
 func withText(it codexapi.Item, text string) codexapi.Item {
 	it.Output, it.OutputParts, it.Cut = text, nil, codexapi.Cut{}
 	return it
+}
+
+// picture is short for a picture that call brought. A file of it there has to be, and a
+// tool that shows it: it is not kept a second time, as text is. What is in the file may be
+// another by now, and the model is told so.
+func (o older) picture(call, it codexapi.Item) (_ codexapi.Item, bytes int64, _ bool) {
+	there := tools.Turn{Cwd: o.cfg.Cwd, Pictures: o.cfg.ImageGen.SessionDir(o.id)}
+	path := fromTool("", call, it.OutputParts).Path
+	if path == "" || !o.cfg.looks() || !tools.IsPicture(there, path) {
+		return it, 0, false
+	}
+	var said []string
+	for _, p := range it.OutputParts {
+		switch {
+		case p.Type == "input_image" && bytes > 0:
+			return it, 0, false // two pictures, and one path
+		case p.Type == "input_image":
+			bytes = int64(len(p.ImageURL))
+		case p.Text != "":
+			said = append(said, p.Text)
+		}
+	}
+	return withText(it, strings.Join(append(said, shorten.Picture(path)), "\n")), bytes, true
 }
 
 // saved is what text, a result, says at its end of the file that has all of it: it was too
@@ -200,6 +224,9 @@ func (tc *turnContext) old(l look) (o older, p shorten.Plan, why shorten.Why, du
 	over := l.tooMuch()
 	if spares := o.asCounted(p.Spares, last, tools); over > 0 && spares > 0 {
 		over = over * p.Spares / spares // as guessed
+	}
+	if r := tc.short.refused; r != nil && r.long.Bytes && p.Bytes >= shorten.MostPictures/8 {
+		return o, p, shorten.Heavy, true // the server has said how much is too much
 	}
 	if len(p.Old) == 0 {
 		return o, p, "", false

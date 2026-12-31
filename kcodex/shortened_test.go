@@ -3,9 +3,13 @@
 package kcodex_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/png"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"slices"
@@ -174,4 +178,67 @@ func TestShortenedGoesAlong(t *testing.T) {
 	if short, whole := isShort(t, m.now()); short != 0 || whole != 6 {
 		t.Errorf("taken back, %d are short, %d whole", short, whole)
 	}
+}
+
+// TestShortenedPictures: of old pictures a line stays, which says where they are. Before,
+// a request with them comes near to more than a server takes, though they are few tokens.
+func TestShortenedPictures(t *testing.T) {
+	m := &noting{Model: modeltest.NewFunc(t, func(n int, p model.Prompt) modeltest.Reply {
+		if userinput.ByUser(p.Input[len(p.Input)-1]) {
+			return modeltest.Calls(modeltest.Call(fmt.Sprint("call_", n), "view_image", `{"path":"a.png"}`))
+		}
+		return modeltest.Answer("好了。")
+	})}
+	cfg, home := shorter(t, m)
+	a, err := kcodex.New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	closedAtEnd(t, a)
+	if err := os.WriteFile(filepath.Join(home, "a.png"), noise(t, 1600, 1600), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s := opened(t)(a.Start(t.Context()), nil)
+	var told []kcodex.Shortened
+	most := 0
+	for range 9 {
+		if _, err := s.Run(t.Context(), "看", func(ev kcodex.Event) {
+			if e, ok := ev.(kcodex.Shortened); ok {
+				told = append(told, e)
+			}
+		}); err != nil {
+			t.Fatal(err)
+		}
+		b, err := json.Marshal(m.now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		most = max(most, len(b))
+	}
+	if len(told) == 0 || told[0].Why != shorten.Heavy || told[0].Pictures == 0 || told[0].Pictures != told[0].Outputs || told[0].Dir != "" {
+		t.Fatalf("told %+v", told)
+	}
+	if most > 14<<20 {
+		t.Errorf("a request has %d bytes", most)
+	}
+	for _, it := range m.now() {
+		if text := it.Result().String(); it.IsToolOutput() && shorten.Done(text) && shorten.PictureIn(text) != "a.png" {
+			t.Errorf("it says %q", text)
+		}
+	}
+}
+
+// noise is a picture that no format makes small.
+func noise(t *testing.T, w, h int) []byte {
+	t.Helper()
+	img := image.NewGray(image.Rect(0, 0, w, h))
+	r := rand.New(rand.NewPCG(1, 101))
+	for i := range img.Pix {
+		img.Pix[i] = byte(r.Uint32())
+	}
+	var b bytes.Buffer
+	if err := png.Encode(&b, img); err != nil {
+		t.Fatal(err)
+	}
+	return b.Bytes()
 }

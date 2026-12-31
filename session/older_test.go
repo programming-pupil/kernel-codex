@@ -485,6 +485,145 @@ func TestAsCounted(t *testing.T) {
 	}
 }
 
+// TestShortenedLeaves: the tools a search found stay, however much is said of them; so does
+// a picture that the model has no tool to look at again.
+func TestShortenedLeaves(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "a.png"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	search, look := modeltest.ToolSearchCall("c1", `{"query":"refund"}`), modeltest.Call("c1", "view_image", `{"path":"a.png"}`)
+	found := codexapi.ToolResult(search, codexapi.Result{Tools: []codexapi.Tool{codexapi.FunctionTool("refund", page("1"), []byte(`{}`))}})
+	seen := codexapi.ToolResult(look, codexapi.Result{Parts: []codexapi.ContentPart{codexapi.ImagePart("data:image/png;base64,iVBO")}})
+	for _, tt := range []struct {
+		name      string
+		call, out codexapi.Item
+		looks     bool // there is view_image
+		want      []int
+	}{
+		{"tools", search, found, true, []int{4}},
+		{"a picture", look, seen, true, []int{2, 4}},
+		{"a picture nobody can show", look, seen, false, []int{4}},
+	} {
+		s, _, _ := archive(t, nil, func(c *Config) {
+			if c.Cwd = dir; tt.looks {
+				c.Engine.Tools = append(c.Engine.Tools, tools.ViewImage(nil).Spec())
+			}
+		})
+		items := []codexapi.Item{codexapi.UserMessage("一"), tt.call, tt.out}
+		for i := range 4 {
+			c := modeltest.Call(fmt.Sprint("then_", i), "lookup", "{}")
+			items = append(items, c, codexapi.ToolOutput(c, page("2")))
+		}
+		cfg := s.cfg.Load()
+		o, ok := s.older(cfg, s.saving(cfg), items)
+		var got []int
+		for _, old := range o.look().Old {
+			got = append(got, old.At)
+		}
+		if !ok || !slices.Equal(got, tt.want) {
+			t.Errorf("%s: old are %v, want %v", tt.name, got, tt.want)
+		}
+	}
+}
+
+// TestShortenedTooHeavy: the server says that a request is too many bytes. Old pictures are
+// the most of them, by far: they go, and it is asked again, with no summary.
+func TestShortenedTooHeavy(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "a.png"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	png := codexapi.ImagePart("data:image/png;base64," + strings.Repeat("iVBO", 100_000))
+	s, m, _ := archive(t, func(_ int, p model.Prompt) modeltest.Reply {
+		if b, err := json.Marshal(p.Input); err != nil || len(b) > 1<<20 {
+			return modeltest.Fail(&codexapi.APIError{StatusCode: 413, Message: "Request Entity Too Large"})
+		}
+		return modeltest.Answer("好了。")
+	}, func(c *Config) { c.Cwd, c.Engine.Tools = dir, append(c.Engine.Tools, tools.ViewImage(nil).Spec()) })
+	for i := range 6 {
+		c := modeltest.Call(fmt.Sprint("see_", i), "view_image", `{"path":"a.png"}`)
+		s.history.Record(c, codexapi.ToolResult(c, codexapi.Result{Parts: []codexapi.ContentPart{png}}))
+	}
+	s.history.Record(modeltest.Message("final_answer", "看完了。"))
+	s.last = lastTurn{by: answerer{model: s.cfg.Load().Engine.ModelName}}
+	evs := hears(t, s, "还看吗")
+	if told := of[engine.Shortened](evs); ended(evs).Err != nil || len(m.Prompts()) != 2 || len(told) != 1 || told[0].Why != shorten.Heavy || told[0].Pictures != 4 {
+		t.Errorf("%d requests, %v; told %+v", len(m.Prompts()), ended(evs).Err, told)
+	}
+}
+
+// TestShortenedStays goes through all that a tool can have returned: what may go, and what
+// has to stay as it is, however old.
+func TestShortenedStays(t *testing.T) {
+	dir := t.TempDir()
+	png := codexapi.ImagePart("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNoAAAAggCBd81ytgAAAABJRU5ErkJggg==")
+	if err := os.WriteFile(filepath.Join(dir, "a.png"), []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	call := func(name, args string) codexapi.Item { return modeltest.Call("c1", name, args) }
+	text := func(s string) codexapi.Result { return codexapi.Result{Text: s} }
+	parts := func(ps ...codexapi.ContentPart) codexapi.Result { return codexapi.Result{Parts: ps} }
+	custom := modeltest.CustomCall("c1", "exec", "text(1)")
+	draw := call(tools.ImageGenName, "{}")
+	draw.Namespace = tools.ImageGenNamespace
+	drawn := fmt.Sprintf("Saved to %q.", filepath.Join(dir, "a.png"))
+	for _, tt := range []struct {
+		name string
+		call codexapi.Item
+		r    codexapi.Result
+		want string // how what stays begins; "": all of it does
+		file string // what the file has; "": none was written
+	}{
+		{"a page", call("lookup", "{}"), text(page("1")), "[kcodex: an older result, moved", page("1")},
+		{"a page in pieces", call("lookup", "{}"), parts(codexapi.TextPart(page("1")), codexapi.TextPart("x")), "[kcodex: an older result, moved", page("1") + "x"},
+		{"a command", call("exec_command", "{}"), text("Chunk ID: 1\nWall time: 1.0 seconds\nProcess running with session ID 7\nOriginal token count: 9\nOutput:\n" + page("1")),
+			"Chunk ID: 1\nWall time: 1.0 seconds\nProcess running with session ID 7\nOriginal token count: 9\nOutput:\n[kcodex: an older", page("1")},
+		{"a script", custom, parts(codexapi.TextPart("Script completed\nWall time 0.1 seconds\nOutput:\n" + page("1"))), "Script completed\nWall time 0.1 seconds\nOutput:\n[kcodex: an older", page("1")},
+		{"a short one", call("lookup", "{}"), text("好"), "", ""},
+		{"an answer of the user's", call("request_user_input", "{}"), text(page("1")), "", ""},
+		{"a question that waits", call("request_user_input_async", "{}"), text(page("1")), "", ""},
+		{"a picture in a file", call("view_image", `{"path":"a.png"}`), parts(png), "[kcodex: an older picture, moved out of the conversation to save room. It is in a.png: ", ""},
+		{"a picture whose file is gone", call("view_image", `{"path":"b.png"}`), parts(png), "", ""},
+		{"a picture in no file", call("lookup", "{}"), parts(codexapi.TextPart(page("1")), png), "", ""},
+		{"two pictures", call("view_image", `{"path":"a.png"}`), parts(png, png), "", ""},
+		{"a picture that was made", draw, parts(png, codexapi.TextPart(drawn)), drawn + "\n[kcodex: an older picture, moved", ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			s, m, _ := archive(t, nil, func(c *Config) {
+				c.Cwd = dir
+				c.Engine.Tools = append(c.Engine.Tools, tools.ViewImage(nil).Spec())
+			})
+			out := codexapi.ToolResult(tt.call, tt.r)
+			s.history.Record(codexapi.UserMessage("一"), tt.call, out)
+			for i := range 3 {
+				c := modeltest.Call(fmt.Sprint("then_", i), "lookup", "{}")
+				s.history.Record(c, codexapi.ToolOutput(c, "x"))
+			}
+			s.last = lastTurn{by: answerer{model: "another"}} // it costs nothing now
+			hears(t, s, "0")
+			got := m.Prompts()[0].Input
+			i := slices.IndexFunc(got, func(it codexapi.Item) bool { return it.IsToolOutput() && it.CallID == "c1" })
+			if tt.want == "" {
+				if !promptcache.SameItem(got[i], out) {
+					t.Errorf("it was made short: %q", got[i].Result())
+				}
+				return
+			}
+			if said := got[i].Output; !strings.HasPrefix(said, tt.want) || got[i].OutputParts != nil || got[i].Type != out.Type {
+				t.Errorf("it is %q, want %q first", got[i].Result(), tt.want)
+			}
+			if tt.file != "" && whole(t, got[i]) != tt.file {
+				t.Errorf("the file has %q", whole(t, got[i]))
+			}
+			files, _ := os.ReadDir(s.outputs.Dir())
+			if (len(files) > 0) != (tt.file != "") {
+				t.Errorf("%d files were written", len(files))
+			}
+		})
+	}
+}
+
 // TestShortenedNotice: what a script says after its call is over has the id of that call.
 // It stays, and the call's own result is the one that goes.
 func TestShortenedNotice(t *testing.T) {

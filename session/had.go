@@ -14,6 +14,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/hostcontext"
 	"github.com/programming-pupil/kernel-codex/manual"
 	"github.com/programming-pupil/kernel-codex/models"
+	"github.com/programming-pupil/kernel-codex/shorten"
 	"github.com/programming-pupil/kernel-codex/spill"
 	"github.com/programming-pupil/kernel-codex/tokencount"
 	"github.com/programming-pupil/kernel-codex/tools"
@@ -95,10 +96,12 @@ func (tc *turnContext) hadIn(items []codexapi.Item) (h worldstate.Had) {
 		for _, s := range spill.Notes(text) {
 			addOutput(&h, worldstate.HadOutput{Of: from.of(call, text), Path: s.Path, Lines: s.Lines, Start: s.Start, Grows: s.Grows})
 		}
-		if !r.HasImage() {
+		p := fromTool("", call, it.OutputParts)
+		if path := shorten.PictureIn(text); path != "" { // Lesson 101
+			p.Path = path
+		} else if !r.HasImage() {
 			continue
 		}
-		p := fromTool("", call, it.OutputParts)
 		switch {
 		case p.Path != "" && tools.IsImageGen(call.Namespace, call.Name):
 			addPicture(&h, worldstate.HadPicture{By: p.By, Path: p.Path})
