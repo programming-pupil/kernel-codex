@@ -301,6 +301,10 @@ func (p *execPrinter) print(ev engine.Event) {
 		fmt.Fprintln(p.w, p.style(retrying(ev), yellow))
 	case engine.Compacting: // Lesson 96
 		fmt.Fprintln(p.w, p.style(compacting(ev), yellow))
+	case engine.CompactingAhead: // Lesson 104
+		fmt.Fprintln(p.w, p.style(compactingAhead(ev), dim))
+	case engine.AheadDropped:
+		fmt.Fprintln(p.w, p.style(aheadDropped(ev), dim))
 	case engine.HandedOn: // Lesson 98
 		fmt.Fprintln(p.w, p.style(handedOn(ev), yellow))
 	case engine.SummaryCut: // Lesson 97

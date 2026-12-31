@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/programming-pupil/kernel-codex/engine"
 	kc "github.com/programming-pupil/kernel-codex/kcodex"
@@ -54,7 +55,9 @@ func compacting(ev engine.Compacting) string {
 	case ev.Line > 0:
 		s += fmt.Sprintf(", and the line is at %s", thousands(int(ev.Line)))
 	}
-	s += ": making it short"
+	if s += ": making it short"; ev.Ahead { // Lesson 104
+		s = strings.TrimSuffix(s, "making it short") + "waiting for the summary that is being written already"
+	}
 	switch ev.Phase {
 	case engine.BeforeTurn:
 		s += " before the turn starts"
@@ -114,6 +117,41 @@ func writtenOf(of engine.Source) string {
 		return "the last summary and all that was said since, which the session's file has"
 	}
 	return "the conversation as it is"
+}
+
+// compactingAhead says that a summary is begun, though the user need not do anything about it,
+// nor wait: it is one more request, and the longest so far. Lesson 104.
+func compactingAhead(ev engine.CompactingAhead) string {
+	return fmt.Sprintf("the conversation has about %s tokens: a summary of it is being written meanwhile, for when it gets too long", thousands(int(ev.Size.Total())))
+}
+
+// aheadDropped says that nothing came of it, and that this does no harm. Lesson 104.
+func aheadDropped(ev engine.AheadDropped) string {
+	s := "no summary was written meanwhile"
+	switch {
+	case ev.Overtaken:
+		return "the summary that was begun meanwhile is not needed any more: the conversation was made short without it"
+	case ev.Written:
+		s = "the summary that was written meanwhile is of no use"
+	}
+	return fmt.Sprintf("%s (%v): the conversation is as it was, and is made short when it has to be", s, ev.Err)
+}
+
+// writtenAhead says that the summary was not waited for, or how long, and what it does not
+// speak of. Lesson 104.
+func writtenAhead(a engine.Ahead) string {
+	s := "written meanwhile"
+	if a.By != "" {
+		s += " by " + a.By
+	}
+	s += ", in " + duration(a.Took)
+	if a.Waited >= time.Second {
+		s += ", of which you waited " + duration(a.Waited)
+	}
+	if a.Kept > 0 {
+		s += fmt.Sprintf("; what came since stays as it is (%s)", plural(a.Kept, "item"))
+	}
+	return s
 }
 
 // thoughtsLeftOut says that the model goes on without what was thought before. Lesson 103.
@@ -178,6 +216,9 @@ func (p *execPrinter) compacted(ev engine.Compacted) {
 		said += fmt.Sprintf(", %d older not", ev.Left)
 	}
 	fmt.Fprintln(p.w, p.style(said, dim))
+	if ev.Ahead != nil {
+		fmt.Fprintln(p.w, p.style(writtenAhead(*ev.Ahead), dim))
+	}
 	if ev.Going != nil {
 		fmt.Fprintln(p.w, p.style(goingOn(*ev.Going), dim))
 	}
