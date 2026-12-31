@@ -30,6 +30,7 @@ type place struct {
 	says    bool                                        // how much a model takes, when it was sent more
 	reply   func(n int, p model.Prompt) modeltest.Reply // to a turn; nil: "好。"
 	summary func(n int, p model.Prompt) modeltest.Reply // nil: one of a page
+	sealed  func(n int, p model.Prompt) modeltest.Reply // to a compaction_trigger; nil: one. Lesson 102
 }
 
 // notThere is what OpenAI says of a model it does not have.
@@ -46,6 +47,8 @@ func (pl *place) answer(n int, p model.Prompt) modeltest.Reply {
 	what, reply := "turn", pl.reply
 	if asksToSum(p) {
 		what, reply = "summary", pl.summary
+	} else if modeltest.Triggered(p.Input) {
+		what, reply = "sealed", pl.sealed
 	}
 	pl.prompts = append(pl.prompts, p)
 	note := func(how string) { pl.asked = append(pl.asked, strings.TrimSpace(p.Model+" "+what+" "+how)) }
@@ -69,6 +72,8 @@ func (pl *place) answer(n int, p model.Prompt) modeltest.Reply {
 		return withUsage(reply(n, p), int(size))
 	case what == "summary":
 		return withUsage(modeltest.Items(modeltest.Message("final_answer", handoff)), int(size))
+	case what == "sealed":
+		return withUsage(modeltest.Items(modeltest.Sealed(p.Model, 2_000)), int(size))
 	}
 	return withUsage(modeltest.Answer("好。"), int(size))
 }

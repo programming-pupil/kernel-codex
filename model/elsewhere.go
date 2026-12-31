@@ -50,3 +50,30 @@ var everywhere = map[string]bool{
 	"project_spend_limit_exceeded":      true,
 	"organization_spend_limit_exceeded": true,
 }
+
+// Otherwise says whether, of the same model, something else may be asked with a hope of an
+// answer, once the request that failed with err was given up: it was this request that did
+// not go through, and not any. Lesson 102: the server is asked to make a conversation short,
+// and if it does not, the model for a summary, with a request of the same length.
+//
+// So not after all that Elsewhere says no to, and not if the model is gone, or this key may
+// not use it, or it is busy, or a limit is reached: the next request would hear the same.
+func Otherwise(err error) bool {
+	if !Elsewhere(err) {
+		return false
+	}
+	if _, long := AsTooLong(err); long {
+		return true // a shorter one may
+	}
+	var ae *codexapi.APIError
+	var se *codexapi.StreamError
+	switch {
+	case errors.As(err, &ae):
+		s := ae.StatusCode
+		return s != http.StatusTooManyRequests && s != http.StatusForbidden && s != http.StatusPaymentRequired &&
+			!overloaded(ae.Code) && !fatalCodes[ae.Code] && !fatalCodes[ae.Type]
+	case errors.As(err, &se):
+		return se.Code != "rate_limit_exceeded" && !overloaded(se.Code) && !fatalCodes[se.Code]
+	}
+	return true
+}

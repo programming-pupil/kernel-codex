@@ -126,10 +126,10 @@ type shortening struct {
 	longer bool
 }
 
-// makeShort asks the model for a summary, and puts that in the place of all that
-// was said. how is as it is by then: how many requests the turn has sent, and how
-// much of the history is what the user has just said. An error: the conversation is
-// what it was, item for item.
+// makeShort asks the model for a summary, or the server to make the conversation short
+// itself (Lesson 102), and puts that in the place of all that was said. how is as it is by
+// then: how many requests the turn has sent, and how much of the history is what the user
+// has just said. An error: the conversation is what it was, item for item.
 //
 // Two may be at work here (Lesson 98). by is who writes the summary: the request is all
 // its own, its name, its tools, its window, for it is to be the next one the server had
@@ -166,37 +166,39 @@ func (tc *turnContext) makeShort(ctx context.Context, how *shortening) error {
 		}
 		tc.emit(TurnEvent{ev})
 	}
-	var summary string
-	var none *compact.NoSummary
-	for try := 1; ; try++ {
-		fitted, err := sq.fit()
-		if err != nil {
-			return err
+	var in standIn
+	var err error
+	asks, why := tc.serverMay(by, how, sq) // Lesson 102
+	if asks {
+		in.sealed, why = tc.serverMakes(ctx, cfg, how, input)
+	}
+	if why != nil {
+		if ctx.Err() != nil {
+			return context.Cause(ctx)
 		}
-		if ask.Left = sq.left; sq.news {
-			tc.emit(TurnEvent{engine.SummaryCut{Left: sq.left, Size: sq.size.Total(), Room: sq.room, Refused: sq.err}})
-		}
-		var reply *codexapi.Response
-		reply, how.sent, err = engine.Ask(ctx, cfg, how.sent, append(fitted[:len(fitted):len(fitted)], ask.Message(none)))
-		if err != nil {
-			if sq.shorter(err) {
-				try-- // it was no reply
-				continue
+		never := false
+		if asks {
+			var yes bool
+			if yes, never = instead(why); !yes {
+				return why
 			}
-			return sq.failed(err)
+			if never {
+				tc.unsealed.add(cfg.ModelName)
+			}
+			sq.shorter(why)
+			asks = false
 		}
-		if summary, none = ask.Summary(reply); none == nil {
-			break
-		}
-		tc.emit(TurnEvent{engine.NoSummary{N: how.sent, Why: none.Why, Again: try < summaryTries}})
-		if try == summaryTries {
-			return none
+		tc.emit(TurnEvent{engine.NotByServer{N: how.sent, Err: why, Never: never}})
+	}
+	if !asks {
+		if in.summary, err = tc.modelWrites(ctx, cfg, how, input, ask, sq); err != nil {
+			return err
 		}
 	}
 	if n, long := sq.tooMuch(); n > 0 {
 		tc.cfg.windows.refused(cfg.ModelName, n, long)
 	}
-	short := tc.shortOf(old, summary, tc.cfg.model())
+	short := tc.shortOf(old, in, tc.cfg.model())
 	brought := len(hostcontext.InForce(short.Items)) // before the turn brings more
 	fresh := how.fresh
 	if fresh > 0 {
@@ -208,12 +210,47 @@ func (tc *turnContext) makeShort(ctx context.Context, how *shortening) error {
 	if after.Total() >= before.Total() && !how.longer {
 		return ErrNotShorter
 	}
-	done := engine.Compacted{Phase: how.phase, Summary: summary, Said: short.Said, Left: short.Left, Going: goingOn(short.started, short.Items), Still: short.still(brought, hostcontext.Lost(items, short.Items)), Before: before, After: after}
+	done := engine.Compacted{Phase: how.phase, Summary: in.summary, Said: short.Said, Left: short.Left, Going: goingOn(short.started, short.Items), Still: short.still(brought, hostcontext.Lost(items, short.Items)), Before: before, After: after}
+	if in.sealed != nil {
+		done.Sealed = &engine.SealedFor{Model: cfg.ModelName, CompHash: m.CompHash, Chars: len(in.sealed.EncryptedContent)}
+	}
 	if ctx.Err() != nil || !tc.replace(short.Short, done, tc.contextLine(tc.asks)) {
 		return context.Cause(ctx)
 	}
 	how.fresh = fresh
 	return nil
+}
+
+// modelWrites asks the model for a summary, till there is one, or it is no use. cfg and input
+// are the request's, but for ask, and sq has it fit.
+func (tc *turnContext) modelWrites(ctx context.Context, cfg engine.Config, how *shortening, input []codexapi.Item, ask compact.Request, sq *squeeze) (string, error) {
+	var none *compact.NoSummary
+	for try := 1; ; try++ {
+		fitted, err := sq.fit()
+		if err != nil {
+			return "", err
+		}
+		if ask.Left = sq.left; sq.news {
+			tc.emit(TurnEvent{engine.SummaryCut{Left: sq.left, Size: sq.size.Total(), Room: sq.room, Refused: sq.err}})
+		}
+		var reply *codexapi.Response
+		reply, how.sent, err = engine.Ask(ctx, cfg, how.sent, append(fitted[:len(fitted):len(fitted)], ask.Message(none)))
+		if err != nil {
+			if sq.shorter(err) {
+				try-- // it was no reply
+				continue
+			}
+			return "", sq.failed(err)
+		}
+		var summary string
+		if summary, none = ask.Summary(reply); none == nil {
+			return summary, nil
+		}
+		tc.emit(TurnEvent{engine.NoSummary{N: how.sent, Why: none.Why, Again: try < summaryTries}})
+		if try == summaryTries {
+			return "", none
+		}
+	}
 }
 
 // madeShort is a short conversation, and what it says of itself.
@@ -225,11 +262,18 @@ type madeShort struct {
 }
 
 // shortOf is the conversation that takes the place of old, for m to go on with: the
-// summary, what the model has going (Lesson 99), and what it had, and can have again
-// (Lesson 100).
-func (tc *turnContext) shortOf(old []codexapi.Item, summary string, m models.Info) madeShort {
+// summary, or what the server made (Lesson 102), what the model has going (Lesson 99), and
+// what it had, and can have again (Lesson 100). The last two are the same whoever made it
+// short: with what the server had made alone, gpt-6-luna did not call a tool it had found,
+// 2 times of 2, and looked for a file it had saved with find.
+func (tc *turnContext) shortOf(old []codexapi.Item, in standIn, m models.Info) madeShort {
 	old = tc.asRead(old)
-	short := madeShort{Short: compact.Replace(tc.asGoesOn(m, old), tc.startsWith(old), summary, tc.keeps(m), tc.dropped), started: tc.started()}
+	short := madeShort{started: tc.started()}
+	if from, first := tc.asGoesOn(m, old), tc.startsWith(old); in.sealed != nil {
+		short.Short = compact.ReplaceSealed(from, first, *in.sealed, tc.keeps(m), tc.dropped)
+	} else {
+		short.Short = compact.Replace(from, first, in.summary, tc.keeps(m), tc.dropped)
+	}
 	short.had = tc.had(old, short.Items)
 	short.found, short.had.Tools = tc.hadTools(m, old, short.Items)
 	short.Items = slices.Concat(short.Items, tc.tellStarted(short.started), tc.tellHad(short.had))

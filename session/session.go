@@ -63,6 +63,8 @@ type Config struct {
 	// CompactPrompt, if not "", asks for the summary of the conversation in the
 	// place of compact.DefaultPrompt (StartCompact). Lesson 95.
 	CompactPrompt string
+	// CompactBy is who makes the conversation short, "" for the model. Lesson 102.
+	CompactBy compact.By
 	// AutoCompact says when the session makes the conversation short by itself.
 	// Lesson 96.
 	AutoCompact compact.When
@@ -386,6 +388,10 @@ type Session struct {
 	lastBeside []codexapi.Tool
 	// absent are the models that cannot be asked for a summary any more. Lesson 98.
 	absent absent
+	// unsealed are the models with which the server, asked to make the conversation short,
+	// did something else, or did not know what that is: it is not asked again with them. For
+	// this session only, and not in its file: the next may have another server. Lesson 102.
+	unsealed absent
 	// window counts how often a summary took the place of the conversation: 0,
 	// it did not yet; dropped, how many of the user's messages went by that.
 	// Written and read as last is. Lesson 95.
@@ -1172,6 +1178,7 @@ func (s *Session) turnContext(id string, p *permit) *turnContext {
 		checks:    &s.checks,
 		last:      turnLast{s: s, p: p},
 		absent:    &s.absent,
+		unsealed:  &s.unsealed, // Lesson 102
 		window:    s.window,
 		terminals: s.terminals,
 		rules:     s.rules,

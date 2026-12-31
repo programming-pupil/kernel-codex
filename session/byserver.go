@@ -1,0 +1,89 @@
+package session
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+
+	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/compact"
+	"github.com/programming-pupil/kernel-codex/engine"
+	"github.com/programming-pupil/kernel-codex/model"
+)
+
+// Lesson 102: the server makes the conversation short, if the user wants it to
+// (Config.CompactBy). It is asked with the request that would come next anyway, and one
+// item more. What comes back, nobody can read (compact.ByServer).
+//
+// If it does not come to anything, the model writes a summary after all, and the user is
+// told why. Codex has no such way back: where the provider makes conversations short, that
+// is how it is done, and if it fails, the turn does (run_auto_compact in
+// core/src/session/turn.rs; ways to do it, and no order among them).
+
+// standIn is what takes the place of a conversation: the model's words, or, if it is not nil,
+// what the server made.
+type standIn struct {
+	summary string
+	sealed  *codexapi.Item
+}
+
+// Why the server was not asked, though the user wants it to do it.
+var (
+	errKeepWords = errors.New("what is to be kept above all, only the model can be told")
+	errTooLong   = errors.New("the conversation does not fit the window, and the server cannot be told what was left out")
+)
+
+// serverMay says whether the server is to make the conversation short, by's model being the
+// one it is asked with. false with an error: the user wants it to, and that is why not.
+func (tc *turnContext) serverMay(by *turnContext, how *shortening, sq *squeeze) (bool, error) {
+	if tc.cfg.CompactBy != compact.ByServer || tc.unsealed.has(by.cfg.Engine.ModelName) {
+		return false, nil // the second was said when it was found out
+	}
+	from, to := by.cfg.Engine.ModelName, tc.cfg.Engine.ModelName
+	family := by.cfg.model().CompHash
+	switch {
+	case from != to && (family == "" || family != tc.cfg.model().CompHash):
+		// What is made for one family no other reads. With a summary they all can go on.
+		return false, fmt.Errorf("%s may not be able to read what the server makes with %s", to, from)
+	case how.keep != "":
+		return false, errKeepWords
+	case sq.room > 0:
+		return false, errTooLong
+	}
+	return true, nil
+}
+
+// serverMakes asks the server to make input short, in a request that is the conversation's
+// next one, but for its last item. how counts it.
+func (tc *turnContext) serverMakes(ctx context.Context, cfg engine.Config, how *shortening, input []codexapi.Item) (*codexapi.Item, error) {
+	cfg.ToolChoice = nil // as in a turn: nobody has seen it call a tool then, and that would be no answer (compact.FromServer)
+	reply, sent, err := engine.Ask(ctx, cfg, how.sent, append(input[:len(input):len(input)], codexapi.CompactionTrigger()))
+	how.sent = sent
+	if err != nil {
+		return nil, err
+	}
+	made, err := compact.FromServer(reply)
+	if err != nil {
+		return nil, err
+	}
+	return &made, nil
+}
+
+// instead says whether the model is to write a summary now that the server, asked, failed
+// with err; and whether the server is not to be asked again in this session, with this model,
+// for it would do the same: it does not know what it is asked, or does something else. One
+// that broke may do better the next time.
+func instead(err error) (yes, never bool) {
+	var none *compact.NotMade
+	var un *model.Unsupported
+	if errors.As(err, &none) || errors.As(err, &un) {
+		return true, true
+	}
+	if !model.Otherwise(err) {
+		return false, false
+	}
+	var ae *codexapi.APIError
+	_, long := model.AsTooLong(err)
+	return true, !long && errors.As(err, &ae) && ae.StatusCode >= 400 && ae.StatusCode < 500 && ae.StatusCode != http.StatusRequestTimeout
+}

@@ -101,7 +101,10 @@ type NoSummary struct {
 // missing, the user can say so.
 type Compacted struct {
 	Phase   Phase  // Lesson 96
-	Summary string // as the model wrote it
+	Summary string // as the model wrote it; "" if Sealed is not nil
+	// Sealed: the server made the conversation short, and there is nothing to read. nil:
+	// the model wrote Summary. Lesson 102.
+	Sealed *SealedFor
 	// Said is how many messages of the user's stayed, word for word; Left how
 	// many did not, this time and before.
 	Said, Left int
@@ -115,6 +118,25 @@ type Compacted struct {
 	// how big it is now: with what the user has said, if that is what it is for
 	// (BeforeTurn), else but for what they will say.
 	Before, After tokencount.Size
+}
+
+// SealedFor is what is known of what the server made of a conversation: with which model it
+// was asked, and of which family that is, for only they can read it; and how many characters
+// it has, all of which say nothing. Lesson 102.
+type SealedFor struct {
+	Model, CompHash string
+	Chars           int
+}
+
+// NotByServer: the server was to make the conversation short, and does not: Err is why.
+// The model is asked for a summary instead, after this. Lesson 102.
+type NotByServer struct {
+	// N is the number of the turn's last request by then: the one that failed, if the
+	// server was asked.
+	N   int
+	Err error
+	// Never: it is not asked again in this session. It would do the same.
+	Never bool
 }
 
 // Going is what of the model's outlives a summary.
@@ -142,8 +164,9 @@ type Still struct {
 	Lost []string
 }
 
-func (Compacting) isEvent() {}
-func (SummaryCut) isEvent() {}
-func (HandedOn) isEvent()   {}
-func (NoSummary) isEvent()  {}
-func (Compacted) isEvent()  {}
+func (Compacting) isEvent()  {}
+func (SummaryCut) isEvent()  {}
+func (HandedOn) isEvent()    {}
+func (NoSummary) isEvent()   {}
+func (NotByServer) isEvent() {}
+func (Compacted) isEvent()   {}

@@ -67,13 +67,8 @@ func (h handing) why() engine.Handover {
 }
 
 // sealed says whether a part of items is one that only the server can read: what it made
-// itself of a conversation that got long. kcodex asks for none yet; a session from
-// elsewhere may have it.
-func sealed(items []codexapi.Item) bool {
-	return slices.ContainsFunc(items, func(it codexapi.Item) bool {
-		return it.Type == "compaction" || it.Type == "context_compaction"
-	})
-}
+// itself of a conversation that got long (Lesson 102).
+func sealed(items []codexapi.Item) bool { return slices.ContainsFunc(items, codexapi.Item.IsSealed) }
 
 // begin puts what starts the turn into the history: now, what m, the turn's model, has to be
 // told, and said, what the user has said. If the conversation is too long for m, and the

@@ -119,7 +119,7 @@ func (tc *turnContext) warn(format string, args ...any) {
 // made short first, and the summary was as long as the last one: what no summary takes
 // the place of. opening: the user has said something after that.
 func (tc *turnContext) least(m models.Info, old []codexapi.Item, opening bool) (a inRequest) {
-	short := tc.shortOf(old, "", m).Items
+	short := tc.shortOf(old, standIn{}, m).Items
 	if i := compact.Last(old); i >= 0 {
 		short[compact.Last(short)] = old[i]
 	}

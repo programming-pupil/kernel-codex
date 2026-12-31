@@ -62,14 +62,15 @@ type turnContext struct {
 	history   engine.History // the session's, through the turn's permit
 	// whole is history with the pictures in it that the turn's model does not take:
 	// another may (as). Lesson 98.
-	whole   engine.History
-	emit    func(Msg)     // puts an event with the turn's id on the queue, through the permit
-	pending *pendingInput // the input steered into the turn (Lesson 12)
-	pin     *effortPin    // the session's: the effort its requests send (Lesson 24)
-	warm    *warmup       // the warmup a regular turn waits for, if any (Lesson 33)
-	checks  *sideChecks   // the session's: catalog checks on the side (Lesson 34)
-	last    turnLast      // the session's: who answered last, and the usage (Lesson 35)
-	absent  *absent       // the session's: the models it cannot ask any more (Lesson 98)
+	whole    engine.History
+	emit     func(Msg)     // puts an event with the turn's id on the queue, through the permit
+	pending  *pendingInput // the input steered into the turn (Lesson 12)
+	pin      *effortPin    // the session's: the effort its requests send (Lesson 24)
+	warm     *warmup       // the warmup a regular turn waits for, if any (Lesson 33)
+	checks   *sideChecks   // the session's: catalog checks on the side (Lesson 34)
+	last     turnLast      // the session's: who answered last, and the usage (Lesson 35)
+	absent   *absent       // the session's: the models it cannot ask any more (Lesson 98)
+	unsealed *absent       // the session's: the models its server makes nothing short with (Lesson 102)
 	// window is the session's: only a turn changes it, and none beside it. Lesson
 	// 95.
 	window int64
