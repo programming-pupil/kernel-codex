@@ -49,6 +49,9 @@ type Turn struct {
 	// Remaining is about how many more tokens go into the conversation; false: nobody knows. nil:
 	// neither. For get_context_remaining. Lesson 106.
 	Remaining func() (int64, bool)
+	// NewWindow has a new context window start before the turn's next request; or its error says
+	// why not. nil: there are none. For new_context. Lesson 107.
+	NewWindow func() error
 	// NoTTY refuses a command that asks for a terminal: the feature
 	// unified_exec_tty is off (Lesson 51).
 	NoTTY bool

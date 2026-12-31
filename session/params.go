@@ -152,11 +152,15 @@ func (c *Config) allRequests(m models.Info) (engine.Config, error) {
 		cfg.Tools = tools.WithoutClock(cfg.Tools)
 	}
 	cfg.Tools = c.withDrawing(cfg.Tools, m) // Lesson 69
-	var badMessage, badPrefixes, badLeft error
+	var badMessage, badPrefixes, badLeft, badNew error
 	cfg.Tools, badMessage = oneQuestionTool(cfg.Tools, m) // Lesson 62
-	// Lesson 106.
-	if i := slices.IndexFunc(cfg.Tools, func(t codexapi.Tool) bool { return t.Type == "function" && t.Name == "get_context_remaining" }); i >= 0 {
-		cfg.Tools[i], badLeft = tools.WithMessage(cfg.Tools[i], m.ModelMessages.Tools.ContextManagement.GetContextRemaining)
+	for i, t := range cfg.Tools {                         // Lessons 106 and 107
+		switch words := m.ModelMessages.Tools.ContextManagement; {
+		case t.Type == "function" && t.Name == "get_context_remaining":
+			cfg.Tools[i], badLeft = tools.WithMessage(t, words.GetContextRemaining)
+		case t.Type == "function" && t.Name == tools.NewContextName:
+			cfg.Tools[i], badNew = tools.WithNewContextWords(t, words.NewContext)
+		}
 	}
 	// last: the prefixes are for the tools as the model gets them
 	cfg.Tools, badPrefixes = tools.WithPrefixes(cfg.Tools, m.ModelMessages.Tools.Prefixes)
@@ -167,7 +171,7 @@ func (c *Config) allRequests(m models.Info) (engine.Config, error) {
 	if guidance.Catalog {
 		cfg.FilterGuidance = guidance.Text
 	}
-	return cfg, errors.Join(badMessage, badLeft, badPrefixes, badGuidance)
+	return cfg, errors.Join(badMessage, badLeft, badNew, badPrefixes, badGuidance)
 }
 
 // oneQuestionTool leaves the model one way to ask the user, of the two ts

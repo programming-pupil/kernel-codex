@@ -59,9 +59,11 @@ type ToolMessages struct {
 	ContextManagement ContextManagementMessages `json:"context_management,omitzero"`
 }
 
-// ContextManagementMessages are for get_context_remaining. Codex's has new_context too.
+// ContextManagementMessages are for get_context_remaining, and for new_context (Lesson 107), under
+// Codex's keys. Codex's catalog has words for neither, up to rust-v0.172.0.
 type ContextManagementMessages struct {
 	GetContextRemaining *ToolMessage `json:"get_context_remaining,omitempty"`
+	NewContext          *ToolMessage `json:"new_context,omitempty"`
 }
 
 // ToolMessage takes the place of a tool's own words, where a prefix goes
@@ -79,7 +81,7 @@ type ToolMessage struct {
 // text nobody changes.
 func (m ToolMessages) clone() ToolMessages {
 	m.Prefixes = maps.Clone(m.Prefixes)
-	for _, t := range []**ToolMessage{&m.SendUserMessageAsync, &m.ContextManagement.GetContextRemaining} {
+	for _, t := range []**ToolMessage{&m.SendUserMessageAsync, &m.ContextManagement.GetContextRemaining, &m.ContextManagement.NewContext} {
 		if *t != nil {
 			c := **t
 			*t = &c
