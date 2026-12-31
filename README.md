@@ -123,6 +123,7 @@
 | 101 | `course/101-shorten-old` | 旧的工具结果先缩短：白带掉的够付一次重写了，就一次全缩；缓存反正没了也缩；剩下怎么完的、报错的几行、全文在哪 |
 | 102 | `course/102-server-compact` | 让服务器压：请求末尾多一条，拿回一条谁也读不懂的；压不成，看是哪一种，能退的退回让模型写交接 |
 | 103 | `course/103-unreadable` | 封着的那条打不开了：换模型、换服务商、换钥匙、续上老会话都会碰到；从会话文件里拼回原来的历史，重压一次再接着答 |
+| 104 | `course/104-background-compact` | 后台压缩：交接提前在旁边写，这一轮不停；换掉前面那截，后来的原话一字不动；什么时候开始写、什么时候不要它 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -151,51 +152,58 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 103 课 压缩（六）：封着的那条打不开了：换模型、换服务商、续上老会话，从原来的历史重压
+## 本分支：第 104 课 后台压缩：不打断这一轮，提前在后台把压缩做好
 
 | | |
 |---|---|
-| 上一课 | `course/102-server-compact` |
-| 下一课 | 第 104 课 后台压缩：不打断这一轮，提前在后台把压缩做好（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/102-server-compact..course/103-unreadable` |
+| 上一课 | `course/103-unreadable` |
+| 下一课 | 第 105 课 人走开的时候压：缓存快凉了，要不要趁热先把交接写好（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/103-unreadable..course/104-background-compact` |
 
-服务器压出来的那条是密文，只有它自己拆得开，还得是同一家的模型、同一个组织的钥匙。之后换了模型、换了服务商，这条就打不开：这一轮被退，下一轮也被退，续上、分叉都一样，会话钉死。可是被压掉的话都还在会话文件里。这一课把它们拼回来，重压一次，接着答。
+会话到线就压，压的时候用户在干等：模型写一份交接要五到十三秒。这一课在到线之前就另发一封去写，主线照常干活，写好了再换上。难的是它写的这几秒里，历史还在变。
 
-- 事先看得出的不发（`session/opens.go`）：两边的 `comp_hash` 都有、又不一样；走 Chat 接口；别家的服务商，又不会压。其余的发了才知道。
-- 发了才知道的（`model/unreadable.go`）：只认两个错误码，`compaction_model_incompatible` 和 `invalid_encrypted_content`，不认报错里的字。报错里点了哪条的 id，就是哪条。
-- 从文件里拼回来（`session/original.go`）：和续上时一样读，只跳过「服务器压成了这样」那一行。有读得懂的交接，就从最后一份起；没有就从头。开头缺了、别人改过，都不拿半截往下走。
-- 先找谁压（`session/unopened.go`）：新模型装得下原来历史的一半，就它来；装不下，找读得了的旧模型。最多两个，都不行就停，两边各说了什么都报出来，历史和文件一个字不动。
-- 推理条目也是密文（`session/unread.go`）：打不开就不带，不花钱，历史和文件照旧。一轮里被拒两次，这个会话就都不带了。
-- 不来回压：重压出来的是读得懂的交接，谁都能读；这个会话之后也不再请服务器压。
-- 关了 `auto_compaction`：不自动重压，停下说清楚，`kcodex exec compact` 或者换回原来的模型。
-- `kcodex debug prompt-input -resume` 也看得到：下一封会是写交接的那封，为什么。
+- 从哪儿切（`session/ahead.go` 的 `writeAhead`）：服务器上一封读到的地方。那截它的缓存里全有，每个调用都有自己的结果。
+- 怎么接（`fromAhead`、`since`）：前面那截换成交接，切点以后的一字不动，只去掉推理条目。目录、在跑的命令、有哪些工具，换上那一刻现问。
+- 什么时候开始：窗口的 80%，`model_async_compact_threshold_percent` 可以配，1 到 89。用户把线配低了，它跟着往前挪，留出九分之一。一轮完了也看一次，替下一轮先写。
+- 什么时候换：写好就换，在两封请求中间。到线了还没写完就等它，`/compact` 不带要求的也等它，不付第二次钱。
+- 什么时候不要：历史已经被别的办法压过了；换上也短不了线的四分之一；服务器压的那种，现在的模型不一定打得开。历史只是变长了，不作废。
+- 不开的：旧的工具结果缩短就够了；压完省不下多少；额度快用完了；这段历史试过一次了，不管成没成；只跑一轮的程序（`Config.OneTurn`）已经答完。
+- 用户按 Esc 停的是这一轮，旁边那封接着写。会话关了才停它，等它收完尾，花掉的照样记账。
+- 旁边那封走 HTTP，不占主线的 WebSocket（`model.Aside`）。
+- 刚换上，模型一封都还没读过：不缩旧的工具结果。交接里没有那几份，缩了就两头都没了。
 
-真跑的一遍：gpt-6-luna 的会话被服务器压过，换成 gpt-5.4-nano 续上。
+真跑的一遍，为了省钱，线调到 9,000，2% 就开始写：
 
 ```console
-$ kcodex exec resume -m gpt-5.4-nano 01a2cb5e-… "先不干活，考你一下前面说过的事。……"
+$ kcodex exec "logs 下面 01.md 到 11.md 是十一个港口……一份一份看……"
 …
-a part of the conversation cannot be opened: the server made it short with gpt-6-luna, and says (HTTP 400 compaction_model_incompatible: …). Making it short again before the turn starts, from all that was said, which the session's file has: about 5,897 tokens, read as new
-context compacted: about 2,482 tokens → about 2,801
-3 messages of yours kept word for word
-written of all that was said, which the session's file has: every model can read it
+the conversation has about 5,130 tokens: a summary of it is being written meanwhile, for when it gets too long
+…
+the conversation has about 9,692 tokens, and the line is at 9,000: waiting for the summary that is being written already, then the turn goes on
+context compacted: about 9,692 tokens → about 5,199
+1 message of yours kept word for word
+written meanwhile, in 3.7s; what came since stays as it is (13 items)
 ```
 
-为什么不先找旧模型：第 98 课换到小窗口的模型时，先找的是旧模型，因为历史它读过。这里不一样，它手里只有封着的那条，漏掉的已经漏了。同一段会话，十件要记的事：从原来的历史写，记住 8、6、9 件；旧模型拿着封着的写，6、5、7 件。另一段会话两种打平。多花的是把原来的历史按没缓存的价读一遍（那段会话是 5,065 个 token，对 2,300），只付这一次。
+提前写的会不会记得少：两段编的会话，各考十二道题，gpt-6-luna。提前写、后面接原话，11、11、11、10、10；到线再写，10、10、11、10、8。没变差。
+
+为什么写好就换，不等到线：243 趟随机编的长会话，按 gpt-6-luna 的价算，和「停下来，到 90% 再压」比。80% 开始写，写好就换，少花 5.8%，次数多一成；攒到线再换，多花 7.3%，因为后面攒了两万七千 token，一换全要重读。65% 开始写最便宜，少花 17.7%，可是压的次数多四成五，压一次丢一点。
+
+想看用户到底等多久：`examples/talk`，`-ahead=false` 是停下来压。
 
 已知的口子：
 
-- 谁打不开什么，只记在内存里。续上以后推理条目会再被拒一次，那次不收钱。
-- 没有会话文件的（`-ephemeral`）拼不回来，只能找旧模型。
-- 换到别家的服务商，历史里还有别的它不认得的条目，这一课没管，后面有一课专门翻译。
-- `gpt-5.4-nano` 和 `gpt-6-luna` 之间，一边读得了、另一边读不了，各只试过一次。
+- 开始写的时候，看不出到线时缩一缩旧结果够不够。到时候够了，这份交接就算白换，多丢一点。
+- 80% 是按 27 万 token 的窗口算的。窗口小、一步就读进几万字的，来不及，还是要等。
+- 人走开、缓存快凉的时候，历史没到 80% 就不写，下一课讲。
+- 关掉：`[features] async_compaction = false`。
 
-和 Codex 不同：Codex v0.172 换模型时先请旧模型的服务器压，失败了再请新模型的；两个错误码它一处也没认，续上时总从最新那次压缩往下走，不回头读原来的历史。所以旧模型不在了、换了服务商，会话就停在那条报错上（openai/codex 的 54423、53713 号 issue 都是）。
+和 Codex 不同：Codex v0.172 也有这个功能，还在开发，默认关着，而且只有请服务器压的时候才在旁边做；从 65% 开始；写坏了只记一行调试日志，用户看不到。这里默认开着，模型写的也行，没写成会说一声。
 
 ```bash
 make test
-go test -race -v ./model/... ./codexapi/... ./rollout
-go test -race -v -run 'Unopened|Original|Opens|Reopened|GoOn|ItSaysSo|Thoughts' ./session ./kcodex ./cmd/kcodex
+go test -race -v ./compact ./model ./quota
+go test -race -v -run 'Ahead|Since|BegunIn' ./session ./kcodex ./cmd/kcodex
 ```
 
 ## 环境
