@@ -122,6 +122,7 @@
 | 100 | `course/100-found-again` | 压缩（四）：拿到过的东西压完怎么找回来：叫过的工具、宿主说过的话、没看过的图原样留；全文和看过的图留一句在哪，文件真在才说 |
 | 101 | `course/101-shorten-old` | 旧的工具结果先缩短：白带掉的够付一次重写了，就一次全缩；缓存反正没了也缩；剩下怎么完的、报错的几行、全文在哪 |
 | 102 | `course/102-server-compact` | 让服务器压：请求末尾多一条，拿回一条谁也读不懂的；压不成，看是哪一种，能退的退回让模型写交接 |
+| 103 | `course/103-unreadable` | 封着的那条打不开了：换模型、换服务商、换钥匙、续上老会话都会碰到；从会话文件里拼回原来的历史，重压一次再接着答 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -150,50 +151,51 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 102 课 压缩（五）：让服务器压：拿回一条谁也读不懂的，压不成退回自己压
+## 本分支：第 103 课 压缩（六）：封着的那条打不开了：换模型、换服务商、续上老会话，从原来的历史重压
 
 | | |
 |---|---|
-| 上一课 | `course/101-shorten-old` |
-| 下一课 | 第 103 课 压缩（六）：封着的那条打不开了：换模型、换服务商、续上老会话，从原来的历史重压（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/101-shorten-old..course/102-server-compact` |
+| 上一课 | `course/102-server-compact` |
+| 下一课 | 第 104 课 后台压缩：不打断这一轮，提前在后台把压缩做好（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/102-server-compact..course/103-unreadable` |
 
-前几课都是让模型写一份交接。OpenAI 的服务器自己也会压：请求末尾多一条 `compaction_trigger`，它回一条 `compaction`，里头是一长串密文，只有服务器拆得开。Codex 遇到会压的服务商就一律请它，压不成就报错。kcodex 默认还是让模型写，配置里写一句才请服务器；没压成，能换模型写的就换。
+服务器压出来的那条是密文，只有它自己拆得开，还得是同一家的模型、同一个组织的钥匙。之后换了模型、换了服务商，这条就打不开：这一轮被退，下一轮也被退，续上、分叉都一样，会话钉死。可是被压掉的话都还在会话文件里。这一课把它们拼回来，重压一次，接着答。
 
-- 选谁压：`compact_with = "server"`，不写就是模型写。默认不请它，因为记得几件、花多少，换一段会话就变；不变的是，交接读得懂，漏了你看得见，换哪个模型都能读。
-- 哪家服务器会压（`provider/provider.go`）：OpenAI 和 Azure 会，别家默认当不会；会的话写 `capabilities.remote_compaction = "v2"`。走 Chat 接口的一律不会。
-- 请它压（`session/byserver.go`）：对话的下一封，末尾多一条，这一条不进历史、不进文件。回来正好一条、不是空的才收（`compact/sealed.go`）。
-- 不请它的时候：你写了要重点记什么（没地方告诉它）；历史已经超过窗口（没法告诉它丢了哪些）；接着聊的是另一家的模型（读不了）。
-- 压不成（`instead`、`model/elsewhere.go`）：问一句「换个问法，同一个模型会答应吗」。不认得、回来的不对、断了、太长：换模型写，说一声。没钱、限流、钥匙不对、被安全检查拦住、你按了 Esc：停。都没成，历史一个字不动。
-- 它不认得的，这段会话里不再问；只是断了的，下回还问。
-- 放回去只有一个口子（`shortOf`）：工具表、环境、还在跑的命令、没答的题、存下的全文在哪，和模型写交接时一样补。服务器不替你带。
-- 算多大（`tokencount/item.go`）：减掉开头 2,200 个字符，每 15 个算 1 token。九条真的合起来差 2%。
-- 会话文件那一行多了 `sealed_by`：哪个模型压的、它是哪一家（`comp_hash`）。续上、分叉、回滚和内存里一字不差，老文件照样能读。
-- 长连接上，请它压的那封只发末尾那一条。
+- 事先看得出的不发（`session/opens.go`）：两边的 `comp_hash` 都有、又不一样；走 Chat 接口；别家的服务商，又不会压。其余的发了才知道。
+- 发了才知道的（`model/unreadable.go`）：只认两个错误码，`compaction_model_incompatible` 和 `invalid_encrypted_content`，不认报错里的字。报错里点了哪条的 id，就是哪条。
+- 从文件里拼回来（`session/original.go`）：和续上时一样读，只跳过「服务器压成了这样」那一行。有读得懂的交接，就从最后一份起；没有就从头。开头缺了、别人改过，都不拿半截往下走。
+- 先找谁压（`session/unopened.go`）：新模型装得下原来历史的一半，就它来；装不下，找读得了的旧模型。最多两个，都不行就停，两边各说了什么都报出来，历史和文件一个字不动。
+- 推理条目也是密文（`session/unread.go`）：打不开就不带，不花钱，历史和文件照旧。一轮里被拒两次，这个会话就都不带了。
+- 不来回压：重压出来的是读得懂的交接，谁都能读；这个会话之后也不再请服务器压。
+- 关了 `auto_compaction`：不自动重压，停下说清楚，`kcodex exec compact` 或者换回原来的模型。
+- `kcodex debug prompt-input -resume` 也看得到：下一封会是写交接的那封，为什么。
+
+真跑的一遍：gpt-6-luna 的会话被服务器压过，换成 gpt-5.4-nano 续上。
 
 ```console
-$ kcodex exec compact -c 'compact_with="server"' -last
+$ kcodex exec resume -m gpt-5.4-nano 01a2cb5e-… "先不干活，考你一下前面说过的事。……"
 …
-makes the conversation short
-context compacted: about 5,787 tokens → about 2,436
+a part of the conversation cannot be opened: the server made it short with gpt-6-luna, and says (HTTP 400 compaction_model_incompatible: …). Making it short again before the turn starts, from all that was said, which the session's file has: about 5,897 tokens, read as new
+context compacted: about 2,482 tokens → about 2,801
 3 messages of yours kept word for word
-no summary
-the server made it short: 19,428 characters, and only the server can read them, for gpt-6-luna and models of its kind. The session's file keeps all that was said
+written of all that was said, which the session's file has: every model can read it
 ```
+
+为什么不先找旧模型：第 98 课换到小窗口的模型时，先找的是旧模型，因为历史它读过。这里不一样，它手里只有封着的那条，漏掉的已经漏了。同一段会话，十件要记的事：从原来的历史写，记住 8、6、9 件；旧模型拿着封着的写，6、5、7 件。另一段会话两种打平。多花的是把原来的历史按没缓存的价读一遍（那段会话是 5,065 个 token，对 2,300），只付这一次。
 
 已知的口子：
 
-- 压出来的那条，后来换了模型、换了服务商就打不开，往后每一封都被退。这一课只拦住「压的时候就知道读不了」的，后来才打不开的，下一课救。
-- 压得好不好，程序看不出来：只能查「有一条、不是空的」。
-- 每 15 个字符 1 token，是拿 gpt-6-luna 的九条量的，别的模型没量。
-- 「它不认得」只记在内存里，续上会话会再问一次。
+- 谁打不开什么，只记在内存里。续上以后推理条目会再被拒一次，那次不收钱。
+- 没有会话文件的（`-ephemeral`）拼不回来，只能找旧模型。
+- 换到别家的服务商，历史里还有别的它不认得的条目，这一课没管，后面有一课专门翻译。
+- `gpt-5.4-nano` 和 `gpt-6-luna` 之间，一边读得了、另一边读不了，各只试过一次。
 
-和 Codex 不同：Codex v0.172 是二选一，服务商会压就只走服务器，失败就是这一轮失败，没有退回让模型写的路；外面留的用户原话最多 64,000 token，kcodex 沿用 20,000；封着的那条它按每 12 个字符 1 token 算。
+和 Codex 不同：Codex v0.172 换模型时先请旧模型的服务器压，失败了再请新模型的；两个错误码它一处也没认，续上时总从最新那次压缩往下走，不回头读原来的历史。所以旧模型不在了、换了服务商，会话就停在那条报错上（openai/codex 的 54423、53713 号 issue 都是）。
 
 ```bash
 make test
-go test -race -v ./codexapi/... ./compact ./model ./provider ./tokencount ./rollout
-go test -race -v -run 'ByServer|Handover|CompactBySealed' ./session ./kcodex ./cmd/kcodex
+go test -race -v ./model/... ./codexapi/... ./rollout
+go test -race -v -run 'Unopened|Original|Opens|Reopened|GoOn|ItSaysSo|Thoughts' ./session ./kcodex ./cmd/kcodex
 ```
 
 ## 环境
