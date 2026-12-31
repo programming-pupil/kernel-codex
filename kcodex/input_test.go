@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -55,11 +56,29 @@ func TestInputOnTheWire(t *testing.T) {
 			if got := in[len(in)-1].Content; len(got) != 4 || got[0].Text != "<image name=[Image #1]>" || got[1].ImageURL != url || got[3].Text != "这张呢？" {
 				t.Errorf("steered in: %.300s", b)
 			}
-			if got := modeltest.Snapshot(h.Prompts()); !strings.Contains(got, `<image name=[Image #1] path="`+path+`">[image]</image>这是什么？`) || strings.Contains(got, "base64") {
+			if got := modeltest.Snapshot(at(h.Prompts(), path, "/shop/a.png")); !strings.Contains(got, `<image name=[Image #1] path="/shop/a.png">[image]</image>这是什么？`) || strings.Contains(got, "base64") {
 				t.Errorf("the requests:\n%s", got)
 			}
 		})
 	}
+}
+
+// at is prompts with name for the path of a file in what is said. The directory of a test is
+// another on each machine, and a snapshot keeps the start of a line: after a long path nothing
+// would be left of what comes behind it.
+func at(prompts []model.Prompt, path, name string) []model.Prompt {
+	prompts = slices.Clone(prompts)
+	for i := range prompts {
+		in := slices.Clone(prompts[i].Input)
+		for j := range in {
+			in[j].Content = slices.Clone(in[j].Content)
+			for k := range in[j].Content {
+				in[j].Content[k].Text = strings.ReplaceAll(in[j].Content[k].Text, path, name)
+			}
+		}
+		prompts[i].Input = in
+	}
+	return prompts
 }
 
 // TestInputStaysInTheHistory: the picture of a prompt is as much of the
