@@ -63,10 +63,10 @@ func TestWebSearchTurn(t *testing.T) {
 }
 
 // TestWebSearchLeftOut: a session that searched goes on without web
-// search. Its requests leave the searches out, for the server would end
-// each with an error, and nothing else: the answer that came of one stays.
-// The file keeps them, and with web search on again they are sent again,
-// the same bytes.
+// search. Its requests have no web_search_call, for the server would end
+// each with an error: a call and its result say that there was a search, and
+// what was looked for (Lesson 108; before, nothing did). The file keeps the
+// searches, and with web search on again they are sent again, the same bytes.
 func TestWebSearchLeftOut(t *testing.T) {
 	search := modeltest.Search("sqlite latest version")
 	m := modeltest.New(t, modeltest.Items(modeltest.Reasoning("gpt-6-luna"), search, modeltest.Message("final_answer", "3.55.0。")),
@@ -92,7 +92,7 @@ func TestWebSearchLeftOut(t *testing.T) {
 	end(s, "第三问")
 
 	ps := m.Prompts()
-	if got, want := kinds(ps[1].Input), "developer user reasoning assistant user"; got != want || len(ps[1].Tools) != 1 {
+	if got, want := kinds(ps[1].Input), "developer user reasoning function_call function_call_output assistant user"; got != want || len(ps[1].Tools) != 1 {
 		t.Errorf("without web search: %s, tools %+v; want %s, one tool", got, ps[1].Tools, want)
 	}
 	if got, want := kinds(ps[2].Input), "developer user reasoning web_search_call assistant user assistant user"; got != want {

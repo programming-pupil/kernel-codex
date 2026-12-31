@@ -131,8 +131,8 @@ func TestWebSearchForkAndRollback(t *testing.T) {
 // TestWebSearchOnAnotherServer: a session that searched on OpenAI's API is
 // resumed where there is no such tool. Over Chat Completions, the Agent
 // does not offer it, whatever Config says; on another server, the program
-// turns it off. Either way the searches stay behind, and the turn goes
-// through.
+// turns it off. Either way no web_search_call is sent, only that there was a
+// search (Lesson 108), and the turn goes through.
 func TestWebSearchOnAnotherServer(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "sessions")
 	on := kcodex.WebSearch{Mode: kcodex.WebSearchLive}

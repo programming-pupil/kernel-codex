@@ -92,7 +92,7 @@ func (c *Config) withToolSearch(ts []codexapi.Tool, m models.Info, only bool) (n
 // tool_search among them it leaves out the searches and what they found:
 // the tools that were found are in the request themselves then, and a
 // server that does not know the items would refuse every request. It is
-// only a view, as searchesView is: the history keeps them, for a model
+// only a view: the history keeps them, for a model
 // that searches.
 //
 // Left in, they are worse than useless. OpenAI's API takes them, and

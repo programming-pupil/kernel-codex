@@ -4,7 +4,6 @@ import (
 	"slices"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
-	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/tools"
 )
 
@@ -50,28 +49,4 @@ func withoutWebRun(ts []codexapi.Tool) []codexapi.Tool {
 		}
 	}
 	return slices.DeleteFunc(ts, func(t codexapi.Tool) bool { return t.Type == "namespace" && len(t.Tools) == 0 })
-}
-
-// searchesView is the history as a request with tools sends it. Without
-// web_search among them, it leaves out the searches the server made:
-// OpenAI's API was seen to end a request that has one, and not the tool,
-// with an error (Codex issue 51962), and other servers do not know the
-// item at all (issue 24612). It is only a view, as updatesView is: the
-// history keeps them, for when the tool is back.
-//
-// The answer that came of a search stays, its links with it. What the
-// model no longer knows is that it searched; it does not have the pages
-// either way. Codex sends the searches, whatever the tools: the two issues
-// are open.
-type searchesView struct {
-	engine.History
-	tools []codexapi.Tool
-}
-
-func (v searchesView) ForPrompt() []codexapi.Item {
-	items := v.History.ForPrompt()
-	if slices.ContainsFunc(v.tools, codexapi.Tool.Hosted) {
-		return items
-	}
-	return slices.DeleteFunc(items, func(it codexapi.Item) bool { return it.Type == "web_search_call" })
 }
