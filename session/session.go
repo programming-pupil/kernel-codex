@@ -141,6 +141,9 @@ type Config struct {
 	// FitOutputs has the model get no more of a tool's output than there is room for before
 	// the conversation is made short. Lesson 106.
 	FitOutputs bool
+	// TellRemaining has the model told once that little more goes into the conversation, from
+	// AutoCompact.Remind on. Lesson 106.
+	TellRemaining bool
 	// AskTimeout is how long a question of the model's waits for the
 	// user's answer (UserInputRequested); past it the turn goes on, and
 	// the model reads that nobody answered. 0: as long as it takes, which

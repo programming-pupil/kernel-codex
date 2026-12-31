@@ -387,6 +387,11 @@ type Values struct {
 	// ModelIdleCompactMinTokens, if more than 0, is how many tokens the conversation has to have
 	// for that. Fewer than it takes for the summary to be worth it change nothing. Lesson 105.
 	ModelIdleCompactMinTokens int64 `toml:"model_idle_compact_min_tokens"`
+	// ModelContextReminderTokens, if more than 0, is with how many tokens left before the
+	// conversation is made short the model is told that there is little left (the feature
+	// token_budget). 0: the model's entry says, or it is some 6,000. Codex has it in
+	// [features.token_budget], reminder_threshold_tokens. Lesson 106.
+	ModelContextReminderTokens int64 `toml:"model_context_reminder_tokens"`
 	// ToolOutputTokenLimit, if more than 0, is how much of a tool's output
 	// is kept, in tokens: 4 bytes a token, for a model whose catalog entry
 	// counts bytes.
@@ -552,6 +557,10 @@ func (s *Stack) Values() (Values, error) {
 	if n := v.ModelIdleCompactMinTokens; n < 0 {
 		const key = "model_idle_compact_min_tokens"
 		return v, fmt.Errorf("config: %s = %d%s: want 0 or more", key, n, s.from(key))
+	}
+	if n := v.ModelContextReminderTokens; n < 0 { // Lesson 106
+		const key = "model_context_reminder_tokens"
+		return v, fmt.Errorf("config: %s = %d%s: want 0 or more; the feature token_budget, off, has the model told nothing", key, n, s.from(key))
 	}
 	return v, s.resolveAuthDirs(v.ModelProviders)
 }

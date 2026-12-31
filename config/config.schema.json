@@ -170,6 +170,9 @@
     "model_catalog_json": {
       "type": "string"
     },
+    "model_context_reminder_tokens": {
+      "type": "integer"
+    },
     "model_context_window": {
       "type": "integer"
     },

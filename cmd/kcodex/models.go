@@ -255,6 +255,7 @@ func autoCompact(cfg config.Values) kc.AutoCompact {
 		Ahead:    cmp.Or(cfg.ModelAsyncCompactThresholdPercent, compact.AheadPercent),
 		Idle:     time.Duration(cfg.ModelIdleCompactLeadMinutes) * time.Minute,
 		IdleFrom: cfg.ModelIdleCompactMinTokens,
+		Remind:   cfg.ModelContextReminderTokens, // Lesson 106: so do they of this
 	}
 }
 
@@ -373,6 +374,9 @@ func compactAt(m models.Info, cfg config.Values) string {
 		if n := when.IdleFrom; n > 0 {
 			at += ", from " + tokens(n) + " on"
 		}
+	}
+	if on.Enabled(features.TokenBudget) { // Lesson 106
+		at += "; the model is told once with " + tokens(autoCompact(cfg).LeftToRemind(m, line)) + " left"
 	}
 	return at
 }

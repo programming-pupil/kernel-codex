@@ -1163,6 +1163,35 @@ func TestPrefix(t *testing.T) {
 			want: []string{"", "", "", "", "", "", "model, input[3]", "", ""},
 		},
 		{
+			// Lesson 106. The model is told that there is little room left; and, with a model
+			// that has twice the window, that there is room again. What it was told before stays,
+			// and what comes later goes on from it, also resumed.
+			name: "told of the room; another window; resumed",
+			config: func(c *kcodex.Config) {
+				c.Features = map[string]bool{"token_budget": true, "async_compaction": false}
+				small, _ := models.BundledCatalog().Find("gpt-6.2-sol")
+				small.ContextWindow, small.MaxContextWindow = 20_000, 20_000
+				large, _ := models.BundledCatalog().Find("gpt-6-luna")
+				large.ContextWindow, large.MaxContextWindow = 40_000, 40_000
+				c.Catalog = &models.Catalog{Models: []models.Info{small, large}}
+			},
+			replies: []modeltest.Reply{used(16_500, modeltest.Calls(read("c1"))), used(16_600, modeltest.Answer("好。")), used(16_700, modeltest.Answer("好。")),
+				used(16_800, modeltest.Answer("好。")), used(16_900, modeltest.Answer("好。"))},
+			do: func(s *scene) {
+				s.say("一")
+				s.say("二")
+				s.set(kcodex.SettingsUpdate{Model: kcodex.Value("gpt-6-luna")})
+				s.say("三")
+				s.reopen(func(c *kcodex.Config) { c.ModelName = "gpt-6-luna" })
+				s.say("四")
+				last := s.api.Requests()[4].Body
+				if little, again := bytes.Count(last, []byte("tokens are left in this context window. When")), bytes.Count(last, []byte("There is room in")); little != 1 || again != 1 {
+					s.t.Errorf("the last request has it %d and %d times", little, again)
+				}
+			},
+			want: []string{"", "", "model, input[3]", ""}, // there one model has its effort, and the other has none (Lesson 24)
+		},
+		{
 			// What was said is taken back. What is left was sent before, and
 			// the server has it: the Trail finds it there.
 			name:    "a turn taken back",

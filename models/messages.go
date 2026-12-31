@@ -27,6 +27,21 @@ type ModelMessages struct {
 	// in Codex's list has it. Lesson 79.
 	ContentFilterGuidance *string      `json:"content_filter_guidance,omitempty"`
 	Tools                 ToolMessages `json:"tools,omitzero"`
+	// TokenBudget is for the word that there is little left in the conversation. Lesson 106.
+	TokenBudget TokenBudgetMessages `json:"token_budget,omitzero"`
+}
+
+// TokenBudgetMessages are when the model is told that little more goes into the conversation, and
+// how. Codex's has more: what to do before a new window is started, which kcodex has not.
+//
+// Codex's own list has the same for each model that has any: 6,144 tokens, and words that send
+// the model to the tools notes and new_context. kcodex has neither, so its list is without them
+// (gen.go); and where a catalog brings such words, they are not used (fragment.LowWords).
+type TokenBudgetMessages struct {
+	// ReminderThresholdTokens is with how many tokens left; 0: the entry does not say.
+	ReminderThresholdTokens int64 `json:"reminder_threshold_tokens,omitempty"`
+	// ReminderMessageTemplate is what it is told, with {n_remaining} where the number goes.
+	ReminderMessageTemplate *string `json:"reminder_message_template,omitempty"`
 }
 
 // ToolMessages are those about tools.

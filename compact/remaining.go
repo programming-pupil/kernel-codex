@@ -1,5 +1,11 @@
 package compact
 
+import (
+	"cmp"
+
+	"github.com/programming-pupil/kernel-codex/models"
+)
+
 // Lesson 106: how much more goes into a conversation, before something is done about its
 // length.
 
@@ -26,6 +32,17 @@ const (
 	// Ends: nothing is, and the turn ends where it is.
 	Ends Then = "ends"
 )
+
+// LeftToRemind is how few tokens are little, of a conversation with m that is long enough at l:
+// what the user says; else what the model's entry says, else as many as in each entry of Codex's
+// that says any, 6,144; and of those two no more than an eighth of what there is to begin with,
+// for the number is for a window of 272,000, and people have smaller ones.
+func (w When) LeftToRemind(m models.Info, l Line) int64 {
+	if w.Remind > 0 {
+		return w.Remind
+	}
+	return min(cmp.Or(m.ModelMessages.TokenBudget.ReminderThresholdTokens, 6_144), cmp.Or(l.At, l.Window)/8)
+}
 
 // Left is how many tokens more a request of total tokens may have before it is over the line,
 // or does not fit in the window, whichever comes first; first is Passed's. It is 0 for just

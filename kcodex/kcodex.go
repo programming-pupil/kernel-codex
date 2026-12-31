@@ -683,6 +683,7 @@ func (a *Agent) setFeatures(c *session.Config, on features.Set) {
 	c.Screens = on.Enabled(features.TerminalScreens)   // Lesson 94
 	c.ShortenOutputs = on.Enabled(features.ShortenedOutputs)
 	c.FitOutputs = on.Enabled(features.FittedOutputs) // Lesson 106
+	c.TellRemaining = on.Enabled(features.TokenBudget)
 	c.AutoCompact.Off = a.neverCompact || !on.Enabled(features.AutoCompaction)
 	c.AutoCompact.Ahead = 0
 	if on.Enabled(features.AsyncCompaction) { // Lesson 104

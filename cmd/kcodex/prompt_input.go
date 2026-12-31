@@ -215,7 +215,9 @@ func nextRequest(c configFlags, in kc.Input, resume string, shell bool, stderr i
 		next.old = len(next.request.Input) - (itemsOf(after) - itemsOf(src.saved))
 	}
 	next.from = append(next.from, filesOf(s.AgentsMD())...)
-	next.words = wordsOf(agent.Model(), promptKey(cfg))
+	next.words = wordsOf(agent.Model(), promptKey(cfg), func(name string) bool {
+		return slices.ContainsFunc(next.request.Tools, func(t codexapi.Tool) bool { return t.Type != "namespace" && t.Name == name })
+	})
 	return next, nil
 }
 
@@ -324,10 +326,10 @@ func promptKey(cfg config.Values) string {
 }
 
 // wordsOf are those of m's entry, key being the config's for the system
-// prompt, if it has one. The tools' own (tools.WithPrefixes, WithMessage)
+// prompt, if it has one, and has saying whether the model has a tool. The tools' own (tools.WithPrefixes, WithMessage)
 // are said to be there, and not checked: exec warns of what is wrong with
 // them, and debug tools shows what comes of them.
-func wordsOf(m models.Info, key string) []catalogWords {
+func wordsOf(m models.Info, key string, has func(tool string) bool) []catalogWords {
 	var out []catalogWords
 	msgs := m.ModelMessages
 	if t := msgs.InstructionsTemplate; t != nil {
@@ -341,6 +343,13 @@ func wordsOf(m models.Info, key string) []catalogWords {
 		w := catalogWords{Key: fragment.Of(fragment.ContentFilter).Key, Bytes: len(*t), When: "when a content filter stops an answer"}
 		if _, err := fragment.FilterWords(m); err != nil {
 			w.Unused = strings.TrimPrefix(err.Error(), w.Key+" ")
+		}
+		out = append(out, w)
+	}
+	if t := msgs.TokenBudget.ReminderMessageTemplate; t != nil { // Lesson 106
+		w := catalogWords{Key: "token_budget: reminder", Bytes: len(*t), When: "with little room left (the feature token_budget)"}
+		if _, err := fragment.LowWords(m, has); err != nil {
+			w.Unused = strings.TrimPrefix(err.Error(), fragment.Of(fragment.ContextReminder).Key+" ")
 		}
 		out = append(out, w)
 	}

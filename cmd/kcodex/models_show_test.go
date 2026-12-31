@@ -28,6 +28,8 @@ func TestCompactAt(t *testing.T) {
 		{config.Values{Features: map[string]bool{"async_compaction": false, "idle_compaction": true}}, "90,000 (90% of the window); while nobody is there, one is written 5 min before the cache may be gone, if it is worth it"}, // Lesson 105
 		{config.Values{ModelIdleCompactLeadMinutes: 12, ModelIdleCompactMinTokens: 40_000, Features: map[string]bool{"async_compaction": false, "idle_compaction": true}},
 			"90,000 (90% of the window); while nobody is there, one is written 12 min before the cache may be gone, if it is worth it, from 40,000 on"},
+		{config.Values{Features: map[string]bool{"async_compaction": false, "token_budget": true}}, "90,000 (90% of the window); the model is told once with 6,144 left"}, // Lesson 106
+		{config.Values{ModelContextReminderTokens: 9_000, Features: map[string]bool{"async_compaction": false, "token_budget": true}}, "90,000 (90% of the window); the model is told once with 9,000 left"},
 		{config.Values{Features: map[string]bool{"auto_compaction": false}}, "never (auto_compaction is off)"},
 	} {
 		if got := compactAt(modelOverrides(tc.cfg).Apply(m), tc.cfg); got != tc.want {

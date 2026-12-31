@@ -57,14 +57,15 @@ func TestKeys(t *testing.T) {
 		}
 		n++
 		var m models.ModelMessages
-		if err := json.Unmarshal([]byte(`{"`+s.Key+`": "好"}`), &m); err != nil {
+		entry := `{"` + strings.ReplaceAll(s.Key, ".", `":{"`) + `":"好"}` + strings.Repeat("}", strings.Count(s.Key, "."))
+		if err := json.Unmarshal([]byte(entry), &m); err != nil {
 			t.Fatal(err)
 		}
-		if b, _ := json.Marshal(m); !strings.Contains(string(b), s.Key) {
+		if b, _ := json.Marshal(m); string(b) != entry {
 			t.Errorf("%s: nothing reads %s", s.Kind, s.Key)
 		}
 	}
-	if n != 2 {
-		t.Errorf("%d kinds have a key, want 2", n)
+	if n != 3 {
+		t.Errorf("%d kinds have a key, want 3", n)
 	}
 }

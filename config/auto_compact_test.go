@@ -24,6 +24,9 @@ func TestAutoCompactKeys(t *testing.T) {
 	if v, err := load("model_idle_compact_lead_minutes = 29\nmodel_idle_compact_min_tokens = 40000\n"); err != nil || v.ModelIdleCompactLeadMinutes != 29 || v.ModelIdleCompactMinTokens != 40_000 { // Lesson 105
 		t.Errorf("%d, %d, %v", v.ModelIdleCompactLeadMinutes, v.ModelIdleCompactMinTokens, err)
 	}
+	if v, err := load("model_context_reminder_tokens = 9000\n"); err != nil || v.ModelContextReminderTokens != 9_000 { // Lesson 106
+		t.Errorf("%d, %v", v.ModelContextReminderTokens, err)
+	}
 	for keys, want := range map[string]string{
 		`model_auto_compact_token_limit_scope = "body"`:   `want "total" or "body_after_prefix"`,
 		"model_post_turn_compact_threshold_percent = 101": "want 0 to 100",
@@ -33,6 +36,7 @@ func TestAutoCompactKeys(t *testing.T) {
 		"model_idle_compact_lead_minutes = 30":            "want 1 to 29, for the server may drop the conversation half an hour after it had it last; the feature idle_compaction, off, has none written", // Lesson 105
 		"model_idle_compact_lead_minutes = -1":            "want 1 to 29, for the server may drop the conversation half an hour after it had it last; the feature idle_compaction, off, has none written",
 		"model_idle_compact_min_tokens = -1":              "want 0 or more",
+		"model_context_reminder_tokens = -1":              "want 0 or more; the feature token_budget, off, has the model told nothing", // Lesson 106
 	} {
 		_, err := load(keys + "\n")
 		if key, _, _ := strings.Cut(keys, " ="); err == nil || !strings.Contains(err.Error(), key) || !strings.HasSuffix(err.Error(), want) {

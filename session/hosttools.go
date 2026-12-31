@@ -243,6 +243,12 @@ type requestTools struct {
 	whole bool
 }
 
+// has says whether the model may call the tool name just like that: not from a script, and
+// without looking for it first. Lesson 106.
+func (r *requestTools) has(name string) bool {
+	return slices.ContainsFunc(r.now, func(t codexapi.Tool) bool { return t.Type != "namespace" && t.Name == name })
+}
+
 // forTools is the history as a request with the tools of req reads it:
 // searchesView, then loadsView, if they are not in it. The tools may change from
 // one request of a turn to the next, and the view with them.

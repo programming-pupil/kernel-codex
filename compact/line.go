@@ -37,6 +37,10 @@ type When struct {
 	// no such thing. Lesson 105.
 	Idle     time.Duration
 	IdleFrom int64
+	// Remind is with how many tokens left before the line the model is told that there is little
+	// left, if it is told at all. 0: LeftToRemind says. Codex's reminder_threshold_tokens.
+	// Lesson 106.
+	Remind int64
 }
 
 // BeforeGone is what Idle is if nobody says. The request takes some seconds, and may have to be
@@ -86,6 +90,9 @@ func (w When) Check() error {
 	}
 	if w.IdleFrom < 0 {
 		return fmt.Errorf("a summary written while nobody is there from %d tokens on: want 0 or more", w.IdleFrom)
+	}
+	if w.Remind < 0 {
+		return fmt.Errorf("the model told of the room with %d tokens left: want 0 or more", w.Remind)
 	}
 	return nil
 }

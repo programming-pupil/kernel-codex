@@ -53,11 +53,15 @@ func quote(s *string) string {
 }
 
 // TestBundledHasNoInstructions: the prompts of Codex's catalog are not in
-// kcodex's, and every model it knows gets kcodex's own.
+// kcodex's, and every model it knows gets kcodex's own. So it is with what it
+// says of the room.
 func TestBundledHasNoInstructions(t *testing.T) {
 	for _, m := range BundledCatalog().Models {
 		if m.ModelMessages.InstructionsTemplate != nil {
 			t.Errorf("%s has a prompt of its own", m.Slug)
+		}
+		if m.ModelMessages.TokenBudget != (TokenBudgetMessages{}) { // Lesson 106
+			t.Errorf("%s says when it is told of the room, and how: Codex's words are for tools of Codex's", m.Slug)
 		}
 	}
 }

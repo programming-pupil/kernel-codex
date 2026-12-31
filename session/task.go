@@ -334,8 +334,8 @@ func (tc *turnContext) leg(ctx context.Context, m models.Info, cfg engine.Config
 	if m := tc.cfg.Models; m != nil {
 		cfg.ModelsETag = sawModelsETag(m, tc.checks) // Lesson 34
 	}
-	cfg.Remind = tc.remind() // Lesson 68
-	cfg.Floor = tc.floor     // Lesson 72
+	cfg.Remind = tc.remind(m) // Lesson 68
+	cfg.Floor = tc.floor      // Lesson 72
 	cfg.Pending = tc.came
 	cfg.Pause = func() bool { // Lesson 96
 		l := tc.look(m, 0)

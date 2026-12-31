@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/programming-pupil/kernel-codex/compact"
+	"github.com/programming-pupil/kernel-codex/models"
 )
 
 func TestLeft(t *testing.T) {
@@ -50,5 +51,32 @@ func TestNoneLeftIsPassed(t *testing.T) {
 		if more, _ := l.Left(total+1, first); known && more > left {
 			t.Fatalf("%+v: %d left of %d tokens, and %d of one more", l, left, total, more)
 		}
+	}
+}
+
+// TestLeftToRemind: what the user says goes; what the entry says, or everybody's number, no
+// further than an eighth of what there is.
+func TestLeftToRemind(t *testing.T) {
+	entry := models.Info{ModelMessages: models.ModelMessages{TokenBudget: models.TokenBudgetMessages{ReminderThresholdTokens: 4_000}}}
+	big, small, ends := compact.Line{At: 244_800, Window: 258_400}, compact.Line{At: 18_000, Window: 19_000}, compact.Line{Window: 258_400}
+	for name, tt := range map[string]struct {
+		w    compact.When
+		m    models.Info
+		l    compact.Line
+		want int64
+	}{
+		"nobody says":           {compact.When{}, models.Info{}, big, 6_144},
+		"with no line":          {compact.When{}, models.Info{}, ends, 6_144},
+		"the entry says":        {compact.When{}, entry, big, 4_000},
+		"a small window":        {compact.When{}, models.Info{}, small, 2_250},
+		"and the entry's":       {compact.When{}, entry, small, 2_250},
+		"the user says, and so": {compact.When{Remind: 9_000}, entry, small, 9_000},
+	} {
+		if got := tt.w.LeftToRemind(tt.m, tt.l); got != tt.want {
+			t.Errorf("%s: %d, want %d", name, got, tt.want)
+		}
+	}
+	if err := (compact.When{Remind: -1}).Check(); err == nil {
+		t.Error("told with fewer than none left")
 	}
 }

@@ -402,7 +402,8 @@ func (tc *turnContext) fromAhead(ctx context.Context, m models.Info, how *shorte
 func since(items []codexapi.Item) []codexapi.Item {
 	out := slices.DeleteFunc(declared.Without(items), func(it codexapi.Item) bool {
 		k, _ := fragment.KindOf(it)
-		return isSealedThought(it) || it.Type == "configuration_update" || slices.Contains(worldKinds, k)
+		return isSealedThought(it) || it.Type == "configuration_update" || slices.Contains(worldKinds, k) ||
+			k == fragment.ContextReminder || k == fragment.ContextRoom // of the conversation as it was (Lesson 106)
 	})
 	for i, it := range out {
 		if it.IsToolCall() {

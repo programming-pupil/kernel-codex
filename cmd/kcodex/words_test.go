@@ -40,6 +40,14 @@ from the model catalog, for gpt-6-luna, in place of kcodex's own words:
     content_filter_guidance             1,600 bytes  when a content filter stops an answer
                                      not used, kcodex's own is: has 1600 bytes, more than 512
 `},
+		{"of the room", models.ModelMessages{InstructionsTemplate: text("你是 A。"), TokenBudget: models.TokenBudgetMessages{ReminderMessageTemplate: text("剩 {n_remaining}。用 `notes` 记下来。")},
+			Tools: models.ToolMessages{ContextManagement: models.ContextManagementMessages{GetContextRemaining: &models.ToolMessage{Description: text("还剩多少？")}}}}, nil, `
+from the model catalog, for gpt-6-luna, in place of kcodex's own words:
+    instructions_template                  11 bytes  the instructions
+    token_budget: reminder                 44 bytes  with little room left (the feature token_budget)
+                                     not used, kcodex's own is: names notes, a tool the model does not have
+    tools: get_context_remaining           15 bytes  what is said of get_context_remaining
+`}, // Lesson 106
 	} {
 		if err := os.WriteFile("mine.md", []byte("你是 B。"), 0o666); err != nil {
 			t.Fatal(err)

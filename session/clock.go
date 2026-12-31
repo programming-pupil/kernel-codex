@@ -6,6 +6,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/clock"
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/fragment"
+	"github.com/programming-pupil/kernel-codex/models"
 )
 
 // Lesson 68: the time, told without being asked for.
@@ -25,8 +26,8 @@ import (
 // request, the time, and what has changed while the turn runs:
 // midnight goes by, and nobody types (Lesson 80); the user changes their rules
 // (Lesson 81); a turn suspended goes on in a process that was given other
-// instructions (Lesson 82).
-func (tc *turnContext) remind() func([]codexapi.Item) []codexapi.Item {
+// instructions (Lesson 82); little more goes into the conversation (Lesson 106).
+func (tc *turnContext) remind(m models.Info) func([]codexapi.Item) []codexapi.Item {
 	c := &tc.cfg
 	return func(items []codexapi.Item) []codexapi.Item {
 		out := tc.catchUp(items)
@@ -34,6 +35,9 @@ func (tc *turnContext) remind() func([]codexapi.Item) []codexapi.Item {
 			if it, ok := tellTime(items, c.clock(), c.TimeReminder); ok {
 				out = append(out, it)
 			}
+		}
+		if it, ok := tc.tellRemaining(m, items); ok {
+			out = append(out, it)
 		}
 		return out
 	}

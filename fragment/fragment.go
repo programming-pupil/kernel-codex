@@ -80,6 +80,9 @@ const (
 	ExecTools        Kind = "exec_tools"         // Lesson 86: what exec says of some of its tools now
 	RemovedExecTools Kind = "removed_exec_tools" // a script has them no more
 
+	ContextReminder Kind = "context_window_reminder" // Lesson 106: little more goes into the conversation
+	ContextRoom     Kind = "context_window_room"     // and now there is room again
+
 	CompactionPrompt    Kind = "compaction_prompt"    // Lesson 95: write down what was said so far
 	ConversationSummary Kind = "conversation_summary" // what the model wrote then, in the place of it
 	LeftOut             Kind = "left_out"             // Lesson 97: what the request for that had no room for
@@ -110,7 +113,7 @@ type Spec struct {
 	// Lesson 87.
 	Fact bool
 	// Key is where a model's catalog entry may have other words for it,
-	// in model_messages; "": it may not. The keys are Codex's, which has
+	// in model_messages, a dot for each step down; "": it may not. The keys are Codex's, which has
 	// none for the rest of these: they state facts, for the most part, the
 	// time, an exit code. The marks and the role are never the entry's.
 	// Lesson 79.
@@ -148,6 +151,8 @@ var specs = []Spec{
 	marked(NamespaceSays, "tools.namespace_instructions", Developer), // the program's words, as its tools are
 	marked(ExecTools, "tools.incremental_update", Developer),
 	marked(RemovedExecTools, "tools.removed_exec_definition", Developer),
+	marked(ContextReminder, "token_budget.reminder", Developer).may("token_budget.reminder_message_template"),
+	marked(ContextRoom, "token_budget.room", Developer),
 	// To Codex the first is a message like the user's, and neither has marks: it
 	// knows a summary again by the words it starts with, and the user who pastes
 	// one from another session has their message dropped for it, the next time
