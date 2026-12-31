@@ -92,6 +92,7 @@ func (c *Config) toolMode(m models.Info) string {
 // neither c nor what c points to: the Reasoning is a new one, Context kept.
 func (c *Config) requests(m models.Info) (cfg engine.Config, b besides, err error) {
 	cfg, err = c.allRequests(m)
+	cfg.Model = c.speaks(cfg.Model) // Lesson 108
 	mode := c.toolMode(m)
 	if mode == models.ToolModeDirect {
 		cfg.Tools = tools.WithoutScripts(cfg.Tools)

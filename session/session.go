@@ -15,6 +15,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/compact"
 	"github.com/programming-pupil/kernel-codex/declared"
+	"github.com/programming-pupil/kernel-codex/dialect"
 	"github.com/programming-pupil/kernel-codex/dynamic"
 	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/environment"
@@ -166,6 +167,9 @@ type Config struct {
 	toolsets int
 	// windows is what the session learned of how much its models take. Lesson 97.
 	windows *windows
+	// server is what the session knows of what its server does not read: NotRead, and what it
+	// has said since. Lesson 108.
+	server *dialect.Memory
 	// ago is for tests: how long ago a time was, by a computer that sleeps, or whose clock was
 	// set. nil: since. Lesson 105.
 	ago func(time.Time) time.Duration
@@ -270,6 +274,11 @@ type Config struct {
 	// NoCompaction says that the provider's server is not known to make conversations short
 	// (provider.Info.Compacts). What another provider's made it is not sent. Lesson 103.
 	NoCompaction bool
+	// NotRead is what the provider's server does not read of a conversation, as far as is known
+	// (provider.Info.NotRead): its requests have it written another way. What its API has no
+	// place for goes without saying (model.Capabilities.NotRead), and the server may say more.
+	// Lesson 108.
+	NotRead dialect.Set
 	// Limits, if set, is what is known of the limits of the account the
 	// requests go out on: the clients that send them tell it
 	// (codexapi.Client.Heard). The session hands on what it has to say
@@ -705,7 +714,8 @@ func Start(ctx context.Context, cfg Config) *Session {
 	if s.id == "" {
 		s.id = ids.NewV7()
 	}
-	cfg.windows = &windows{}   // Lesson 97
+	cfg.windows = &windows{} // Lesson 97
+	cfg.server = dialect.Knowing(cfg.NotRead)
 	cfg.Engine.CacheKey = s.id // Lesson 77
 	if cfg.CacheKey != nil {
 		cfg.Engine.CacheKey = cfg.CacheKey(s.id)
