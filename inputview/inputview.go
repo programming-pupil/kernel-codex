@@ -79,6 +79,8 @@ func Item(it codexapi.Item, calls map[string]int) string {
 			groups = append(groups, n.Name+" ["+strings.Join(names, ", ")+"]")
 		}
 		return "additional_tools: " + strings.Join(groups, " ")
+	case "compaction", "context_compaction": // Lesson 102
+		return fmt.Sprintf("%s <ENCRYPTED, %d characters>", it.Type, len(it.EncryptedContent))
 	case "web_search_call": // Lesson 63
 		return "web_search_call: " + websearch.Describe(it)
 	}

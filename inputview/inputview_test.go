@@ -23,3 +23,19 @@ func TestToolOutputs(t *testing.T) {
 		}
 	}
 }
+
+// TestSealed: what the server made of a conversation has nothing to show but its length.
+// Lesson 102.
+func TestSealed(t *testing.T) {
+	for _, tt := range []struct {
+		it   codexapi.Item
+		want string
+	}{
+		{codexapi.Item{Type: "compaction", EncryptedContent: "gAAA"}, "compaction <ENCRYPTED, 4 characters>"},
+		{codexapi.CompactionTrigger(), "compaction_trigger"},
+	} {
+		if got := inputview.Item(tt.it, nil); got != tt.want {
+			t.Errorf("got %q, want %q", got, tt.want)
+		}
+	}
+}

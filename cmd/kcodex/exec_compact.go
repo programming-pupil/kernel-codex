@@ -95,6 +95,17 @@ func noSummary(ev engine.NoSummary) string {
 	return s
 }
 
+// notByServer says why the server does not make the conversation short, and who does.
+// Lesson 102.
+func notByServer(ev engine.NotByServer) string {
+	why := strings.TrimSuffix(ev.Err.Error(), ".") // servers end what they say with one, kcodex does not
+	s := fmt.Sprintf("not made short by the server: %s. The model writes a summary instead", why)
+	if ev.Never {
+		s += "; the server is not asked again in this session"
+	}
+	return s
+}
+
 // compacted says what became of the conversation, and what the model knows of it
 // from here on: the summary, all of it, for what is missing in it is gone. One nobody
 // asked for has its first lines here, and the rest in the session's file (Lesson 96).
@@ -113,6 +124,15 @@ func (p *execPrinter) compacted(ev engine.Compacted) {
 		for _, line := range stillHas(*ev.Still) {
 			fmt.Fprintln(p.w, p.style(line, dim))
 		}
+	}
+	if by := ev.Sealed; by != nil { // Lesson 102
+		who := "only the server can read them, for " + by.Model
+		if by.CompHash != "" {
+			who += " and models of its kind"
+		}
+		fmt.Fprintln(p.w, p.style("no summary", italic, magenta))
+		fmt.Fprintln(p.w, p.style(fmt.Sprintf("the server made it short: %s characters, and %s. The session's file keeps all that was said", thousands(by.Chars), who), dim))
+		return
 	}
 	summary := harmless(strings.TrimSpace(ev.Summary))
 	fmt.Fprintln(p.w, p.style("summary", italic, magenta))

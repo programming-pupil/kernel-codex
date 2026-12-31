@@ -404,6 +404,11 @@ type Values struct {
 	// long conversation with, in the place of kcodex's own prompt, all of it.
 	// A project the user trusts may set it, as in Codex. Lesson 95.
 	CompactPrompt string `toml:"compact_prompt"`
+	// CompactWith is who makes a long conversation short: "model", which writes a
+	// summary, or "server", which makes something only models of the same family
+	// can read. Not set: the model. Codex has no such key: it is the server
+	// wherever the provider can. Lesson 102.
+	CompactWith string `toml:"compact_with" enum:"model,server"`
 	// IncludeEnvironmentContext, if false, keeps from the model where it
 	// works: the directory, the shell, the system, the day, the time zone.
 	// IncludeEnvironmentContextTime, if false, keeps the last two. Not set:

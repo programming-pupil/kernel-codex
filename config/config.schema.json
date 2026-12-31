@@ -8,6 +8,13 @@
     "compact_prompt": {
       "type": "string"
     },
+    "compact_with": {
+      "enum": [
+        "model",
+        "server"
+      ],
+      "type": "string"
+    },
     "daybreak": {
       "type": "boolean"
     },

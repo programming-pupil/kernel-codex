@@ -286,6 +286,14 @@ long again after each reply, the turn stops, and says what takes the room. If no
 summary comes of it, nothing is lost, and the turn stops as well. The feature
 auto_compaction, off, leaves all this to you.
 
+compact_with = "server" in config.toml has the server make the conversation short
+instead, asked with the request that would come next anyway. What it makes only it can
+read, for the same model and those of its kind: there is nothing to print, and no way
+to see what is missing. It costs about as much. The model still writes a summary if you
+say what is to be kept above all, if the conversation does not fit the window, if one of
+another kind goes on, and if nothing comes of it: exec says which. The default is
+"model".
+
 The request for the summary has the whole conversation in it. If that does not fit
 the window, it goes without the middle of long tool outputs, then without pictures,
 then without the oldest steps, and says so, to the model and to you; the session's
@@ -739,6 +747,9 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	ac.NoAccessPrograms = !prov.SupportsCyberAccessPrograms(providerID)
 	var less string // Lesson 63
 	if ac.WebSearch, less = webSearch(cfg, rules, providerID, prov); less != "" {
+		fmt.Fprintln(stderr, "kcodex: warning:", less)
+	}
+	if ac.CompactBy, less = compactBy(kc.CompactBy(cfg.CompactWith), providerID, prov); less != "" { // Lesson 102
 		fmt.Fprintln(stderr, "kcodex: warning:", less)
 	}
 	ac.Searcher = searcher(m, prov) // Lesson 64

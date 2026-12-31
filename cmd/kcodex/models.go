@@ -250,6 +250,16 @@ func autoCompact(cfg config.Values) kc.AutoCompact {
 	return kc.AutoCompact{Counts: compact.Scope(cfg.ModelAutoCompactTokenLimitScope), AfterTurn: cfg.ModelPostTurnCompactThresholdPercent}
 }
 
+// compactBy is who makes a conversation short, by what the config asks and provider id can
+// do. The string, if not "", is for the user: the server cannot, and the model does it.
+// Lesson 102.
+func compactBy(asked kc.CompactBy, id string, prov provider.Info) (kc.CompactBy, string) {
+	if asked != kc.ByServer || prov.Compacts(id) {
+		return asked, ""
+	}
+	return kc.ByModel, fmt.Sprintf(`compact_with = %q is ignored: provider %s is not known to make conversations short (capabilities.remote_compaction = "v2" says it does): the model writes a summary`, asked, id)
+}
+
 // printCatalog lists the catalog, one model a line, in its order; from
 // says where it came from, status, if not "", how it is (describeStatus).
 func printCatalog(w io.Writer, c models.Catalog, from, status string) {

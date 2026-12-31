@@ -10,8 +10,10 @@ import (
 	"testing"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/engine"
 	kc "github.com/programming-pupil/kernel-codex/kcodex"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
+	"github.com/programming-pupil/kernel-codex/provider"
 	"github.com/programming-pupil/kernel-codex/rollout"
 	"github.com/programming-pupil/kernel-codex/tokencount"
 	"github.com/programming-pupil/kernel-codex/userinput"
@@ -402,5 +404,67 @@ func TestStillHas(t *testing.T) {
 		if got := strings.Join(stillHas(tt.s), "\n"); got != tt.want {
 			t.Errorf("%+v: %q, want %q", tt.s, got, tt.want)
 		}
+	}
+}
+
+// TestExecByServer: compact_with = "server" in config.toml. exec compact says that there is
+// nothing to read, and stdout gets nothing; the next request has what the server made; and
+// words to keep are for the model, which exec says. Lesson 102.
+func TestExecByServer(t *testing.T) {
+	configHome(t, "compact_with = \"server\"\n", "")
+	long := strings.Repeat("三号桥的端口是 7311。", 60)
+	m := modeltest.New(t, modeltest.Answer(long), modeltest.Items(modeltest.Sealed("gpt-6-luna", 1_234)), modeltest.Answer(long),
+		modeltest.Answer("## Task\n查端口"), modeltest.Answer(long), modeltest.Answer("好。"), modeltest.Answer("## Task\n查端口"))
+	useModel(t, m)
+	workDir(t)
+	id, _ := execRun(t, "-m", "gpt-6-luna", "三号桥的端口是多少？")
+	stdout, stderr := exec0(t, "exec", "compact", "-m", "gpt-6-luna", id)
+	want := "\n1 message of yours kept word for word\nno summary\nthe server made it short: 1,234 characters, and only the server can read them, for gpt-6-luna and models of its kind. The session's file keeps all that was said\n"
+	if stdout != "" || !strings.Contains(stderr, want) || strings.Contains(stderr, "warning") {
+		t.Errorf("stdout %q, stderr:\n%s\nwant in it:\n%s", stdout, stderr, want)
+	}
+	if in := m.Prompts()[1].Input; in[len(in)-1].Type != "compaction_trigger" {
+		t.Errorf("it asks with %+v", in[len(in)-1])
+	}
+	execRun(t, "resume", "-m", "gpt-6-luna", id, "再说一遍？")
+	if in := m.Prompts()[2].Input; !slices.ContainsFunc(in, codexapi.Item.IsSealed) {
+		t.Errorf("the next request has nothing the server made: %q", said(in))
+	}
+	stdout, stderr = exec0(t, "exec", "compact", "-m", "gpt-6-luna", id, "端口")
+	if stdout != "## Task\n查端口\n" || !strings.Contains(stderr, "not made short by the server: what is to be kept above all, only the model can be told. The model writes a summary instead\n") {
+		t.Errorf("stdout %q, stderr:\n%s", stdout, stderr)
+	}
+	if out, _ := exec0(t, "sessions", "rollback", "-turns", "3", id); !strings.Contains(out, "turn 2  (made the conversation short") {
+		t.Errorf("sessions rollback:\n%s", out)
+	}
+
+	// A server that answers, and makes nothing short.
+	execRun(t, "resume", "-m", "gpt-6-luna", id, "再来")
+	_, stderr = exec0(t, "exec", "compact", "-m", "gpt-6-luna", id)
+	if !strings.Contains(stderr, "not made short by the server: there is nothing in its reply that it made of the conversation. The model writes a summary instead; the server is not asked again in this session\n") {
+		t.Errorf("stderr:\n%s", stderr)
+	}
+	// What a server says ends with a period of its own.
+	got := notByServer(engine.NotByServer{N: 1, Err: &codexapi.APIError{StatusCode: 400, Code: "invalid_value", Message: "Invalid value: 'compaction_trigger'."}, Never: true})
+	if want := "not made short by the server: HTTP 400 invalid_value: Invalid value: 'compaction_trigger'. The model writes a summary instead; the server is not asked again in this session"; got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// TestExecByServerCannot: the provider is not known to make conversations short: exec says so,
+// and how it would be told, and has the model do it. Lesson 102.
+func TestExecByServerCannot(t *testing.T) {
+	const gateway = "model_provider = \"gw\"\ncompact_with = \"server\"\n[model_providers.gw]\nname = \"Gateway\"\nbase_url = \"http://127.0.0.1:1/v1\"\n"
+	for config, warns := range map[string]bool{gateway: true, gateway + "[model_providers.gw.capabilities]\nremote_compaction = \"v2\"\n": false} {
+		configHome(t, config, "")
+		useModel(t, modeltest.New(t, modeltest.Answer("好。")))
+		workDir(t)
+		_, stderr := exec0(t, "exec", "-m", "gpt-6-luna", "你好")
+		if got := strings.Contains(stderr, `kcodex: warning: compact_with = "server" is ignored: provider gw is not known to make conversations short (capabilities.remote_compaction = "v2" says it does)`); got != warns {
+			t.Errorf("%s: warned: %v, stderr:\n%s", config, got, stderr)
+		}
+	}
+	if by, _ := compactBy(kc.ByServer, "gw", provider.Info{}); by != kc.ByModel {
+		t.Errorf("made short by %q all the same", by)
 	}
 }

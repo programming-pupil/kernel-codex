@@ -29,3 +29,18 @@ func TestAutoCompactKeys(t *testing.T) {
 		}
 	}
 }
+
+// TestCompactWith: the model or the server, and nothing else. Lesson 102.
+func TestCompactWith(t *testing.T) {
+	r := newRepo(t)
+	for keys, want := range map[string]string{"": "", `compact_with = "server"`: "server", `compact_with = "model"`: "model"} {
+		r.user(keys + "\n")
+		if v, err := r.load("").Values(); err != nil || v.CompactWith != want {
+			t.Errorf("%s: %q, %v", keys, v.CompactWith, err)
+		}
+	}
+	r.user("compact_with = \"v2\"\n")
+	if _, err := r.load("").Values(); err == nil || !strings.Contains(err.Error(), `want "model" or "server"`) {
+		t.Errorf("v2: %v", err)
+	}
+}
