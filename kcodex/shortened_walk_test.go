@@ -113,6 +113,7 @@ func walkShort(t *testing.T, seed uint64, saw func(string)) {
 	cfg := kcodex.Config{Model: m, ModelName: "gpt-6-luna", Cwd: home, SessionsDir: filepath.Join(home, "sessions"), OutputsDir: filepath.Join(home, "outputs"),
 		Tools: []kcodex.Tool{much, kcodex.ExecCommand(), kcodex.ViewImage(nil), kcodex.CodeMode()}, ToolMode: kcodex.ToolModeCodeMode}
 	cfg.ModelOverrides.ContextWindow = []int64{30_000, 60_000, 250_000}[seed%3]
+	cfg.Features = map[string]bool{"async_compaction": false} // Lesson 104: each request is the one after the last, and none is sent beside it
 	switch seed % 6 {
 	case 4:
 		cfg.OutputLimits.Output = 60_000 // the longest have only a start in the file

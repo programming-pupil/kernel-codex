@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"flag"
@@ -247,7 +248,8 @@ func modelOverrides(cfg config.Values) models.Overrides {
 // the line is, modelOverrides has, and whether there is one, the features.
 // Lesson 96.
 func autoCompact(cfg config.Values) kc.AutoCompact {
-	return kc.AutoCompact{Counts: compact.Scope(cfg.ModelAutoCompactTokenLimitScope), AfterTurn: cfg.ModelPostTurnCompactThresholdPercent}
+	return kc.AutoCompact{Counts: compact.Scope(cfg.ModelAutoCompactTokenLimitScope), AfterTurn: cfg.ModelPostTurnCompactThresholdPercent,
+		Ahead: cmp.Or(cfg.ModelAsyncCompactThresholdPercent, compact.AheadPercent)} // Lesson 104: the feature says whether
 }
 
 // compactBy is who makes a conversation short, by what the config asks and provider id can
@@ -330,7 +332,8 @@ func printModel(w io.Writer, found, m models.Info, cfg config.Values) {
 // compactAt is where the line is for m: Lesson 22 says what it comes to, and Lesson
 // 96 goes by it.
 func compactAt(m models.Info, cfg config.Values) string {
-	if !features.All.Resolve(knownFeatures(cfg.Features)).Enabled(features.AutoCompaction) {
+	on := features.All.Resolve(knownFeatures(cfg.Features))
+	if !on.Enabled(features.AutoCompaction) {
 		return "never (auto_compaction is off)"
 	}
 	line := autoCompact(cfg).Line(m)
@@ -353,6 +356,9 @@ func compactAt(m models.Info, cfg config.Values) string {
 	}
 	if n := line.AfterTurn; n > 0 {
 		at += fmt.Sprintf("; once a turn is over, at %s (%d%% of the usable)", tokens(line.Window*int64(n)/100), n)
+	}
+	if on.Enabled(features.AsyncCompaction) { // Lesson 104
+		at += "; the summary is begun at " + tokens(line.Ahead)
 	}
 	return at
 }

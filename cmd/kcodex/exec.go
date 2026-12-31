@@ -286,6 +286,12 @@ long again after each reply, the turn stops, and says what takes the room. If no
 summary comes of it, nothing is lost, and the turn stops as well. The feature
 auto_compaction, off, leaves all this to you.
 
+You need not wait for that summary, most of the time: it is begun at 80% of the window,
+or at model_async_compact_threshold_percent, and written while the turn goes on. Once it
+is there, it takes the place of what it is written of, and what came since stays as it
+is, after it. One that is not used is paid for as well. The feature async_compaction,
+off, has none written ahead.
+
 compact_with = "server" in config.toml has the server make the conversation short
 instead, asked with the request that would come next anyway. What it makes only it can
 read, for the same model and those of its kind: there is nothing to print, and no way

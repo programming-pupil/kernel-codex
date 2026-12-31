@@ -83,6 +83,11 @@ type (
 	NoSummary   = engine.NoSummary
 	SealedFor   = engine.SealedFor   // Lesson 102
 	NotByServer = engine.NotByServer // Lesson 102
+	// CompactingAhead is what a turn reports as a summary is begun while it goes on, Ahead what
+	// Compacted says of one that was put in, and AheadDropped that nothing came of it. Lesson 104.
+	CompactingAhead = engine.CompactingAhead
+	Ahead           = engine.Ahead
+	AheadDropped    = engine.AheadDropped
 	// Unopened is what the server made of the conversation and the model cannot open,
 	// Source what a summary is written of then; UnopenedError is why a turn stopped that
 	// nobody could help. ThoughtsLeftOut: the same with what a model thought. Lesson 103.

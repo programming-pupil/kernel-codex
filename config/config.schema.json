@@ -28,6 +28,10 @@
           "description": "Send an access program asked for with an API key. Stable; on by default.",
           "type": "boolean"
         },
+        "async_compaction": {
+          "description": "Write the summary for that ahead, while the turn goes on. Under development; on by default.",
+          "type": "boolean"
+        },
         "auto_compaction": {
           "description": "Make a conversation short once it is getting too long for the model. Stable; on by default.",
           "type": "boolean"

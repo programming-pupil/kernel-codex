@@ -17,6 +17,7 @@
 package kcodex
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -32,6 +33,7 @@ import (
 	"time"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/compact"
 	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/features"
 	"github.com/programming-pupil/kernel-codex/fragment"
@@ -209,7 +211,14 @@ type Config struct {
 	// ModelOverrides.AutoCompactTokenLimit tokens are there, 90% of the model's
 	// window if that is not set. The feature auto_compaction, off, is
 	// AutoCompact.Off. Lesson 96.
+	//
+	// The summary for that is written ahead, while the turn goes on, from AutoCompact.Ahead
+	// percent of the window on, 0: compact.AheadPercent. The feature async_compaction, off,
+	// has none written ahead. Lesson 104.
 	AutoCompact AutoCompact
+	// OneTurn says that a session runs one turn, and is closed then: as that ends, no summary
+	// is begun for the next. Lesson 104.
+	OneTurn bool
 	// ManagedInstructions, if not "", are those of whoever runs the program
 	// for others: what holds whatever its users, a project or the
 	// conversation say. A developer message of its own, last before the first
@@ -621,6 +630,8 @@ type Agent struct {
 	snapshotDir string
 	// neverCompact is Config.AutoCompact.Off: setFeatures reads it. Lesson 96.
 	neverCompact bool
+	// ahead is Config.AutoCompact.Ahead, or what that is if nobody says. Lesson 104.
+	ahead int
 	// outputsDir is Config's: setFeatures reads it, and Delete (Lesson 92).
 	outputsDir string
 	// ask is Config.Ask: a Run calls it (Lesson 61).
@@ -664,6 +675,10 @@ func (a *Agent) setFeatures(c *session.Config, on features.Set) {
 	c.Screens = on.Enabled(features.TerminalScreens)   // Lesson 94
 	c.ShortenOutputs = on.Enabled(features.ShortenedOutputs)
 	c.AutoCompact.Off = a.neverCompact || !on.Enabled(features.AutoCompaction)
+	c.AutoCompact.Ahead = 0
+	if on.Enabled(features.AsyncCompaction) { // Lesson 104
+		c.AutoCompact.Ahead = a.ahead
+	}
 	c.Access.Auto = on.Enabled(features.CliDaybreak)
 	c.UntrustedAsMessages = !on.Enabled(features.UntrustedAsToolOutput) // Lesson 82
 	c.TellCommands = on.Enabled(features.CommandSessions)               // Lesson 83
@@ -919,7 +934,8 @@ func New(cfg Config) (*Agent, error) {
 			Metadata:       maps.Clone(cfg.Metadata),
 			Provider:       cfg.Provider, // Lesson 89
 			NoCompaction:   cfg.NoCompaction,
-			Limits:         cfg.Limits, // Lesson 90
+			Limits:         cfg.Limits,  // Lesson 90
+			OneTurn:        cfg.OneTurn, // Lesson 104
 			PrewarmWait:    cfg.PrewarmWait,
 			AskTimeout:     cfg.AskTimeout, // Lesson 61
 			Models:         cfg.Models,
@@ -953,7 +969,8 @@ func New(cfg Config) (*Agent, error) {
 		store:            store,
 		snapshotDir:      cfg.SnapshotDir,
 		outputsDir:       cfg.OutputsDir,
-		neverCompact:     cfg.AutoCompact.Off, // Lesson 96
+		neverCompact:     cfg.AutoCompact.Off,                                 // Lesson 96
+		ahead:            cmp.Or(cfg.AutoCompact.Ahead, compact.AheadPercent), // Lesson 104
 		ask:              cfg.Ask,
 		tools:            slices.Clone(cfg.Tools),
 		reg:              reg,
