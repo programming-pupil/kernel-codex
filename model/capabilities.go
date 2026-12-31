@@ -43,11 +43,14 @@ type Capabilities struct {
 	// compaction_trigger. Which servers do, the provider says besides
 	// (provider.Info.Compacts). Lesson 102.
 	Compaction bool
+	// Encrypted: a request may carry what only a server can read, the thoughts of a model
+	// and what a server made of a conversation. Lesson 103.
+	Encrypted bool
 }
 
 // AllCapabilities are the Responses API's: all of them.
 var AllCapabilities = Capabilities{API: "Responses", ReasoningSummaries: true, ResponsesLite: true, EffortUpdates: true,
-	CustomTools: true, ToolImages: true, WebSearch: true, ToolSearch: true, Compaction: true}
+	CustomTools: true, ToolImages: true, WebSearch: true, ToolSearch: true, Compaction: true, Encrypted: true}
 
 // Capable is a Model that says what its API carries.
 type Capable interface {

@@ -66,6 +66,8 @@ type Restored struct {
 	// dropped the user's messages that it has no more since. Lesson 95.
 	window  int64
 	dropped int
+	// sealedBy is Session.sealedBy. Lesson 103.
+	sealedBy *rollout.SealedBy
 	// scripted is what was said of scripts, in all of it: the number of one that is
 	// in a summary only is not to be another's (Lesson 99).
 	scripted tools.Scripted
@@ -118,6 +120,9 @@ func Restore(saved *rollout.Saved) *Restored {
 			r.scripted.See(items)
 			r.given = append(r.given, declared.Given(items)...)
 			items, r.window, r.dropped = c.Items(), c.Window, c.Dropped
+			if r.sealedBy = c.SealedBy; r.sealedBy != nil && r.sealedBy.Provider == "" { // Lesson 103
+				r.sealedBy.Provider = saved.Meta.ModelProvider // the one the session started with
+			}
 			for _, it := range items { // a question that waits is there with its output (Lesson 99)
 				if it.IsToolOutput() {
 					answered[it.CallID] = true
@@ -261,7 +266,8 @@ const (
 func (s *Session) restore(r *Restored) {
 	s.history.Record(r.items...)
 	s.last, s.window, s.dropped = r.last, r.window, r.dropped
-	s.lastAt = r.lastAt // Lesson 101
+	s.lastAt = r.lastAt     // Lesson 101
+	s.sealedBy = r.sealedBy // Lesson 103
 	s.account.a = r.spent.Clone()
 	s.lastTools = s.toolsCounted() // Lesson 88
 	s.ids.Store(r.turns)           // the next turn is the one after the last one written

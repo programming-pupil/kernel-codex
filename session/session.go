@@ -257,6 +257,9 @@ type Config struct {
 	// with each request in the account (Spent), for a price is the
 	// provider's. "": OpenAI. Lesson 89.
 	Provider string
+	// NoCompaction says that the provider's server is not known to make conversations short
+	// (provider.Info.Compacts). What another provider's made it is not sent. Lesson 103.
+	NoCompaction bool
 	// Limits, if set, is what is known of the limits of the account the
 	// requests go out on: the clients that send them tell it
 	// (codexapi.Client.Heard). The session hands on what it has to say
@@ -392,6 +395,9 @@ type Session struct {
 	// did something else, or did not know what that is: it is not asked again with them. For
 	// this session only, and not in its file: the next may have another server. Lesson 102.
 	unsealed absent
+	// sealedBy is who made what the server made of the conversation; nil: it made nothing of
+	// it, or nobody said who. Written and read as last is. Lesson 103.
+	sealedBy *rollout.SealedBy
 	// window counts how often a summary took the place of the conversation: 0,
 	// it did not yet; dropped, how many of the user's messages went by that.
 	// Written and read as last is. Lesson 95.

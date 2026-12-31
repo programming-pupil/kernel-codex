@@ -371,8 +371,10 @@ func (s *Session) replace(tc *turnContext, short compact.Short, ev engine.Compac
 	s.last, s.lastTools = lastTurn{by: tc.answerer(tc.cfg.model())}, 0
 	s.pin.pinned(Pinned{})
 	line := rollout.Replaced(ev.Summary, short.Items, s.window, s.dropped)
+	s.sealedBy = nil
 	if by := ev.Sealed; by != nil { // Lesson 102
-		line = rollout.ReplacedBySealed(rollout.SealedBy{Model: by.Model, CompHash: by.CompHash}, short.Items, s.window, s.dropped)
+		s.sealedBy = &rollout.SealedBy{Model: by.Model, CompHash: by.CompHash, Provider: tc.cfg.provider()} // Lesson 103
+		line = rollout.ReplacedBySealed(*s.sealedBy, short.Items, s.window, s.dropped)
 	}
 	s.persist(line, settings)
 	s.deliver(Event{ID: tc.id, Msg: TurnEvent{ev}})

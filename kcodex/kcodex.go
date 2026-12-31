@@ -492,6 +492,11 @@ type Config struct {
 	// "" for OpenAI: what a request costs is the provider's to say
 	// (Session.Spent). Lesson 89.
 	Provider string
+	// NoCompaction says that the provider's server is not known to make conversations short
+	// itself (provider.Info.Compacts). A session may have come to it from one that does, with
+	// a part in it that only that server can read: this one is not sent it, for it may leave it
+	// out and not say so. Lesson 103.
+	NoCompaction bool
 	// Limits, if set, is what is known of the limits of the account the
 	// requests go out on. When one is nearly used up, Run says so with a
 	// Warning, in the turn or at the start of the next one. Lesson 90.
@@ -913,7 +918,8 @@ func New(cfg Config) (*Agent, error) {
 			InstallationID: cfg.InstallationID,
 			Metadata:       maps.Clone(cfg.Metadata),
 			Provider:       cfg.Provider, // Lesson 89
-			Limits:         cfg.Limits,   // Lesson 90
+			NoCompaction:   cfg.NoCompaction,
+			Limits:         cfg.Limits, // Lesson 90
 			PrewarmWait:    cfg.PrewarmWait,
 			AskTimeout:     cfg.AskTimeout, // Lesson 61
 			Models:         cfg.Models,

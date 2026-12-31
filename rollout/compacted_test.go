@@ -59,15 +59,15 @@ func TestCompactedIn(t *testing.T) {
 // there whole, with nothing for people, and who can read it. Lesson 102.
 func TestReplacedBySealed(t *testing.T) {
 	items := []codexapi.Item{codexapi.UserMessage("先别提交"), {Type: "compaction", ID: "cmp_1", EncryptedContent: "gAAA"}}
-	it := ReplacedBySealed(SealedBy{Model: "gpt-6-luna", CompHash: "3000"}, items, 2, 1)
+	it := ReplacedBySealed(SealedBy{Model: "gpt-6-luna", CompHash: "3000", Provider: "openai"}, items, 2, 1)
 	b, err := json.Marshal(it.Payload)
 	want := `{"message":"","replacement_history":[{"type":"message","role":"user","content":[{"type":"input_text","text":"先别提交"}]},` +
-		`{"type":"compaction","id":"cmp_1","encrypted_content":"gAAA"}],"window_number":2,"dropped_user_messages":1,"sealed_by":{"model":"gpt-6-luna","comp_hash":"3000"}}`
+		`{"type":"compaction","id":"cmp_1","encrypted_content":"gAAA"}],"window_number":2,"dropped_user_messages":1,"sealed_by":{"model":"gpt-6-luna","comp_hash":"3000","provider":"openai"}}`
 	if err != nil || it.Type != CompactedLine || string(b) != want {
 		t.Errorf("%s %s, %v\nwant %s", it.Type, b, err, want)
 	}
 	c, ok := CompactedIn(Line{Type: it.Type, Payload: b})
-	if !ok || c.SealedBy == nil || *c.SealedBy != (SealedBy{"gpt-6-luna", "3000"}) || !reflect.DeepEqual(c.Items(), items) {
+	if !ok || c.SealedBy == nil || *c.SealedBy != (SealedBy{Model: "gpt-6-luna", CompHash: "3000", Provider: "openai"}) || !reflect.DeepEqual(c.Items(), items) {
 		t.Errorf("read back %+v, %t", c, ok)
 	}
 	if b, err := json.Marshal(ReplacedBySealed(SealedBy{Model: "mine"}, items, 1, 0).Payload); err != nil || !strings.HasSuffix(string(b), `"sealed_by":{"model":"mine"}}`) {

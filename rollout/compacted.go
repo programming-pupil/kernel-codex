@@ -41,8 +41,8 @@ type Compacted struct {
 	// SealedBy says who can read the last item of Replacement, which the server
 	// made; nil: a summary is there, which anyone can. The item itself does not
 	// say, and a model of another family gets a 400 for it. What was said before
-	// is still in the file, above this line. Codex keeps the comp_hash alone, with
-	// the item (compaction_model_hash). Lesson 102.
+	// is still in the file, above this line, for one that cannot open it (Lesson 103).
+	// Codex keeps the comp_hash alone, with the item (compaction_model_hash). Lesson 102.
 	SealedBy *SealedBy `json:"sealed_by,omitempty"`
 }
 
@@ -51,6 +51,8 @@ type Compacted struct {
 type SealedBy struct {
 	Model    string `json:"model"`
 	CompHash string `json:"comp_hash,omitempty"`
+	// Provider is whose server it was, by its id; "" in a file from before Lesson 103.
+	Provider string `json:"provider,omitempty"`
 }
 
 // Replaced is the line that says that items are the conversation from here on.

@@ -33,8 +33,8 @@ type handing struct {
 	// refused is the latter, and size is about how large that was.
 	refused bool
 	size    int64
-	// sealed: a part of the conversation is as the server made it, for was's family.
-	sealed bool
+	// unopened: a part of the conversation is as the server made it, and now cannot open it.
+	unopened bool
 }
 
 // why says why the model before is to sum the conversation up; NoHandover: it is not.
@@ -48,13 +48,13 @@ type handing struct {
 // compaction-compatible model configuration may not be safe to carry directly into another"
 // (openai/codex#27520); it does not say what would go wrong. What a kcodex session has is
 // text, and calls, and outputs, and every model reads those. To sum them up costs a request,
-// and what the summary leaves out. So kcodex looks for what is sealed: that, nobody else can
-// read.
+// and what the summary leaves out. So kcodex looks for what is sealed, and who made that
+// (Lesson 103): nobody else can read it.
 func (h handing) why() engine.Handover {
 	switch {
 	case h.was.Slug == "":
 		return engine.NoHandover
-	case h.sealed && h.was.CompHash != "" && h.now.CompHash != "" && h.was.CompHash != h.now.CompHash:
+	case h.unopened:
 		return engine.Sealed // whether it is due or not
 	case !h.due || h.was.Slug == h.now.Slug:
 		return engine.NoHandover
@@ -65,10 +65,6 @@ func (h handing) why() engine.Handover {
 	}
 	return engine.NoHandover
 }
-
-// sealed says whether a part of items is one that only the server can read: what it made
-// itself of a conversation that got long (Lesson 102).
-func sealed(items []codexapi.Item) bool { return slices.ContainsFunc(items, codexapi.Item.IsSealed) }
 
 // begin puts what starts the turn into the history: now, what m, the turn's model, has to be
 // told, and said, what the user has said. If the conversation is too long for m, and the
@@ -126,7 +122,8 @@ func (tc *turnContext) handover(m models.Info, size int64, due bool) engine.Hand
 	}
 	was := tc.cfg.windows.on(last.by.model, tc.cfg.Lookup(last.by.model))
 	was.CompHash = last.by.compHash
-	return handing{was: was, now: m, due: due, refused: tc.short.refused != nil, size: size, sealed: sealed(tc.history.ForPrompt())}.why()
+	_, unopened := tc.unopened(m)
+	return handing{was: was, now: m, due: due, refused: tc.short.refused != nil, size: size, unopened: unopened}.why()
 }
 
 // sumUp has the conversation made short: by the model that answered last if why says so, by

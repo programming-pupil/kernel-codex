@@ -10,6 +10,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/compact"
 	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/model"
+	"github.com/programming-pupil/kernel-codex/rollout"
 )
 
 // Lesson 102: the server makes the conversation short, if the user wants it to
@@ -41,9 +42,9 @@ func (tc *turnContext) serverMay(by *turnContext, how *shortening, sq *squeeze) 
 		return false, nil // the second was said when it was found out
 	}
 	from, to := by.cfg.Engine.ModelName, tc.cfg.Engine.ModelName
-	family := by.cfg.model().CompHash
+	made := rollout.SealedBy{Model: from, CompHash: by.cfg.model().CompHash, Provider: tc.cfg.provider()}
 	switch {
-	case from != to && (family == "" || family != tc.cfg.model().CompHash):
+	case from != to && tc.cfg.opens(tc.cfg.model(), made) != doesOpen:
 		// What is made for one family no other reads. With a summary they all can go on.
 		return false, fmt.Errorf("%s may not be able to read what the server makes with %s", to, from)
 	case how.keep != "":

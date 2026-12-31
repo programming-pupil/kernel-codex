@@ -163,7 +163,7 @@ func TestCompactBySealed(t *testing.T) {
 			t.Fatalf("%+v, %v", c, err)
 		}
 		saved, err := os.ReadFile(s.RolloutPath())
-		if err != nil || !strings.Contains(string(saved), `"sealed_by":{"model":"gpt-6-luna","comp_hash":"3000"}`) {
+		if err != nil || !strings.Contains(string(saved), `"sealed_by":{"model":"gpt-6-luna","comp_hash":"3000","provider":"openai"}`) {
 			t.Errorf("the file does not say who can read it: %v\n%s", err, saved)
 		}
 		run(t, s, "二")
