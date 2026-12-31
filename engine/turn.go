@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/compact"
 	"github.com/programming-pupil/kernel-codex/fragment"
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/tokencount"
@@ -274,6 +275,9 @@ type RequestSent struct {
 	// takes: the session that runs the turn works it out, before it goes. Zero
 	// for a turn run without a session. Lesson 88.
 	Context tokencount.Size
+	// Remaining is about how many more may come before the conversation is made short, or the
+	// turn ends for want of room. The session works that out too. Lesson 106.
+	Remaining compact.Remaining
 }
 
 // ReplyReceived: request N came back whole and its items are recorded.

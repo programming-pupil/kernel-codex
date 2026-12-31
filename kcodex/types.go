@@ -298,6 +298,10 @@ func InputImage(file []byte) userinput.Part { return userinput.Image(file) }
 // the program has to say of it. Lesson 82.
 type Context = hostcontext.Context
 
+// ContextRemaining is about how much more goes into a conversation, and what is done once nothing
+// does: RequestSent.Remaining. Lesson 106.
+type ContextRemaining = compact.Remaining
+
 // ContextLimit is how much of a Context's Text the model is told, in tokens:
 // of a longer one the start and the end, and a Warning says so.
 const ContextLimit = hostcontext.Limit

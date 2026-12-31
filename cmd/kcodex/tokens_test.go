@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"math"
 	"regexp"
 	"strconv"
@@ -84,6 +85,28 @@ func TestDebugTokens(t *testing.T) {
 	// The window is the other model's by now.
 	if want := "2,204 of 475,000 tokens used, 99% left\n"; !strings.HasSuffix(out, want) || !strings.Contains(out, "\nmodel=gpt-6.2-sol\n") {
 		t.Errorf("it prints\n%swant at the end %q", out, want)
+	}
+	// Up to the line there is less room than the window has: 90 % of 500,000. Lesson 106.
+	if want := fmt.Sprintf("\nas the last request went, about %s more went in before the conversation is made short\n", thousands(450_000-int(rows[3][4]))); !strings.Contains(out, want) {
+		t.Errorf("it prints\n%swant %q", out, want)
+	}
+}
+
+// TestDebugTokensGoesIn: if nothing makes room, it counts down to the end of the window, and
+// says so; and that it is not known, of a model whose window nobody knows. Lesson 106.
+func TestDebugTokensGoesIn(t *testing.T) {
+	srv := apitest.New(t, billed(modeltest.Answer("好。"), 2000, 0, 0, 5))
+	configHome(t, "include_environment_context = false\nmodel = \"gpt-6-luna\"\nopenai_base_url = \""+srv.URL()+"\"\n[features]\nauto_compaction = false\n", "")
+	t.Setenv("OPENAI_API_KEY", "test")
+	workDir(t)
+	out, _ := debugTokens(t, 0, "一")
+	if want := fmt.Sprintf("about %s more went in; nothing makes room then\n", thousands(258_400-int(tokenRows(t, out)[0][4]))); !strings.Contains(out, want) {
+		t.Errorf("it prints\n%swant %q", out, want)
+	}
+	var b strings.Builder
+	(&tokenPrinter{w: &b, n: 1}).goesIn()
+	if b.String() != "how much more goes in is not known\n" {
+		t.Errorf("of a window nobody knows it prints %q", b.String())
 	}
 }
 

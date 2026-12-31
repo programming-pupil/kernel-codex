@@ -6,6 +6,7 @@ import (
 	"sync"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/compact"
 	kc "github.com/programming-pupil/kernel-codex/kcodex"
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/tokencount"
@@ -56,12 +57,13 @@ type tokenPrinter struct {
 	mu    sync.Mutex
 	whole []int64 // about how many tokens each request has, all guessed at
 
-	n       int             // the requests heard of
-	said    *kc.ContextSize // of the last one; nil once its line is printed
-	left    kc.ContextSize  // what the last count leaves
-	off     int64           // how far off the worst was, in tokens
-	offAll  int64           // and guessing at all of it
-	counted int             // how many requests the server counted
+	n       int                 // the requests heard of
+	said    *kc.ContextSize     // of the last one; nil once its line is printed
+	left    kc.ContextSize      // what the last count leaves
+	more    kc.ContextRemaining // how much more went into the conversation when the last request did. Lesson 106
+	off     int64               // how far off the worst was, in tokens
+	offAll  int64               // and guessing at all of it
+	counted int                 // how many requests the server counted
 }
 
 // sent guesses at all of req.
@@ -79,7 +81,7 @@ func (p *tokenPrinter) event(ev kc.Event) {
 		if p.n++; p.n == 1 {
 			fmt.Fprintln(p.w, "request  turn    counted + estimated =    said    it had      off   all estimated      off")
 		}
-		p.said = &ev.Context
+		p.said, p.more = &ev.Context, ev.Remaining
 	case kc.ReplyReceived:
 		p.line(ev.Reply.Usage)
 	}
@@ -123,5 +125,21 @@ func (p *tokenPrinter) done() {
 		return
 	}
 	fmt.Fprintf(p.w, "\n%s: off by %s tokens at most; guessing at all of it, by %s\n", plural(p.n, "request"), thousands(int(p.off)), thousands(int(p.offAll)))
+	p.goesIn()
 	fmt.Fprintf(p.w, "%s of %s tokens used, %d%% left\n", thousands(int(p.left.Total())), thousands(int(p.left.Window)), p.left.PercentLeft())
+}
+
+// goesIn says how much more goes into the conversation. The number is another than the one
+// that is printed after it, for that is what the window leaves, and this is up to where
+// something is done about it. Lesson 106.
+func (p *tokenPrinter) goesIn() {
+	switch r := p.more; {
+	case p.n == 0:
+	case !r.Known:
+		fmt.Fprintln(p.w, "how much more goes in is not known")
+	case r.Then == compact.Ends:
+		fmt.Fprintf(p.w, "as the last request went, about %s more went in; nothing makes room then\n", thousands(int(r.Tokens)))
+	default:
+		fmt.Fprintf(p.w, "as the last request went, about %s more went in before the conversation is made short\n", thousands(int(r.Tokens)))
+	}
 }

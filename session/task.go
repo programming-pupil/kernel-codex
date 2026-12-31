@@ -301,7 +301,8 @@ func (tc *turnContext) leg(ctx context.Context, m models.Info, cfg engine.Config
 		switch e := ev.(type) {
 		case engine.RequestSent:
 			sent, read, at = tc.size(m, nil), len(tc.history.ForPrompt()), time.Now()
-			e.Context = sent // Lesson 88
+			e.Context = sent              // Lesson 88
+			e.Remaining = tc.remaining(m) // Lesson 106
 			if search != nil {
 				search.asked(e.Input)
 			}
