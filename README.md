@@ -127,6 +127,7 @@
 | 105 | `course/105-idle-compact` | 人走开的时候压：缓存快凉了，趁热先写一份交接拿着；省的够花的三倍才写；回来那一刻看钟，凉了才换上 |
 | 106 | `course/106-context-left` | 上下文余量：还能再装多少，只在一处算；快满时跟模型说一次，又有地方了再说一次；一份结果给它看多少，可以按剩下的地方定；量下来都默认关 |
 | 107 | `course/107-new-window` | 开一个新窗口：不写交接，会话换成一个空的，模型自己要（`new_context`），或者用户来（`compact -no-summary`）；只说过、没落盘的一样不丢 |
+| 108 | `course/108-other-provider` | 换一家服务商接着聊：历史留原样，发出去的那一下，对方不认得的写成它认得的；没见过的一家，听它报错再翻；换了什么、没带什么，说一声 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -155,50 +156,53 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 107 课 开一个新窗口：不写交接，哪些话不能跟着扔
+## 本分支：第 108 课 换一家服务商接着聊：历史里它不认得的那些条目，翻成它读得懂的
 
 | | |
 |---|---|
-| 上一课 | `course/106-context-left` |
-| 下一课 | 第 108 课 换一家服务商接着聊：历史里它不认得的那些条目，翻成它读得懂的（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/106-context-left..course/107-new-window` |
+| 上一课 | `course/107-new-window` |
+| 下一课 | 第 109 课 交个班再开新会话：把手上这件的来龙去脉写成下一段的开场白（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/107-new-window..course/108-other-provider` |
 
-一件活做完，下一件和它不相干，前面那一大段就没用了。写一份交接要再读一遍全部历史，写出来也用不上。这一课直接换一个空窗口。
+活干到一半，换一家接着聊。历史里那些条目，命名空间里的调用、手写体的补丁、服务器自己跑的搜索，另一家不一定认得。报错还好，看得见；最坏的是收下了、扔了、不说：退过的款，模型又退一遍（gpt-6-luna，3 次里 3 次）。
 
-难的是换完别把用户忘了。Codex 的新窗口里没有用户说过的话，有人的机器上，三个小时里换了 31 次，13 次就此收工，问用户「要处理什么任务」（openai/codex#63198）。所以定一条规矩：**磁盘上有的可以扔，再看一眼就有；只说过、没落盘的必须带，谁说的还用谁的口气。**
-
-模型自己换，要打开开关，默认关着。用户换不用开关：
+**历史一个字不动，发出去的那一份另写。** 换回来，原样还在，缓存也还认得（2,356 token 里认得 2,301）。
 
 ```toml
-[features]
-token_budget = true     # 给模型两个工具：get_context_remaining、new_context；快满时跟它说一次
+[model_providers.gw]
+name = "Gateway"
+base_url = "https://gw.example/v1"
+
+[model_providers.gw.capabilities]
+cannot_read = ["custom_tools", "web_searches"]   # 它收下就扔、不报错的，只有你知道；会报错的不用写
 ```
 
 ```bash
-kcodex exec compact -no-summary SESSION_ID   # 或者 -last。一个请求也不发
-kcodex sessions rollback SESSION_ID          # 反悔了：前面的都还在
+kcodex exec resume -c 'model_provider="gw"' SESSION_ID "接着做"
+kcodex debug prompt-input -c 'model_provider="gw"' -resume SESSION_ID "接着做"   # 先看看发过去是什么样，一个请求也不发
 ```
 
-- 带什么（`compact.StartAnew`）：用户说过的话，和写交接时留得一样多，还没办完的一字不动，图也留着；回过用户的话，最近的，一共 2,000 token；最后那封回信，连它叫的工具和结果；再加一句「这是新窗口，已经换过了」。在跑的命令、存下来的输出、问了还没答的题，照压缩那几课的办法接着说。
-- 小条（`new_context` 的 `note`，必填）：模型写给自己的，做到哪了，要用的数抄上。一句话交代了两件活，只说「已经换过了」，它把第一件又做一遍，两次都这样；带上小条，四次都直接做第二件。
-- 什么时候换（`session/newwindow.go`）：工具只答应一声，等这封回信里的调用都有了结果，下一封请求之前才换。要没要换，翻历史就知道，不另外记：按了 Esc、又说了别的，就不换了；挂起了，换个进程接着换。
-- 不换的：刚换完，里头什么都没做；一轮里已经换过 10 次；用户关了自动压缩。都把理由告诉模型，它接着在原来的窗口里干。
-- 换上去走的是压缩那条路（`putIn`）：旁边正写的交接停掉，花的钱照记；会话文件里还是 `compacted` 那种行，多一个 `new_window`，写着谁换的。
-- `kcodex exec` 会把谁换的、扔了几次调用、小条上写了什么打出来。
+- 翻成什么（`dialect`）：做过的事，写成一对普通的函数调用和结果，`orders.refund` 写成 `orders__refund`，补丁放进一个叫 `input` 的参数；搜索也写成一对，结果里写上搜了什么词，说明搜到的不在这儿。现在的样子不写成事：改强度、工具表折进请求自己的字段。
+- 名字、编号换成对方收的写法，每次都换成同一个，两个不会撞；回信里的调用换回会话自己的写法，历史里只有一种写法。
+- 在哪翻（`model.Translated`）：套在模型外面。一轮、预热、写交接、旁边写的那份，都从这一个门出去。
+- 对方不认得什么，四处来的：接口（Chat Completions 没有的）、服务商（OpenAI、Azure、本机的 Ollama 写在 `provider.Info.NotRead`）、你在配置里写的、它自己说的。没见过的一家先原样发；它点名说不认得哪种，就改写那一种，同一封再发一次，记住。认不出来的 400 照原样给你看，不猜。
+- 读得懂的思考，官方一条也不收。Chat 那边的写在 `content` 里；Ollama 把原文放在该放密文的 `encrypted_content` 里。都不带，官方自己的照带。
+- 换了家说一声：几条换了写法，几条没带。会话文件的 `turn_context` 多一个 `model_provider`，记着上一句是谁家答的。
 
-量过的（gpt-6-luna，58 个请求）：没人叫它换，它一次也没换过，6 次都是；用户说「换一个新的上下文窗口」，而且工具说明头一句就写「用户要，就先调它」，4 次都换。历史在缓存里的时候，短会话换窗口不省钱：四千来个 token，要八封才回本；十万的，头一封就回本。
+量过的（gpt-6-luna，60 个请求，官方的 Chat Completions 当「另一家」）：写成一对调用，6 次都接着往下做；写成一段话，6 次里有 1 次又退了一遍；会话长一点，搜索词只放在参数里，2 次说「没查过」，结果里也写上，2 次都抄对。
 
 已知的口子：
 
-- 用户的话太多，超过两万 token，早先办完的会剪掉或者只留头尾，和写交接一样；剪掉几条会告诉模型。
-- 答话是没有 `phase` 的模型给的，靠「后面没再叫工具」来认。
-- 只在 gpt-6-luna 上量过，多数格子两三次。
+- Ollama 照它的源码写（ollama/ollama@41fe6e0），没有真跑过。
+- 收下就扔的，它不说，kcodex 也不知道：要你写进 `cannot_read`。
+- 从服务器那儿学到的，只记到这个进程结束；下次续上，每一种最多再撞一次。
+- kcodex 没准备写法的条目（别的程序写进会话文件里的那些），对方不认得，就把它的 400 原样给你看。
 
-和 Codex 不同：Codex v0.172 的 `new_context` 没有参数，要记的事得先用另一个工具写进笔记；新窗口里不带用户的话，也不带同一封回信里别的结果；要换这件事是会话上的一个标记，停了这一轮也还在，会漏到下一轮（2026-12-18 的 PR 69151 改了）。打开 `token_budget` 以后，到了线、用户敲 `/compact`，它也都换空窗口；剩 0 时先给一段兜底的话和一万六千多 token 的缓冲，叫模型赶紧记笔记。kcodex 到了线照旧写交接。
+和 Codex 不同：Codex v0.172 续上老会话，默认还用原来那一家；硬要换，发给别家的只去掉几样加密的内容，命名空间、改强度、工具表照发（`core/src/client.rs`）。
 
 ```bash
 make test
-go test -race -v -run 'NewWindow|NewContext|StartAnew|Summarized|NoSummary' ./compact ./tools ./worldstate ./session ./kcodex ./cmd/kcodex
+go test -race -v -run 'Moved|Translated|Complaint|NotRead|OtherProvider|Whose' ./dialect ./model ./provider ./session ./kcodex ./cmd/kcodex
 ```
 
 ## 环境
