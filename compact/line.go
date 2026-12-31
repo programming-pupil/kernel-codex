@@ -26,7 +26,29 @@ type When struct {
 	// turn need not wait then; if there is none, it was for nothing. Codex's
 	// model_post_turn_compact_threshold_percent.
 	AfterTurn int
+	// Ahead, if more than 0, has the summary written while the turn goes on, from so many
+	// percent of the window on. Once it is there, it takes its place between two requests,
+	// and nobody has waited for it. Codex's model_async_compact_threshold_percent. Lesson 104.
+	Ahead int
 }
+
+// AheadPercent is what Ahead is if nobody says: a tenth of the window before the line.
+//
+// The line itself is not moved by that, and still it is as if it were: what is written at
+// 80% is put in at 81 or 82, and the tenth above that is never used. Over 243 made-up
+// sessions with gpt-6-luna's prices, of some twenty to two thousand requests, that is 12% more
+// summaries; and 6% less to pay, for a short conversation is cheaper to send. Codex has 65:
+// 45% more of them, and 18% less to pay. What a summary leaves out is gone, and that is what
+// decides it here. At 85 it is too late: 3 of 100 have to be waited for after all.
+//
+// To hold the summary back till the line is there, and put it in only then, looks like the
+// best of both, and is not. What came in the meantime stays word for word, so the next one is
+// due that much sooner: as many summaries, and 7% more to pay than without any of this.
+const AheadPercent = 80
+
+// MostAhead is the most that Ahead can be. At 90% of the window the conversation is made short,
+// and somebody waits.
+const MostAhead = 89
 
 // Check says what is wrong with w: something it counts that is not there, a part of
 // the window that is none.
@@ -38,6 +60,9 @@ func (w When) Check() error {
 	}
 	if w.AfterTurn < 0 || w.AfterTurn > 100 {
 		return fmt.Errorf("a line at %d%% after a turn: want 0 to 100", w.AfterTurn)
+	}
+	if w.Ahead < 0 || w.Ahead > MostAhead {
+		return fmt.Errorf("a summary written ahead from %d%% of the window: want 1 to %d, or 0 for never", w.Ahead, MostAhead)
 	}
 	return nil
 }
@@ -65,6 +90,9 @@ type Line struct {
 	Window int64
 	// AfterTurn is When's.
 	AfterTurn int
+	// Ahead is where a summary is to be begun while the turn goes on, in tokens, of what
+	// Counts says. 0: nowhere. It is always before At. Lesson 104.
+	Ahead int64
 }
 
 // Line is the line for a conversation with m.
@@ -88,7 +116,24 @@ func (w When) Line(m models.Info) Line {
 			l.At = m.AutoCompactTokenLimit
 		}
 	}
+	if w.Ahead > 0 { // with no line it comes to 0
+		// A user may have moved the line down, and said nothing of this: so it goes along, a
+		// ninth of the way before it, as 80 is before 90.
+		l.Ahead = min(m.ResolvedContextWindow()*int64(w.Ahead)/100, l.At-l.At/9)
+	}
 	return l
+}
+
+// Nears says that a request of total tokens is over Ahead, whether it is over the line or not.
+// first is Passed's.
+func (l Line) Nears(total, first int64) bool {
+	if l.Counts == Since {
+		if first <= 0 {
+			return false
+		}
+		total -= first
+	}
+	return l.Ahead > 0 && total >= l.Ahead
 }
 
 // Passed is what the line counts of a request of total tokens, and at how many the

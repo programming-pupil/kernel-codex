@@ -138,6 +138,9 @@
     "model": {
       "type": "string"
     },
+    "model_async_compact_threshold_percent": {
+      "type": "integer"
+    },
     "model_auto_compact_token_limit": {
       "type": "integer"
     },

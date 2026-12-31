@@ -13,6 +13,7 @@ import (
 
 	"github.com/pelletier/go-toml/v2"
 
+	"github.com/programming-pupil/kernel-codex/compact"
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/provider"
 )
@@ -373,6 +374,11 @@ type Values struct {
 	// compacted at the end of a turn too, from so many percent of the usable
 	// window on. 0 to 100. Lesson 96.
 	ModelPostTurnCompactThresholdPercent int `toml:"model_post_turn_compact_threshold_percent"`
+	// ModelAsyncCompactThresholdPercent, if more than 0, is from how many percent of the window
+	// on the summary is written ahead, while the turn goes on (the feature async_compaction).
+	// 1 to 89: at 90 the conversation is made short, and the user waits. Codex has it in
+	// [features.async_compaction]. Lesson 104.
+	ModelAsyncCompactThresholdPercent int `toml:"model_async_compact_threshold_percent"`
 	// ToolOutputTokenLimit, if more than 0, is how much of a tool's output
 	// is kept, in tokens: 4 bytes a token, for a model whose catalog entry
 	// counts bytes.
@@ -526,6 +532,10 @@ func (s *Stack) Values() (Values, error) {
 	if n := v.ModelPostTurnCompactThresholdPercent; n < 0 || n > 100 { // Lesson 96
 		const key = "model_post_turn_compact_threshold_percent"
 		return v, fmt.Errorf("config: %s = %d%s: want 0 to 100", key, n, s.from(key))
+	}
+	if n := v.ModelAsyncCompactThresholdPercent; n < 0 || n > compact.MostAhead { // Lesson 104
+		const key = "model_async_compact_threshold_percent"
+		return v, fmt.Errorf("config: %s = %d%s: want 1 to %d, for at 90%% of the window the conversation is made short; the feature async_compaction, off, does without", key, n, s.from(key), compact.MostAhead)
 	}
 	return v, s.resolveAuthDirs(v.ModelProviders)
 }
