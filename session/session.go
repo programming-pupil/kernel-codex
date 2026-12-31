@@ -315,6 +315,9 @@ type Config struct {
 	// store's Create and Resume hand one out; whatever keeps the lines,
 	// the session writes them the same way. Lesson 43.
 	Rollout threadstore.Thread
+	// Reread, if set, reads back what is kept of session id, while it is open: a Store's
+	// Load. nil: the session reads the file at Rollout's Path. Lesson 103.
+	Reread func(id string) (*rollout.Saved, error)
 	// Restored, if set, is a session read back from its file (Restore):
 	// the session goes on from it, with its id (ID is not used), its
 	// history and its turn ids. Instructions are not recorded again: the
@@ -1207,6 +1210,7 @@ func (s *Session) turnContext(id string, p *permit) *turnContext {
 		})
 		return done
 	}
+	tc.original = func() (original, error) { return s.original(id, p) }                                // Lesson 103
 	tc.older = func(items []codexapi.Item) (older, bool) { return s.older(&tc.cfg, tc.saving, items) } // Lesson 101
 	tc.replaceOld = func(short []codexapi.Item, tokens int64, ev engine.Shortened) (done bool) {
 		p.do(func() {

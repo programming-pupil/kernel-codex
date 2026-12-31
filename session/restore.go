@@ -71,14 +71,25 @@ type Restored struct {
 	// scripted is what was said of scripts, in all of it: the number of one that is
 	// in a summary only is not to be another's (Lesson 99).
 	scripted tools.Scripted
+
+	// The rest is for the original (Lesson 103). began is where in items the turn began that
+	// asked for it; -1: nowhere. back: it goes back to before the server made something of the
+	// conversation, and gap that not all of that is in the file.
+	began     int
+	back, gap bool
 }
 
 // Restore reads a session's file, read back already (rollout.Load), into
 // what a session goes on from. A line whose payload is not what its type
 // says is skipped, and counted (Skipped), as Load skips a line that is
 // not one: Codex skips both alike.
-func Restore(saved *rollout.Saved) *Restored {
-	r := &Restored{id: saved.Meta.ID}
+func Restore(saved *rollout.Saved) *Restored { return restore(saved, "", false) }
+
+// restore is Restore; or, with original, what the session would go on from if the server had
+// never made the conversation short, for turn (Lesson 103).
+func restore(saved *rollout.Saved, turn string, original bool) *Restored {
+	r := &Restored{id: saved.Meta.ID, began: -1}
+	began, seen := -1, int64(0) // seen: how often it was made short, by the lines so far
 	r.spent = spend.Sum(spend.In(r.id, saved.Lines))
 	var items []codexapi.Item
 	answered := map[string]bool{}
@@ -103,6 +114,10 @@ func Restore(saved *rollout.Saved) *Restored {
 				continue
 			}
 			it := codexapi.Item(line)
+			if original && it.IsSealed() {
+				r.back = true
+				continue // made in the middle of a reply: what it was made of is there
+			}
 			if it.IsToolOutput() {
 				answered[it.CallID] = true
 			}
@@ -117,6 +132,13 @@ func Restore(saved *rollout.Saved) *Restored {
 				r.skipped++
 				continue
 			}
+			if original && sealedIn(c.Items()) { // Lesson 103
+				r.skip(items, c, seen)
+				seen = c.Window
+				continue
+			}
+			seen, began = c.Window, -1
+			r.gap, r.back = false, false
 			r.scripted.See(items)
 			r.given = append(r.given, declared.Given(items)...)
 			items, r.window, r.dropped = c.Items(), c.Window, c.Dropped
@@ -168,6 +190,9 @@ func Restore(saved *rollout.Saved) *Restored {
 			switch {
 			case ev.Type == "task_started":
 				r.open, r.program = ev.TurnID, ""
+				if ev.TurnID == turn {
+					began = len(items)
+				}
 			case (ev.Type == "task_complete" || ev.Type == "turn_aborted") && ev.TurnID == r.open:
 				r.open = ""
 			case ev.Type == "token_count" && ev.Info != nil && ev.Info.Last.Total > 0: // Lesson 88
@@ -200,6 +225,9 @@ func Restore(saved *rollout.Saved) *Restored {
 	}
 	if tokensAt >= 0 {
 		r.last.items += tokensAt
+	}
+	if began >= 0 {
+		r.began = r.index(items, answered, began)
 	}
 	return r
 }

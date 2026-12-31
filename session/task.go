@@ -84,6 +84,8 @@ type turnContext struct {
 	// short in the place of the long ones, as replace does with all of it. Lesson 101.
 	older      func([]codexapi.Item) (older, bool)
 	replaceOld func([]codexapi.Item, int64, engine.Shortened) bool
+	// original is what was said before the server made something of it. Lesson 103.
+	original func() (original, error)
 	// persist writes lines to the session's file, if it has one, through
 	// the permit: a turn left behind writes nothing more (Lesson 38).
 	persist func(...rollout.Item)

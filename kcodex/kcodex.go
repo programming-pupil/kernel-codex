@@ -962,6 +962,9 @@ func New(cfg Config) (*Agent, error) {
 
 		modelInstructions: cfg.ModelInstructions, // Lesson 78
 	}
+	if a.store != nil {
+		a.cfg.Reread = a.store.Load // Lesson 103: a fork's file has only what came after it
+	}
 	a.cfg.Engine.SetToolset(toolset(reg))
 	if cfg.NoParallelToolCalls { // Lesson 49
 		no := false
