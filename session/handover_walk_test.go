@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/compact"
 	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
@@ -42,6 +43,7 @@ type moody struct {
 	last   *model.Prompt // the last request that was answered, of a turn; nil: the session was opened since
 	wild   bool          // models vanish, and summaries go wrong
 	seal   bool
+	balky  bool // what it makes of a conversation may be nothing, or two things (Lesson 102)
 }
 
 const sealedFor = "sealed for "
@@ -54,7 +56,8 @@ func (s *moody) answer(n int, p model.Prompt) modeltest.Reply {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	t, m := s.t, s.models[p.Model]
-	summing := asksToSum(p)
+	sealing := modeltest.Triggered(p.Input) // Lesson 102
+	summing := asksToSum(p) || sealing
 	what := fmt.Sprintf("request %d, to %s", n, p.Model)
 	if err := modeltest.PairingError(p.Input); err != nil {
 		t.Errorf("%s: %v", what, err)
@@ -80,8 +83,9 @@ func (s *moody) answer(n int, p model.Prompt) modeltest.Reply {
 		if it.Type == "configuration_update" && !m.SupportsReasoningEffortUpdates {
 			t.Errorf("%s: it cannot read a change of effort", what)
 		}
-		if family, ok := strings.CutPrefix(it.EncryptedContent, sealedFor); ok && family != m.CompHash {
-			broken = true
+		if family, ok := strings.CutPrefix(it.EncryptedContent, sealedFor); ok {
+			family, _, _ = strings.Cut(family, "\n")
+			broken = broken || family != m.CompHash
 		}
 		for _, c := range it.Content {
 			if c.Type == "input_image" && !slices.Contains(m.InputModalities, "image") {
@@ -133,6 +137,15 @@ func (s *moody) answer(n int, p model.Prompt) modeltest.Reply {
 	s.billed[p.Model]++
 	s.n++
 	cost := func(reply modeltest.Reply) modeltest.Reply { return withUsage(reply, int(size)) }
+	if sealing {
+		if s.balky {
+			if bad, reply := s.balks(n, p.Model); bad {
+				return reply
+			}
+		}
+		s.last = nil // it takes the place of all that was said, and may have to be summed up itself, for another family
+		return cost(modeltest.Items(s.seals(n, m)))
+	}
 	if summing {
 		if s.wild {
 			switch s.r.IntN(10) {
@@ -215,13 +228,34 @@ func newMoody(t *testing.T, r *rand.Rand) *moody {
 //   - no more than two models are asked for one, a few times each;
 //   - with everybody back, the session goes on.
 func TestHandoverWalk(t *testing.T) {
-	var handedOver, handedOn, refused, sealedUp, learned atomic.Int64
+	var w walked
+	w.walks(t, compact.ByModel)
+	if w.handedOver.Load() < 50 || w.handedOn.Load() < 5 || w.refused.Load() < 10 || w.sealedUp.Load() < 10 || w.learned.Load() < 3 {
+		t.Errorf("handed over %d times, on %d, sealed %d, refused %d, learned %d: the walks go nowhere near", w.handedOver.Load(), w.handedOn.Load(), w.sealedUp.Load(), w.refused.Load(), w.learned.Load())
+	}
+}
+
+// walked is what the walks came by.
+type walked struct {
+	handedOver, handedOn, refused, sealedUp, learned atomic.Int64
+	made, instead                                    atomic.Int64 // by the server; Lesson 102
+}
+
+// walks are the walks of TestHandoverWalk, with the conversation made short by whom.
+func (w *walked) walks(t *testing.T, by compact.By) {
+	seeds := uint64(60)
+	if by == compact.ByServer {
+		seeds = 30 // under -race they take their time
+	}
 	t.Run("walks", func(t *testing.T) {
-		for seed := range uint64(60) {
+		for seed := range seeds {
 			t.Run(fmt.Sprint(seed), func(t *testing.T) {
 				t.Parallel()
 				r := rand.New(rand.NewPCG(seed, 98))
 				srv := newMoody(t, rand.New(rand.NewPCG(seed, 980)))
+				if by == compact.ByServer { // what it made is no use to anybody once the model is gone
+					srv.wild, srv.seal, srv.balky = false, false, r.IntN(2) == 0
+				}
 				names := []string{"a", "b", "c", "d", "e"}
 				custom := codexapi.CustomTool("apply_patch", "", nil)
 				make := func() Config {
@@ -234,11 +268,15 @@ func TestHandoverWalk(t *testing.T) {
 					cfg.Engine.RunTool = func(context.Context, codexapi.Item) string {
 						srv.mu.Lock()
 						defer srv.mu.Unlock()
+						if by == compact.ByServer {
+							return lines(srv.r.IntN(3_000)) // else it hardly ever fits, and the server is not asked
+						}
 						return lines(srv.r.IntN(9_000))
 					}
 					cfg.InstructionsNow = func(_ *Config, m models.Info) string { return "你是 " + m.Slug + "。" }
 					cfg.Access = AccessPrograms{Auto: true, Daybreak: true, Provider: ProgramsEnabled}
 					cfg.IncrementalTools = seed%2 == 0
+					cfg.CompactBy = by
 					return cfg
 				}
 				cfg := make()
@@ -257,21 +295,33 @@ func TestHandoverWalk(t *testing.T) {
 						switch e := te.Event.(type) {
 						case engine.Compacting:
 							if e.Why != engine.NoHandover {
-								handedOver.Add(1)
+								w.handedOver.Add(1)
 							}
 							if e.Why == engine.Sealed {
-								sealedUp.Add(1)
+								w.sealedUp.Add(1)
 							}
 							took = took || e.Why == engine.TookLess
 						case engine.HandedOn:
-							handedOn.Add(1)
+							w.handedOn.Add(1)
 							if e.To != on || e.From == on {
 								t.Errorf("on %s: handed on %+v", on, e)
 							}
+						case engine.NotByServer:
+							w.instead.Add(1)
+						case engine.Compacted:
+							if e.Sealed != nil {
+								w.made.Add(1)
+							}
+							if by == compact.ByServer && (e.Sealed == nil) == (e.Summary == "") {
+								t.Errorf("made short by both, or by nobody: %+v", e)
+							}
 						}
 					}
+					if by == compact.ByServer {
+						oneShort(t, s.history.ForPrompt())
+					}
 					if took && ended(evs).Err == nil {
-						learned.Add(1)
+						w.learned.Add(1)
 						if now, was := s.Model().ResolvedContextWindow(), srv.models[on].ContextWindow; now >= was {
 							t.Errorf("%s refused a request and answered a shorter one, and is still taken for %d", on, now)
 						}
@@ -357,7 +407,11 @@ func TestHandoverWalk(t *testing.T) {
 						srv.mu.Lock()
 						srv.on = on
 						srv.mu.Unlock()
-						evs, done := compactNow(t, s, "")
+						keep := ""
+						if by == compact.ByServer && r.IntN(4) == 0 {
+							keep = "端口号"
+						}
+						evs, done := compactNow(t, s, keep)
 						if !fine(done.Err) && !errors.Is(done.Err, ErrNothingToCompact) {
 							t.Fatal(done.Err)
 						}
@@ -398,7 +452,7 @@ func TestHandoverWalk(t *testing.T) {
 				}
 				srv.mu.Lock()
 				defer srv.mu.Unlock()
-				refused.Add(int64(srv.refuse))
+				w.refused.Add(int64(srv.refuse))
 				billed := map[string]int{}
 				for k, n := range s.Spent().Kinds {
 					billed[k.Model] += n.Requests
@@ -409,7 +463,4 @@ func TestHandoverWalk(t *testing.T) {
 			})
 		}
 	})
-	if handedOver.Load() < 50 || handedOn.Load() < 5 || refused.Load() < 10 || sealedUp.Load() < 10 || learned.Load() < 3 {
-		t.Errorf("handed over %d times, on %d, sealed %d, refused %d, learned %d: the walks go nowhere near", handedOver.Load(), handedOn.Load(), sealedUp.Load(), refused.Load(), learned.Load())
-	}
 }
