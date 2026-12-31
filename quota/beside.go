@@ -10,9 +10,22 @@ import "time"
 // as used up, or if the model's tokens for this minute do not do for two. A limit of another
 // model counts, too: the server does not say whose it is.
 func (k *Keeper) RoomBeside(model string, tokens int64, now time.Time) bool {
+	return k.room(model, tokens, now, levels[len(levels)-1])
+}
+
+// RoomUnasked is RoomBeside for a request that nobody waits for, and nobody may ever need: it is
+// sent while the user is away. Then there is to be more left: a window is too full for it once it
+// has come to the second level at which they are told (75%). Codex writes no memories from there
+// on, either (memories.min_rate_limit_remaining_percent, 25). Lesson 105.
+func (k *Keeper) RoomUnasked(model string, tokens int64, now time.Time) bool {
+	return k.room(model, tokens, now, levels[1])
+}
+
+// room is RoomBeside, if a window is used up from full percent on.
+func (k *Keeper) room(model string, tokens int64, now time.Time, full int) bool {
 	for _, g := range k.Groups() {
 		for _, w := range []*Window{g.Primary, g.Secondary} {
-			if w != nil && w.State(now) != Over && w.Used >= float64(levels[len(levels)-1]) {
+			if w != nil && w.State(now) != Over && w.Used >= float64(full) {
 				return false
 			}
 		}

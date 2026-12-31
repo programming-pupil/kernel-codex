@@ -96,6 +96,9 @@ type Compacting struct {
 type CompactingAhead struct {
 	Size tokencount.Size // about how big the request for it is
 	Line int64           // where the next request would be too long; 0: it is not there yet
+	// Idle: it is not near the line, but nobody is there, and the server may drop the
+	// conversation from its cache soon (IdleLook). Lesson 105.
+	Idle bool
 }
 
 // AheadDropped: nothing came of the summary that was written on the side, and Err is why. The

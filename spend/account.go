@@ -31,6 +31,10 @@ const (
 	// Ahead: one that was written while the turn went on, whether it was put to use or not.
 	// Lesson 104.
 	Ahead Purpose = "compact_ahead"
+	// Idle: one that was written while nobody was there. Whether it was worth it, only they can
+	// tell who look at how often they came back too late: so it is apart from the others. Lesson
+	// 105.
+	Idle Purpose = "compact_idle"
 )
 
 // Counts are what the server counted of one request, or of several added up.

@@ -46,6 +46,9 @@ type draft struct {
 	window int64
 	n      int
 	by     rollout.SealedBy // who writes it
+	// idle: it was begun because nobody was there, and not because the line was near.
+	// Lesson 105.
+	idle bool
 	// answered: the turn is over, and the model is given its answer, too, with which it ends. That is
 	// not among the first n items: it stays as it is, below the summary. Without it the last
 	// thing there is what the user asked, and a model answers that (compact.Settled). Lesson 105.
@@ -56,7 +59,8 @@ type draft struct {
 	done chan struct{} // closed once it is over; the rest is there from then on
 	took time.Duration
 	in   standIn
-	err  error // why there is none
+	used *codexapi.Usage // what the server counted of the last request for it. Lesson 105
+	err  error           // why there is none
 }
 
 func (d *draft) over() bool {
@@ -79,7 +83,7 @@ func (d *draft) over() bool {
 type ahead struct {
 	mu     sync.Mutex
 	job    *draft // nil: there is none, or it was put to use, or was of no use
-	last   int64  // the window of the last one there was, and 1; 0: there was none yet
+	last   int64  // the window of the last one there was near the line, and 1; 0: there was none yet
 	closed bool
 	wg     sync.WaitGroup
 }
@@ -93,7 +97,12 @@ func (a *ahead) begin(d *draft, write func(context.Context) (standIn, error)) bo
 	}
 	ctx, stop := context.WithCancel(context.Background()) // not the turn's: that may be stopped
 	d.stop, d.done, d.began = stop, make(chan struct{}), time.Now()
-	a.job, a.last = d, d.window+1
+	if a.job != nil {
+		a.job.stop()
+	}
+	if a.job = d; !d.idle { // one that failed while nobody was there is no reason to have them wait at the line
+		a.last = d.window + 1
+	}
 	a.wg.Add(1) // under mu: never once close has begun to wait
 	go func() {
 		defer a.wg.Done()
@@ -105,7 +114,7 @@ func (a *ahead) begin(d *draft, write func(context.Context) (standIn, error)) bo
 	return true
 }
 
-// had says whether there was one for window.
+// had says whether there was one for window, begun because the line was near.
 func (a *ahead) had(window int64) bool {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -124,9 +133,15 @@ func (a *ahead) of(window int64) *draft {
 
 // drop lets go of the draft there is, and stops it, if it is still being written. It returns
 // that one; nil: there was none.
-func (a *ahead) drop() *draft {
+func (a *ahead) drop() *draft { return a.dropIf(func(*draft) bool { return true }) }
+
+// dropIf is drop, if there is one and ok says so.
+func (a *ahead) dropIf(ok func(*draft) bool) *draft {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.job == nil || !ok(a.job) {
+		return nil
+	}
 	d := a.job
 	if a.job = nil; d != nil {
 		d.stop()
@@ -169,8 +184,8 @@ func worthIt(line compact.Line) int64 { return line.At / 4 }
 // that, which is what it is at right now, it will have before it as it was.
 func (tc *turnContext) writeAhead(m models.Info, l look, over bool) {
 	s := &tc.short
-	if !l.near || s.refused != nil || tc.ahead.had(tc.window) {
-		return
+	if !l.near || s.refused != nil || tc.ahead.had(tc.window) || tc.ahead.of(tc.window) != nil {
+		return // there is one from while nobody was there: if it is of no use by now, it goes first (Lesson 105)
 	}
 	last, _ := tc.last.get()
 	read, items := tc.last.read(), tc.history.ForPrompt()
@@ -232,7 +247,16 @@ func (tc *turnContext) onTheSide(m models.Info, d *draft, size tokencount.Size) 
 	}
 	side, letGo := model.Aside(cfg.Model)
 	cfg.Model = side
-	cfg.Billed = func(b engine.Bill) { tc.billed(spend.Ahead, b, size) }
+	what := spend.Ahead
+	if d.idle { // Lesson 105
+		what = spend.Idle
+		kept, _ := tc.last.sent()
+		cfg.Model = inTime{side, d, func() bool { return tc.cfg.left(kept) > 0 }}
+	}
+	cfg.Billed = func(b engine.Bill) {
+		d.used = b.Usage
+		tc.billed(what, b, size)
+	}
 	cfg.Notify = nil // nobody waits for it: it is not said how it gets on
 	d.window, d.by = tc.window, rollout.SealedBy{Model: cfg.ModelName, CompHash: m.CompHash, Provider: tc.cfg.provider()}
 	began := tc.ahead.begin(d, func(ctx context.Context) (in standIn, err error) {
@@ -255,6 +279,9 @@ func (tc *turnContext) onTheSide(m models.Info, d *draft, size tokencount.Size) 
 			return in, none
 		}
 		in.summary = summary
+		if d.idle {
+			in.summary += compact.Told(old)
+		}
 		return in, nil
 	})
 	if !began {

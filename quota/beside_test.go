@@ -39,3 +39,20 @@ func TestRoomBeside(t *testing.T) {
 		}
 	}
 }
+
+// TestRoomUnasked: for a request nobody waits for, a window is full at 75% already; this minute's
+// tokens are to do for both all the same. Lesson 105.
+func TestRoomUnasked(t *testing.T) {
+	for used, want := range map[float64]bool{74: true, 75: false, 96: false} {
+		k := NewKeeper()
+		k.join(*board(Group{ID: "codex", Primary: &Window{Used: used, Minutes: 300, Resets: noon.Add(time.Hour), Span: at(0, 1)}}), noon.Add(time.Second))
+		if got := k.RoomUnasked("m", 100_000, noon.Add(time.Second)); got != want {
+			t.Errorf("at %v%%: %v", used, got)
+		}
+	}
+	k := NewKeeper()
+	k.join(*board(Group{Model: "m", Tokens: &Rate{Limit: 2_000_000, Left: 199_999, Full: noon.Add(time.Minute), Span: at(0, 1)}}), noon.Add(time.Second))
+	if k.RoomUnasked("m", 100_000, noon.Add(time.Second)) {
+		t.Error("there is room for one of two")
+	}
+}

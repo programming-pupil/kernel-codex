@@ -42,6 +42,12 @@ type lastTurn struct {
 type lastRead struct {
 	items  int
 	tokens int64
+	// cached is how many of those it has in its cache since then, by its own count: it found them
+	// there, or put them there. 0: it says nothing of that, and maybe has no cache. Lesson 105.
+	cached int64
+	// keeps: it has said that it put something there. Of OpenAI's models only those say so that
+	// keep it for half an hour, from GPT-5.6 on; of any other nobody knows for how long. Lesson 105.
+	keeps bool
 }
 
 // answerer is a model that has answered in this conversation, and what its turn asked it
@@ -108,12 +114,13 @@ func (t turnLast) read() (r lastRead) {
 func (t turnLast) replied(by answerer, u *codexapi.Usage, tools *requestTools, read int, at time.Time) {
 	n := u.Total()
 	t.p.do(func() {
-		cached := 0
+		var in codexapi.Usage
 		if u != nil {
-			cached = u.InputTokensDetails.CachedTokens
+			in = *u
 		}
-		t.s.last.by, t.s.kept, t.s.lastBeside = by, t.s.kept.Asked(at, cached), tools.beside() // Lesson 101
-		t.s.lastRead = lastRead{items: read}
+		found, keeps := in.InputTokensDetails, t.s.lastRead.keeps && by.model == t.s.last.by.model
+		t.s.last.by, t.s.kept, t.s.lastBeside = by, t.s.kept.Asked(at, found.CachedTokens), tools.beside() // Lesson 101
+		t.s.lastRead = lastRead{items: read, cached: int64(found.CachedTokens + found.CacheWriteTokens), keeps: keeps || found.CacheWriteTokens > 0}
 		if n == 0 {
 			return
 		}

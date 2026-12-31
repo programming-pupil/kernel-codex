@@ -423,6 +423,8 @@ type Session struct {
 	dropped int
 	// ahead is the summary that is written on the side, if there is one. Lesson 104.
 	ahead ahead
+	// rest is what the loop does while nobody is there. Only the loop touches it. Lesson 105.
+	rest rest
 	// rec writes the session down, if set (Config.Rollout); closeErr is
 	// what closing it said, for ShutdownAndWait. Lesson 38.
 	rec      threadstore.Thread
@@ -951,6 +953,7 @@ func (s *Session) send(ctx context.Context, sub submission) error {
 // match on the op.
 func (s *Session) loop(ctx context.Context) {
 	defer close(s.done)
+	defer s.rest.stop()
 	for {
 		select {
 		case sub := <-s.sq:
@@ -979,6 +982,10 @@ func (s *Session) loop(ctx context.Context) {
 			s.besideOver(r)
 		case err := <-s.noSnapshot: // Lesson 54
 			s.warnNoSnapshot(err)
+		case <-s.rest.tick(s.idleIn()): // Lesson 105
+			s.idle()
+		case <-s.rest.written():
+			s.aheadReady()
 		case <-ctx.Done():
 			// Like Shutdown, with no submission to answer. Codex's loop
 			// tears down the same way when its channel closes.
