@@ -2,6 +2,7 @@ package config
 
 import (
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -162,5 +163,29 @@ func TestEnum(t *testing.T) {
 	}
 	if got := oneOf([]string{"a", "b", "c"}); got != `"a", "b" or "c"` {
 		t.Errorf("oneOf: %s", got)
+	}
+}
+
+// TestCannotRead: what a provider's server does not read, each kind by its name; and none at
+// all is not the same as nothing said. Lesson 108.
+func TestCannotRead(t *testing.T) {
+	r := newRepo(t)
+	of := func(value string) ([]string, error) {
+		r.user("[model_providers.gw.capabilities]\n" + value + "\n")
+		v, err := r.load("").Values()
+		return v.ModelProviders["gw"].Capabilities.CannotRead, err
+	}
+	if got, err := of(`cannot_read = ["custom_tools", "web_searches"]`); err != nil || !slices.Equal(got, []string{"custom_tools", "web_searches"}) {
+		t.Errorf("%q, %v", got, err)
+	}
+	if got, err := of("cannot_read = []"); err != nil || got == nil || len(got) > 0 {
+		t.Errorf("an empty list is %#v, %v", got, err)
+	}
+	if got, err := of(`web_search = false`); err != nil || got != nil {
+		t.Errorf("nothing said is %#v, %v", got, err)
+	}
+	if _, err := of(`cannot_read = ["custom_tools", "mail"]`); err == nil || !strings.Contains(err.Error(), `config: model_providers.gw.capabilities.cannot_read = "mail" (user `) ||
+		!strings.HasSuffix(err.Error(), `"call_ids_over_9" or "results_apart"`) {
+		t.Errorf("mail: %v", err)
 	}
 }

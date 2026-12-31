@@ -259,7 +259,7 @@ func names(parts []*unstable.Node) []string {
 
 // checkEnums checks the strings of v tagged enum: each must be one of the
 // values the tag lists, or "", not set. In a table of strings tagged enum,
-// each entry must be one of them (Lesson 53). path is v's key; the error
+// each entry must be one of them (Lesson 53), and so in a list (Lesson 108). path is v's key; the error
 // says the key, its value and the layer that set it.
 func (s *Stack) checkEnums(v reflect.Value, path []string) error {
 	switch v.Kind() {
@@ -269,14 +269,23 @@ func (s *Stack) checkEnums(v reflect.Value, path []string) error {
 			p := append(path[:len(path):len(path)], tomlName(f))
 			if enum := f.Tag.Get("enum"); enum != "" {
 				allowed := strings.Split(enum, ",")
-				if table, ok := v.Field(i).Interface().(map[string]string); ok {
-					for _, k := range sortedKeys(table) {
-						if !slices.Contains(allowed, table[k]) {
-							return s.notOneOf(append(p[:len(p):len(p)], k), table[k], allowed)
+				switch is := v.Field(i).Interface().(type) {
+				case map[string]string:
+					for _, k := range sortedKeys(is) {
+						if !slices.Contains(allowed, is[k]) {
+							return s.notOneOf(append(p[:len(p):len(p)], k), is[k], allowed)
 						}
 					}
-				} else if val := v.Field(i).String(); val != "" && !slices.Contains(allowed, val) {
-					return s.notOneOf(p, val, allowed)
+				case []string:
+					for _, val := range is {
+						if !slices.Contains(allowed, val) {
+							return s.notOneOf(p, val, allowed)
+						}
+					}
+				default:
+					if val := v.Field(i).String(); val != "" && !slices.Contains(allowed, val) {
+						return s.notOneOf(p, val, allowed)
+					}
 				}
 				continue
 			}

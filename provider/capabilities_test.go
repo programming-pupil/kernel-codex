@@ -1,8 +1,13 @@
 package provider_test
 
 import (
+	"fmt"
+	"reflect"
+	"slices"
+	"strings"
 	"testing"
 
+	"github.com/programming-pupil/kernel-codex/dialect"
 	"github.com/programming-pupil/kernel-codex/provider"
 )
 
@@ -62,5 +67,57 @@ func TestCompacts(t *testing.T) {
 	}
 	if err := (provider.Info{Name: "Gateway", WireAPI: "chat", Capabilities: provider.Capabilities{RemoteCompaction: "v2"}}).Check(); err == nil {
 		t.Error("Chat Completions, and it is to make conversations short: nothing said")
+	}
+}
+
+// TestNotRead: what does the provider's server not read of a conversation from elsewhere? What
+// it says goes, also that there is nothing; not said, what is known of the servers known by
+// name; of all others, nothing. Lesson 108.
+func TestNotRead(t *testing.T) {
+	official := dialect.PlainThoughts | dialect.LongCallIDs
+	own := func(p provider.Info, says ...string) provider.Info {
+		p.Capabilities.CannotRead = says
+		return p
+	}
+	builtIn := provider.BuiltIn("")
+	for _, tc := range []struct {
+		name string
+		id   string
+		p    provider.Info
+		want dialect.Set
+	}{
+		{"openai", provider.OpenAI, builtIn[provider.OpenAI], official},
+		{"openai over Chat Completions", provider.OpenAI, provider.Info{Name: "OpenAI", WireAPI: "chat"}, official},
+		{"azure by its address", "az", provider.Info{Name: "Ours", BaseURL: "https://shop.openai.azure.com/openai/v1"}, official},
+		{"ollama", provider.Ollama, builtIn[provider.Ollama], dialect.WebSearches | dialect.Efforts | dialect.ToolLists | dialect.DeveloperRole},
+		{"ollama, says more", provider.Ollama, own(builtIn[provider.Ollama], "web_searches", "custom_tools"), dialect.WebSearches | dialect.CustomTools},
+		{"ollama over Chat Completions", provider.Ollama, provider.Info{Name: "Ollama", WireAPI: "chat"}, 0}, // model.ChatCompletions says the rest
+		{"lmstudio", provider.LMStudio, builtIn[provider.LMStudio], 0},
+		{"own", "gw", provider.Info{Name: "Gateway", BaseURL: "https://gw.test/v1"}, 0},
+		{"own, over Chat Completions", "gw", provider.Info{Name: "Gateway", WireAPI: "chat"}, 0},
+		{"own, says so", "gw", own(provider.Info{Name: "Gateway", WireAPI: "chat"}, "call_ids_over_9"), dialect.CallIDsOver9},
+	} {
+		if got := tc.p.NotRead(tc.id); got != tc.want {
+			t.Errorf("%s: %q, want %q", tc.name, got, tc.want)
+		}
+	}
+	all := builtIn[provider.OpenAI]
+	all.Capabilities.CannotRead = []string{}
+	if got := all.NotRead(provider.OpenAI); got != 0 {
+		t.Errorf("an empty list: %q", got)
+	}
+}
+
+// TestCannotReadNames: the names the config takes are dialect's, all of them.
+func TestCannotReadNames(t *testing.T) {
+	f, _ := reflect.TypeFor[provider.Capabilities]().FieldByName("CannotRead")
+	names := strings.Split(f.Tag.Get("enum"), ",")
+	if all, ok := dialect.Named(names); !ok || fmt.Sprint(all) != strings.Join(names, ", ") {
+		t.Errorf("the config takes %q, dialect knows %q", names, all)
+	}
+	for k := dialect.Set(1); k.String() != ""; k <<= 1 {
+		if !slices.Contains(names, k.String()) {
+			t.Errorf("the config does not take %s", k)
+		}
 	}
 }

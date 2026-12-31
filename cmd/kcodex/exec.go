@@ -757,7 +757,8 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	ac.Prewarm, ac.PrewarmWait = typed, prov.ConnectTimeout()
 	ac.Provider = providerID // Lesson 89
 	ac.NoCompaction = !prov.Compacts(providerID)
-	ac.Limits = limits // Lesson 90
+	ac.NotRead = prov.NotRead(providerID) // Lesson 108
+	ac.Limits = limits                    // Lesson 90
 	prices, err := pricesOf(cfg)
 	if err != nil {
 		fmt.Fprintln(stderr, "kcodex:", err)

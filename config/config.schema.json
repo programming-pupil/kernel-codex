@@ -225,6 +225,27 @@
           "capabilities": {
             "additionalProperties": false,
             "properties": {
+              "cannot_read": {
+                "items": {
+                  "enum": [
+                    "namespaces",
+                    "custom_tools",
+                    "web_searches",
+                    "tool_searches",
+                    "effort_updates",
+                    "tool_lists",
+                    "lone_outputs",
+                    "second_outputs",
+                    "plain_thoughts",
+                    "developer_role",
+                    "long_call_ids",
+                    "call_ids_over_9",
+                    "results_apart"
+                  ],
+                  "type": "string"
+                },
+                "type": "array"
+              },
               "cyber_access_programs": {
                 "type": "boolean"
               },

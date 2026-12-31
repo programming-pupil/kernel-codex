@@ -12,6 +12,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/clock"
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/compact"
+	"github.com/programming-pupil/kernel-codex/dialect"
 	"github.com/programming-pupil/kernel-codex/dynamic"
 	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/environment"
@@ -304,6 +305,10 @@ type Context = hostcontext.Context
 // ContextRemaining is about how much more goes into a conversation, and what is done once nothing
 // does: RequestSent.Remaining. Lesson 106.
 type ContextRemaining = compact.Remaining
+
+// Unread is what a server does not read of a conversation: a set of dialect.Namespaces and the
+// other kinds there. Lesson 108.
+type Unread = dialect.Set
 
 // ContextLimit is how much of a Context's Text the model is told, in tokens:
 // of a longer one the start and the end, and a Warning says so.

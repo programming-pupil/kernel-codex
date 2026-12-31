@@ -58,8 +58,11 @@ func schemaOf(typ reflect.Type, keys string) map[string]any {
 			p := schemaOf(f.Type, f.Tag.Get("keys"))
 			if enum := f.Tag.Get("enum"); enum != "" {
 				of := p
-				if f.Type.Kind() == reflect.Map { // of each entry (Lesson 53)
+				switch f.Type.Kind() { // of each entry
+				case reflect.Map: // Lesson 53
 					of = p["additionalProperties"].(map[string]any)
+				case reflect.Slice: // Lesson 108
+					of = p["items"].(map[string]any)
 				}
 				of["enum"] = strings.Split(enum, ",")
 			}

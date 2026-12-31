@@ -512,6 +512,11 @@ type Config struct {
 	// a part in it that only that server can read: this one is not sent it, for it may leave it
 	// out and not say so. Lesson 103.
 	NoCompaction bool
+	// NotRead is what the provider's server does not read of a session that began with another
+	// (provider.Info.NotRead): the requests have it written another way; the session, and its
+	// file, keep it as it was. What the API of Model has no place for goes without saying, and
+	// what the server says it does not know is learned on the way. Lesson 108.
+	NotRead Unread
 	// Limits, if set, is what is known of the limits of the account the
 	// requests go out on. When one is nearly used up, Run says so with a
 	// Warning, in the turn or at the start of the next one. Lesson 90.
@@ -948,6 +953,7 @@ func New(cfg Config) (*Agent, error) {
 			Metadata:       maps.Clone(cfg.Metadata),
 			Provider:       cfg.Provider, // Lesson 89
 			NoCompaction:   cfg.NoCompaction,
+			NotRead:        cfg.NotRead,
 			Limits:         cfg.Limits,  // Lesson 90
 			OneTurn:        cfg.OneTurn, // Lesson 104
 			PrewarmWait:    cfg.PrewarmWait,

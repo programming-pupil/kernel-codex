@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/dialect"
 	"github.com/programming-pupil/kernel-codex/spend"
 	"github.com/programming-pupil/kernel-codex/websearch"
 )
@@ -207,6 +208,11 @@ type Capabilities struct {
 	// other, or "unsupported". (v1 was an address of its own, which Codex
 	// does not use any more.) Not set: Compacts. Lesson 102.
 	RemoteCompaction string `toml:"remote_compaction" enum:"v2,unsupported"`
+	// CannotRead is what of a conversation that began elsewhere the server does not read, by
+	// dialect.Named's names: it is written another way for it. Not set: NotRead's defaults. An
+	// empty list: the server reads all there is, or says so if it does not. kcodex's own.
+	// Lesson 108.
+	CannotRead []string `toml:"cannot_read" enum:"namespaces,custom_tools,web_searches,tool_searches,effort_updates,tool_lists,lone_outputs,second_outputs,plain_thoughts,developer_role,long_call_ids,call_ids_over_9,results_apart"`
 }
 
 // SupportsCyberAccessPrograms reports whether a request to the provider
@@ -234,9 +240,39 @@ func (i Info) Compacts(id string) bool {
 	case i.Capabilities.RemoteCompaction != "":
 		return i.Capabilities.RemoteCompaction == "v2"
 	}
+	return i.openAIs(id)
+}
+
+// openAIs reports whether the server is OpenAI's own, by the id, or Azure's.
+func (i Info) openAIs(id string) bool {
 	return id == OpenAI || strings.EqualFold(i.Name, "azure") || slices.ContainsFunc(azureHosts, func(s string) bool {
 		return strings.Contains(strings.ToLower(i.BaseURL), s)
 	})
+}
+
+// NotRead is what the provider's server does not read of a conversation, as far as anybody has
+// said: its capabilities, or, those silent, what is known of the servers known by name. For
+// Chat Completions that is on top of what the API has no place for. Of any other server nothing
+// is known, and nothing is guessed: it gets the conversation as it is, and says if there is
+// something it does not know (dialect.Complaint). One that drops it, and says nothing, only the
+// user can know of: hence cannot_read. Lesson 108.
+func (i Info) NotRead(id string) dialect.Set {
+	if c := i.Capabilities.CannotRead; c != nil {
+		not, _ := dialect.Named(c) // the config was checked
+		return not
+	}
+	switch {
+	case i.openAIs(id):
+		// Asked on 2027-01-01, both APIs refused a call_id of 75 characters, and Responses a
+		// reasoning item with its text in the open, which is how another server's comes.
+		return dialect.PlainThoughts | dialect.LongCallIDs
+	case id == Ollama && !i.Chat():
+		// From its source (openai/responses.go, 41fe6e0, 2026-12). It answers 400 to the
+		// types it does not know; a search it takes, and drops; and a model's template that
+		// knows no developer drops what one says (template/template.go).
+		return dialect.WebSearches | dialect.Efforts | dialect.ToolLists | dialect.DeveloperRole
+	}
+	return 0
 }
 
 // azureHosts are what the addresses of Azure's servers have in them.
