@@ -46,8 +46,12 @@ type draft struct {
 	window int64
 	n      int
 	by     rollout.SealedBy // who writes it
-	began  time.Time
-	stop   context.CancelFunc
+	// answered: the turn is over, and the model is given its answer, too, with which it ends. That is
+	// not among the first n items: it stays as it is, below the summary. Without it the last
+	// thing there is what the user asked, and a model answers that (compact.Settled). Lesson 105.
+	answered bool
+	began    time.Time
+	stop     context.CancelFunc
 
 	done chan struct{} // closed once it is over; the rest is there from then on
 	took time.Duration
@@ -163,7 +167,7 @@ func worthIt(line compact.Line) int64 { return line.At / 4 }
 // What it is written of ends where the last request did that had an answer. The server has that
 // in its cache, so it is cheap; each call in it has its output; and what the model did after
 // that, which is what it is at right now, it will have before it as it was.
-func (tc *turnContext) writeAhead(m models.Info, l look) {
+func (tc *turnContext) writeAhead(m models.Info, l look, over bool) {
 	s := &tc.short
 	if !l.near || s.refused != nil || tc.ahead.had(tc.window) {
 		return
@@ -173,9 +177,14 @@ func (tc *turnContext) writeAhead(m models.Info, l look) {
 	if read.items == 0 || read.items > len(items) {
 		return // the server has answered nothing yet; or the turn was left behind
 	}
-	old := items[:read.items]
-	if !compact.Worth(old) {
+	if kept, beside := tc.last.sent(); tc.cfg.cold(last.by, kept, beside, tc.req) {
+		// Lesson 105: the turn's own request has it read as new, whatever is done. Side by side
+		// with that, this one would be paid in full, too; after it, it costs a tenth or less.
 		return
+	}
+	old := items[:read.items]
+	if !compact.Worth(old) || !over && compact.Open(old) {
+		return // or there is nothing done yet for what they said: after the next step there is (Lesson 105)
 	}
 	size := read.size(old, tc.req, m.UsableContextWindow())
 	least := worthIt(tc.cfg.AutoCompact.Line(m))
@@ -190,22 +199,42 @@ func (tc *turnContext) writeAhead(m models.Info, l look) {
 	if k := tc.cfg.Limits; k != nil && !k.RoomBeside(m.Slug, size.Total(), time.Now()) {
 		return // the turn needs what is left
 	}
-	cfg, input := tc.summaryRequest(old)
+	d := &draft{n: read.items, answered: over}
+	if tc.onTheSide(m, d, size) {
+		tc.emit(TurnEvent{engine.CompactingAhead{Size: size, Line: l.at}})
+	}
+}
+
+// onTheSide has d begun, a summary of the first d.n items, for m to write; size is about how big
+// the request is. false: it cannot be.
+func (tc *turnContext) onTheSide(m models.Info, d *draft, size tokencount.Size) bool {
+	items := tc.history.ForPrompt()
+	if d.answered {
+		items = compact.Settled(items) // what they said last may have none: they stopped the turn
+		d.n = min(d.n, len(items))
+	} else {
+		items = items[:d.n]
+	}
+	old := items[:d.n]
+	if !compact.Worth(old) {
+		return false
+	}
+	cfg, input := tc.summaryRequest(items)
 	cfg.AccessProgram = tc.asks
 	ask := compact.Request{Prompt: tc.cfg.CompactPrompt}
 	sq := newSqueeze(m, input, tc.req.beside(), ask, size)
 	if sq.room > 0 {
-		return // it does not fit; at the line it is made to (Lesson 97)
+		return false // it does not fit; at the line it is made to (Lesson 97)
 	}
 	byServer, why := tc.serverMay(tc, &shortening{}, sq)
 	if why != nil {
-		return
+		return false
 	}
 	side, letGo := model.Aside(cfg.Model)
 	cfg.Model = side
 	cfg.Billed = func(b engine.Bill) { tc.billed(spend.Ahead, b, size) }
 	cfg.Notify = nil // nobody waits for it: it is not said how it gets on
-	d := &draft{window: tc.window, n: read.items, by: rollout.SealedBy{Model: cfg.ModelName, CompHash: m.CompHash, Provider: tc.cfg.provider()}}
+	d.window, d.by = tc.window, rollout.SealedBy{Model: cfg.ModelName, CompHash: m.CompHash, Provider: tc.cfg.provider()}
 	began := tc.ahead.begin(d, func(ctx context.Context) (in standIn, err error) {
 		defer letGo()
 		if byServer {
@@ -230,9 +259,8 @@ func (tc *turnContext) writeAhead(m models.Info, l look) {
 	})
 	if !began {
 		letGo()
-		return
 	}
-	tc.emit(TurnEvent{engine.CompactingAhead{Size: size, Line: l.at}})
+	return began
 }
 
 // readyNext is writeAhead once the turn has its answer, for the next: the user is likely to
@@ -252,7 +280,7 @@ func (tc *turnContext) readyNext(ctx context.Context) {
 	last, _ := tc.last.get()
 	l := look{now: inRequest{size: size}, near: line.Nears(size.Total(), last.first)}
 	l.counted, l.at = line.Passed(size.Total(), last.first)
-	tc.writeAhead(m, l)
+	tc.writeAhead(m, l, true)
 }
 
 // readyAhead says whether there is a draft to be put in now, for l, a look at the turn's next

@@ -43,6 +43,30 @@ func Worth(items []codexapi.Item) bool {
 	})
 }
 
+// Settled is items without the last thing the user said, and all after it, if the model has done
+// nothing about it yet: they stopped the turn at once, say. It is not to be asked for a summary with
+// that at the end: it answers them instead. gpt-6-luna did so four times out of four, and in none of
+// seven with its own answer behind the question. Lesson 105.
+func Settled(items []codexapi.Item) []codexapi.Item {
+	open := false
+	for i, it := range slices.Backward(items) {
+		if it.FromModel() || it.IsToolOutput() {
+			if open {
+				return items[:i+1]
+			}
+			return items
+		}
+		open = open || userinput.ByUser(it)
+	}
+	if open {
+		return nil
+	}
+	return items
+}
+
+// Open says that there is such a thing in items.
+func Open(items []codexapi.Item) bool { return len(Settled(items)) < len(items) }
+
 // Short is a conversation made short.
 type Short struct {
 	Items []codexapi.Item

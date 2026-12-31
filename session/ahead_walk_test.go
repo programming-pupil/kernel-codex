@@ -40,6 +40,9 @@ type scribe struct {
 	open    int  // how many ways there are to the side that nobody has let go of
 	fails   bool // some of those fail
 	shorten bool // outputs have no marks, for they do not stay
+	// of is the session it is asked by. What a request on the side has after what its summary is
+	// of, the answer with which the turn ended, say, is to stay (Lesson 105).
+	of *Session
 }
 
 // onTheSide is v for what is sent beside the turn's requests.
@@ -60,6 +63,12 @@ func (o onTheSide) Stream(ctx context.Context, p model.Prompt) (model.Stream, er
 		o.v.t.Errorf("sent on the side: %q", describeItems(p.Input))
 	}
 	return o.v.stream(ctx, p, true)
+}
+
+func (v *scribe) is(s *Session) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.of = s
 }
 
 func (v *scribe) mark(kind string) string {
@@ -90,6 +99,18 @@ func (v *scribe) stream(ctx context.Context, p model.Prompt, aside bool) (model.
 		v.t.Errorf("to %s: %v", p.Model, err)
 	}
 	v.mu.Lock()
+	old := p.Input
+	if aside {
+		a := &v.of.ahead
+		a.mu.Lock()
+		if old = old[:len(old)-1]; compact.Open(old) {
+			v.t.Errorf("a summary is asked for, and the last thing there is what the user said: %q", describeItems(old))
+		}
+		if a.job != nil {
+			old = old[:a.job.n]
+		}
+		a.mu.Unlock()
+	}
 	v.flying++
 	wait := time.Duration(1+v.r.IntN(3)) * time.Second
 	if aside {
@@ -113,10 +134,10 @@ func (v *scribe) stream(ctx context.Context, p model.Prompt, aside bool) (model.
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
-	return modeltest.NewFunc(v.t, func(int, model.Prompt) modeltest.Reply { return v.reply(p, aside) }).Stream(ctx, p)
+	return modeltest.NewFunc(v.t, func(int, model.Prompt) modeltest.Reply { return v.reply(p, old, aside) }).Stream(ctx, p)
 }
 
-func (v *scribe) reply(p model.Prompt, aside bool) modeltest.Reply {
+func (v *scribe) reply(p model.Prompt, old []codexapi.Item, aside bool) modeltest.Reply {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	size := int(tokencount.Items(p.Input) + tokencount.Tools(p.Tools))
@@ -128,14 +149,14 @@ func (v *scribe) reply(p model.Prompt, aside bool) modeltest.Reply {
 		case 1:
 			return withUsage(modeltest.Calls(modeltest.Call("call_x", "lookup", `{}`)), size)
 		case 2:
-			return withUsage(modeltest.Answer(handoff+strings.Join(marksIn(p.Input), "")+strings.Repeat("改 main.go。", 6_000)), size)
+			return withUsage(modeltest.Answer(handoff+strings.Join(marksIn(old), "")+strings.Repeat("改 main.go。", 6_000)), size)
 		}
 	}
 	if modeltest.Triggered(p.Input) {
-		return withUsage(modeltest.Items(codexapi.Item{Type: "compaction", ID: fmt.Sprint("cmp_", v.n), EncryptedContent: "mine:" + p.Model + ":" + strings.Join(marksIn(p.Input), "")}), size)
+		return withUsage(modeltest.Items(codexapi.Item{Type: "compaction", ID: fmt.Sprint("cmp_", v.n), EncryptedContent: "mine:" + p.Model + ":" + strings.Join(marksIn(old), "")}), size)
 	}
 	if asksToSum(p) {
-		return withUsage(modeltest.Answer(handoff+strings.Join(marksIn(p.Input), "")), size)
+		return withUsage(modeltest.Answer(handoff+strings.Join(marksIn(old), "")), size)
 	}
 	items := []codexapi.Item{{Type: "reasoning", ID: fmt.Sprint("rs_", v.n), EncryptedContent: strings.Repeat("A", 200)}}
 	if v.r.IntN(4) == 0 {
@@ -165,6 +186,44 @@ func marksIn(items []codexapi.Item) (out []string) {
 		}
 	}
 	return out
+}
+
+// keeps checks that nothing is lost of what was said in s, or there twice, after evs: that each
+// mark is in the conversation or was read by whoever made it short; and that the file at path
+// has the same. stop: the turn was stopped.
+func (v *scribe) keeps(t *testing.T, s *Session, path string, evs []Event, stop bool) {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	if stop { // what came in as it was may have been lost
+		v.marks = slices.DeleteFunc(v.marks, func(m string) bool { return !bytes.Contains(b, []byte(m)) })
+	}
+	items := s.history.ForPrompt()
+	if _, saved := fromFile(t, path); saved != onFile(t, items) {
+		t.Fatalf("the file has\n%.3000s\nwant\n%.3000s", saved, onFile(t, items))
+	}
+	if err := modeltest.PairingError(items); err != nil {
+		t.Error(err)
+	}
+	i := compact.Last(items)
+	if i < 0 {
+		return
+	}
+	made, rest := marksIn(items[i:i+1]), slices.Concat(items[:i], items[i+1:])
+	text := inShortAll(rest)
+	for _, m := range v.marks {
+		in := slices.Contains(made, m)
+		switch n := strings.Count(text, m); {
+		case n == 0 && !in:
+			t.Errorf("%s is lost: %q", m, happened(evs))
+		case n > 1, n == 1 && in && !strings.HasPrefix(m, "[user"):
+			t.Errorf("%s is there twice: %q", m, happened(evs))
+		}
+	}
 }
 
 // TestAheadWalk: a session goes on for many turns, on three models, made short by the server or
@@ -219,6 +278,7 @@ func TestAheadWalk(t *testing.T) {
 					cfg.Rollout = newRollout(t, t.TempDir(), nil)
 					path := cfg.Rollout.Path()
 					s := Start(t.Context(), cfg)
+					v.is(s)
 					ahead := map[int64]int{}
 					shut := func() {
 						if err := s.ShutdownAndWait(context.Background()); err != nil {
@@ -263,37 +323,7 @@ func TestAheadWalk(t *testing.T) {
 								dropped.Add(1)
 							}
 						}
-						b, err := os.ReadFile(path)
-						if err != nil {
-							t.Fatal(err)
-						}
-						v.mu.Lock()
-						defer v.mu.Unlock()
-						if stop { // what came in as it was may have been lost
-							v.marks = slices.DeleteFunc(v.marks, func(m string) bool { return !bytes.Contains(b, []byte(m)) })
-						}
-						items := s.history.ForPrompt()
-						if _, saved := fromFile(t, path); saved != onFile(t, items) {
-							t.Fatalf("the file has\n%.3000s\nwant\n%.3000s", saved, onFile(t, items))
-						}
-						if err := modeltest.PairingError(items); err != nil {
-							t.Error(err)
-						}
-						i := compact.Last(items)
-						if i < 0 {
-							return
-						}
-						made, rest := marksIn(items[i:i+1]), slices.Concat(items[:i], items[i+1:])
-						text := inShortAll(rest)
-						for _, m := range v.marks {
-							in := slices.Contains(made, m)
-							switch n := strings.Count(text, m); {
-							case n == 0 && !in:
-								t.Errorf("%s is lost: %q", m, happened(evs))
-							case n > 1, n == 1 && in && !strings.HasPrefix(m, "[user"):
-								t.Errorf("%s is there twice: %q", m, happened(evs))
-							}
-						}
+						v.keeps(t, s, path, evs, stop)
 					}
 					turn := func(stop, steer bool) {
 						v.mu.Lock()
@@ -345,6 +375,7 @@ func TestAheadWalk(t *testing.T) {
 							shut()
 							cfg := make()
 							s, _ = resume(t, path, cfg)
+							v.is(s)
 						}
 						turn(r.IntN(6) == 0, r.IntN(4) == 0)
 					}

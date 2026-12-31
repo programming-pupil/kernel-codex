@@ -292,3 +292,27 @@ func TestWorth(t *testing.T) {
 		t.Error("an empty conversation is worth it")
 	}
 }
+
+// TestSettled: what the user said, and nobody has done anything about, is not to end what a summary
+// is asked for of. Lesson 105.
+func TestSettled(t *testing.T) {
+	out := codexapi.Item{Type: "function_call_output", CallID: "c1"}
+	stopped := fragment.New(fragment.TurnAborted, "停了")
+	for name, tt := range map[string]struct {
+		items []codexapi.Item
+		want  int
+	}{
+		"nothing":            {nil, 0},
+		"a question":         {[]codexapi.Item{model("final_answer", "三处。"), says("哪一处？")}, 1},
+		"the first question": {[]codexapi.Item{fragment.New(fragment.Instructions, "x"), says("哪一处？")}, 0},
+		"it was stopped":     {[]codexapi.Item{model("final_answer", "三处。"), says("哪一处？"), stopped}, 1},
+		"two of them":        {[]codexapi.Item{model("final_answer", "三处。"), says("哪一处？"), stopped, says("算了，看 b"), stopped}, 1},
+		"a step":             {[]codexapi.Item{says("看 a"), call("lookup"), out}, 3},
+		"stopped after it":   {[]codexapi.Item{says("看 a"), call("lookup"), out, stopped}, 4},
+		"it was answered":    {[]codexapi.Item{says("哪一处？"), model("final_answer", "第二处。")}, 2},
+	} {
+		if got := Settled(tt.items); len(got) != tt.want || Open(tt.items) != (tt.want < len(tt.items)) {
+			t.Errorf("%s: %d of %d, open: %v", name, len(got), len(tt.items), Open(tt.items))
+		}
+	}
+}
