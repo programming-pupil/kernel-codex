@@ -2,6 +2,7 @@ package compact
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/programming-pupil/kernel-codex/models"
 )
@@ -30,7 +31,23 @@ type When struct {
 	// percent of the window on. Once it is there, it takes its place between two requests,
 	// and nobody has waited for it. Codex's model_async_compact_threshold_percent. Lesson 104.
 	Ahead int
+	// Idle, if more than 0, has a summary written while nobody is there: so long before the
+	// server may drop the conversation from its cache, if it is worth it (Bet). It is put in if
+	// they come back after that. IdleFrom is how many tokens there have to be for it. Codex has
+	// no such thing. Lesson 105.
+	Idle     time.Duration
+	IdleFrom int64
 }
+
+// BeforeGone is what Idle is if nobody says. The request takes some seconds, and may have to be
+// sent again. The later it goes, the better it is known that nobody came; but between ten minutes
+// after the last request and two before the end that is worth some 1% (made-up sessions, as
+// for Odds).
+const BeforeGone = 5 * time.Minute
+
+// MostBeforeGone is less than Idle can be: the half hour for which the server keeps what it has
+// read. Before that has begun there is nothing to wait for.
+const MostBeforeGone = 30 * time.Minute
 
 // AheadPercent is what Ahead is if nobody says: a tenth of the window before the line.
 //
@@ -63,6 +80,12 @@ func (w When) Check() error {
 	}
 	if w.Ahead < 0 || w.Ahead > MostAhead {
 		return fmt.Errorf("a summary written ahead from %d%% of the window: want 1 to %d, or 0 for never", w.Ahead, MostAhead)
+	}
+	if w.Idle < 0 || w.Idle >= MostBeforeGone {
+		return fmt.Errorf("a summary written %v before the cache is gone: want less than %v, or 0 for never", w.Idle, MostBeforeGone)
+	}
+	if w.IdleFrom < 0 {
+		return fmt.Errorf("a summary written while nobody is there from %d tokens on: want 0 or more", w.IdleFrom)
 	}
 	return nil
 }

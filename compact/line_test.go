@@ -2,6 +2,7 @@ package compact_test
 
 import (
 	"testing"
+	"time"
 
 	"github.com/programming-pupil/kernel-codex/compact"
 	"github.com/programming-pupil/kernel-codex/models"
@@ -52,7 +53,8 @@ func TestLine(t *testing.T) {
 // TestWhenCheck: what cannot be is said to be wrong before a session starts with it.
 func TestWhenCheck(t *testing.T) {
 	for w, ok := range map[compact.When]bool{{}: true, {Counts: compact.Since, AfterTurn: 100}: true, {Counts: "body"}: false, {AfterTurn: 101}: false, {AfterTurn: -1}: false,
-		{Ahead: 1}: true, {Ahead: 89}: true, {Ahead: 90}: false, {Ahead: -1}: false} {
+		{Ahead: 1}: true, {Ahead: 89}: true, {Ahead: 90}: false, {Ahead: -1}: false,
+		{Idle: time.Second, IdleFrom: 1}: true, {Idle: 29 * time.Minute}: true, {Idle: 30 * time.Minute}: false, {Idle: -1}: false, {IdleFrom: -1}: false} { // Lesson 105
 		if err := w.Check(); (err == nil) != ok {
 			t.Errorf("%+v: %v", w, err)
 		}
