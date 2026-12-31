@@ -231,6 +231,11 @@ func (c *wsConn) answer(ctx context.Context, data []byte) bool {
 		errors.As(err, &ae)
 		return c.fail(ae)
 	}
+	if err := modeltest.SealedError(req.Model, req.Input); err != nil { // Lesson 102
+		var ae *codexapi.APIError
+		errors.As(err, &ae)
+		return c.fail(ae)
+	}
 	if se := modeltest.SearchError(req.Input, req.Tools); se != nil { // Lesson 63
 		return c.send(streamErrorData(se))
 	}

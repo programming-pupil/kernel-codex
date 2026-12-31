@@ -300,6 +300,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeError(w, ae)
 		return
 	}
+	if err := modeltest.SealedError(req.Model, req.Input); err != nil { // Lesson 102
+		var ae *codexapi.APIError
+		errors.As(err, &ae)
+		writeError(w, ae)
+		return
+	}
 
 	if se := modeltest.SearchError(req.Input, req.Tools); se != nil { // Lesson 63: 200 OK, then the error
 		w.Header().Set("Content-Type", "text/event-stream")

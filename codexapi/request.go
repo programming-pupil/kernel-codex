@@ -172,7 +172,9 @@ type TextControls struct {
 //   - "tool_search_call": the model looks for tools it was not given, with
 //     Arguments, labelled CallID (Lesson 65);
 //   - "tool_search_output": the tools found (Tools), which the model may
-//     call from here on.
+//     call from here on;
+//   - "compaction": what the server made of all that came before it, as
+//     EncryptedContent (Lesson 102, IsSealed).
 //
 // Output items have the same shape as input items, so a reply's items go
 // into the next request as they are.
@@ -195,7 +197,8 @@ type Item struct {
 
 	// Summary and EncryptedContent belong to "reasoning" items. With
 	// store false the server keeps nothing, so the thinking comes back
-	// encrypted and the program carries it into the next request.
+	// encrypted and the program carries it into the next request. A
+	// "compaction" has only EncryptedContent, all of a conversation in it.
 	Summary          []ContentPart `json:"summary,omitempty"`
 	EncryptedContent string        `json:"encrypted_content,omitempty"`
 
@@ -342,6 +345,9 @@ func (it *Item) UnmarshalJSON(b []byte) error {
 	it.Output, it.OutputParts, it.Arguments = "", nil, ""
 	if err := json.Unmarshal(b, &v); err != nil {
 		return err
+	}
+	if it.Type == "compaction_summary" { // the same thing, by an earlier name; Codex reads both
+		it.Type = "compaction"
 	}
 	switch {
 	case len(v.Arguments) == 0:
