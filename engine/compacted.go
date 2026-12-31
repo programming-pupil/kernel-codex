@@ -57,6 +57,9 @@ const (
 	// FromSummary: of the last summary there was, and all that was said since, as the file
 	// has it.
 	FromSummary Source = "since_summary"
+	// FromNewWindow: of what a new context window started with, and all that was said since, as
+	// the file has it. Lesson 107.
+	FromNewWindow Source = "since_new_window"
 )
 
 // Compacting: the conversation is about to be made short, by itself: the model is

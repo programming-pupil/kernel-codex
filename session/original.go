@@ -30,6 +30,8 @@ type original struct {
 	// summed: it does not start where the conversation did, but at a summary, the last there
 	// was: what is before that, everybody who has read the conversation since has read so.
 	summed bool
+	// anew: that was no summary, but a new context window. Lesson 107.
+	anew bool
 }
 
 // source is what a summary of it is written of.
@@ -37,6 +39,8 @@ func (o *original) source() engine.Source {
 	switch {
 	case o == nil:
 		return engine.FromHistory
+	case o.anew:
+		return engine.FromNewWindow
 	case o.summed:
 		return engine.FromSummary
 	}
@@ -140,7 +144,9 @@ func originalIn(saved *rollout.Saved, turn string) (original, error) {
 	case r.gap:
 		return original{}, errNotThere
 	}
-	return original{items: r.items, dropped: r.dropped, began: r.began, summed: r.window > 0}, nil
+	short := r.window > 0
+	return original{items: r.items, dropped: r.dropped, began: r.began, summed: short,
+		anew: short && compact.Summarized(r.items) < 0}, nil
 }
 
 // skip takes note, in a restore of the original, of a line that has what the server made, c,

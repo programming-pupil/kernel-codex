@@ -140,6 +140,41 @@ func (tc *turnContext) putAnew(ctx context.Context, how *shortening, items []cod
 	return tc.putIn(ctx, how, items, tc.asRead(items[:n]), nil, standIn{anew: &a}, tc.dropped, engine.Compacted{Phase: how.phase, New: &ev})
 }
 
+// StartNewWindow starts a turn that leaves what was done in the conversation behind, and what the
+// model said on the way, without a summary: the model goes on from what the user said, the
+// answers they got, and what it finds on the disk. It sends no request. It answers as StartTurn
+// does, and engine.Compacted, with New, says that it is done.
+//
+// It is not the same as another session, Codex's /new and /clear: the commands go on, and so does
+// the session's file, so it can be taken back with a rollback.
+func (s *Session) StartNewWindow(ctx context.Context) (TurnStart, error) {
+	return s.submitInputAs(ctx, s.nextID(), &turnInput{mode: ifIdle, task: anewTask{}})
+}
+
+type anewTask struct{}
+
+func (anewTask) kind() taskKind { return kindCompact }
+
+func (anewTask) run(ctx context.Context, tc *turnContext, _ string) (engine.Result, error) {
+	if w := tc.warm; w != nil {
+		w.cancel() // it is for the conversation as it was
+	}
+	items := tc.history.ForPrompt()
+	if ctx.Err() != nil {
+		return engine.Result{}, context.Cause(ctx)
+	}
+	err := ErrNothingToLeave
+	if !nothingIn(items) {
+		tc.req = tc.tools(items) // for the size
+		err = tc.putAnew(ctx, &shortening{phase: engine.Asked}, items, len(items), anew{byUser: true}, engine.NewWindow{})
+	}
+	return engine.Result{}, err
+}
+
+// ErrNothingToLeave: nothing was done that a new window would leave behind, at all or since the
+// last one started.
+var ErrNothingToLeave = errors.New("nothing was done yet that a new context window would leave behind")
+
 // callsIn is how many calls of the model's are in items.
 func callsIn(items []codexapi.Item) (n int) {
 	for _, it := range items {

@@ -14,6 +14,9 @@ import (
 var (
 	ErrNothingToCompact = session.ErrNothingToCompact
 	ErrNotShorter       = session.ErrNotShorter
+	// ErrNothingToLeave is NewWindow's: nothing was done since the last window, or at all.
+	// Lesson 107.
+	ErrNothingToLeave = session.ErrNothingToLeave
 )
 
 // ByModel and ByServer are the values of Config.CompactBy. Lesson 102.
@@ -44,10 +47,24 @@ const (
 //
 // Codex's /compact, its app-server's thread/compact/start.
 func (s *Session) Compact(ctx context.Context, keep string, on func(Event)) (Compacted, error) {
+	return s.shorten(ctx, func(ctx context.Context) (session.TurnStart, error) { return s.s.StartCompact(ctx, keep) }, on)
+}
+
+// NewWindow leaves behind what was done in the conversation, and nobody sums it up. The model goes
+// on from the user's messages and the answers they got, word for word, and from what it finds on
+// the disk. That does for work that has little to do with the work before, and costs no request.
+// The commands that run go on, and the model is told of them.
+//
+// It is a turn, too, and reports Compacted, with New. Rollback, to a turn before this one, brings
+// it all back. It is not Codex's /new or /clear, which start another session. Lesson 107.
+func (s *Session) NewWindow(ctx context.Context, on func(Event)) (Compacted, error) {
+	return s.shorten(ctx, s.s.StartNewWindow, on)
+}
+
+// shorten runs the turn that start starts, and returns what it made of the conversation.
+func (s *Session) shorten(ctx context.Context, start func(context.Context) (session.TurnStart, error), on func(Event)) (Compacted, error) {
 	var done Compacted
-	_, err := s.run(ctx, func(ctx context.Context) (session.TurnStart, error) {
-		return s.s.StartCompact(ctx, keep)
-	}, func(ev Event) {
+	_, err := s.run(ctx, start, func(ev Event) {
 		if c, ok := ev.(Compacted); ok {
 			done = c
 		}

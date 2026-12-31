@@ -91,7 +91,7 @@ import (
 const execUsage = `Usage: kcodex exec [-m model] [-e effort] [-p profile] [-c key=value]... [-enable NAME]... [-disable NAME]... [-strict-config] [-trust] [-oss [-local-provider ollama|lmstudio]] [-cyber-access-program PROGRAM] [-color auto|always|never] [-ephemeral] [-diff FILE] [-dangerously-bypass-approvals-and-sandbox] [-ask-wait DURATION] [-i FILE]... [PROMPT | -]
        kcodex exec resume [those flags, but -ephemeral] [-last [-all] | [-all] NAME | SESSION_ID] [PROMPT | -]
        kcodex exec fork [those flags] [-copy] [-through TURN | -before TURN] (NAME | SESSION_ID) [PROMPT | -]
-       kcodex exec compact [the flags of resume] [-last [-all] | [-all] NAME | SESSION_ID] [WHAT TO KEEP | -]
+       kcodex exec compact [the flags of resume] [-no-summary] [-last [-all] | [-all] NAME | SESSION_ID] [WHAT TO KEEP | -]
 
 Run one turn: kcodex sends the prompt, runs the tools the model calls
 (read_file, list_dir, view_image, below the working directory), and goes
@@ -274,11 +274,12 @@ asks for the summary in your words instead of kcodex's. Nothing is deleted: the 
 keeps every line, and kcodex sessions rollback SESSION_ID, right after, brings
 the long conversation back.
 
-With -enable token_budget the model may leave behind what it did, by itself, in the middle of a
-turn, with a tool, new_context: nothing is summed up then, and it goes on from what you said, the
-answers you got, word for word, a note it writes for itself, and what it finds on the disk. That is
-as good if what comes next has little to do with what was done. exec says so when it does, and the
-rollback brings it all back here, too.
+-no-summary has nothing written down: the model goes on from what you said and the
+answers you got, word for word, and what it finds on the disk. That is as good if what
+comes next has little to do with what was done, or if all of that is in files; it costs
+no request. Commands that run go on, and the rollback brings it all back here, too. With
+-enable token_budget the model may do the same by itself, in the middle of a turn, with a
+tool, new_context: it takes a note along that it writes for itself. exec says so when it does.
 
 A conversation that gets long is made short like that by itself: before a turn,
 with what you say in it counted in, and between two requests of one, which then
@@ -475,6 +476,10 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		fs.StringVar(&fp.Through, "through", "", "take the session up to the end of this turn")
 		fs.StringVar(&fp.Before, "before", "", "take the session up to the start of this turn")
 	}
+	var noSummary bool // Lesson 107
+	if compact {
+		fs.BoolVar(&noSummary, "no-summary", false, "ask for none: the model goes on from what was said, and nothing of the work")
+	}
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -508,6 +513,10 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	}
 	if compact && len(files) > 0 {
 		fmt.Fprintln(stderr, "kcodex: exec compact: -i: a picture goes with a prompt, and this is none")
+		return 2
+	}
+	if noSummary && len(words) > 0 {
+		fmt.Fprintln(stderr, "kcodex: exec compact: -no-summary: there is none for this to be in")
 		return 2
 	}
 	if *program != "" && !slices.Contains(codexapi.Programs, *program) {
@@ -902,7 +911,7 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 			return 2
 		}
 	}
-	p.goOn, p.attached, p.open, p.compact, p.ephemeral = goOn, attached(pictures), len(open), compact, *ephemeral
+	p.goOn, p.attached, p.open, p.compact, p.anew, p.ephemeral = goOn, attached(pictures), len(open), compact, noSummary, *ephemeral
 	given, _ := agent.ToolsFor(cfg.Model) // what is wrong with the entry's words, the turn says
 	p.header(cfg.Model, cmp.Or(params.Effort, "none"), given, prompt)
 	p.startPlugins(plugins, cwd, cfg.Model, params.Effort)
@@ -931,6 +940,11 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		turns++
 	}
 	switch {
+	case noSummary: // Lesson 107
+		run(func() (kc.Result, error) {
+			_, err := sess.NewWindow(ctx, on)
+			return kc.Result{}, err
+		})
 	case compact:
 		run(func() (kc.Result, error) {
 			c, err := sess.Compact(ctx, prompt, on)

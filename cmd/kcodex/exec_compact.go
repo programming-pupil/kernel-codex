@@ -115,6 +115,8 @@ func writtenOf(of engine.Source) string {
 		return "all that was said, which the session's file has"
 	case engine.FromSummary:
 		return "the last summary and all that was said since, which the session's file has"
+	case engine.FromNewWindow: // Lesson 107
+		return "all that was said since the last new context window, which the session's file has"
 	}
 	return "the conversation as it is"
 }

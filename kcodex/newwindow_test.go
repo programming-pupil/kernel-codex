@@ -1,6 +1,7 @@
 package kcodex_test
 
 import (
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -54,5 +55,38 @@ func TestNewContextTool(t *testing.T) {
 		if it.CallID == "c1" {
 			t.Error("the call from before is still there")
 		}
+	}
+}
+
+// TestNewWindowOfTheProgram: the program starts one, and a rollback has the long one back.
+func TestNewWindowOfTheProgram(t *testing.T) {
+	m := modeltest.New(t, modeltest.Calls(modeltest.Call("c1", "big", "{}")), modeltest.Answer("好。"), modeltest.Answer("好了。"))
+	a, err := kcodex.New(kcodex.Config{Model: m, ModelName: "gpt-6-luna", Tools: []kcodex.Tool{big()}, SessionsDir: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	closedAtEnd(t, a)
+	s := a.Start(t.Context())
+	if _, err := s.NewWindow(t.Context(), nil); !errors.Is(err, kcodex.ErrNothingToLeave) {
+		t.Errorf("at the start: %v", err)
+	}
+	if _, err := s.Run(t.Context(), "看看", nil); err != nil {
+		t.Fatal(err)
+	}
+	done, err := s.NewWindow(t.Context(), nil)
+	if err != nil || done.New == nil || !done.New.ByUser || done.New.Calls != 1 || done.Said != 1 {
+		t.Fatalf("%+v, %v", done, err)
+	}
+	if _, err := s.NewWindow(t.Context(), nil); !errors.Is(err, kcodex.ErrNothingToLeave) {
+		t.Errorf("at once again: %v", err)
+	}
+	if s, err = a.Rollback(t.Context(), s.ID(), kcodex.RollbackParams{Turns: 2}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Run(t.Context(), "再看看", nil); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(m.Prompts()[2].Input, func(it codexapi.Item) bool { return it.CallID == "c1" && it.IsToolOutput() }) {
+		t.Error("rolled back, what was done is still gone")
 	}
 }

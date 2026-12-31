@@ -1194,21 +1194,27 @@ func TestPrefix(t *testing.T) {
 		{
 			// Lesson 107. A new window starts with the instructions and the tools, which the server
 			// has, and then with what was said, which stood behind how things are. It goes on from
-			// there, also resumed.
-			name: "a new window; resumed",
+			// there, also resumed. The one the user starts then has what was said where it was, up to
+			// the call that had been made there.
+			name: "a new window; resumed; another, by the user",
 			config: func(c *kcodex.Config) {
 				c.Tools = append(c.Tools, kcodex.NewContext())
 				c.Environment = &kcodex.Environment{NoTime: true}
 			},
 			replies: append([]modeltest.Reply{modeltest.Calls(read("c1")), modeltest.Answer("鱼。"),
-				modeltest.Calls(modeltest.Call("c2", "new_context", `{"note":"菜单看过了，只有鱼。"}`)), modeltest.Calls(read("c3"))}, answers(2)...),
+				modeltest.Calls(modeltest.Call("c2", "new_context", `{"note":"菜单看过了，只有鱼。"}`)), modeltest.Calls(read("c3"))}, answers(4)...),
 			do: func(s *scene) {
 				s.say("有什么？")
 				s.say("换个新窗口，再看一眼。")
 				s.reopen(func(*kcodex.Config) {})
 				s.say("就这些？")
+				if _, err := s.session.NewWindow(s.t.Context(), nil); err != nil {
+					s.t.Fatal(err)
+				}
+				s.say("有汤吗？")
+				s.say("好。")
 			},
-			want: []string{"", "", "input[1]", "", ""},
+			want: []string{"", "", "input[1]", "", "", "input[4]", ""},
 		},
 		{
 			// What was said is taken back. What is left was sent before, and

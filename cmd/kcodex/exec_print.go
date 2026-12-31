@@ -84,6 +84,8 @@ type execPrinter struct {
 	open int // the questions exec resume asks again, in place of a prompt. Lesson 62
 	// compact: the prompt is what exec compact is to keep. Lesson 95.
 	compact bool
+	// anew: exec compact -no-summary. Lesson 107.
+	anew bool
 	// ephemeral: the session has no file. Lesson 107.
 	ephemeral bool
 	diff      turndiff.Diff // what the turn has changed so far. Lesson 57
@@ -169,7 +171,11 @@ func (p *execPrinter) header(model, effort string, tools []codexapi.Tool, prompt
 		return
 	}
 	if p.compact { // Lesson 95
-		fmt.Fprintf(p.w, "--------\n%s\n", p.style("makes the conversation short", dim))
+		does := "makes the conversation short"
+		if p.anew {
+			does = "starts a new context window"
+		}
+		fmt.Fprintf(p.w, "--------\n%s\n", p.style(does, dim))
 		if prompt != "" {
 			fmt.Fprintln(p.w, p.style("to keep above all:", bold))
 			p.lines(prompt, 10)

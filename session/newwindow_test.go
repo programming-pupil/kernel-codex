@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/compact"
@@ -403,6 +404,30 @@ func TestNewWindowPictures(t *testing.T) {
 	}
 }
 
+// TestNewWindowStopsWarmup: what the next request was to go on from is not there any more.
+func TestNewWindowStopsWarmup(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var w *warming
+		s, _, _ := worked(t, func(c *Config) {
+			w = &warming{Model: c.Engine.Model.(*modeltest.Model), gate: modeltest.NewGate()}
+			c.Engine.Model = w
+		})
+		submit(t, s, Prewarm{})
+		w.gate.Wait(t)
+		start, err := s.StartNewWindow(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if done := complete(t, s, start.TurnID); done.Err != nil {
+			t.Fatal(done.Err)
+		}
+		synctest.Wait()
+		if !w.stopped.Load() {
+			t.Error("the warmup goes on")
+		}
+	})
+}
+
 // TestNewWindowLineAgain: no summary made the turn's conversation shorter, so its line was put
 // higher. A new window has nothing to do with that: it is made short at the line as it was.
 func TestNewWindowLineAgain(t *testing.T) {
@@ -458,6 +483,67 @@ func TestNewWindowDropsAhead(t *testing.T) {
 	paid := paidFor(t, s.id, s.rec.Path())
 	slices.Sort(paid) // the one on the side when it has stopped, sooner or later
 	alike(t, "paid for", paid, []string{"compact_ahead 0", "turn 1000", "turn 1800", "turn 1850", "turn 300", "turn 400"})
+}
+
+// TestNewWindowByUser: the user starts one between two turns. No request goes out; the next
+// turn has what was said, and what they say now; and taken back, it is all there again. While a
+// turn runs, there is none.
+func TestNewWindowByUser(t *testing.T) {
+	asked := modeltest.NewGate()
+	s, m, path := worked(t, nil, modeltest.Answer("好。").Hold(1, asked))
+	before := s.history.ForPrompt()
+	start := func() ([]Event, TurnComplete) {
+		r, err := s.StartNewWindow(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		evs := toEnd(t, s, r.TurnID)
+		return evs, ended(evs)
+	}
+	evs, done := start()
+	if done.Err != nil || done.Result.Requests != 0 || len(m.Prompts()) != 2 {
+		t.Fatalf("TurnComplete %+v, %d requests", done, len(m.Prompts()))
+	}
+	if ev := of[engine.Compacted](evs)[0]; ev.New == nil || *ev.New != (engine.NewWindow{ByUser: true, Answers: 1, Calls: 1}) || ev.Phase != engine.Asked {
+		t.Errorf("%+v", ev.New)
+	}
+	if c := lastWindow(t, path); c.NewWindow != "user" {
+		t.Errorf("the file has %+v", c)
+	}
+	asFiled(t, s, path)
+	if evs, done := start(); done.Err == nil || !strings.Contains(done.Err.Error(), ErrNothingToLeave.Error()) || len(of[engine.Compacted](evs)) != 0 {
+		t.Errorf("a second one: %+v", done)
+	}
+	turn, err := s.StartTurn(t.Context(), "改 b")
+	if err != nil {
+		t.Fatal(err)
+	}
+	asked.Wait(t)
+	if got, err := s.StartNewWindow(t.Context()); err != nil || got != (TurnStart{NotStarted: NotIdle, Running: turn.TurnID}) {
+		t.Errorf("beside a turn: %+v, %v", got, err)
+	}
+	asked.Open()
+	if done := complete(t, s, turn.TurnID); done.Err != nil {
+		t.Error(done.Err)
+	}
+	alike(t, "the next turn has", shortly(m.Prompts()[2].Input), []string{"developer: 回答只用一句话。", "user: 查一下 a，别动 legacy/", "assistant: 找到了。", "new_context_window", "user: 改 b"})
+	if n := compact.Last(s.history.ForPrompt()); n != 3 {
+		t.Errorf("it starts at %d", n)
+	}
+	saved, err := rollout.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Up to the turn that started it, it is the long one.
+	for i, l := range saved.Lines {
+		if _, ok := rollout.CompactedIn(l); ok {
+			saved.Lines = saved.Lines[:i]
+			break
+		}
+	}
+	if got := onFile(t, Restore(saved).items); got != onFile(t, before) {
+		t.Errorf("before it the file has\n%s", got)
+	}
 }
 
 // TestNewWindowWhileOthersRun: the calls beside it are done before the window changes, and one

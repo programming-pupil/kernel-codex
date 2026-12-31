@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"os"
 	"strings"
 	"testing"
@@ -80,4 +81,41 @@ func hasOutputOf(items []codexapi.Item, id string) bool {
 		}
 	}
 	return false
+}
+
+// TestExecCompactNoSummary: the user starts one. No request goes out, and stdout has nothing.
+func TestExecCompactNoSummary(t *testing.T) {
+	configHome(t, "", "")
+	m := modeltest.New(t, modeltest.Calls(modeltest.Call("c1", "read_file", `{"path":"go.mod"}`)), modeltest.Answer("好。"), modeltest.Answer("改好了。"))
+	useModel(t, m)
+	workDir(t)
+	id, _ := execRun(t, "看看")
+	stdout, stderr := exec0(t, "exec", "compact", "-no-summary", id)
+	if stdout != "" || len(m.Prompts()) != 2 {
+		t.Errorf("stdout %q, %d requests", stdout, len(m.Prompts()))
+	}
+	for _, want := range []string{"\nstarts a new context window\n", "\nyou started it. Left behind: 1 call and what came of it; the session's file still has all of it\n"} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("stderr has no %q:\n%s", want, stderr)
+		}
+	}
+	var out, errs bytes.Buffer
+	if code := run([]string{"exec", "compact", "-no-summary", id}, &out, &errs); code != 1 || !strings.Contains(errs.String(), "nothing was done yet that a new context window would leave behind") {
+		t.Errorf("a second one: exit code %d:\n%s", code, errs.String())
+	}
+	errs.Reset()
+	if code := run([]string{"exec", "compact", "-no-summary", id, "端口"}, &out, &errs); code != 2 || !strings.Contains(errs.String(), "-no-summary: there is none for this to be in") {
+		t.Errorf("with what to keep: exit code %d:\n%s", code, errs.String())
+	}
+	errs.Reset()
+	if code := run([]string{"exec", "resume", "-no-summary", id, "x"}, &out, &errs); code != 2 {
+		t.Errorf("exec resume -no-summary: exit code %d", code)
+	}
+	execRun(t, "resume", id, "改 b")
+	if in := m.Prompts()[2].Input; hasOutputOf(in, "c1") || said(in) != "看看 | 好。 | 改 b" {
+		t.Errorf("the model reads %q", said(in))
+	}
+	if out, _ := exec0(t, "sessions", "rollback", "-turns", "3", id); !strings.Contains(out, "turn 2  (went on in a new context window") {
+		t.Errorf("sessions rollback:\n%s", out)
+	}
 }

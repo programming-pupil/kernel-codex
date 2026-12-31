@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/fragment"
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
@@ -114,6 +115,30 @@ func TestOriginalFromASummary(t *testing.T) {
 		t.Fatalf("summed %v, dropped %d, %v", o.summed, o.dropped, err)
 	}
 	if onFile(t, o.items[:len(was)]) != onFile(t, was) || fragment.Last(o.items, fragment.ConversationSummary) < 0 {
+		t.Errorf("it starts with %q", describeItems(o.items[:3]))
+	}
+}
+
+// TestOriginalSinceANewWindow: before the server made anything of it, the user had started a new
+// window. The original starts there, and nobody says that it starts at a summary.
+func TestOriginalSinceANewWindow(t *testing.T) {
+	s, _ := at(t, town(), reads, byServer)
+	turn(t, s, "一")
+	r, err := s.StartNewWindow(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if done := ended(toEnd(t, s, r.TurnID)); done.Err != nil {
+		t.Fatal(done.Err)
+	}
+	was := s.history.ForPrompt()
+	turn(t, s, "二")
+	sealUp(t, s)
+	o, err := asSaid(s)
+	if err != nil || o.source() != engine.FromNewWindow {
+		t.Fatalf("from %q, %v", o.source(), err)
+	}
+	if onFile(t, o.items[:len(was)]) != onFile(t, was) {
 		t.Errorf("it starts with %q", describeItems(o.items[:3]))
 	}
 }
