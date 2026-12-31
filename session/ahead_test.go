@@ -103,6 +103,15 @@ func written(s *Session) {
 	}
 }
 
+// then is what goes on while a tool runs: the summary that g holds is written now. It was not
+// before, however fast the machine, so the turn has gone on by one request since it was begun.
+func then(g *modeltest.Gate) func(*Session) {
+	return func(s *Session) {
+		g.Open()
+		written(s)
+	}
+}
+
 // aheads is happened with what became of the summary on the side.
 func aheads(evs []Event) (out []string) {
 	for _, ev := range evs {
@@ -297,11 +306,12 @@ func TestAheadOfNoUse(t *testing.T) {
 
 // TestAheadAgain: one for each time the conversation was made short.
 func TestAheadAgain(t *testing.T) {
+	g, g2 := modeltest.NewGate(), modeltest.NewGate()
 	d := &desk{
 		turns: []modeltest.Reply{step(1, 1_000), step(2, 1_800), step(3, 1_850), step(4, 1_000), step(5, 1_800), step(6, 1_850), answers("都改完了。", 900)},
-		sums:  []modeltest.Reply{sums(1_900), sums(1_900)},
+		sums:  []modeltest.Reply{sums(1_900).Hold(0, g), sums(1_900).Hold(0, g2)},
 	}
-	s := atDesk(t, d, map[string]func(*Session){"call_3": written, "call_6": written}, nil)
+	s := atDesk(t, d, map[string]func(*Session){"call_3": then(g), "call_6": then(g2)}, nil)
 	evs := hears(t, s, "把 a 和 b 都改了")
 	same(t, "events", aheads(evs), []string{"request 1", "request 2", "begun", "request 3", "put in, 4 after it",
 		"request 4", "request 5", "begun", "request 6", "put in, 4 after it", "request 7"})
@@ -312,17 +322,20 @@ func TestAheadAgain(t *testing.T) {
 // was not made of all there is, so there is another to be made: the turn goes on.
 func TestAheadRefusedStill(t *testing.T) {
 	long := modeltest.Fail(&codexapi.APIError{StatusCode: 400, Code: "context_length_exceeded", Message: "too long"})
+	g := modeltest.NewGate()
 	d := &desk{
 		turns: []modeltest.Reply{step(1, 10_000), step(2, 18_000), step(3, 18_100), long, answers("都改完了。", 900)},
-		sums:  []modeltest.Reply{sums(18_100), sums(5_000)},
+		sums:  []modeltest.Reply{sums(18_100).Hold(0, g), sums(5_000)},
 	}
-	s := atDesk(t, d, nil, func(c *Config) {
+	s := atDesk(t, d, map[string]func(*Session){"call_3": then(g)}, func(c *Config) {
 		window(100_000, 20_000)(c)
-		c.Engine.RunTool = func(_ context.Context, c codexapi.Item) string {
-			if c.CallID == "call_3" {
+		run := c.Engine.RunTool
+		c.Engine.RunTool = func(ctx context.Context, call codexapi.Item) string {
+			out := run(ctx, call)
+			if call.CallID == "call_3" {
 				return strings.Repeat("改 main.go。\n", 600)
 			}
-			return "ok"
+			return out
 		}
 	})
 	evs := hears(t, s, "把 a 和 b 都改了")
@@ -337,8 +350,9 @@ func TestAheadRefusedStill(t *testing.T) {
 func TestAheadMadeHere(t *testing.T) {
 	own := step(3, 1_850)
 	own.Events = append([]codexapi.Event{codexapi.OutputItemDone{Item: modeltest.Sealed("gpt-6-luna", 400)}}, own.Events...)
-	d := &desk{turns: []modeltest.Reply{step(1, 1_000), step(2, 1_800), own, answers("都改完了。", 900)}, sums: []modeltest.Reply{sums(1_900)}}
-	s := atDesk(t, d, map[string]func(*Session){"call_3": written}, nil)
+	g := modeltest.NewGate()
+	d := &desk{turns: []modeltest.Reply{step(1, 1_000), step(2, 1_800), own, answers("都改完了。", 900)}, sums: []modeltest.Reply{sums(1_900).Hold(0, g)}}
+	s := atDesk(t, d, map[string]func(*Session){"call_3": then(g)}, nil)
 	same(t, "events", aheads(hears(t, s, "把 a 和 b 都改了")), []string{"request 1", "request 2", "begun", "request 3", "dropped: " + errMadeHere.Error(), "request 4"})
 }
 

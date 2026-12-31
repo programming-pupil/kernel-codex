@@ -29,9 +29,10 @@ func TestAheadStarted(t *testing.T) {
 	poll := modeltest.Calls(modeltest.Call("c3", "write_stdin", `{"session_id":1001,"chars":"","yield_time_ms":250}`))
 	turn := []modeltest.Reply{at(1_000, startsOne("c1", dir)), at(1_800, startsOne("c2", web)), at(2_100, poll), at(900, modeltest.Answer("好。"))}
 	var mu sync.Mutex
+	g := modeltest.NewGate() // the summary is there once the turn has gone on, and not before
 	m := &noting{Model: modeltest.NewFunc(t, func(_ int, p model.Prompt) modeltest.Reply {
 		if last := p.Input[len(p.Input)-1]; last.Type == "message" && strings.HasPrefix(last.Content[0].Text, "<compaction_prompt>") {
-			return modeltest.Answer(summary)
+			return modeltest.Answer(summary).Hold(0, g)
 		}
 		mu.Lock()
 		defer mu.Unlock()
@@ -39,7 +40,9 @@ func TestAheadStarted(t *testing.T) {
 			return modeltest.Fail(errors.New("no reply left"))
 		}
 		r := turn[0]
-		turn = turn[1:]
+		if turn = turn[1:]; len(turn) == 1 {
+			g.Open()
+		}
 		return r
 	})}
 	cfg := shellConfig(m)
