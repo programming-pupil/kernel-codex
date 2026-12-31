@@ -291,6 +291,27 @@ func TestReports(t *testing.T) {
 	}
 }
 
+// A line more is no other file: who keeps the list alone has nothing to write. Lesson 109.
+func TestSameFiles(t *testing.T) {
+	dir := t.TempDir()
+	put(t, dir, "a", "1\n")
+	put(t, dir, "b", "1\n")
+	var got []bool
+	tr := New(dir, func(d Diff) { got = append(got, d.SameFiles) })
+	for _, s := range []step{
+		patched("*** Update File: a", "@@", "-1", "+2"),
+		patched("*** Update File: a", "@@", "-2", "+3"), // the same
+		patched("*** Delete File: a"),
+		patched("*** Update File: b", "@@", "-1", "+2"),
+		patched("*** Update File: b", "@@", "-2", "+3"), // the same
+	} {
+		s(t, tr, dir)
+	}
+	if want := []bool{false, true, false, false, true}; !slices.Equal(got, want) {
+		t.Errorf("the same files as before: %v, want %v", got, want)
+	}
+}
+
 // Paths are taken from the root of the repository, not from where the turn
 // runs: git apply looks for them there.
 func TestRoot(t *testing.T) {

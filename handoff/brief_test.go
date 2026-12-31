@@ -109,3 +109,11 @@ func TestFits(t *testing.T) {
 		t.Errorf("12,000 tokens of notes: %v", err)
 	}
 }
+
+// Its turn was taken back. The file was not, by kcodex; what the user did with it, nobody says.
+func TestFileOfATurnTakenBack(t *testing.T) {
+	f := handoff.From{Dir: "/w", Files: []handoff.File{{Path: "/w/a", How: "added", Dropped: true, Since: "gone"}}}
+	if s := f.String(); !strings.Contains(s, "\n- a (added in a turn that conversation no longer has; kcodex did not put the file back; it is gone since)\n") {
+		t.Errorf("it says\n%s", s)
+	}
+}

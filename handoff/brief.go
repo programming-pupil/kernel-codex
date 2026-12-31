@@ -55,6 +55,10 @@ type File struct {
 	// Since is what became of it after that, as the new session started: "" nothing,
 	// "changed", "gone", "back".
 	Since string `json:"since,omitempty"`
+	// Dropped says that only turns changed it that are no part of that session any more: it was
+	// rolled back, or it is a fork from before them. That takes back what was said; kcodex does
+	// not put the file back. The user may have, since: nobody has looked at what it was before.
+	Dropped bool `json:"dropped,omitempty"`
 }
 
 // Key is what the model's notes are told under: fragment.HandoffNotes.
@@ -183,6 +187,9 @@ func (f File) below(dir string) string {
 		name = rel
 	}
 	s := oneLine(name) + " (" + f.How
+	if f.Dropped {
+		s += " in a turn that conversation no longer has; kcodex did not put the file back"
+	}
 	switch f.Since {
 	case "changed":
 		s += "; something has changed it since"

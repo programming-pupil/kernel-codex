@@ -206,10 +206,10 @@ type (
 
 // persisted is the line ev is written as, if it is one of the events
 // worth keeping: those that say how each turn went, which the items of
-// the history do not. The rest are not: what a request carried is in the
-// items already, the steps of a tool are in its call and output, a warning
-// or an error is for the moment. Codex decides the same in
-// rollout/src/policy.rs, event by event.
+// the history do not, and which files it has changed (Lesson 109). The rest
+// are not: what a request carried is in the items already, the steps of a
+// tool are in its call and output, a warning or an error is for the moment.
+// Codex decides the same in rollout/src/policy.rs, event by event.
 func persisted(ev Event) (rollout.Item, bool) {
 	var p any
 	switch m := ev.Msg.(type) {
@@ -229,6 +229,10 @@ func persisted(ev Event) (rollout.Item, bool) {
 	case SettingsApplied:
 		p = settingsApplied{"thread_settings_applied", threadSettings(m.Settings)}
 	case TurnEvent:
+		if d, ok := m.Event.(engine.TurnDiff); ok && !d.SameFiles { // Lesson 109
+			p = rollout.ChangedLine(ev.ID, d.Diff)
+			break
+		}
 		r, ok := m.Event.(engine.ReplyReceived)
 		if !ok || r.Reply == nil || r.Reply.Usage == nil {
 			return rollout.Item{}, false

@@ -165,11 +165,13 @@ func (l *Local) Fork(p ForkParams) (*rollout.Saved, Thread, error) {
 	if err != nil {
 		return nil, nil, err
 	}
+	var own []rollout.Item
 	if p.Copy {
-		if err := rec.Append(items(taken)...); err != nil {
-			rec.Close()
-			return nil, nil, err
-		}
+		own = items(taken)
+	}
+	if err := rec.Append(append(own, rollout.DroppedChanges(src.Lines[n:])...)...); err != nil { // Lesson 109
+		rec.Close()
+		return nil, nil, err
 	}
 	if err := rec.Persist(); err != nil {
 		rec.Close()
@@ -241,7 +243,7 @@ func (m *Memory) Fork(p ForkParams) (*rollout.Saved, Thread, error) {
 		return nil, nil, err
 	}
 	t := th.(*memThread)
-	if err := t.Append(items(src.Lines[:n])...); err != nil {
+	if err := t.Append(append(items(src.Lines[:n]), rollout.DroppedChanges(src.Lines[n:])...)...); err != nil {
 		return nil, nil, err
 	}
 	if err := t.Persist(); err != nil {

@@ -34,6 +34,11 @@ type Diff struct {
 	// at the root of the repository. "": nothing is changed.
 	Text  string
 	Files []File // what is in it, sorted by path
+	// Root is what the paths are from. "": there are none.
+	Root string
+	// SameFiles says that it has the files of the last one reported, each as it was there: a
+	// line more or less is all that is new. Lesson 109.
+	SameFiles bool
 	// Commands is how many commands the turn ran: they may have changed
 	// more than the diff shows.
 	Commands int
@@ -228,6 +233,9 @@ func (t *Tracker) tell(last bool) {
 		d.Text == r.Text && slices.Equal(d.Files, r.Files) && (d.Commands == r.Commands || !last) {
 		return
 	}
+	d.SameFiles = slices.EqualFunc(d.Files, r.Files, func(a, b File) bool {
+		return a.Status == b.Status && a.Path == b.Path && a.From == b.From
+	})
 	t.reported = d
 	if t.report != nil {
 		t.report(d)
@@ -274,7 +282,9 @@ func (t *Tracker) diff() Diff {
 		out.Binary = binary(change.Old) || binary(change.New)
 		d.Files = append(d.Files, out)
 	}
-	d.Text = b.String()
+	if d.Text = b.String(); d.Files != nil {
+		d.Root = t.root
+	}
 	return d
 }
 
