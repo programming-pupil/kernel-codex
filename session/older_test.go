@@ -319,7 +319,9 @@ func TestShortenedForAnother(t *testing.T) {
 		{"it fits", 100_000, false, []string{"small turn"}, shorten.Cold},
 		{"it fits now", 12_000, false, []string{"small turn"}, shorten.Full},
 		{"it fits now, and nobody would have made it short", 12_000, true, []string{"small turn"}, shorten.Cold},
-		{"it does not", 5_500, false, []string{"big summary", "small turn"}, ""},
+		// Each short one has the path of its file in it, so where it begins to fit depends on
+		// how long TMPDIR is: at 5,400 with 7 characters, on Linux, at 5,800 with 114.
+		{"it does not", 4_500, false, []string{"big summary", "small turn"}, ""},
 		{"it fits, and cannot be read", 0, false, []string{"big summary", "huge turn"}, ""}, // TestSealed
 	} {
 		t.Run(tt.name, func(t *testing.T) {
