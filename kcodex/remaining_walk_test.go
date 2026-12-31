@@ -96,6 +96,8 @@ func (v *slow) wanted(now bool) {
 //   - it is told just when there is that little left, it does not know, and no room is on its way.
 //     Where old outputs may be made short, not told is all right;
 //   - the number it is told is what was left;
+//   - what the calls of one reply return is no more than there was room for, but for the least
+//     each of them gets, unless room is on its way;
 //   - no word of the user's is there twice, nor gone but for those taken back;
 //   - each call has its result, once.
 func TestRemainingWalk(t *testing.T) {
@@ -114,7 +116,7 @@ func TestRemainingWalk(t *testing.T) {
 		}
 	})
 	t.Log(saw)
-	for _, what := range []string{"little", "little, and it ends", "again", "little again", "on its way", "came to nothing", "summary", "resumed", "forked", "taken back"} {
+	for _, what := range []string{"cut to fit", "the least there is", "little", "little, and it ends", "again", "little again", "on its way", "came to nothing", "summary", "resumed", "forked", "taken back"} {
 		if saw[what] < 3 {
 			t.Errorf("%s: %d times: the walks do not get there", what, saw[what])
 		}
@@ -137,8 +139,8 @@ func walkRoom(t *testing.T, seed uint64, saw func(string)) {
 		all.Models = append(all.Models, one)
 	}
 	cfg := kcodex.Config{Model: v, ModelName: "gpt-6-luna", Catalog: &all, SessionsDir: filepath.Join(home, "sessions"), OutputsDir: filepath.Join(home, "outputs"), Tools: []kcodex.Tool{kcodex.Parallel(page)}}
-	shortens, ends := seed%4 == 3, seed%6 == 1
-	cfg.Features = map[string]bool{"token_budget": true, "shortened_outputs": shortens, "auto_compaction": !ends, "fitted_outputs": seed%5 != 2}
+	shortens, ends, fits := seed%4 == 3, seed%6 == 1, seed%5 != 2
+	cfg.Features = map[string]bool{"token_budget": true, "shortened_outputs": shortens, "auto_compaction": !ends, "fitted_outputs": fits}
 	a, err := kcodex.New(cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -156,9 +158,11 @@ func walkRoom(t *testing.T, seed uint64, saw func(string)) {
 		t.Helper()
 		t.Fatalf("seed %d: %s\n%s", seed, fmt.Sprintf(format, args...), strings.Join(log, "\n"))
 	}
-	pending := false // a summary is being written
-	low := false     // it was told that little is left, and that holds
-	began := 0       // which of the user's words the last summary had
+	pending := false  // a summary is being written
+	low := false      // it was told that little is left, and that holds
+	room := int64(-1) // for what the calls of this reply return; -1: it is not held to that
+	at := 0           // how many items the request before had
+	began := 0        // which of the user's words the last summary had
 
 	check := func(e kcodex.RequestSent) {
 		t.Helper()
@@ -169,7 +173,7 @@ func walkRoom(t *testing.T, seed uint64, saw func(string)) {
 		// What it was told of the room, and how much of that is new.
 		var told []int64
 		var kinds []fragment.Kind
-		at := []int{}
+		where := []int{}
 		for i := range is {
 			for _, k := range []fragment.Kind{fragment.ContextReminder, fragment.ContextRoom} {
 				for body := range fragment.Said(is[i:i+1], k) {
@@ -179,7 +183,7 @@ func walkRoom(t *testing.T, seed uint64, saw func(string)) {
 					if err != nil {
 						fail("%v", err)
 					}
-					told, kinds, at = append(told, n), append(kinds, k), append(at, i)
+					told, kinds, where = append(told, n), append(kinds, k), append(where, i)
 				}
 			}
 		}
@@ -200,7 +204,7 @@ func walkRoom(t *testing.T, seed uint64, saw func(string)) {
 		left := max(line-e.Context.Total(), 0) // with it in the conversation
 		before := left + tokencount.Items(is[from:])
 		last := len(told) - 1
-		isNew := last >= 0 && at[last] >= from
+		isNew := last >= 0 && where[last] >= from
 		holds := last >= 0 && kinds[last] == fragment.ContextReminder
 		low = holds
 		if e.Remaining.Tokens != left || !e.Remaining.Known {
@@ -230,6 +234,24 @@ func walkRoom(t *testing.T, seed uint64, saw func(string)) {
 		} else if !holds && pending && before <= little {
 			saw("on its way")
 		}
+		if room >= 0 && at < from {
+			calls, got := int64(0), int64(0)
+			for _, it := range is[at:from] {
+				if it.IsToolOutput() {
+					calls, got = calls+1, got+tokencount.Item(it)
+				}
+			}
+			if got > room+calls*1_300 { // with what is said of the cut, and where the rest is
+				fail("there was room for %d, and %d calls returned %d", room, calls, got)
+			}
+			if got > room {
+				saw("the least there is")
+			}
+		}
+		room, at = -1, len(is)
+		if fits && !pending && !shortens {
+			room = left
+		}
 		// The user's words.
 		var there []string
 		for _, it := range is {
@@ -251,12 +273,16 @@ func walkRoom(t *testing.T, seed uint64, saw func(string)) {
 				pending = true
 			case kcodex.Compacting:
 				v.wanted(true) // the turn waits for it
+			case kcodex.OutputCut:
+				if ev.ToFit {
+					saw("cut to fit")
+				}
 			case kcodex.AheadDropped:
 				pending = false
 				saw("came to nothing")
 			case kcodex.Compacted:
 				v.wanted(false)
-				pending, began = false, len(words)
+				pending, began, room = false, len(words), -1
 				saw("summary")
 			case kcodex.RequestSent:
 				if v.let(false); !toSumUp(ev.Input) {

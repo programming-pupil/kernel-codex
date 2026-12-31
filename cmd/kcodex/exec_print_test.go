@@ -9,6 +9,7 @@ import (
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/engine"
+	"github.com/programming-pupil/kernel-codex/fragment"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
 	"github.com/programming-pupil/kernel-codex/spend"
 )
@@ -65,6 +66,22 @@ cost: $0.00024 for 2 requests
 `
 	if got != want {
 		t.Errorf("got:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+// TestExecPrinterRoom: what the model is told of the room is on the screen too: the start of it,
+// for the rest says what happens then. Lesson 106.
+func TestExecPrinterRoom(t *testing.T) {
+	var buf bytes.Buffer
+	p := &execPrinter{w: &buf}
+	for _, it := range []codexapi.Item{fragment.Low(fragment.LowSummedUp, 1_234), codexapi.DeveloperMessage("别的"), fragment.RoomAgain(20_000)} {
+		p.print(engine.InputRecorded{Item: it})
+	}
+	want := `the model is told: About 1,200 tokens are left in this context window. When it is full, the conversation so far is summ…
+the model is told: There is room in this context window again: about 20,000 tokens are left. What was said of it before…
+`
+	if buf.String() != want {
+		t.Errorf("it prints\n%swant\n%s", buf.String(), want)
 	}
 }
 

@@ -13,6 +13,7 @@ import (
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/engine"
+	"github.com/programming-pupil/kernel-codex/fragment"
 	"github.com/programming-pupil/kernel-codex/images"
 	kc "github.com/programming-pupil/kernel-codex/kcodex"
 	"github.com/programming-pupil/kernel-codex/models"
@@ -205,6 +206,12 @@ func (p *execPrinter) print(ev engine.Event) {
 	case engine.InputRecorded: // Lesson 73
 		if cell, text, ok := ev.Item.Notice(); ok {
 			p.scriptSays(cell, text)
+		}
+		for _, k := range []fragment.Kind{fragment.ContextReminder, fragment.ContextRoom} { // Lesson 106
+			for words := range fragment.Said([]codexapi.Item{ev.Item}, k) {
+				fmt.Fprintln(p.w, p.style("the model is told: "+clip(harmless(strings.TrimSpace(words)), 100), dim))
+				p.shown = ""
+			}
 		}
 	case engine.ToolWriting: // Lesson 56
 		fmt.Fprintln(p.w, p.style("writing "+ev.Call.QualifiedName()+": "+ev.News, dim))
