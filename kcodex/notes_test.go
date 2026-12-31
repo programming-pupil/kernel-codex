@@ -35,11 +35,19 @@ func (n *noting) Stream(ctx context.Context, p model.Prompt) (model.Stream, erro
 	return n.Model.Stream(ctx, p)
 }
 
-// now is the input of the last request.
+// now is the input of the last request that goes on with the conversation. The one that
+// asks for a summary does not: it may be written beside a turn (Lesson 104), and then
+// it is sent when its goroutine gets to run, which can be after the turn's next request.
 func (n *noting) now() []codexapi.Item {
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	return n.inputs[len(n.inputs)-1]
+	for _, in := range slices.Backward(n.inputs) {
+		if last := in[len(in)-1]; last.Role != "developer" || len(last.Content) == 0 ||
+			!strings.HasPrefix(last.Content[0].Text, "<compaction_prompt>") {
+			return in
+		}
+	}
+	return nil
 }
 
 // all are the inputs of the requests there were.
