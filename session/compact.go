@@ -94,6 +94,7 @@ func (t compactTask) compact(ctx context.Context, tc *turnContext) (sent int, _ 
 	// A model that cannot hold the conversation cannot sum it up: the one before
 	// can (Lesson 98). That auto_compaction is off is no matter: this was asked for.
 	tc.req = tc.tools(tc.history.ForPrompt()) // for the size
+	tc.moved(tc.req.now)                      // Lesson 108
 	size := tc.size(m, nil).Total()
 	last, _ := tc.last.get()
 	_, at := compact.When{Counts: tc.cfg.AutoCompact.Counts}.Line(m).Passed(size, last.first)

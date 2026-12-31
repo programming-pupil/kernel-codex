@@ -198,6 +198,9 @@ type (
 		Summary       string `json:"summary,omitempty"`
 		AccessProgram string `json:"cyber_access_program,omitempty"`
 		CompHash      string `json:"comp_hash,omitempty"` // Lesson 98
+		// ModelProvider is whose Model is. In Codex only the session's first line has one, for
+		// a session resumed stays with it. Lesson 108.
+		ModelProvider string `json:"model_provider,omitempty"`
 	}
 )
 
@@ -246,5 +249,6 @@ func (tc *turnContext) contextLine(program string) rollout.Item {
 	return rollout.Item{Type: rollout.TurnContextLine, Payload: turnContextLine{
 		TurnID: tc.id, Cwd: st.Cwd, Approval: st.Approval, Model: st.Model,
 		Effort: st.Effort, Summary: st.Summary, AccessProgram: program, CompHash: tc.cfg.model().CompHash,
+		ModelProvider: tc.cfg.provider(),
 	}}
 }

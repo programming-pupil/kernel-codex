@@ -193,8 +193,13 @@ func nextRequest(c configFlags, in kc.Input, resume string, shell bool, stderr i
 	defer func() { _ = s.Close() }()
 	first := "" // what comes before the turn's own request
 	_, err = s.RunInput(ctx, in, kc.SettingsUpdate{}, func(ev kc.Event) {
-		if c, ok := ev.(kc.Compacting); ok && first == "" {
-			first = compacting(c)
+		switch ev := ev.(type) {
+		case kc.Compacting:
+			if first == "" {
+				first = compacting(ev)
+			}
+		case kc.Moved: // Lesson 108
+			fmt.Fprintf(stderr, "kcodex: %s\n", moved(ev))
 		}
 	})
 	if err != nil && (first == "" || len(draft.Requests()) == 0) {

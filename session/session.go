@@ -715,7 +715,7 @@ func Start(ctx context.Context, cfg Config) *Session {
 		s.id = ids.NewV7()
 	}
 	cfg.windows = &windows{} // Lesson 97
-	cfg.server = dialect.Knowing(cfg.NotRead)
+	cfg.server = s.learning(cfg.NotRead)
 	cfg.Engine.CacheKey = s.id // Lesson 77
 	if cfg.CacheKey != nil {
 		cfg.Engine.CacheKey = cfg.CacheKey(s.id)

@@ -110,7 +110,8 @@ func lookAtExec(c configFlags, l lookAt, stderr io.Writer) (*kc.Agent, config.Va
 		return nil, cfg, err
 	}
 	ac := agentConfig(cfg)
-	var less string // Lesson 63
+	ac.Provider, ac.NoCompaction, ac.NotRead = id, !prov.Compacts(id), prov.NotRead(id) // Lesson 108
+	var less string                                                                     // Lesson 63
 	if ac.WebSearch, less = webSearch(cfg, rules, id, prov); less != "" {
 		fmt.Fprintln(stderr, "kcodex: warning:", less)
 	}

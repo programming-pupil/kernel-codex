@@ -330,6 +330,10 @@ func (p *execPrinter) print(ev engine.Event) {
 		fmt.Fprintln(p.w, p.style(notByServer(ev), yellow))
 	case engine.ThoughtsLeftOut: // Lesson 103
 		fmt.Fprintln(p.w, p.style(thoughtsLeftOut(ev), yellow))
+	case engine.Moved: // Lesson 108
+		fmt.Fprintln(p.w, p.style(moved(ev), yellow))
+	case engine.NotRead:
+		fmt.Fprintln(p.w, p.style(notRead(ev), yellow))
 	case engine.Compacted:
 		p.compacted(ev)
 	case engine.Shortened: // Lesson 101

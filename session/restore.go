@@ -1,6 +1,7 @@
 package session
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"strconv"
@@ -99,6 +100,7 @@ func restore(saved *rollout.Saved, turn string, original bool) *Restored {
 	// what was said: then the next of those lines says whose the conversation is now
 	// (Session.replace). Lesson 98.
 	var asked answerer
+	var from string // whose asked is, "" if no line says so; asked has it as answerer does
 	short := false
 	answers := func() {
 		if asked.model != "" {
@@ -127,7 +129,7 @@ func restore(saved *rollout.Saved, turn string, original bool) *Restored {
 				r.kept.Read = l.At() // Lesson 101
 			}
 			if it.IsSealed() && asked.model != "" { // Lesson 103: by whom, but not at whose server
-				r.sealedBy = &rollout.SealedBy{Model: asked.model, CompHash: asked.compHash, Provider: saved.Meta.ModelProvider}
+				r.sealedBy = &rollout.SealedBy{Model: asked.model, CompHash: asked.compHash, Provider: from}
 			}
 			items = append(items, it)
 		case rollout.CompactedLine: // Lesson 95
@@ -171,7 +173,9 @@ func restore(saved *rollout.Saved, turn string, original bool) *Restored {
 				continue
 			}
 			r.turn(tc.TurnID)
-			asked = answerer{model: tc.Model, effort: tc.Effort, summary: tc.Summary, program: tc.AccessProgram, compHash: tc.CompHash}
+			from = cmp.Or(tc.ModelProvider, saved.Meta.ModelProvider)
+			asked = answerer{model: tc.Model, effort: tc.Effort, summary: tc.Summary, program: tc.AccessProgram, compHash: tc.CompHash,
+				provider: elsewhere(from)}
 			if short {
 				short = false
 				answers()

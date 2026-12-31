@@ -61,12 +61,12 @@ func (o older) look() shorten.Plan {
 }
 
 // cold says that the server has nothing of the conversation that this model could go on
-// from: another one had it last, or it was too long ago, or it had other tools, now being
-// those of the next request; it reads them first. To go back to a model within the half hour
-// would find some of what that one had; nobody keeps count of that. If nobody knows when it had
-// it last, it is not said to be cold.
+// from: another one had it last, or another provider's, or it was too long ago, or it had other
+// tools, now being those of the next request; it reads them first. To go back to a model within
+// the half hour would find some of what that one had; nobody keeps count of that. If nobody
+// knows when it had it last, it is not said to be cold.
 func (c *Config) cold(last answerer, kept promptcache.Kept, beside []codexapi.Tool, now *requestTools) bool {
-	if last.model != c.Engine.ModelName || !kept.Read.IsZero() && c.left(kept) == 0 {
+	if last.model != c.Engine.ModelName || last.provider != c.elsewhere() || !kept.Read.IsZero() && c.left(kept) == 0 {
 		return true
 	}
 	return beside != nil && !slices.EqualFunc(beside, now.beside(), sameTool)

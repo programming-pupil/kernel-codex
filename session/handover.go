@@ -129,7 +129,8 @@ func (tc *turnContext) begin(ctx context.Context, m models.Info, now, said []cod
 func (tc *turnContext) handover(m models.Info, size int64, due bool) engine.Handover {
 	h := handing{now: m, due: due, refused: tc.short.refused != nil, size: size}
 	_, h.unopened = tc.unopened(m)
-	if last, _ := tc.last.get(); tc.cfg.Lookup != nil && last.by.model != "" && !tc.absent.has(last.by.model) {
+	if last, _ := tc.last.get(); tc.cfg.Lookup != nil && last.by.model != "" && !tc.absent.has(last.by.model) &&
+		last.by.provider == tc.cfg.elsewhere() { // another provider's is not to be asked here (Lesson 108)
 		h.was = tc.cfg.windows.on(last.by.model, tc.cfg.Lookup(last.by.model))
 	}
 	return h.why()

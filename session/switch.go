@@ -65,12 +65,15 @@ type answerer struct {
 	effort, summary string
 	program         string // the access program it was asked under (Lesson 37)
 	compHash        string // its catalog entry's; "": it says nothing, or a file from before Lesson 98
+	// provider is whose model it is, "" for OpenAI's: another's of the same name is another.
+	// Lesson 108.
+	provider string
 }
 
 // answerer is the model the turn asks, m, as it asks it.
 func (tc *turnContext) answerer(m models.Info) answerer {
 	st := tc.cfg.Settings()
-	return answerer{model: st.Model, effort: st.Effort, summary: st.Summary, program: tc.asks, compHash: m.CompHash}
+	return answerer{model: st.Model, effort: st.Effort, summary: st.Summary, program: tc.asks, compHash: m.CompHash, provider: tc.cfg.elsewhere()}
 }
 
 // turnLast is the session's lastTurn as a turn sees it: through the

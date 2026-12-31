@@ -106,6 +106,11 @@ type (
 	UnopenedError   = session.UnopenedError
 	ThoughtsLeftOut = engine.ThoughtsLeftOut
 	NoRoomError     = session.NoRoomError
+	// Moved is what a turn reports first that goes to another provider than the one that answered
+	// last, and NotRead that this one's server does not know a kind of thing in the session.
+	// Lesson 108.
+	Moved   = engine.Moved
+	NotRead = engine.NotRead
 	// Event is what a turn reports while it runs (engine.Event); Run hands
 	// each one to its caller. These are its kinds.
 	Event          = engine.Event

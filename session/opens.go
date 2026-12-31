@@ -57,6 +57,16 @@ func (c *Config) opens(m models.Info, by rollout.SealedBy) opens {
 // provider is the id of the provider the requests go to.
 func (c *Config) provider() string { return cmp.Or(c.Provider, spend.OpenAI) }
 
+// elsewhere is that id, "" for OpenAI: as answerer has it.
+func (c *Config) elsewhere() string { return elsewhere(c.Provider) }
+
+func elsewhere(provider string) string {
+	if provider == spend.OpenAI {
+		return ""
+	}
+	return provider
+}
+
 // sealedIn says whether a part of items is one that only the server can read: what it made
 // itself of a conversation that got long (Lesson 102).
 func sealedIn(items []codexapi.Item) bool { return slices.ContainsFunc(items, codexapi.Item.IsSealed) }

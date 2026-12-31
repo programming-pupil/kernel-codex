@@ -210,6 +210,7 @@ func (regularTask) run(ctx context.Context, tc *turnContext, _ string) (engine.R
 		}
 	}
 	cfg, b := tc.setUp(m, warn)
+	tc.moved(cfg.Tools) // Lesson 108
 	// The user's message starts what the turn records; a change of effort
 	// (configuration_update) goes after it.
 	now, said := tc.opening(tc.history.ForPrompt(), tc.tooLong)

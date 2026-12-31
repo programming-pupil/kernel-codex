@@ -185,11 +185,12 @@ func ofScript(m session.Msg) bool {
 }
 
 // ofIdle says whether m, of no turn, is of the summary that was written while nobody was there: a
-// Run hands it on, though it was no turn's doing. The user has paid for it. Lesson 105.
+// Run hands it on, though it was no turn's doing. The user has paid for it. Lesson 105. Or it is what
+// the server said that it does not read: to a warmup, say, or to a turn, for all that come. Lesson 108.
 func ofIdle(m session.Msg) bool {
 	if m, ok := m.(session.TurnEvent); ok {
 		switch m.Event.(type) {
-		case IdleLook, CompactingAhead, AheadReady, AheadDropped:
+		case IdleLook, CompactingAhead, AheadReady, AheadDropped, NotRead:
 			return true
 		}
 	}
