@@ -57,6 +57,9 @@ type (
 	// AutoCompact is when a session makes its conversation short by itself
 	// (compact.When). Lesson 96.
 	AutoCompact = compact.When
+	// CompactBy is who makes a conversation short (compact.By): ByModel or ByServer.
+	// Lesson 102.
+	CompactBy = compact.By
 	// Item is one item of the conversation: a message, a call, its output
 	// (codexapi.Item).
 	Item = codexapi.Item
@@ -78,6 +81,8 @@ type (
 	HandedOn    = engine.HandedOn
 	LeftOut     = compact.LeftOut
 	NoSummary   = engine.NoSummary
+	SealedFor   = engine.SealedFor   // Lesson 102
+	NotByServer = engine.NotByServer // Lesson 102
 	NoRoomError = session.NoRoomError
 	// Event is what a turn reports while it runs (engine.Event); Run hands
 	// each one to its caller. These are its kinds.

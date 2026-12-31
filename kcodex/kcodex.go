@@ -195,6 +195,15 @@ type Config struct {
 	// tools are kept from it all the same. Any text is taken for a summary then:
 	// kcodex does not know what it should look like. Lesson 95.
 	CompactPrompt string
+	// CompactBy is who makes a conversation short. ByModel, or "": the model writes a
+	// summary. ByServer: the server is asked with the conversation's next request, and
+	// sends back one item that nobody can read but it, for models of the same
+	// comp_hash: nobody can check what is missing. It takes about as much time and
+	// money; what is to be kept above all, it cannot be told. If nothing comes of
+	// it, the model writes a summary all the same (NotByServer says why). Not every
+	// server can: provider.Info.Compacts. New fails if Model speaks an API that has no
+	// such thing. Lesson 102.
+	CompactBy CompactBy
 	// AutoCompact says when a session makes its conversation short by itself: Run
 	// does so before it asks the model, and between two requests, once
 	// ModelOverrides.AutoCompactTokenLimit tokens are there, 90% of the model's
@@ -867,6 +876,12 @@ func New(cfg Config) (*Agent, error) {
 	if err := cfg.AutoCompact.Check(); err != nil { // Lesson 96
 		return nil, fmt.Errorf("kcodex: Config.AutoCompact: %w", err)
 	}
+	if err := cfg.CompactBy.Check(); err != nil { // Lesson 102
+		return nil, fmt.Errorf("kcodex: Config.CompactBy: %w", err)
+	}
+	if cfg.CompactBy == ByServer && !caps.Compaction {
+		return nil, fmt.Errorf("kcodex: Config.CompactBy: %q, and %s has no way to ask for it", cfg.CompactBy, caps.API)
+	}
 	a := &Agent{
 		cfg: session.Config{
 			Engine: engine.Config{
@@ -882,6 +897,7 @@ func New(cfg Config) (*Agent, error) {
 
 			DeveloperInstructions: cfg.DeveloperInstructions, // Lesson 82
 			CompactPrompt:         strings.TrimSpace(cfg.CompactPrompt),
+			CompactBy:             cfg.CompactBy,   // Lesson 102
 			AutoCompact:           cfg.AutoCompact, // Lesson 96
 			ManagedInstructions:   cfg.ManagedInstructions,
 

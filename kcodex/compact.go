@@ -3,6 +3,7 @@ package kcodex
 import (
 	"context"
 
+	"github.com/programming-pupil/kernel-codex/compact"
 	"github.com/programming-pupil/kernel-codex/session"
 )
 
@@ -13,6 +14,12 @@ import (
 var (
 	ErrNothingToCompact = session.ErrNothingToCompact
 	ErrNotShorter       = session.ErrNotShorter
+)
+
+// ByModel and ByServer are the values of Config.CompactBy. Lesson 102.
+const (
+	ByModel  = compact.ByModel
+	ByServer = compact.ByServer
 )
 
 // Compact makes the conversation short: the model writes a summary of it, which
@@ -28,6 +35,9 @@ var (
 // returned too. An error means that the conversation is as it was, whatever went
 // wrong: the model wrote nothing, or went on with the task instead, the connection
 // broke, ctx ended. Only once there is a summary, whole, is anything replaced.
+//
+// With Config.CompactBy it may be the server that makes it short: Compacted has Sealed
+// then, and no Summary. Lesson 102.
 //
 // The conversation stays in the session's file; a session resumed goes on from
 // the short one. Rollback, to a turn before this one, brings the long one back.

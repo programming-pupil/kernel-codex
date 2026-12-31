@@ -26,7 +26,8 @@ const CompactedLine = "compacted"
 // Compacted is what a CompactedLine says.
 type Compacted struct {
 	// Message is the summary, as the model wrote it: for people. The model
-	// reads it where it is in Replacement.
+	// reads it where it is in Replacement. "": the server made the conversation
+	// short, and there is nothing for people (SealedBy).
 	Message string `json:"message"`
 	// Replacement is the conversation from here on: every item.
 	Replacement []codexapi.Filed `json:"replacement_history"`
@@ -37,6 +38,19 @@ type Compacted struct {
 	// the last time is not among the items of this one, so nobody could count
 	// it but from here. Codex does not say.
 	Dropped int `json:"dropped_user_messages,omitempty"`
+	// SealedBy says who can read the last item of Replacement, which the server
+	// made; nil: a summary is there, which anyone can. The item itself does not
+	// say, and a model of another family gets a 400 for it. What was said before
+	// is still in the file, above this line. Codex keeps the comp_hash alone, with
+	// the item (compaction_model_hash). Lesson 102.
+	SealedBy *SealedBy `json:"sealed_by,omitempty"`
+}
+
+// SealedBy is the model the server was asked with, and its comp_hash, "" if nobody
+// knew it.
+type SealedBy struct {
+	Model    string `json:"model"`
+	CompHash string `json:"comp_hash,omitempty"`
 }
 
 // Replaced is the line that says that items are the conversation from here on.
@@ -46,6 +60,15 @@ func Replaced(summary string, items []codexapi.Item, window int64, dropped int) 
 		c.Replacement[i] = codexapi.Filed(it)
 	}
 	return Item{Type: CompactedLine, Payload: c}
+}
+
+// ReplacedBySealed is Replaced for a conversation that the server made short, for by.
+func ReplacedBySealed(by SealedBy, items []codexapi.Item, window int64, dropped int) Item {
+	it := Replaced("", items, window, dropped)
+	c := it.Payload.(Compacted)
+	c.SealedBy = &by
+	it.Payload = c
+	return it
 }
 
 // CompactedIn is what l says, if it is a CompactedLine that can be gone on from:

@@ -3,6 +3,7 @@ package kcodex_test
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -133,4 +134,103 @@ func TestCompactInterrupted(t *testing.T) {
 		t.Errorf("asked with %q", got)
 	}
 	run(t, s, "二")
+}
+
+// TestCompactBySealed: the server makes the conversation short, over HTTP and over a
+// WebSocket. The request that asks it goes on from the last one with a single item; what
+// comes back goes out as it came, in the next request, which is whole; and the ones after
+// it go on again. The server here is as strict as the real one with what it is sent back.
+// A session resumed from the file, one forked from it, and one rolled back. Lesson 102.
+func TestCompactBySealed(t *testing.T) {
+	for _, socket := range []bool{false, true} {
+		sealed := modeltest.Items(modeltest.Sealed("gpt-6-luna", 1_000))
+		srv := apitest.New(t, modeltest.Answer(wordy), sealed, modeltest.Answer("二。"), modeltest.Answer("三。"), modeltest.Answer("四。"), modeltest.Answer("五。"), modeltest.Answer("六。"))
+		client := &codexapi.Client{BaseURL: srv.URL(), APIKey: "test", IdleTimeout: 5 * time.Second}
+		var m model.Model = model.Streaming{Client: client}
+		if socket {
+			sock := &model.WebSocket{Client: client}
+			defer sock.Close()
+			m = sock
+		}
+		a, err := kcodex.New(kcodex.Config{Model: m, ModelName: "gpt-6-luna", Tools: []kcodex.Tool{kcodex.UpdatePlan()}, CompactBy: kcodex.ByServer, SessionsDir: filepath.Join(t.TempDir(), "sessions")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := a.Start(t.Context())
+		run(t, s, "一")
+		c, err := s.Compact(t.Context(), "", nil)
+		if err != nil || c.Sealed == nil || c.Sealed.Model != "gpt-6-luna" || c.Sealed.Chars != 1_000 || c.Summary != "" {
+			t.Fatalf("%+v, %v", c, err)
+		}
+		saved, err := os.ReadFile(s.RolloutPath())
+		if err != nil || !strings.Contains(string(saved), `"sealed_by":{"model":"gpt-6-luna","comp_hash":"3000"}`) {
+			t.Errorf("the file does not say who can read it: %v\n%s", err, saved)
+		}
+		run(t, s, "二")
+		run(t, s, "三")
+		id := s.ID()
+		if err := s.Close(); err != nil {
+			t.Fatal(err)
+		}
+		again, err := a.ResumeID(t.Context(), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		run(t, again, "四")
+		if err := again.Close(); err != nil {
+			t.Fatal(err)
+		}
+		fork, err := a.Fork(t.Context(), id, kcodex.ForkParams{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		run(t, fork, "五")
+		if err := fork.Close(); err != nil {
+			t.Fatal(err)
+		}
+		long, err := a.Rollback(t.Context(), id, kcodex.RollbackParams{Turns: 4})
+		if err != nil {
+			t.Fatal(err)
+		}
+		run(t, long, "六")
+		if err := long.Close(); err != nil {
+			t.Fatal(err)
+		}
+		var sent []string
+		for _, r := range srv.Requests() {
+			if r.Handshake {
+				continue
+			}
+			what := "whole:"
+			if r.PreviousResponseID != "" {
+				what = "goes on:"
+			}
+			for _, it := range r.Input {
+				switch {
+				case it.Type == "additional_tools": // where they are is tested elsewhere (Lesson 85)
+				case it.Type != "message":
+					what += " " + it.Type
+				case it.Content[0].Text == wordy:
+					what += " wordy"
+				default:
+					what += " " + it.Content[0].Text
+				}
+			}
+			sent = append(sent, what)
+		}
+		want := []string{"whole: 一", "goes on: compaction_trigger", "whole: 一 compaction 二", "goes on: 三",
+			"goes on: 四", "whole: 一 compaction 二 二。 三 三。 四 四。 五", "whole: 一 wordy 六"}
+		if !socket {
+			want[1], want[3], want[4] = "whole: 一 wordy compaction_trigger", "whole: 一 compaction 二 二。 三", "whole: 一 compaction 二 二。 三 三。 四"
+		}
+		if !slices.Equal(sent, want) {
+			t.Errorf("socket %v: sent %q, want %q", socket, sent, want)
+		}
+	}
+	if _, err := kcodex.New(kcodex.Config{Model: model.Chat{}, ModelName: "fake", CompactBy: kcodex.ByServer}); err == nil || !strings.Contains(err.Error(), "CompactBy") {
+		t.Errorf("over Chat Completions: %v", err)
+	}
+	if _, err := kcodex.New(kcodex.Config{Model: modeltest.New(t), ModelName: "fake", CompactBy: "v2"}); err == nil || !strings.Contains(err.Error(), "CompactBy") {
+		t.Errorf("by somebody else: %v", err)
+	}
 }
