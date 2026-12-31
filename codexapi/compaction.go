@@ -1,5 +1,7 @@
 package codexapi
 
+import "strings"
+
 // Lesson 102: the server makes a conversation short. Asked with a
 // compaction_trigger at the end of the input, it answers with one item, which
 // stands for all that came before it. That item is sealed: it has nothing in it
@@ -24,3 +26,32 @@ func CompactionTrigger() Item { return Item{Type: "compaction_trigger"} }
 // IsSealed says whether it is what the server made of a conversation. "compaction"
 // is what a trigger returns; "context_compaction" Codex reads and keeps as well.
 func (it Item) IsSealed() bool { return it.Type == "compaction" || it.Type == "context_compaction" }
+
+// NamedIn says whether words, a server's, name the item by its id. One without an id they cannot
+// name.
+func (it Item) NamedIn(words string) bool {
+	if it.ID == "" {
+		return false
+	}
+	for rest := words; ; {
+		i := strings.Index(rest, it.ID)
+		if i < 0 {
+			return false
+		}
+		before, after := rest[:i], rest[i+len(it.ID):]
+		if !inID(before, len(before)-1) && !inID(after, 0) {
+			return true
+		}
+		rest = after
+	}
+}
+
+// inID says whether the byte of s at i could be a part of an id: cmp_1 is not named where
+// cmp_12 is.
+func inID(s string, i int) bool {
+	if i < 0 || i >= len(s) {
+		return false
+	}
+	c := s[i]
+	return c == '_' || c == '-' || '0' <= c && c <= '9' || 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z'
+}

@@ -3,6 +3,7 @@ package model
 import (
 	"fmt"
 
+	"github.com/programming-pupil/kernel-codex/dialect"
 	"github.com/programming-pupil/kernel-codex/models"
 )
 
@@ -46,6 +47,10 @@ type Capabilities struct {
 	// Encrypted: a request may carry what only a server can read, the thoughts of a model
 	// and what a server made of a conversation. Lesson 103.
 	Encrypted bool
+	// NotRead is what of a conversation the API has no place for: Translated writes it
+	// another way. The fields above say what a session is not to ask for from here on; this,
+	// what becomes of what it has asked for elsewhere. Lesson 108.
+	NotRead dialect.Set
 }
 
 // AllCapabilities are the Responses API's: all of them.
@@ -67,7 +72,9 @@ func CapabilitiesOf(m Model) Capabilities {
 }
 
 // Capabilities: Chat Completions has none of them. Lesson 31.
-func (Chat) Capabilities() Capabilities { return Capabilities{API: "Chat Completions"} }
+func (Chat) Capabilities() Capabilities {
+	return Capabilities{API: "Chat Completions", NotRead: dialect.ChatCompletions}
+}
 
 // Limit is info as far as c allows: what the catalog says the model
 // takes and c does not carry is turned off. The session follows the

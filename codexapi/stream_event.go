@@ -15,6 +15,9 @@ type StreamError struct {
 	Event   string // "error", "response.failed" or "response.incomplete"
 	Code    string // the error's code; for response.incomplete, the reason
 	Message string
+	// Param is which part of the request it is about, if it is about one, as in
+	// APIError: over a WebSocket a request is refused in an event. Lesson 108.
+	Param string
 	// RetryAt is when the error says to try again: a Retry-After among
 	// its headers, or, for a rate limit, the wait its message names
 	// ("Please try again in 11.054s"). Zero if it does not say. Lesson 15.
@@ -48,6 +51,7 @@ type streamEvent struct {
 	// them in "error", as response.failed does.
 	Code    string     `json:"code"`
 	Message string     `json:"message"`
+	Param   string     `json:"param"`
 	Error   *errorBody `json:"error"`
 	// Headers are what the server says along with an error, Retry-After
 	// among them: at the top of an "error" event, or in its error object
@@ -64,6 +68,7 @@ type streamEvent struct {
 type errorBody struct {
 	Code    string         `json:"code"`
 	Message string         `json:"message"`
+	Param   string         `json:"param"`
 	Headers map[string]any `json:"headers"`
 }
 
@@ -169,10 +174,10 @@ func (e *streamEvent) event() (Event, error) {
 		}
 		return nil, r.billed(err)
 	case "error":
-		err := &StreamError{Event: e.Type, Code: e.Code, Message: e.Message}
+		err := &StreamError{Event: e.Type, Code: e.Code, Message: e.Message, Param: e.Param}
 		headers := []map[string]any{e.Headers}
 		if b := e.Error; b != nil {
-			err.Code, err.Message = cmp.Or(b.Code, err.Code), cmp.Or(b.Message, err.Message)
+			err.Code, err.Message, err.Param = cmp.Or(b.Code, err.Code), cmp.Or(b.Message, err.Message), cmp.Or(b.Param, err.Param)
 			headers = []map[string]any{b.Headers, e.Headers}
 		}
 		err.Message = cmp.Or(err.Message, policyMessages[err.Code]) // Lesson 36

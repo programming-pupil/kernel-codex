@@ -2,9 +2,9 @@ package model
 
 import (
 	"errors"
-	"strings"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/dialect"
 )
 
 // Lesson 103: a conversation has things in it that only a server can read: what the model
@@ -35,7 +35,8 @@ type Unreadable struct {
 
 // AsUnreadable says whether err means that the server could not open something in the
 // request that only a server can. It goes by the codes, and not by the words: "could not be
-// verified" is said of other things, too.
+// verified" is said of other things, too. Or it says that it does not know the type of what a
+// server made of a conversation, as it says of any other type.
 func AsUnreadable(err error) (Unreadable, bool) {
 	var code, words string
 	var ae *codexapi.APIError
@@ -45,6 +46,10 @@ func AsUnreadable(err error) (Unreadable, bool) {
 		code, words = ae.Code, ae.Message+" "+ae.Param
 	case errors.As(err, &se):
 		code, words = se.Code, se.Message
+	}
+	if typ := dialect.UnknownType(err); (codexapi.Item{Type: typ}).IsSealed() {
+		// It does not know that there is such a thing: openai/codex#26493. Lesson 108.
+		return Unreadable{Sealed: true, words: words}, true
 	}
 	if code != codeIncompatible && code != codeInvalid {
 		return Unreadable{}, false
@@ -56,28 +61,5 @@ func AsUnreadable(err error) (Unreadable, bool) {
 // rs_0a1b… could not be verified". The first that it comes to is the one it names, and no
 // other. An item without an id it cannot name.
 func (u Unreadable) Names(it codexapi.Item) bool {
-	if it.ID == "" {
-		return false
-	}
-	for rest := u.words; ; {
-		i := strings.Index(rest, it.ID)
-		if i < 0 {
-			return false
-		}
-		before, after := rest[:i], rest[i+len(it.ID):]
-		if !inID(before, len(before)-1) && !inID(after, 0) {
-			return true
-		}
-		rest = after
-	}
-}
-
-// inID says whether the byte of s at i could be a part of an id: cmp_1 is not named where
-// cmp_12 is.
-func inID(s string, i int) bool {
-	if i < 0 || i >= len(s) {
-		return false
-	}
-	c := s[i]
-	return c == '_' || c == '-' || '0' <= c && c <= '9' || 'a' <= c && c <= 'z' || 'A' <= c && c <= 'Z'
+	return it.NamedIn(u.words)
 }

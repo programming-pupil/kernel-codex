@@ -34,9 +34,12 @@ func TestAsUnreadable(t *testing.T) {
 		{"both, one after the other", invalid("cmp_12 and cmp_1"), true, false, true, false},
 		{"named by the param", &codexapi.APIError{StatusCode: 400, Code: "invalid_encrypted_content", Param: "input[rs_1]"}, true, false, false, true},
 		{"over a WebSocket", &codexapi.StreamError{Event: "error", Code: "invalid_encrypted_content", Message: fmt.Sprintf(notOpened, "rs_1")}, true, false, false, true},
+		{"it knows of no such thing", &codexapi.APIError{StatusCode: 400, Type: "invalid_request_error", Code: "invalid_value", Param: "input[6]", Message: "Invalid value: 'compaction'. Supported values are: 'function_call', and 'message'."}, true, true, false, false},
+		{"Ollama's words for that", &codexapi.APIError{StatusCode: 400, Message: `input[6]: unknown input item type: "context_compaction"`}, true, true, false, false},
 		{"wrapped", fmt.Errorf("the summary: %w", invalid("cmp_1")), true, false, true, false},
 
 		{"the words, and no code", &codexapi.APIError{StatusCode: 400, Message: fmt.Sprintf(notOpened, "cmp_1")}, false, false, false, false},
+		{"it does not know something else", &codexapi.APIError{StatusCode: 400, Code: "invalid_value", Param: "input[6]", Message: "Invalid value: 'web_search_call'. Supported values are: 'compaction', and 'message'."}, false, false, false, false},
 		{"another 400", &codexapi.APIError{StatusCode: 400, Code: "invalid_value", Message: "Invalid value: 'cmp_1'"}, false, false, false, false},
 		{"no network", errors.New("dial tcp: no route to host"), false, false, false, false},
 		{"nothing", nil, false, false, false, false},
