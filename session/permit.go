@@ -70,6 +70,9 @@ type turnHistory struct {
 	cut func(engine.OutputCut)
 	// saving is where all of such a result goes. Lesson 92.
 	saving saving
+	// sealed is told, with the permit, that a part of a reply is for the server only: what it
+	// made, unasked, of what was said before. Lesson 103.
+	sealed func()
 }
 
 // Record records items, unless the permit is revoked: the pictures in
@@ -80,6 +83,9 @@ func (t turnHistory) Record(items ...codexapi.Item) {
 	items, cuts := throughGate(t.saving.save(readyImages(items, t.images), t.policy), t.policy)
 	t.p.do(func() {
 		recordItems(t.h, t.rec, items...)
+		if t.sealed != nil && sealedIn(items) {
+			t.sealed()
+		}
 		t.p.wrote = true
 	})
 	for _, c := range cuts {

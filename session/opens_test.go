@@ -91,6 +91,26 @@ func TestWhoMadeIt(t *testing.T) {
 	check("a summary has its place", false, rollout.SealedBy{Model: "big", CompHash: "h-big"})
 }
 
+// TestWhoMadeItInAReply: the server put it in the middle of a reply, unasked: it was made with
+// the model that replied, and whoever answers after that has only read it.
+func TestWhoMadeItInAReply(t *testing.T) {
+	pl := town()
+	s, path := at(t, pl, reads)
+	turn(t, s, "一")
+	switchTo(t, s, "huge")
+	pl.reply = func(int, model.Prompt) modeltest.Reply {
+		return modeltest.Items(codexapi.Item{Type: "compaction", ID: "cmp_1", EncryptedContent: "x"}, modeltest.Message("final_answer", "好。"))
+	}
+	turn(t, s, "二")
+	want := rollout.SealedBy{Model: "huge", CompHash: "h-huge", Provider: "openai"}
+	if s.madeBy() != want {
+		t.Errorf("made by %+v", s.madeBy())
+	}
+	if r, _ := fromFile(t, path); r.sealedBy == nil || r.sealedBy.Model != want.Model || r.sealedBy.CompHash != want.CompHash {
+		t.Errorf("by the file, by %+v", r.sealedBy)
+	}
+}
+
 // TestWhoMadeItOfOld: a file from before Lesson 103 does not say at whose server it was made:
 // it was that of the provider the session started with. And one of Codex's says nothing.
 func TestWhoMadeItOfOld(t *testing.T) {

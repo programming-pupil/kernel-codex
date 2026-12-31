@@ -125,6 +125,9 @@ func restore(saved *rollout.Saved, turn string, original bool) *Restored {
 				answers()
 				r.lastAt = l.At() // Lesson 101
 			}
+			if it.IsSealed() && asked.model != "" { // Lesson 103: by whom, but not at whose server
+				r.sealedBy = &rollout.SealedBy{Model: asked.model, CompHash: asked.compHash, Provider: saved.Meta.ModelProvider}
+			}
 			items = append(items, it)
 		case rollout.CompactedLine: // Lesson 95
 			c, ok := rollout.CompactedIn(l)

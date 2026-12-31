@@ -1176,7 +1176,10 @@ func (s *Session) turnContext(id string, p *permit) *turnContext {
 	budget, refused := cfg.toolImages(cfg.model()) // Lesson 59
 	emit := func(m Msg) { p.do(func() { s.deliver(Event{ID: id, Msg: m}) }) }
 	h := turnHistory{h: &s.history, p: p, rec: s.rec, images: cfg.pictureBudget(cfg.model()),
-		policy: cfg.model().TruncationPolicy, cut: func(c engine.OutputCut) { emit(TurnEvent{c}) }, saving: s.saving(&cfg)}
+		policy: cfg.model().TruncationPolicy, cut: func(c engine.OutputCut) { emit(TurnEvent{c}) }, saving: s.saving(&cfg),
+		sealed: func() { // Lesson 103
+			s.sealedBy = &rollout.SealedBy{Model: cfg.Engine.ModelName, CompHash: cfg.model().CompHash, Provider: cfg.provider()}
+		}}
 	tc := &turnContext{
 		id:        id,
 		sessionID: s.id,
