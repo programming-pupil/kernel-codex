@@ -7,9 +7,10 @@ build:
 
 # Tests run in a shuffled order: a test that leans on one run before it
 # fails here, not on someone else's machine. The seed is printed with -v;
-# -shuffle=SEED runs that order again.
+# -shuffle=SEED runs that order again. The timeout is that of a package;
+# session takes minutes with the race detector, more on a slow machine.
 test:
-	go test -race -shuffle=on ./...
+	go test -race -shuffle=on -timeout 20m ./...
 
 lint:
 	@out=$$(gofmt -l .); if [ -n "$$out" ]; then echo "gofmt needed:"; echo "$$out"; exit 1; fi
@@ -44,7 +45,7 @@ snapshots:
 	git diff --stat -- '*.snap' config/config.schema.json
 
 cover:
-	go test -race -coverprofile=coverage.out ./...
+	go test -race -timeout 20m -coverprofile=coverage.out ./...
 	go tool cover -func=coverage.out | tail -1
 
 clean:
