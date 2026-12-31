@@ -157,6 +157,7 @@ func TestIdleWalk(t *testing.T) {
 					s := Start(t.Context(), cfg)
 					v.is(s)
 					shut := func() {
+						v.filed(t, s, path)
 						if err := s.ShutdownAndWait(context.Background()); err != nil {
 							t.Fatal(err)
 						}

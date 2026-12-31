@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"iter"
 	"math/rand/v2"
 	"os"
 	"path/filepath"
@@ -45,6 +46,27 @@ type scribe struct {
 	of *Session
 	// shelf is what it has in its cache, and sees what is asked of it; nil: it has none. Lesson 105.
 	shelf *shelf
+	calm  int // how many times in a row the file was not read
+}
+
+// calmly is that the file need not be read after a turn with evs. To read it takes longer than all
+// else in a walk, the more so the further it goes. So it is read after a turn that was stopped, which
+// may have written half of what is in memory; after every fourth one, or second one if the
+// conversation is another since; when the session is closed, and at the end. In between, what is
+// wrong in it stays wrong: nothing is written twice. calm counts what went by unread. Lesson 107.
+func calmly(evs []Event, stopped bool, calm *int) bool {
+	*calm++
+	for _, ev := range evs {
+		te, _ := ev.Msg.(TurnEvent)
+		switch te.Event.(type) {
+		case engine.Compacted, engine.Shortened:
+			*calm++
+		}
+	}
+	if stopped || *calm > 3 {
+		*calm = 0
+	}
+	return *calm > 0
 }
 
 // onTheSide is v for what is sent beside the turn's requests.
@@ -188,41 +210,52 @@ func (v *scribe) reply(p model.Prompt, old []codexapi.Item, aside bool) modeltes
 
 // marksIn are the marks in items, each once.
 func marksIn(items []codexapi.Item) (out []string) {
-	for _, it := range items {
-		for text := inShortAll([]codexapi.Item{it}) + it.EncryptedContent; ; {
-			i := strings.IndexByte(text, '[')
-			if i < 0 {
-				break
-			}
-			text = text[i:]
-			j := strings.IndexByte(text, ']')
-			if m := text[:j+1]; !slices.Contains(out, m) {
-				out = append(out, m)
-			}
-			text = text[j+1:]
+	for m := range marksOf(items) {
+		if !slices.Contains(out, m) {
+			out = append(out, m)
 		}
 	}
 	return out
 }
 
+// marksOf goes over the marks in items, as often as they are there.
+func marksOf(items []codexapi.Item) iter.Seq[string] {
+	return func(yield func(string) bool) {
+		for _, it := range items {
+			for text := inShortAll([]codexapi.Item{it}) + it.EncryptedContent; ; {
+				i := strings.IndexByte(text, '[')
+				if i < 0 {
+					break
+				}
+				text = text[i:]
+				j := strings.IndexByte(text, ']')
+				if !yield(text[:j+1]) {
+					return
+				}
+				text = text[j+1:]
+			}
+		}
+	}
+}
+
 // keeps checks that nothing is lost of what was said in s, or there twice, after evs: that each
-// mark is in the conversation or was read by whoever made it short; and that the file at path
-// has the same. stop: the turn was stopped.
+// mark is in the conversation or was read by whoever made it short; and, but not each time (calmly),
+// that the file at path has the same. stop: the turn was stopped.
 func (v *scribe) keeps(t *testing.T, s *Session, path string, evs []Event, stop bool) {
 	t.Helper()
-	b, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	if stop { // what came in as it was may have been lost
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
 		v.marks = slices.DeleteFunc(v.marks, func(m string) bool { return !bytes.Contains(b, []byte(m)) })
 	}
-	items := s.history.ForPrompt()
-	if _, saved := fromFile(t, path); saved != onFile(t, items) {
-		t.Fatalf("the file has\n%.3000s\nwant\n%.3000s", saved, onFile(t, items))
+	if !calmly(evs, stop, &v.calm) {
+		v.filed(t, s, path)
 	}
+	items := s.history.ForPrompt()
 	if err := modeltest.PairingError(items); err != nil {
 		t.Error(err)
 	}
@@ -230,16 +263,28 @@ func (v *scribe) keeps(t *testing.T, s *Session, path string, evs []Event, stop 
 	if i < 0 {
 		return
 	}
-	made, rest := marksIn(items[i:i+1]), slices.Concat(items[:i], items[i+1:])
-	text := inShortAll(rest)
+	made, rest := marksIn(items[i:i+1]), marksOf(slices.Concat(items[:i], items[i+1:]))
+	there := map[string]int{}
+	for m := range rest {
+		there[m]++
+	}
 	for _, m := range v.marks {
 		in := slices.Contains(made, m)
-		switch n := strings.Count(text, m); {
+		switch n := there[m]; {
 		case n == 0 && !in:
 			t.Errorf("%s is lost: %q", m, happened(evs))
 		case n > 1, n == 1 && in && !strings.HasPrefix(m, "[user"):
 			t.Errorf("%s is there twice: %q", m, happened(evs))
 		}
+	}
+}
+
+// filed checks that the file at path has what s has in memory.
+func (v *scribe) filed(t *testing.T, s *Session, path string) {
+	t.Helper()
+	items := s.history.ForPrompt()
+	if _, saved := fromFile(t, path); saved != onFile(t, items) {
+		t.Fatalf("the file has\n%.3000s\nwant\n%.3000s", saved, onFile(t, items))
 	}
 }
 
@@ -298,6 +343,7 @@ func TestAheadWalk(t *testing.T) {
 					v.is(s)
 					ahead := map[int64]int{}
 					shut := func() {
+						v.filed(t, s, path)
 						if err := s.ShutdownAndWait(context.Background()); err != nil {
 							t.Fatal(err)
 						}

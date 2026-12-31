@@ -286,7 +286,17 @@ func (w *walked) walks(t *testing.T, by compact.By) {
 				defer func() { _ = s.ShutdownAndWait(context.Background()) }()
 				on := "a"
 				var said []string
-				stopped := false
+				stopped, cut, calm := false, false, 0 // cut: the last turn was stopped
+				filed := func() {
+					t.Helper()
+					r, saved := fromFile(t, path)
+					if saved != now(t, s) {
+						t.Fatalf("the file has\n%s\nwant\n%s", saved, now(t, s))
+					}
+					if r.last.by != s.last.by {
+						t.Errorf("last answered by %+v, by the file %+v", s.last.by, r.last.by)
+					}
+				}
 				check := func(evs []Event) {
 					t.Helper()
 					took := false // less than the catalog has it, and another was asked to sum up
@@ -326,12 +336,8 @@ func (w *walked) walks(t *testing.T, by compact.By) {
 							t.Errorf("%s refused a request and answered a shorter one, and is still taken for %d", on, now)
 						}
 					}
-					r, saved := fromFile(t, path)
-					if saved != now(t, s) {
-						t.Fatalf("the file has\n%s\nwant\n%s", saved, now(t, s))
-					}
-					if r.last.by != s.last.by {
-						t.Errorf("last answered by %+v, by the file %+v", s.last.by, r.last.by)
+					if !calmly(evs, cut, &calm) {
+						filed()
 					}
 					if s.dropped == 0 {
 						for _, text := range said {
@@ -351,7 +357,7 @@ func (w *walked) walks(t *testing.T, by compact.By) {
 					if err != nil {
 						t.Fatal(err)
 					}
-					if stop {
+					if cut = stop; stop {
 						submit(t, s, Interrupt{})
 						stopped = true
 					}
@@ -421,6 +427,7 @@ func (w *walked) walks(t *testing.T, by compact.By) {
 						if len(said) == 0 {
 							continue // no file yet
 						}
+						filed()
 						if err := s.ShutdownAndWait(t.Context()); err != nil {
 							t.Fatal(err)
 						}
@@ -450,6 +457,7 @@ func (w *walked) walks(t *testing.T, by compact.By) {
 						t.Errorf("everybody is back, and the session does not go on: %v", err)
 					}
 				}
+				filed()
 				srv.mu.Lock()
 				defer srv.mu.Unlock()
 				w.refused.Add(int64(srv.refuse))
