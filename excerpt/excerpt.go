@@ -245,11 +245,12 @@ func warning(s string) string {
 	return Warning(Tokens(s)) + fmt.Sprintf("Total output lines: %d\n\n", Lines(s))
 }
 
+// Warns is how the line of Warning starts.
+const Warns = "Warning: truncated output (original token count: "
+
 // Warning is the line a text that was cut starts with; it was of so many
 // tokens.
-func Warning(tokens int) string {
-	return fmt.Sprintf("Warning: truncated output (original token count: %d)\n", tokens)
-}
+func Warning(tokens int) string { return Warns + fmt.Sprintf("%d)\n", tokens) }
 
 // floorRune is the start of the rune at byte i of s, i itself if a rune
 // starts there.
