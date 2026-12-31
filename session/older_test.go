@@ -568,6 +568,40 @@ func TestShortenedOfAStart(t *testing.T) {
 	}
 }
 
+// TestShortenedBeforeWarmup: a warmup sends the conversation ahead as the turn is to send
+// it: what is old goes before that, and not after.
+func TestShortenedBeforeWarmup(t *testing.T) {
+	for after, want := range map[time.Duration]int{time.Hour: 2, 20 * time.Minute: 0} {
+		t.Run(after.String(), func(t *testing.T) { synctest.Test(t, func(t *testing.T) { shortenedBeforeWarmup(t, after, want) }) })
+	}
+}
+
+func shortenedBeforeWarmup(t *testing.T, after time.Duration, want int) {
+	m := modeltest.NewFunc(t, looksUp)
+	w := &warming{Model: m}
+	s, _, path := archive(t, nil, func(c *Config) { c.Engine.Model = w })
+	hears(t, s, "4")
+	time.Sleep(after)
+	submit(t, s, Prewarm{})
+	synctest.Wait()
+	ps := w.warmed()
+	if len(ps) != 1 {
+		t.Fatalf("%d warmups", len(ps))
+	}
+	if short, long := shortIn(ps[0].Input); short != want || long != 4-want {
+		t.Errorf("%d are short in the warmup, %d not", short, long)
+	}
+	if r, saved := fromFile(t, path); saved != now(t, s) || r.last.tokens != s.last.tokens || s.last.tokens == 0 {
+		t.Errorf("the file has another conversation, or one of %d tokens and not %d", r.last.tokens, s.last.tokens)
+	}
+	time.Sleep(20 * time.Minute) // since the warmup: the server has it still
+	n := len(m.Prompts())
+	evs := hears(t, s, "0")
+	if next := m.Prompts()[n].Input; !isPrefix(ps[0].Input, next) || len(of[engine.Shortened](evs)) != 0 {
+		t.Error("the turn does not go on from the warmup")
+	}
+}
+
 // TestRestoreShortened: a line of the file that cannot be gone by is skipped, and the
 // conversation is what it was; one for a call that is not there does nothing.
 func TestRestoreShortened(t *testing.T) {

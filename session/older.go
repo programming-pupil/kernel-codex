@@ -235,6 +235,31 @@ func (tc *turnContext) shortenOld(ctx context.Context, m models.Info, l look) bo
 	return true
 }
 
+// shortenIdle is shortenOld between two turns, before a warmup sends the conversation
+// ahead. If that is too long, it stays as it is: what is to be done about it is for the turn
+// to find out.
+func (s *Session) shortenIdle(cfg *Config, m models.Info) {
+	o, ok := s.older(cfg, s.saving(cfg), s.history.ForPrompt())
+	if !ok {
+		return
+	}
+	p, req := o.look(), cfg.requestTools(m, o.items)
+	why, due := p.Now(o.cold(s.last.by, s.lastAt, s.lastBeside, req), 0)
+	if !due {
+		return
+	}
+	size := s.last.size(s.lastTools, o.items, req, m.UsableContextWindow())
+	if s.tooMuchFor(cfg, m, size.Total()) {
+		return
+	}
+	short, tokens, ev := o.made(p)
+	if len(short) == 0 {
+		return
+	}
+	ev.Why, ev.Before = why, size
+	s.shortenOutputs("", short, o.asCounted(tokens, s.last, s.lastTools), ev)
+}
+
 // shortenOutputs puts short, results of tools, in the place of those they are short for: in
 // memory, in the file, and for the client, in that order. tokens is about how many the
 // conversation has less for it, and after how big a request is then.

@@ -75,6 +75,9 @@ func (s *Session) prewarm(ctx context.Context) {
 	// A warmup asks for no access program, as Codex's: the turn that
 	// takes it over asks for its own (Lesson 37).
 	ecfg.AccessProgram = ""
+	// Lesson 101: what is old goes now if it is to go, and not when the turn starts, for
+	// nothing would go on from the warmup then.
+	s.shortenIdle(cfg, m)
 	// The loop's to read now: no turn runs. As the turn after it will send
 	// it, pictures left out if the model takes none (Lesson 60).
 	items := s.history.ForPrompt()
@@ -101,6 +104,7 @@ func (s *Session) prewarm(ctx context.Context) {
 	wctx, cancel := context.WithCancel(ctx)
 	w := &warmup{started: time.Now(), cancel: cancel, done: make(chan struct{})}
 	s.warm = w
+	s.lastAt = w.started // the server has all of it again (Lesson 101)
 	go func() {
 		defer close(w.done)
 		defer cancel()
