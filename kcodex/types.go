@@ -70,8 +70,9 @@ type (
 	// the model before writes the summary, and HandedOn that it could not. Lesson 98.
 	Compacting  = engine.Compacting
 	Compacted   = engine.Compacted
-	Going       = engine.Going // Lesson 99
-	Still       = engine.Still // Lesson 100
+	Shortened   = engine.Shortened // Lesson 101
+	Going       = engine.Going     // Lesson 99
+	Still       = engine.Still     // Lesson 100
 	SummaryCut  = engine.SummaryCut
 	Handover    = engine.Handover
 	HandedOn    = engine.HandedOn

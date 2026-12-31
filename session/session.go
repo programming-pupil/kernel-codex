@@ -132,6 +132,9 @@ type Config struct {
 	// editor or a menu, what is on it when a call ends; not what it wrote to draw it
 	// (package vt). A script gets that. Lesson 94.
 	Screens bool
+	// ShortenOutputs has what tools returned long ago give way to a few lines, and the
+	// path of a file with all of it (package shorten): where OutputsDir is. Lesson 101.
+	ShortenOutputs bool
 	// AskTimeout is how long a question of the model's waits for the
 	// user's answer (UserInputRequested); past it the turn goes on, and
 	// the model reads that nobody answered. 0: as long as it takes, which
@@ -374,6 +377,13 @@ type Session struct {
 	// lastTools is about what the tools took of what last counts. Written and
 	// read with it. Lesson 88.
 	lastTools int64
+	// lastAt is when the server had the conversation last, in a request or a warmup: how
+	// long it has it in its cache counts from there. Zero: never, or nobody knows. It is
+	// read and written as last is. Lesson 101.
+	lastAt time.Time
+	// lastBeside are the tools that went beside the conversation then, for the server reads
+	// them first; nil: nobody knows, or none did. Lesson 101.
+	lastBeside []codexapi.Tool
 	// absent are the models that cannot be asked for a summary any more. Lesson 98.
 	absent absent
 	// window counts how often a summary took the place of the conversation: 0,
@@ -1180,6 +1190,14 @@ func (s *Session) turnContext(id string, p *permit) *turnContext {
 		p.do(func() {
 			s.replace(tc, short, ev, settings)
 			tc.window, tc.dropped = s.window, s.dropped // the turn may go on with it (Lesson 96)
+			done = true
+		})
+		return done
+	}
+	tc.older = func(items []codexapi.Item) (older, bool) { return s.older(&tc.cfg, tc.saving, items) } // Lesson 101
+	tc.replaceOld = func(short []codexapi.Item, tokens int64, ev engine.Shortened) (done bool) {
+		p.do(func() {
+			s.shortenOutputs(id, short, tokens, ev)
 			done = true
 		})
 		return done

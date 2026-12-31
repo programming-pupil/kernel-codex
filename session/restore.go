@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
+	"time"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/declared"
@@ -40,8 +41,10 @@ type Restored struct {
 	id    string
 	items []codexapi.Item // the history, the calls left unanswered answered
 	last  lastTurn
-	turns int64     // the highest turn id given
-	set   *Settings // the settings the last thread_settings_applied wrote
+	// lastAt is when the last reply came. Lesson 101.
+	lastAt time.Time
+	turns  int64     // the highest turn id given
+	set    *Settings // the settings the last thread_settings_applied wrote
 	// aborted are the calls left without their output, in order: each is
 	// answered "aborted" in items.
 	aborted []string
@@ -103,6 +106,7 @@ func Restore(saved *rollout.Saved) *Restored {
 			}
 			if it.FromModel() {
 				answers()
+				r.lastAt = l.At() // Lesson 101
 			}
 			items = append(items, it)
 		case rollout.CompactedLine: // Lesson 95
@@ -163,6 +167,7 @@ func Restore(saved *rollout.Saved) *Restored {
 				r.open = ""
 			case ev.Type == "token_count" && ev.Info != nil && ev.Info.Last.Total > 0: // Lesson 88
 				answers()
+				r.lastAt = l.At() // Lesson 101
 				r.last.tokens, tokensAt = int64(ev.Info.Last.Total), len(items)
 				if r.last.first == 0 { // Lesson 96
 					r.last.first = int64(ev.Info.Last.Input)
@@ -256,6 +261,7 @@ const (
 func (s *Session) restore(r *Restored) {
 	s.history.Record(r.items...)
 	s.last, s.window, s.dropped = r.last, r.window, r.dropped
+	s.lastAt = r.lastAt // Lesson 101
 	s.account.a = r.spent.Clone()
 	s.lastTools = s.toolsCounted() // Lesson 88
 	s.ids.Store(r.turns)           // the next turn is the one after the last one written

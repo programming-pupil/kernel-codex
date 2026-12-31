@@ -648,6 +648,7 @@ func (a *Agent) setFeatures(c *session.Config, on features.Set) {
 	}
 	c.WashOutputs = on.Enabled(features.WashedOutputs) // Lesson 93
 	c.Screens = on.Enabled(features.TerminalScreens)   // Lesson 94
+	c.ShortenOutputs = on.Enabled(features.ShortenedOutputs)
 	c.AutoCompact.Off = a.neverCompact || !on.Enabled(features.AutoCompaction)
 	c.Access.Auto = on.Enabled(features.CliDaybreak)
 	c.UntrustedAsMessages = !on.Enabled(features.UntrustedAsToolOutput) // Lesson 82

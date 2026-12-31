@@ -45,6 +45,9 @@ type shortenings struct {
 	// up. It says how much that model takes once it has taken a shorter one (windows.refused);
 	// till then, how much to leave for it (keeps). Lesson 98.
 	unproven *rejection
+	// noFile says that what tools returned could not be saved, and so not made short: the
+	// turn does not try again. Lesson 101.
+	noFile bool
 }
 
 // look is a look at how big the turn's next request is.
@@ -164,6 +167,9 @@ func (tc *turnContext) makeRoom(ctx context.Context, how *shortening) error {
 	for s := &tc.short; ; {
 		m := tc.cfg.model() // each time: its window may turn out to be smaller (Lesson 97)
 		l := tc.look(m, how.fresh+how.since)
+		if tc.shortenOld(ctx, m, l) { // Lesson 101
+			continue // it may be enough
+		}
 		if l.at == 0 {
 			return nil
 		}

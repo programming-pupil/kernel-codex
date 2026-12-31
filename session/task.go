@@ -79,6 +79,10 @@ type turnContext struct {
 	replace func(compact.Short, engine.Compacted, rollout.Item) bool
 	// dropped is the session's, too. Lesson 95.
 	dropped int
+	// older is Session.older, with the turn's settings, and replaceOld puts results made
+	// short in the place of the long ones, as replace does with all of it. Lesson 101.
+	older      func([]codexapi.Item) (older, bool)
+	replaceOld func([]codexapi.Item, int64, engine.Shortened) bool
 	// persist writes lines to the session's file, if it has one, through
 	// the permit: a turn left behind writes nothing more (Lesson 38).
 	persist func(...rollout.Item)
@@ -306,7 +310,11 @@ func (tc *turnContext) leg(ctx context.Context, m models.Info, cfg engine.Config
 	cfg.Remind = tc.remind() // Lesson 68
 	cfg.Floor = tc.floor     // Lesson 72
 	cfg.Pending = tc.came
-	cfg.Pause = func() bool { return tc.look(m, 0).at > 0 } // Lesson 96
+	cfg.Pause = func() bool { // Lesson 96
+		l := tc.look(m, 0)
+		_, _, _, due := tc.old(l) // Lesson 101
+		return l.at > 0 || due
+	}
 	if tc.cfg.InstantInterrupt {
 		cfg.Preempt = tc.pending.arrived // Lesson 14
 	}

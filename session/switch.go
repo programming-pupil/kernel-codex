@@ -2,6 +2,7 @@ package session
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/models"
@@ -69,6 +70,12 @@ func (t turnLast) get() (l lastTurn, tools int64) {
 	return l, tools
 }
 
+// sent is Session.lastAt and lastBeside. Lesson 101.
+func (t turnLast) sent() (at time.Time, beside []codexapi.Tool) {
+	t.p.do(func() { at, beside = t.s.lastAt, t.s.lastBeside })
+	return at, beside
+}
+
 // replied notes who gave a reply, and its usage: how many tokens the server counted,
 // with the history as it is now, the reply's items in it, and the tools the
 // request had. Of one without a usage, or with an empty one, only who: what
@@ -76,7 +83,7 @@ func (t turnLast) get() (l lastTurn, tools int64) {
 func (t turnLast) replied(by answerer, u *codexapi.Usage, tools *requestTools) {
 	n := u.Total()
 	t.p.do(func() {
-		t.s.last.by = by
+		t.s.last.by, t.s.lastAt, t.s.lastBeside = by, time.Now(), tools.beside() // Lesson 101
 		if n == 0 {
 			return
 		}

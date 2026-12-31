@@ -1,8 +1,10 @@
 package session
 
 import (
+	"os"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/models"
@@ -16,7 +18,7 @@ import (
 // TestLeftBehindAnywhere: a turn that makes the conversation short is stopped, and does not
 // hear of it in time: once for each time that it is about to ask for its permit, which it
 // does for all it reads and writes. Nothing comes of it afterwards, no event, no item, no
-// line in the file, no request, and the next turn is as any.
+// line in the file, no file, no request, and the next turn is as any.
 func TestLeftBehindAnywhere(t *testing.T) {
 	for _, tt := range []struct {
 		name string
@@ -77,6 +79,18 @@ func TestLeftBehindAnywhere(t *testing.T) {
 			turn(t, s, "看看")
 			switchTo(t, s, "small")
 			return s, path, func() int { return len(pl.asked) }, asksToCompact(t, s)
+		}},
+		// Lesson 101: what is old gives way, and not all of it.
+		{"what is old, before a turn", func(t *testing.T) (*Session, string, func() int, func() string) {
+			s, m, path := archive(t, nil)
+			hears(t, s, "4")
+			time.Sleep(time.Hour)
+			return s, path, func() int { return len(m.Prompts()) }, asks(t, s, "0")
+		}},
+		{"what is old, within a turn", func(t *testing.T) (*Session, string, func() int, func() string) {
+			s, m, path := archive(t, nil)
+			hears(t, s, "8")
+			return s, path, func() int { return len(m.Prompts()) }, asks(t, s, "4")
 		}},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -151,7 +165,7 @@ func leaveBehind(t *testing.T, s *Session, path string, asked func() int, start 
 	select {
 	case <-stuck:
 	default:
-		if len(of[engine.Compacted](toEnd(t, s, id))) == 0 {
+		if evs := toEnd(t, s, id); len(of[engine.Compacted](evs))+len(of[engine.Shortened](evs)) == 0 {
 			t.Error("the turn did not make the conversation short: it is here to do that")
 		}
 		return false
@@ -160,6 +174,8 @@ func leaveBehind(t *testing.T, s *Session, path string, asked func() int, start 
 	toEnd(t, s, id)
 	items, requests := now(t, s), asked()
 	_, file := fromFile(t, path)
+	outputs := func() int { es, _ := os.ReadDir(s.outputs.Dir()); return len(es) }
+	saved := outputs()
 	close(letGo)
 	synctest.Wait()
 	if got := now(t, s); got != items {
@@ -167,6 +183,9 @@ func leaveBehind(t *testing.T, s *Session, path string, asked func() int, start 
 	}
 	if _, got := fromFile(t, path); got != file {
 		t.Errorf("left behind, it wrote the file:\n%s\nwas\n%s", got, file)
+	}
+	if got := outputs(); got != saved { // Lesson 101
+		t.Errorf("left behind, it saved %d outputs that nobody was told of", got-saved)
 	}
 	if got := asked(); got != requests {
 		t.Errorf("left behind, it sent %d requests", got-requests)

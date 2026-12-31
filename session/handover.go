@@ -89,6 +89,15 @@ func (tc *turnContext) begin(ctx context.Context, m models.Info, now, said []cod
 	if err := tc.alone(m, tc.history.ForPrompt(), coming); err != nil {
 		return err // Lesson 96: it is not recorded
 	}
+	l := tc.look(m, 0, coming...)
+	why := tc.handover(m, l.now.size.Total(), l.at > 0)
+	// Lesson 101: what tools returned long ago can go for nothing now, if m has not had the
+	// conversation yet, and then it may fit. Not if the one before has to sum it up in any
+	// case (engine.Sealed): that one has it in its cache, and writes the better the more it reads.
+	if why != engine.Sealed && tc.shortenOld(ctx, m, l) {
+		l = tc.look(m, 0, coming...)
+		why = tc.handover(m, l.now.size.Total(), l.at > 0)
+	}
 	if tc.cfg.AutoCompact.Off {
 		// Nobody makes it short unasked: if it does not fit, the turn sends nothing
 		// (Lesson 35).
@@ -97,8 +106,6 @@ func (tc *turnContext) begin(ctx context.Context, m models.Info, now, said []cod
 			return err
 		}
 	}
-	l := tc.look(m, 0, coming...)
-	why := tc.handover(m, l.now.size.Total(), l.at > 0)
 	least := l.least.size.Total()
 	switch {
 	case why == engine.NoHandover, why != engine.Sealed && least >= l.now.size.Total():
