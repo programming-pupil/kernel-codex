@@ -18,6 +18,7 @@ func TestSealedOnTheWire(t *testing.T) {
 	item := modeltest.Sealed("gpt-6-luna", 300)
 	changed := item
 	changed.ID = "cmp_other"
+	thought := modeltest.Thought("another server") // Lesson 103
 	say := codexapi.UserMessage
 	for name, over := range map[string]func(*codexapi.Client) model.Model{
 		"HTTP": func(c *codexapi.Client) model.Model { return model.Streaming{Client: c} },
@@ -28,7 +29,7 @@ func TestSealedOnTheWire(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			s := apitest.New(t, modeltest.Items(item), modeltest.Answer("好。"))
+			s := apitest.New(t, modeltest.Items(item), modeltest.Answer("好。"), modeltest.Answer("好。"))
 			m := over(&codexapi.Client{BaseURL: s.URL(), APIKey: "test", IdleTimeout: 2 * time.Second})
 			for _, tt := range []struct {
 				model string
@@ -39,6 +40,8 @@ func TestSealedOnTheWire(t *testing.T) {
 				{"gpt-6-luna", []codexapi.Item{item, say("二")}, ""},
 				{"gpt-5.5", []codexapi.Item{item, say("二")}, "compaction_model_incompatible"},
 				{"gpt-6-luna", []codexapi.Item{changed, say("二")}, "invalid_encrypted_content"},
+				{"gpt-6-luna", []codexapi.Item{modeltest.Sealed("gpt-5.4-nano", 300), say("二")}, ""},
+				{"gpt-6-luna", []codexapi.Item{thought, say("二")}, "item " + thought.ID + " could not be verified"},
 				{"gpt-6-luna", []codexapi.Item{codexapi.CompactionTrigger(), say("二")}, "not the last item"},
 			} {
 				st, err := m.Stream(t.Context(), model.Prompt{Model: tt.model, Input: tt.input})
@@ -49,6 +52,9 @@ func TestSealedOnTheWire(t *testing.T) {
 				if tt.want != "" {
 					if err == nil || !strings.Contains(err.Error(), tt.want) {
 						t.Errorf("%s, %s first: %v, want %q", tt.model, tt.input[0].Type, err, tt.want)
+					}
+					if _, un := model.AsUnreadable(err); un != !strings.Contains(tt.want, "last item") {
+						t.Errorf("%s: that it cannot be read: %v", err, un)
 					}
 					continue
 				}

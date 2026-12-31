@@ -66,6 +66,9 @@ func Classify(err error) Verdict {
 	if _, long := AsTooLong(err); long {
 		return Verdict{} // whoever's words it says it in (Lesson 97)
 	}
+	if _, un := AsUnreadable(err); un {
+		return Verdict{} // it will not open the next time either; Codex sends it again if it comes in the stream (Lesson 103)
+	}
 	var ae *codexapi.APIError
 	if errors.As(err, &ae) {
 		return classifyStatus(ae)

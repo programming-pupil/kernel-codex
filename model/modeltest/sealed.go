@@ -31,16 +31,36 @@ func compHash(model string) string {
 	return m.CompHash
 }
 
+// Thought is what a model of server thought, for that server alone to read: another has
+// another key. "" is the server that the fakes are. A real one's encrypted_content is
+// opaque, here it says whose it is, "locked:<server>:<id>". Lesson 103.
+func Thought(server string) codexapi.Item {
+	id := nextID("rs")
+	return codexapi.Item{Type: "reasoning", ID: id, EncryptedContent: "locked:" + server + ":" + id}
+}
+
+func notOpened(it codexapi.Item) error {
+	return &codexapi.APIError{StatusCode: 400, Type: "invalid_request_error", Code: "invalid_encrypted_content",
+		Message: "The encrypted content for item " + it.ID + " could not be verified. Reason: Encrypted content could not be decrypted or parsed."}
+}
+
 // SealedError holds input, for model, to the server's rules for these items, and
 // returns the 400 that OpenAI's sends back, or nil. One made for a model of another
 // comp_hash it does not take, nor one that was changed: both as gpt-6-luna's and
-// gpt-5.4-nano's answered on 2026-12-31. It knows only those Sealed made. A trigger
-// that is not the last item is the fake's own complaint: nobody has tried that.
+// gpt-5.4-nano's answered on 2026-12-31. What a model without a comp_hash made
+// (gpt-5.4-nano has none), gpt-6-luna read: it is the other way about that it does
+// not go (Lesson 103). Nor does it take a Thought of another server's, or one that was
+// changed. The first that it cannot open is the one it names. It knows only those that
+// Sealed and Thought made. A trigger that is not the last item is the fake's own
+// complaint: nobody has tried that.
 func SealedError(model string, input []codexapi.Item) error {
 	if i := slices.IndexFunc(input, func(it codexapi.Item) bool { return it.Type == "compaction_trigger" }); i >= 0 && i != len(input)-1 {
 		return badRequest("modeltest: a compaction_trigger that is not the last item")
 	}
 	for _, it := range input {
+		if it.Type == "reasoning" && strings.HasPrefix(it.EncryptedContent, "locked:") && it.EncryptedContent != "locked::"+it.ID {
+			return notOpened(it)
+		}
 		if !it.IsSealed() {
 			continue
 		}
@@ -50,11 +70,10 @@ func SealedError(model string, input []codexapi.Item) error {
 		}
 		family, rest, _ := strings.Cut(rest, ":")
 		if id, _, _ := strings.Cut(rest, ":"); id != it.ID {
-			return &codexapi.APIError{StatusCode: 400, Type: "invalid_request_error", Code: "invalid_encrypted_content",
-				Message: "The encrypted content for item " + it.ID + " could not be verified. Reason: Encrypted content could not be decrypted or parsed."}
+			return notOpened(it)
 		}
-		if family != compHash(model) {
-			return &codexapi.APIError{StatusCode: 400, Type: "invalid_request_error", Code: "compaction_model_incompatible",
+		if family != "" && family != compHash(model) {
+			return &codexapi.APIError{StatusCode: 400, Type: "invalid_request_error", Code: "compaction_model_incompatible", Param: "model",
 				Message: "The selected model is incompatible with a compaction in this conversation. Retry with the model that created the compaction, or start a new request using the original messages."}
 		}
 	}
