@@ -157,6 +157,13 @@ func used(n int, r modeltest.Reply) modeltest.Reply {
 	})
 }
 
+func stockCalls(n int) (rs []modeltest.Reply) {
+	for i := range n {
+		rs = append(rs, modeltest.Calls(modeltest.Call(fmt.Sprint("s", i), "stock", `{}`)))
+	}
+	return rs
+}
+
 func answers(n int) []modeltest.Reply {
 	var out []modeltest.Reply
 	for range n {
@@ -1127,6 +1134,33 @@ func TestPrefix(t *testing.T) {
 				}
 			},
 			want: []string{"", "", "", "", "", "tool_choice", "tool_choice, input[1]", "", "", "tool_choice", "tool_choice, input[5]"},
+		},
+		{
+			// Lesson 101. What tools returned long ago is made short, all of it at
+			// once, for the program has another model: from the first of them on it is
+			// anew, and only then. The turns after that go on from it, also resumed.
+			name: "old results made short; resumed",
+			config: func(c *kcodex.Config) {
+				c.OutputsDir, c.Tools = filepath.Join(c.SessionsDir, "..", "tool_outputs"), append(c.Tools, kcodex.ExecCommand())
+				c.RunDynamicTool = func(context.Context, kcodex.DynamicToolCall) (kcodex.ToolResult, error) {
+					return kcodex.ToolResult{Text: strings.Repeat("48213 夜里\n", 200)}, nil
+				}
+			},
+			start:   kcodex.StartOptions{DynamicTools: []kcodex.DynamicTool{stock("How much is left.")}},
+			replies: append(stockCalls(6), answers(4)...),
+			do: func(s *scene) {
+				s.say("一")
+				s.set(kcodex.SettingsUpdate{Model: kcodex.Value("gpt-6-luna")})
+				s.say("二")
+				s.say("三")
+				s.reopen(func(c *kcodex.Config) { c.ModelName = "gpt-6-luna" })
+				s.say("四")
+				last := s.api.Requests()[8].Body
+				if n := bytes.Count(last, []byte("[kcodex: an older result, ")); n != 4 {
+					s.t.Errorf("the last request has %d short results, want 4", n)
+				}
+			},
+			want: []string{"", "", "", "", "", "", "model, input[3]", "", ""},
 		},
 		{
 			// What was said is taken back. What is left was sent before, and
