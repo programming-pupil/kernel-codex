@@ -28,6 +28,9 @@ const (
 	// the conversation, and answers nothing the user asked: what it costs is worth
 	// seeing apart. Lesson 95.
 	Compact Purpose = "compact"
+	// Ahead: one that was written while the turn went on, whether it was put to use or not.
+	// Lesson 104.
+	Ahead Purpose = "compact_ahead"
 )
 
 // Counts are what the server counted of one request, or of several added up.
