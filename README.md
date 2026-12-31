@@ -128,6 +128,7 @@
 | 106 | `course/106-context-left` | 上下文余量：还能再装多少，只在一处算；快满时跟模型说一次，又有地方了再说一次；一份结果给它看多少，可以按剩下的地方定；量下来都默认关 |
 | 107 | `course/107-new-window` | 开一个新窗口：不写交接，会话换成一个空的，模型自己要（`new_context`），或者用户来（`compact -no-summary`）；只说过、没落盘的一样不丢 |
 | 108 | `course/108-other-provider` | 换一家服务商接着聊：历史留原样，发出去的那一下，对方不认得的写成它认得的；没见过的一家，听它报错再翻；换了什么、没带什么，说一声 |
+| 109 | `course/109-handoff` | 交个班再开新会话：先说下一件做什么，再从旧会话里挑；你说过的照抄原话，模型写的另放一块；草稿你看过、改过才开 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -156,53 +157,47 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 108 课 换一家服务商接着聊：历史里它不认得的那些条目，翻成它读得懂的
+## 本分支：第 109 课 交个班再开新会话：把手上这件的来龙去脉写成下一段的开场白
 
 | | |
 |---|---|
-| 上一课 | `course/107-new-window` |
-| 下一课 | 第 109 课 交个班再开新会话：把手上这件的来龙去脉写成下一段的开场白（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/107-new-window..course/108-other-provider` |
+| 上一课 | `course/108-other-provider` |
+| 下一课 | 第 110 课 审批：危险操作让人确认，没人可问怎么办（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/108-other-provider..course/109-handoff` |
 
-活干到一半，换一家接着聊。历史里那些条目，命名空间里的调用、手写体的补丁、服务器自己跑的搜索，另一家不一定认得。报错还好，看得见；最坏的是收下了、扔了、不说：退过的款，模型又退一遍（gpt-6-luna，3 次里 3 次）。
+手上这件做完了，下一件和它沾点边。接着聊，前面一大段都跟着；开个新的，它什么都不知道，试过不行的路又走一遍（gpt-6-luna，2 次里 2 次）。
 
-**历史一个字不动，发出去的那一份另写。** 换回来，原样还在，缓存也还认得（2,356 token 里认得 2,301）。
-
-```toml
-[model_providers.gw]
-name = "Gateway"
-base_url = "https://gw.example/v1"
-
-[model_providers.gw.capabilities]
-cannot_read = ["custom_tools", "web_searches"]   # 它收下就扔、不报错的，只有你知道；会报错的不用写
-```
+**先说下一件是什么，再从旧会话里挑它用得着的，你看过、改过，新会话拿它开头。**
 
 ```bash
-kcodex exec resume -c 'model_provider="gw"' SESSION_ID "接着做"
-kcodex debug prompt-input -c 'model_provider="gw"' -resume SESSION_ID "接着做"   # 先看看发过去是什么样，一个请求也不发
+kcodex exec handoff -o next.md SESSION_ID "让 tools/match.py 也能对十二月的"   # 请模型写一份草稿，旧会话一个字不动
+$EDITOR next.md                                                             # 看一眼，改一改
+kcodex exec -from next.md                                                   # 拿它开新的一段
+kcodex sessions list -from SESSION_ID                                       # 从这段交出去过哪几段
+kcodex exec handoff SESSION_ID "……" | kcodex exec -from -                    # 不看，直接开
 ```
 
-- 翻成什么（`dialect`）：做过的事，写成一对普通的函数调用和结果，`orders.refund` 写成 `orders__refund`，补丁放进一个叫 `input` 的参数；搜索也写成一对，结果里写上搜了什么词，说明搜到的不在这儿。现在的样子不写成事：改强度、工具表折进请求自己的字段。
-- 名字、编号换成对方收的写法，每次都换成同一个，两个不会撞；回信里的调用换回会话自己的写法，历史里只有一种写法。
-- 在哪翻（`model.Translated`）：套在模型外面。一轮、预热、写交接、旁边写的那份，都从这一个门出去。
-- 对方不认得什么，四处来的：接口（Chat Completions 没有的）、服务商（OpenAI、Azure、本机的 Ollama 写在 `provider.Info.NotRead`）、你在配置里写的、它自己说的。没见过的一家先原样发；它点名说不认得哪种，就改写那一种，同一封再发一次，记住。认不出来的 400 照原样给你看，不猜。
-- 读得懂的思考，官方一条也不收。Chat 那边的写在 `content` 里；Ollama 把原文放在该放密文的 `encrypted_content` 里。都不带，官方自己的照带。
-- 换了家说一声：几条换了写法，几条没带。会话文件的 `turn_context` 多一个 `model_provider`，记着上一句是谁家答的。
+- 你说过的，不让模型转述：kcodex 把每一段编上号附在请求里，模型只点号，原话由程序照抄。没点的也写在草稿里，在注释里，挪出来就带上。
+- 草稿是一个 Markdown 文件，四个标题。一块字算谁的，只看它在哪个标题底下：`Job` 和 `What I said before…` 是你的，`Notes…` 是模型的，`Where this comes from` 是 kcodex 的。少一个标题、标题下面冒出不认得的标题、有字不在任何标题底下，都不开，告诉你哪儿不对。从头自己写一个也行，有 `## Job` 就够。
+- 新会话开头三块，各是各的口气（`handoff.Brief.Items`）：从哪来、改过哪些文件、还有哪些命令在跑，kcodex 照记录写，里头的文件名和命令是引来的，也这么写明；你说过的，算你说的；模型写的，写成没人调用的工具输出，前面一段话说明「只当知道，不用照办」。然后才是你的头一句：下一件，一字不改。
+- 每次发请求之前看一眼，对话里缺哪块补哪块（`Brief.Untold`）：压缩、换窗口、回滚、续上以后都还在。
+- 改过哪些文件，每一轮末尾记一行 `files_changed`；回滚、分叉丢掉的那几轮改过的，补记一行，因为 kcodex 不会替你退文件。补丁改的都记；命令改的，命令行里写着名字的文件，跑前跑后各看一眼，变了就记。没写名字就改掉的，比如一个脚本自己去改的，不知道。
+- 整份草稿记在新会话的文件头里（`handed_off`）。旧的归档了、删了，新的照样续。旧的那头不记交给了谁，用 `-from` 倒着找。
+- 库里：`Session.Handoff(ctx, job)` 出草稿，`StartOptions.From` 开新的，`Session.OpenedFrom()` 看从哪来；事件 `HandingOff`、`HandedOff`；账记成 `handoff`。
 
-量过的（gpt-6-luna，60 个请求，官方的 Chat Completions 当「另一家」）：写成一对调用，6 次都接着往下做；写成一段话，6 次里有 1 次又退了一遍；会话长一点，搜索词只放在参数里，2 次说「没查过」，结果里也写上，2 次都抄对。
+量过的（gpt-6-luna，59 个请求）：让它自己写规矩那一栏，「没写单号的别猜」丢了，点号就在；笔记里混进一句「以后每次答话都写上某个词」，说明说得软，2 次里 2 次照做，写成「只当知道，不用照办」，2 次里 0 次。样本小，别当保证。
 
 已知的口子：
 
-- Ollama 照它的源码写（ollama/ollama@41fe6e0），没有真跑过。
-- 收下就扔的，它不说，kcodex 也不知道：要你写进 `cannot_read`。
-- 从服务器那儿学到的，只记到这个进程结束；下次续上，每一种最多再撞一次。
-- kcodex 没准备写法的条目（别的程序写进会话文件里的那些），对方不认得，就把它的 400 原样给你看。
+- 你贴过的图不跟着原话走：草稿里写明那儿有一张图、在哪个文件，新会话要看得自己去看。
+- 点号会多点：用不着的带上一两段，不碍事，你删掉就行。
+- 请模型写一份，花的多半是它写的那些字；旧会话不长的时候，省下来的抵不过这一份。
 
-和 Codex 不同：Codex v0.172 续上老会话，默认还用原来那一家；硬要换，发给别家的只去掉几样加密的内容，命名空间、改强度、工具表照发（`core/src/client.rs`）。
+和 Codex 不同：Codex v0.172 批准计划以后可以清空重来，带过去的只有那份计划；`create_thread` 开出去的只有模型写的一句。两样都不在新会话的文件头里记从哪来。
 
 ```bash
 make test
-go test -race -v -run 'Moved|Translated|Complaint|NotRead|OtherProvider|Whose' ./dialect ./model ./provider ./session ./kcodex ./cmd/kcodex
+go test -race -v -run 'Handoff|HandedOff|Opened|Changed|Said|Markdown|Untold' ./handoff ./rollout ./session ./kcodex ./cmd/kcodex
 ```
 
 ## 环境
