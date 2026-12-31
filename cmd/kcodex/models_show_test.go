@@ -22,8 +22,12 @@ func TestCompactAt(t *testing.T) {
 		{config.Values{ModelAutoCompactTokenLimit: 92_000, ModelAutoCompactTokenLimitScope: "body_after_prefix"},
 			"92,000 (model_auto_compact_token_limit = 92,000), of what comes after the first request; at 95,000 in any case; the summary is begun at 80,000"},
 		{config.Values{ModelPostTurnCompactThresholdPercent: 50}, "90,000 (90% of the window); once a turn is over, at 47,500 (50% of the usable); the summary is begun at 80,000"},
+		{config.Values{ModelIdleCompactLeadMinutes: 12}, "90,000 (90% of the window); the summary is begun at 80,000"},
 		{config.Values{ModelAsyncCompactThresholdPercent: 65}, "90,000 (90% of the window); the summary is begun at 65,000"}, // Lesson 104
 		{config.Values{Features: map[string]bool{"async_compaction": false}}, "90,000 (90% of the window)"},
+		{config.Values{Features: map[string]bool{"async_compaction": false, "idle_compaction": true}}, "90,000 (90% of the window); while nobody is there, one is written 5 min before the cache may be gone, if it is worth it"}, // Lesson 105
+		{config.Values{ModelIdleCompactLeadMinutes: 12, ModelIdleCompactMinTokens: 40_000, Features: map[string]bool{"async_compaction": false, "idle_compaction": true}},
+			"90,000 (90% of the window); while nobody is there, one is written 12 min before the cache may be gone, if it is worth it, from 40,000 on"},
 		{config.Values{Features: map[string]bool{"auto_compaction": false}}, "never (auto_compaction is off)"},
 	} {
 		if got := compactAt(modelOverrides(tc.cfg).Apply(m), tc.cfg); got != tc.want {

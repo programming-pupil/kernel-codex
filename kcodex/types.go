@@ -88,6 +88,12 @@ type (
 	CompactingAhead = engine.CompactingAhead
 	Ahead           = engine.Ahead
 	AheadDropped    = engine.AheadDropped
+	// IdleLook is what a session saw that looked, while nobody was there, whether to have a
+	// summary written, and AheadReady that the one it began is there. The next Run hands them on,
+	// before what the turn does. Lesson 105.
+	IdleLook   = engine.IdleLook
+	Unwritten  = engine.Unwritten
+	AheadReady = engine.AheadReady
 	// Unopened is what the server made of the conversation and the model cannot open,
 	// Source what a summary is written of then; UnopenedError is why a turn stopped that
 	// nobody could help. ThoughtsLeftOut: the same with what a model thought. Lesson 103.

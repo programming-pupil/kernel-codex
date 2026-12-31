@@ -248,8 +248,14 @@ func modelOverrides(cfg config.Values) models.Overrides {
 // the line is, modelOverrides has, and whether there is one, the features.
 // Lesson 96.
 func autoCompact(cfg config.Values) kc.AutoCompact {
-	return kc.AutoCompact{Counts: compact.Scope(cfg.ModelAutoCompactTokenLimitScope), AfterTurn: cfg.ModelPostTurnCompactThresholdPercent,
-		Ahead: cmp.Or(cfg.ModelAsyncCompactThresholdPercent, compact.AheadPercent)} // Lesson 104: the feature says whether
+	return kc.AutoCompact{
+		Counts:    compact.Scope(cfg.ModelAutoCompactTokenLimitScope),
+		AfterTurn: cfg.ModelPostTurnCompactThresholdPercent,
+		// Lessons 104 and 105: whether at all, the features say.
+		Ahead:    cmp.Or(cfg.ModelAsyncCompactThresholdPercent, compact.AheadPercent),
+		Idle:     time.Duration(cfg.ModelIdleCompactLeadMinutes) * time.Minute,
+		IdleFrom: cfg.ModelIdleCompactMinTokens,
+	}
 }
 
 // compactBy is who makes a conversation short, by what the config asks and provider id can
@@ -359,6 +365,14 @@ func compactAt(m models.Info, cfg config.Values) string {
 	}
 	if on.Enabled(features.AsyncCompaction) { // Lesson 104
 		at += "; the summary is begun at " + tokens(line.Ahead)
+	}
+	if on.Enabled(features.IdleCompaction) { // Lesson 105
+		when := autoCompact(cfg)
+		lead := cmp.Or(when.Idle, compact.BeforeGone)
+		at += fmt.Sprintf("; while nobody is there, one is written %d min before the cache may be gone, if it is worth it", int(lead.Minutes()))
+		if n := when.IdleFrom; n > 0 {
+			at += ", from " + tokens(n) + " on"
+		}
 	}
 	return at
 }

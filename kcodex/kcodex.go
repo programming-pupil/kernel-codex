@@ -215,9 +215,15 @@ type Config struct {
 	// The summary for that is written ahead, while the turn goes on, from AutoCompact.Ahead
 	// percent of the window on, 0: compact.AheadPercent. The feature async_compaction, off,
 	// has none written ahead. Lesson 104.
+	//
+	// With the feature idle_compaction, which is off, a session that nobody says anything to has one
+	// written AutoCompact.Idle before the server may drop the conversation from its cache, 0:
+	// compact.BeforeGone, if it is worth it (compact.Bet) and there are AutoCompact.IdleFrom
+	// tokens. It is put in if the next turn starts after that. The program need not do anything,
+	// but not to close the session: the next Run tells what was done meanwhile. Lesson 105.
 	AutoCompact AutoCompact
 	// OneTurn says that a session runs one turn, and is closed then: as that ends, no summary
-	// is begun for the next. Lesson 104.
+	// is begun for the next, nor later. Lesson 104.
 	OneTurn bool
 	// ManagedInstructions, if not "", are those of whoever runs the program
 	// for others: what holds whatever its users, a project or the
@@ -632,6 +638,8 @@ type Agent struct {
 	neverCompact bool
 	// ahead is Config.AutoCompact.Ahead, or what that is if nobody says. Lesson 104.
 	ahead int
+	// idle is the same of Config.AutoCompact.Idle. Lesson 105.
+	idle time.Duration
 	// outputsDir is Config's: setFeatures reads it, and Delete (Lesson 92).
 	outputsDir string
 	// ask is Config.Ask: a Run calls it (Lesson 61).
@@ -678,6 +686,10 @@ func (a *Agent) setFeatures(c *session.Config, on features.Set) {
 	c.AutoCompact.Ahead = 0
 	if on.Enabled(features.AsyncCompaction) { // Lesson 104
 		c.AutoCompact.Ahead = a.ahead
+	}
+	c.AutoCompact.Idle = 0
+	if on.Enabled(features.IdleCompaction) { // Lesson 105
+		c.AutoCompact.Idle = a.idle
 	}
 	c.Access.Auto = on.Enabled(features.CliDaybreak)
 	c.UntrustedAsMessages = !on.Enabled(features.UntrustedAsToolOutput) // Lesson 82
@@ -971,6 +983,7 @@ func New(cfg Config) (*Agent, error) {
 		outputsDir:       cfg.OutputsDir,
 		neverCompact:     cfg.AutoCompact.Off,                                 // Lesson 96
 		ahead:            cmp.Or(cfg.AutoCompact.Ahead, compact.AheadPercent), // Lesson 104
+		idle:             cmp.Or(cfg.AutoCompact.Idle, compact.BeforeGone),    // Lesson 105
 		ask:              cfg.Ask,
 		tools:            slices.Clone(cfg.Tools),
 		reg:              reg,

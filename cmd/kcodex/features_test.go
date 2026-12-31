@@ -26,6 +26,7 @@ code_mode_only                  under development  false
 command_sessions_world_state    under development  true
 current_time_reminder           under development  false
 deferred_tool_world_state       stable             true
+idle_compaction                 under development  false
 image_generation                stable             false
 incremental_exec_tools          under development  true
 incremental_tools               stable             true
@@ -53,6 +54,7 @@ code_mode_only                  under development  false
 command_sessions_world_state    under development  true
 current_time_reminder           under development  false
 deferred_tool_world_state       stable             true
+idle_compaction                 under development  false
 image_generation                stable             false
 incremental_exec_tools          under development  true
 incremental_tools               stable             true
@@ -81,6 +83,7 @@ code_mode_only                  under development  false
 command_sessions_world_state    under development  true
 current_time_reminder           under development  false
 deferred_tool_world_state       stable             true
+idle_compaction                 under development  false
 image_generation                stable             false
 incremental_exec_tools          under development  true
 incremental_tools               stable             true
@@ -107,6 +110,7 @@ code_mode_only                  under development  false
 command_sessions_world_state    under development  true
 current_time_reminder           under development  false
 deferred_tool_world_state       stable             true
+idle_compaction                 under development  false
 image_generation                stable             false
 incremental_exec_tools          under development  true
 incremental_tools               stable             true

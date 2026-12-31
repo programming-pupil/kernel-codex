@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/pelletier/go-toml/v2"
 
@@ -379,6 +380,13 @@ type Values struct {
 	// 1 to 89: at 90 the conversation is made short, and the user waits. Codex has it in
 	// [features.async_compaction]. Lesson 104.
 	ModelAsyncCompactThresholdPercent int `toml:"model_async_compact_threshold_percent"`
+	// ModelIdleCompactLeadMinutes, if more than 0, is how many minutes before the server may drop
+	// the conversation from its cache a summary is written, while nobody is there (the feature
+	// idle_compaction). 1 to 29. Codex has no such thing. Lesson 105.
+	ModelIdleCompactLeadMinutes int `toml:"model_idle_compact_lead_minutes"`
+	// ModelIdleCompactMinTokens, if more than 0, is how many tokens the conversation has to have
+	// for that. Fewer than it takes for the summary to be worth it change nothing. Lesson 105.
+	ModelIdleCompactMinTokens int64 `toml:"model_idle_compact_min_tokens"`
 	// ToolOutputTokenLimit, if more than 0, is how much of a tool's output
 	// is kept, in tokens: 4 bytes a token, for a model whose catalog entry
 	// counts bytes.
@@ -536,6 +544,14 @@ func (s *Stack) Values() (Values, error) {
 	if n := v.ModelAsyncCompactThresholdPercent; n < 0 || n > compact.MostAhead { // Lesson 104
 		const key = "model_async_compact_threshold_percent"
 		return v, fmt.Errorf("config: %s = %d%s: want 1 to %d, for at 90%% of the window the conversation is made short; the feature async_compaction, off, does without", key, n, s.from(key), compact.MostAhead)
+	}
+	if n := v.ModelIdleCompactLeadMinutes; n < 0 || time.Duration(n)*time.Minute >= compact.MostBeforeGone { // Lesson 105
+		const key = "model_idle_compact_lead_minutes"
+		return v, fmt.Errorf("config: %s = %d%s: want 1 to %d, for the server may drop the conversation half an hour after it had it last; the feature idle_compaction, off, has none written", key, n, s.from(key), int(compact.MostBeforeGone.Minutes())-1)
+	}
+	if n := v.ModelIdleCompactMinTokens; n < 0 {
+		const key = "model_idle_compact_min_tokens"
+		return v, fmt.Errorf("config: %s = %d%s: want 0 or more", key, n, s.from(key))
 	}
 	return v, s.resolveAuthDirs(v.ModelProviders)
 }

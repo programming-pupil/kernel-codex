@@ -126,6 +126,12 @@ func (s *Session) run(ctx context.Context, startTurn func(context.Context) (sess
 			}
 			continue
 		}
+		if ev.ID == "" && ofIdle(ev.Msg) { // Lesson 105: from before the turn, or while it runs
+			if on != nil {
+				on(ev.Msg.(session.TurnEvent).Event)
+			}
+			continue
+		}
 		if ev.ID != start.TurnID && !ofScript(ev.Msg) {
 			continue // SessionConfigured, or the answer to some other submission
 		}
@@ -173,6 +179,18 @@ func ofScript(m session.Msg) bool {
 			return ev.Parent != ""
 		case ToolDone:
 			return ev.Parent != ""
+		}
+	}
+	return false
+}
+
+// ofIdle says whether m, of no turn, is of the summary that was written while nobody was there: a
+// Run hands it on, though it was no turn's doing. The user has paid for it. Lesson 105.
+func ofIdle(m session.Msg) bool {
+	if m, ok := m.(session.TurnEvent); ok {
+		switch m.Event.(type) {
+		case IdleLook, CompactingAhead, AheadReady, AheadDropped:
+			return true
 		}
 	}
 	return false

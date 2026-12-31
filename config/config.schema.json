@@ -60,6 +60,10 @@
           "description": "Tell the model in the conversation, not in tool_search, where the tools it can look for come from. Stable; on by default.",
           "type": "boolean"
         },
+        "idle_compaction": {
+          "description": "While nobody is there, write the summary before the server drops the conversation from its cache. Under development; off by default.",
+          "type": "boolean"
+        },
         "image_generation": {
           "description": "Let the model have pictures made, each of them paid with the provider's key. Stable; off by default.",
           "type": "boolean"
@@ -159,6 +163,12 @@
       "type": "string"
     },
     "model_context_window": {
+      "type": "integer"
+    },
+    "model_idle_compact_lead_minutes": {
+      "type": "integer"
+    },
+    "model_idle_compact_min_tokens": {
       "type": "integer"
     },
     "model_instructions_file": {

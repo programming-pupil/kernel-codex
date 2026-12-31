@@ -171,6 +171,11 @@ const (
 	// the turn goes on, so that nobody waits for it. Codex's, which has it for what the server
 	// makes only, and off. Lesson 104.
 	AsyncCompaction = "async_compaction"
+	// IdleCompaction: shortly before the server may drop a conversation from its cache, while
+	// nobody is there, a summary is written, for whoever comes back later than that. kcodex's own
+	// flag. Off: it costs something each time, and saves only if they do come back late, and then
+	// little more than what is done without it (ShortenedOutputs). Lesson 105.
+	IdleCompaction = "idle_compaction"
 	// ShortenedOutputs: what tools returned long ago gives way to a few lines and the
 	// path of a file with all of it, once that is cheaper than to go on sending it. kcodex's
 	// own flag: Codex keeps all of it till the conversation is compacted. Lesson 101.
@@ -182,7 +187,7 @@ const (
 )
 
 // All is kcodex's features. Their stages and defaults are Codex's, but
-// for SavedOutputs, WashedOutputs, TerminalScreens, AutoCompaction, ShortenedOutputs
+// for SavedOutputs, WashedOutputs, TerminalScreens, AutoCompaction, IdleCompaction, ShortenedOutputs
 // and UIPlugins, which Codex does not have, and the defaults of ImageGeneration, of AsyncCompaction,
 // which Codex has off, and of CommandSessions
 // and IncrementalExecTools, which Codex turned on after v0.172 (PRs 65746 and
@@ -267,6 +272,10 @@ var All = Registry{
 	{
 		Key: AsyncCompaction, Stage: UnderDevelopment, Default: true,
 		Doc: "write the summary for that ahead, while the turn goes on",
+	},
+	{
+		Key: IdleCompaction, Stage: UnderDevelopment, Default: false,
+		Doc: "while nobody is there, write the summary before the server drops the conversation from its cache",
 	},
 	{
 		Key: ShortenedOutputs, Stage: Stable, Default: true,
