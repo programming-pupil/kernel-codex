@@ -479,6 +479,11 @@ func (it Item) IsToolOutput() bool {
 		it.Type == "tool_search_output" && !it.serverSearch()
 }
 
+// FromModel says whether the model wrote it: something it said or thought, or a call.
+func (it Item) FromModel() bool {
+	return it.Role == "assistant" || it.Type == "reasoning" || it.IsToolCall()
+}
+
 // CallInput is what the call was made with, as the model wrote it: a
 // function's Arguments, a custom tool's Input.
 func (it Item) CallInput() string {

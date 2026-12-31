@@ -94,6 +94,21 @@ func lookups(input []codexapi.Item) []int {
 	return append(ends[max(0, len(ends)-1-lookBack):], Opening(input))
 }
 
+// Reached is up to where the server finds input in its cache once the item
+// at i is another than it was, all before it is as it was, and every
+// request of the conversation so far was kept: how many items come before.
+// It is the last breakpoint before i, if that is one of the last few, and
+// else the end of the opening. Lesson 101.
+func Reached(input []codexapi.Item, i int) int {
+	n := 0
+	for _, end := range lookups(input) {
+		if end <= i {
+			n = max(n, end)
+		}
+	}
+	return n
+}
+
 // Trail follows the requests of a conversation, and says of each what the
 // server may have kept of it: Next before it is sent, Replied once its
 // reply is whole. It knows of no other session's. The zero Trail is ready.

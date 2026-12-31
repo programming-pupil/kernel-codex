@@ -104,6 +104,45 @@ func TestTrailAsMeasured(t *testing.T) {
 	}
 }
 
+// TestReached: whichever item of a long conversation is another than it was, the
+// next one is read from the cache up to where a Trail says that it is. Lesson 101.
+func TestReached(t *testing.T) {
+	var tr Trail
+	r := request(say("developer", "说明"), say("user", "看一下"))
+	for i := range 30 {
+		tr.Replied(r, usage(2_000+100*i, 0, 0))
+		id := string(rune('a' + i))
+		r.Input = append(slices.Clip(r.Input), call(id), output(id, "有"))
+		if i%7 == 3 {
+			tr.Replied(r, usage(2_050+100*i, 0, 0))
+			r.Input = append(r.Input, msg("assistant", "看完了。"), say("user", "再看"))
+		}
+	}
+	far, near := 0, 0
+	for i := 1; i < len(r.Input)-1; i++ { // the last one is new
+		next := r
+		next.Input = slices.Clone(r.Input)
+		next.Input[i] = say("assistant", "改了")
+		if isOutput(r.Input[i]) {
+			next.Input[i] = output(r.Input[i].CallID, "没了")
+		} else if r.Input[i].Role == "user" {
+			next.Input[i] = say("user", "别看")
+		}
+		got, want := Reached(next.Input, i), tr.Next(next).Items
+		if got != want {
+			t.Errorf("item %d: up to %d, want %d", i, got, want)
+		}
+		if want == 1 {
+			far++
+		} else {
+			near++
+		}
+	}
+	if far < 10 || near < 10 {
+		t.Errorf("%d too far back, %d not: the test tells little", far, near)
+	}
+}
+
 // TestTrailOpening: two sessions that start alike and ask different things.
 // The second may have the opening from the first; if it does not, the trail
 // says the server had less.

@@ -101,7 +101,7 @@ func Restore(saved *rollout.Saved) *Restored {
 			if it.IsToolOutput() {
 				answered[it.CallID] = true
 			}
-			if fromModel(it) {
+			if it.FromModel() {
 				answers()
 			}
 			items = append(items, it)

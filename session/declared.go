@@ -28,7 +28,7 @@ func (c *Config) declares(items []codexapi.Item, lite bool) bool {
 		return lite
 	}
 	since := items[fragment.Last(items, fragment.ConversationSummary)+1:]
-	return c.IncrementalTools && !slices.ContainsFunc(since, fromModel)
+	return c.IncrementalTools && !slices.ContainsFunc(since, codexapi.Item.FromModel)
 }
 
 // tools are the tools of the request the turn is at, after items; or, if it was
@@ -55,9 +55,4 @@ func (r *requestTools) changed(items []codexapi.Item) []codexapi.Item {
 		return declared.UpdateWhole(items, r.now, r.later)
 	}
 	return declared.Update(items, r.now, r.later)
-}
-
-// fromModel says whether the model wrote it.
-func fromModel(it codexapi.Item) bool {
-	return it.Role == "assistant" || it.Type == "reasoning" || it.IsToolCall()
 }
