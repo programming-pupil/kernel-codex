@@ -34,6 +34,15 @@ type lastTurn struct {
 	first int64
 }
 
+// lastRead is what the last request had that was answered: the first so many items of the
+// history, and how many tokens the server counted in it, 0 if it said nothing. That is what
+// the server has in its cache. No items: nobody knows, or they are not what they were. It is
+// not in the session's file. Lesson 104.
+type lastRead struct {
+	items  int
+	tokens int64
+}
+
 // answerer is a model that has answered in this conversation, and what its turn asked it
 // with. It can read all there was up to its reply, and the server has that in its cache for
 // it: for a request that starts the same, down to these.
@@ -76,17 +85,26 @@ func (t turnLast) sent() (at time.Time, beside []codexapi.Tool) {
 	return at, beside
 }
 
+// read is Session.lastRead. Lesson 104.
+func (t turnLast) read() (r lastRead) {
+	t.p.do(func() { r = t.s.lastRead })
+	return r
+}
+
 // replied notes who gave a reply, and its usage: how many tokens the server counted,
 // with the history as it is now, the reply's items in it, and the tools the
 // request had. Of one without a usage, or with an empty one, only who: what
-// it wrote stays with what is to be estimated. Lesson 88.
-func (t turnLast) replied(by answerer, u *codexapi.Usage, tools *requestTools) {
+// it wrote stays with what is to be estimated. Lesson 88. read is how many items of the
+// history the request had.
+func (t turnLast) replied(by answerer, u *codexapi.Usage, tools *requestTools, read int) {
 	n := u.Total()
 	t.p.do(func() {
 		t.s.last.by, t.s.lastAt, t.s.lastBeside = by, time.Now(), tools.beside() // Lesson 101
+		t.s.lastRead = lastRead{items: read}
 		if n == 0 {
 			return
 		}
+		t.s.lastRead.tokens = int64(u.InputTokens)
 		t.s.last.tokens, t.s.last.items = int64(n), t.s.history.Len()
 		if t.s.last.first == 0 {
 			t.s.last.first = int64(u.InputTokens)

@@ -146,6 +146,8 @@ type turnContext struct {
 	answered func(*engine.Result)
 	// short is how the turn fared with making the conversation short. Lesson 96.
 	short shortenings
+	// ahead is the session's summary that is written on the side, if there is one. Lesson 104.
+	ahead *ahead
 }
 
 // regularTask answers user input: one turn of the engine, whose events go
@@ -290,11 +292,12 @@ func (tc *turnContext) leg(ctx context.Context, m models.Info, cfg engine.Config
 	drawing := tc.newDrawing(cfg.Meta)  // Lesson 69
 	by := tc.answerer(m)
 	var sent tokencount.Size
+	var read int                                                        // how many items the request has. Lesson 104
 	cfg.Billed = func(b engine.Bill) { tc.billed(spend.Turn, b, sent) } // Lesson 89
 	cfg.Notify = func(ev engine.Event) {
 		switch e := ev.(type) {
 		case engine.RequestSent:
-			sent = tc.size(m, nil)
+			sent, read = tc.size(m, nil), len(tc.history.ForPrompt())
 			e.Context = sent // Lesson 88
 			if search != nil {
 				search.asked(e.Input)
@@ -306,7 +309,7 @@ func (tc *turnContext) leg(ctx context.Context, m models.Info, cfg engine.Config
 		case engine.ReplyReceived:
 			// Who answers, and the usage: what the next turn checks the history
 			// against (Lesson 35).
-			tc.last.replied(by, e.Reply.Usage, tc.req)
+			tc.last.replied(by, e.Reply.Usage, tc.req, read)
 			tc.absent.back(by.model)
 			tc.pin.replied()
 			tc.short.replies++ // Lesson 96
@@ -322,8 +325,11 @@ func (tc *turnContext) leg(ctx context.Context, m models.Info, cfg engine.Config
 	cfg.Pending = tc.came
 	cfg.Pause = func() bool { // Lesson 96
 		l := tc.look(m, 0)
-		_, _, _, due := tc.old(l) // Lesson 101
-		return l.at > 0 || due
+		if _, _, _, due := tc.old(l); due || l.at > 0 { // Lesson 101
+			return true
+		}
+		tc.writeAhead(m, l) // Lesson 104
+		return tc.readyAhead(l)
 	}
 	if tc.cfg.InstantInterrupt {
 		cfg.Preempt = tc.pending.arrived // Lesson 14

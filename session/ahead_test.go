@@ -1,15 +1,135 @@
 package session
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"slices"
+	"strings"
+	"sync"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/compact"
+	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/fragment"
+	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
 	"github.com/programming-pupil/kernel-codex/tools/unifiedexec"
 	"github.com/programming-pupil/kernel-codex/worldstate"
 )
+
+// Lesson 104: the summary written while the turn goes on.
+
+// desk is a server that is asked two things at a time: turns has the replies to what the turns
+// ask, in order, and sums those to what asks for a summary, or to have one made.
+type desk struct {
+	t           *testing.T
+	mu          sync.Mutex
+	turns, sums []modeltest.Reply
+	// asked are the requests of the turns, and side those for a summary.
+	asked, side []model.Prompt
+}
+
+func (d *desk) answer(_ int, p model.Prompt) modeltest.Reply {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	to, from := &d.asked, &d.turns
+	if asksToSum(p) || modeltest.Triggered(p.Input) {
+		to, from = &d.side, &d.sums
+	}
+	*to = append(*to, p)
+	if len(*from) == 0 {
+		d.t.Errorf("there is no reply left for %q", describeItems(p.Input))
+		return modeltest.Fail(errors.New("no reply left"))
+	}
+	r := (*from)[0]
+	*from = (*from)[1:]
+	return r
+}
+
+func (d *desk) left() int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return len(d.turns) + len(d.sums)
+}
+
+// step is a reply that calls the tool, call_n, with which the conversation has total tokens.
+func step(n, total int) modeltest.Reply {
+	return withUsage(modeltest.Calls(modeltest.Call(fmt.Sprint("call_", n), "lookup", fmt.Sprintf(`{"q":"q%d"}`, n))), total)
+}
+
+func answers(text string, total int) modeltest.Reply { return withUsage(modeltest.Answer(text), total) }
+
+// atDesk is a session with d for its server. The line is at 2,000 tokens, and a summary is
+// begun ahead from 1,778 on. during is what goes on while the tool runs for a call; nil:
+// nothing.
+func atDesk(t *testing.T, d *desk, during map[string]func(*Session), change func(*Config)) *Session {
+	t.Helper()
+	d.t = t
+	var s *Session
+	cfg := config(modeltest.NewFunc(t, d.answer))
+	cfg.Engine.RunTool = func(_ context.Context, c codexapi.Item) string {
+		if f := during[c.CallID]; f != nil {
+			f(s)
+		}
+		return "ok " + c.CallID
+	}
+	cfg.Rollout = newRollout(t, t.TempDir(), nil)
+	window(100_000, 2_000)(&cfg)
+	cfg.AutoCompact.Ahead = compact.AheadPercent
+	if change != nil {
+		change(&cfg)
+	}
+	s = Start(t.Context(), cfg)
+	t.Cleanup(func() {
+		_ = s.ShutdownAndWait(context.Background())
+		if n := d.left(); n > 0 {
+			t.Errorf("%d replies were never asked for", n)
+		}
+	})
+	return s
+}
+
+// written waits until the draft there is is over.
+func written(s *Session) {
+	if d := s.ahead.of(s.window); d != nil {
+		<-d.done
+	}
+}
+
+// aheads is happened with what became of the summary on the side.
+func aheads(evs []Event) (out []string) {
+	for _, ev := range evs {
+		te, _ := ev.Msg.(TurnEvent)
+		switch e := te.Event.(type) {
+		case engine.CompactingAhead:
+			out = append(out, "begun")
+		case engine.AheadDropped:
+			out = append(out, "dropped: "+e.Err.Error())
+		case engine.Compacted:
+			if e.Ahead != nil {
+				out = append(out, fmt.Sprintf("put in, %d after it", e.Ahead.Kept))
+			} else {
+				out = append(out, "compacted")
+			}
+		case engine.Compacting:
+			if e.Ahead {
+				out = append(out, "waits")
+			} else {
+				out = append(out, "compacting")
+			}
+		case engine.RequestSent:
+			out = append(out, fmt.Sprint("request ", e.N))
+		}
+		if _, ok := ev.Msg.(TurnAborted); ok {
+			out = append(out, "aborted")
+		}
+	}
+	return out
+}
 
 // order is what items are, a word each.
 func order(items []codexapi.Item) (out []string) {
@@ -38,6 +158,229 @@ func same(t *testing.T, what string, got, want []string) {
 	}
 }
 
+// which is one of those there are, from 0 on. The test is over if there are not so many.
+func which[E any](t *testing.T, those []E, n int) E {
+	t.Helper()
+	if n >= len(those) {
+		t.Fatalf("there are %d of %T, and no number %d", len(those), those, n)
+	}
+	return those[n]
+}
+
+// TestAhead: the turn goes on while the summary is written, by the model or by the server, and
+// it takes its place between two requests. It is of what the server had read: what came after
+// that stays, after it. The file, read back, has the same; and all that was said, once.
+func TestAhead(t *testing.T) {
+	for name, by := range map[string]compact.By{"model": compact.ByModel, "server": compact.ByServer} {
+		t.Run(name, func(t *testing.T) {
+			g := modeltest.NewGate()
+			d := &desk{turns: []modeltest.Reply{step(1, 1_000), step(2, 1_800), step(3, 1_850), answers("都改完了。", 900)}}
+			what := "conversation_summary"
+			d.sums = []modeltest.Reply{sums(1_900).Hold(0, g)}
+			if by == compact.ByServer {
+				what = "compaction"
+				d.sums = []modeltest.Reply{withUsage(modeltest.Items(modeltest.Sealed("gpt-6-luna", 400)), 1_900).Hold(0, g)}
+			}
+			s := atDesk(t, d, map[string]func(*Session){"call_3": func(s *Session) {
+				select {
+				case <-g.Reached(): // it was asked for, and the turn has gone on
+				case <-time.After(5 * time.Second):
+					t.Error("no summary was asked for")
+				}
+				g.Open()
+				written(s)
+			}}, func(c *Config) { c.CompactBy = by })
+			evs := hears(t, s, "把 a 和 b 都改了")
+			same(t, "events", aheads(evs), []string{"request 1", "request 2", "begun", "request 3", "put in, 4 after it", "request 4"})
+			if done := ended(evs); done.Err != nil || done.Result.Requests != 4 {
+				t.Errorf("TurnComplete %+v", done)
+			}
+			if in := order(which(t, d.side, 0).Input); len(in) != 5 || !slices.Equal(in[:4], []string{"instructions", "user 把 a 和 b 都改了", "call_1", "→call_1"}) {
+				t.Errorf("the summary is asked for with %q", in)
+			}
+			same(t, "the turn goes on with", order(which(t, d.asked, 3).Input), []string{"instructions", "user 把 a 和 b 都改了", what, "call_2", "→call_2", "call_3", "→call_3"})
+			if _, saved := fromFile(t, s.rec.Path()); saved != now(t, s) {
+				t.Errorf("the file has\n%s", saved)
+			}
+			if by == compact.ByServer { // Lesson 103: a model that cannot open it reads what was said
+				o, err := asSaid(s)
+				if err != nil {
+					t.Fatal(err)
+				}
+				same(t, "what was said", order(o.items), []string{"instructions", "user 把 a 和 b 都改了", "call_1", "→call_1", "call_2", "→call_2", "call_3", "→call_3", "assistant 都改完了。"})
+			}
+			c := which(t, of[engine.Compacted](evs), 0)
+			if c.Ahead == nil {
+				t.Fatal("it was not written ahead")
+			}
+			if c.Phase != engine.WithinTurn || c.Ahead.Took <= 0 || c.Ahead.Waited > c.Ahead.Took || c.Ahead.By != "" || (c.Sealed != nil) != (by == compact.ByServer) {
+				t.Errorf("%+v, %+v", c, c.Ahead)
+			}
+			if c.Before.Total() < 1_850 || c.After.Total() > 1_000 {
+				t.Errorf("%d tokens → %d", c.Before.Total(), c.After.Total())
+			}
+			same(t, "paid for", paidFor(t, s.id, s.rec.Path()), []string{"turn 1000", "turn 1800", "turn 1850", "compact_ahead 1900", "turn 900"})
+		})
+	}
+}
+
+// TestAheadWaits: the line is there before the summary is. The turn waits for that one, and
+// asks for no other.
+func TestAheadWaits(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		g := modeltest.NewGate()
+		d := &desk{
+			turns: []modeltest.Reply{step(1, 1_000), step(2, 1_800), step(3, 2_100), answers("都改完了。", 900)},
+			sums:  []modeltest.Reply{sums(1_900).Hold(0, g)},
+		}
+		s := atDesk(t, d, map[string]func(*Session){"call_3": func(*Session) {
+			time.Sleep(3 * time.Second)
+			time.AfterFunc(5*time.Second, g.Open)
+		}}, nil)
+		evs := hears(t, s, "把 a 和 b 都改了")
+		same(t, "events", aheads(evs), []string{"request 1", "request 2", "begun", "request 3", "waits", "put in, 4 after it", "request 4"})
+		if a := which(t, of[engine.Compacted](evs), 0).Ahead; a == nil || a.Took != 8*time.Second || a.Waited != 5*time.Second {
+			t.Errorf("%+v", a)
+		}
+		if w := which(t, of[engine.Compacting](evs), 0); w.Counted < 2_000 || w.Line != 2_000 || w.Phase != engine.WithinTurn {
+			t.Errorf("%+v", w)
+		}
+	})
+}
+
+// TestAheadOfNoUse: nothing comes of it. The conversation is made short at the line, as if there
+// had been none; and it is not begun a second time before that.
+// TestAheadAgain: one for each time the conversation was made short.
+func TestAheadAgain(t *testing.T) {
+	d := &desk{
+		turns: []modeltest.Reply{step(1, 1_000), step(2, 1_800), step(3, 1_850), step(4, 1_000), step(5, 1_800), step(6, 1_850), answers("都改完了。", 900)},
+		sums:  []modeltest.Reply{sums(1_900), sums(1_900)},
+	}
+	s := atDesk(t, d, map[string]func(*Session){"call_3": written, "call_6": written}, nil)
+	evs := hears(t, s, "把 a 和 b 都改了")
+	same(t, "events", aheads(evs), []string{"request 1", "request 2", "begun", "request 3", "put in, 4 after it",
+		"request 4", "request 5", "begun", "request 6", "put in, 4 after it", "request 7"})
+	same(t, "the turn goes on with", order(which(t, d.asked, 6).Input), []string{"instructions", "user 把 a 和 b 都改了", "conversation_summary", "call_5", "→call_5", "call_6", "→call_6"})
+}
+
+// TestAheadRefusedStill: put in, and the server finds the conversation too long even so. That one
+// was not made of all there is, so there is another to be made: the turn goes on.
+func TestAheadRefusedStill(t *testing.T) {
+	long := modeltest.Fail(&codexapi.APIError{StatusCode: 400, Code: "context_length_exceeded", Message: "too long"})
+	d := &desk{
+		turns: []modeltest.Reply{step(1, 10_000), step(2, 18_000), step(3, 18_100), long, answers("都改完了。", 900)},
+		sums:  []modeltest.Reply{sums(18_100), sums(5_000)},
+	}
+	s := atDesk(t, d, nil, func(c *Config) {
+		window(100_000, 20_000)(c)
+		c.Engine.RunTool = func(_ context.Context, c codexapi.Item) string {
+			if c.CallID == "call_3" {
+				return strings.Repeat("改 main.go。\n", 600)
+			}
+			return "ok"
+		}
+	})
+	evs := hears(t, s, "把 a 和 b 都改了")
+	if got := aheads(evs); ended(evs).Err != nil || !slices.Equal(got[max(len(got)-5, 0):], []string{"request 4", "compacting", "request 5", "compacted", "request 6"}) {
+		t.Fatalf("%q: %v", got, ended(evs).Err)
+	}
+	same(t, "the turn goes on with", order(which(t, d.asked, 4).Input), []string{"instructions", "user 把 a 和 b 都改了", "conversation_summary"})
+}
+
+// TestAheadMadeHere: the server makes the conversation short by itself while the summary is being
+// written. What it made is of more than that: it stays.
+// TestAheadTidied: the answer is there, and the conversation is to be made short now, while the
+// user reads it (compact.When.AfterTurn). One is on its way: no other is begun.
+// TestAheadStopped: the user stops the turn, and the summary is written all the same. The next
+// turn starts with it, and with all that came after what it is of: the one that was stopped, that
+// it was, and what the user says now.
+func TestAheadStopped(t *testing.T) {
+	g := modeltest.NewGate()
+	d := &desk{
+		turns: []modeltest.Reply{step(1, 1_000), step(2, 1_800), step(3, 1_850), answers("好。", 700)},
+		sums:  []modeltest.Reply{sums(1_900).Hold(0, g)},
+	}
+	s := atDesk(t, d, nil, func(c *Config) {
+		run := c.Engine.RunTool
+		c.Engine.RunTool = func(ctx context.Context, call codexapi.Item) string {
+			if call.CallID == "call_3" {
+				<-ctx.Done() // till the user stops it
+			}
+			return run(ctx, call)
+		}
+	})
+	r, err := s.StartTurn(t.Context(), "把 a 和 b 都改了")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for ev := next(t, s); ; ev = next(t, s) {
+		if te, _ := ev.Msg.(TurnEvent); te.Event != nil {
+			if b, ok := te.Event.(engine.ToolStarted); ok && b.Call.CallID == "call_3" {
+				break
+			}
+		}
+	}
+	submit(t, s, Interrupt{})
+	evs := toEnd(t, s, r.TurnID)
+	if _, ok := evs[len(evs)-1].Msg.(TurnAborted); !ok {
+		t.Fatalf("%q", happened(evs))
+	}
+	g.Open()
+	written(s)
+	evs = hears(t, s, "只改 a")
+	same(t, "events", aheads(evs), []string{"put in, 5 after it", "request 1"})
+	if e := which(t, of[engine.Compacted](evs), 0); e.Phase != engine.BeforeTurn {
+		t.Errorf("%+v", e)
+	}
+	same(t, "the next turn asks with", order(which(t, d.asked, 3).Input), []string{"instructions", "user 把 a 和 b 都改了", "conversation_summary", "call_2", "→call_2", "call_3", "→call_3", "turn_aborted", "user 只改 a"})
+	if _, saved := fromFile(t, s.rec.Path()); saved != now(t, s) {
+		t.Errorf("the file has\n%s", saved)
+	}
+}
+
+// TestAheadStoppedWaiting: the user stops a turn that waits for the summary. It ends there and
+// then, and is not left behind to wait on; and the next one has the summary.
+// TestAheadClosed: the session is over while the summary is being written. It is not waited for,
+// and what it may have cost is in the file.
+func TestAheadClosed(t *testing.T) {
+	g := modeltest.NewGate()
+	d := &desk{
+		turns: []modeltest.Reply{step(1, 1_000), step(2, 1_800), answers("都改完了。", 1_850)},
+		sums:  []modeltest.Reply{sums(1_900).Hold(0, g)},
+	}
+	s := atDesk(t, d, nil, nil)
+	hears(t, s, "把 a 和 b 都改了")
+	g.Wait(t)
+	late := time.AfterFunc(5*time.Second, g.Open) // so that this ends, if it is not stopped
+	if err := s.ShutdownAndWait(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if !late.Stop() {
+		t.Error("it went on")
+	}
+	if job := s.ahead.of(0); job != nil {
+		t.Error("it is still there")
+	}
+	same(t, "paid for", paidFor(t, s.id, s.rec.Path()), []string{"turn 1000", "turn 1800", "turn 1850", "compact_ahead 0"})
+	if s.ahead.begin(&draft{window: 7}, func(context.Context) (standIn, error) { return standIn{}, nil }) {
+		t.Error("one is begun after that")
+	}
+}
+
+// TestAheadOvertaken: the user wants a summary with something in it that the one that is being
+// written does not know of. Theirs is made, and the other is stopped.
+// TestAheadAsked: the user asks for the conversation to be made short, and that is on its way.
+// TestAheadForNext: what was begun as a turn ended is there when the next one starts, over the
+// line or not; the user has waited for nothing. A program that says there is no next turn has none
+// begun.
+// TestAheadNotBegun: when none is, though the conversation is long enough for it.
+// TestAheadOldEnough: at the line, what tools returned long ago is to be made short, and that is
+// enough (Lesson 101): no summary is begun. It is if that is not enough.
+// TestAheadInWords: the server is not asked on the side where it would not be at the line: some
+// model of this session could not open what it had made; or it was asked once, on the side, and
+// does no such thing.
+// TestAheadOnAnother: the user goes on with a model that has less room. The summary is there
+// already, and the one before is not asked. What the server made is for its own family.
 // TestSince: what of what came after goes after the summary, and what is told anew.
 func TestSince(t *testing.T) {
 	call, script := modeltest.Call("c1", "lookup", `{}`), modeltest.CustomCall("c0", "exec", "")
@@ -82,3 +425,6 @@ func TestBegunIn(t *testing.T) {
 		t.Errorf("%+v", got)
 	}
 }
+
+// TestAheadTold: the model was told that it works somewhere else after what the summary is of,
+// as one who knew the rest. That is gone, so it is told all of it, at the end.

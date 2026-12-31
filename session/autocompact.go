@@ -56,7 +56,10 @@ type look struct {
 	// counted is what the line counts of it, and at where that is too much; 0: it is
 	// not (compact.Line.Passed).
 	counted, at int64
-	now         inRequest
+	// near says that it is over the line before that, where a summary is begun ahead
+	// (compact.Line.Nears). Lesson 104.
+	near bool
+	now  inRequest
 	// least is what it would have at the least, if the conversation was made short
 	// first; nothing, if nobody had to know.
 	least inRequest
@@ -92,6 +95,7 @@ func (tc *turnContext) look(m models.Info, fresh int, coming ...codexapi.Item) l
 	l := look{now: inRequest{items, r, last.size(then, items, r, m.UsableContextWindow())}}
 	total := l.now.size.Total()
 	l.counted, l.at = line.Passed(total, last.first)
+	l.near = line.Nears(total, last.first)
 	if l.at == 0 && !refused {
 		return l
 	}
@@ -179,6 +183,15 @@ func (tc *turnContext) makeRoom(ctx context.Context, how *shortening) error {
 			}
 			continue
 		}
+		if l.near || l.at > 0 { // Lesson 104
+			switch done, err := tc.fromAhead(ctx, m, how, l, l.at > 0); {
+			case err != nil:
+				return err
+			case done:
+				tc.goOnAhead(m, how)
+				continue
+			}
+		}
 		if tc.shortenOld(ctx, m, l) { // Lesson 101
 			continue // it may be enough
 		}
@@ -247,6 +260,18 @@ func (tc *turnContext) giveWay(ctx context.Context, m models.Info, how *shorteni
 		how.fresh += n
 	}
 	return nil
+}
+
+// goOnAhead is what giveWay does once the conversation is short, for one that was made short
+// ahead. As far as the turn knows, nothing was made short in it: if the server finds it too
+// long even so, there is a summary to be written still, of all of it. Lesson 104.
+func (tc *turnContext) goOnAhead(m models.Info, how *shortening) {
+	s := &tc.short
+	s.tried, s.replies, s.inVain, s.refused = false, 0, 0, nil
+	tc.goOnShort(m)
+	if n := tc.tellNow(); how.fresh > 0 {
+		how.fresh += n
+	}
 }
 
 // byWhom puts into ev who writes the summary, if it is not the turn's model, what of, and, if
@@ -322,8 +347,8 @@ func (tc *turnContext) tidyUp(ctx context.Context, res engine.Result) (sent int)
 		return res.Requests
 	}
 	tc.answered(&res)
-	tc.emit(TurnEvent{engine.Compacting{Phase: engine.AfterTurn, Size: size, Counted: counted, Line: at}})
 	how := shortening{phase: engine.AfterTurn, sent: res.Requests}
+	tc.emit(TurnEvent{engine.Compacting{Phase: engine.AfterTurn, Size: size, Counted: counted, Line: at}})
 	if err := tc.makeShort(ctx, &how); err != nil && ctx.Err() == nil {
 		tc.warn("%v", fmt.Errorf(notCompacted, err))
 	}

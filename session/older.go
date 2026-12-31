@@ -293,6 +293,7 @@ func (s *Session) shortenIdle(cfg *Config, m models.Info) {
 func (s *Session) shortenOutputs(id string, short []codexapi.Item, tokens int64, ev engine.Shortened) {
 	s.history.Shorten(short...)
 	s.last.spare(tokens)
+	s.lastRead = lastRead{} // the server has read another one. Lesson 104
 	s.persist(rollout.ShortenedTo(short, tokens))
 	ev.After = ev.Before
 	if n := &ev.After.Counted; *n > 0 {

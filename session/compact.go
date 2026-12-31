@@ -424,11 +424,18 @@ func (tc *turnContext) afresh(f func()) {
 func (s *Session) replace(tc *turnContext, short compact.Short, ev engine.Compacted, settings rollout.Item) {
 	s.history.Replace(short.Items...)
 	s.window, s.dropped = s.window+1, short.Left
-	s.last, s.lastTools = lastTurn{by: tc.answerer(tc.cfg.model())}, 0
+	s.last, s.lastTools, s.lastRead = lastTurn{by: tc.answerer(tc.cfg.model())}, 0, lastRead{}
 	s.pin.pinned(Pinned{})
 	line := rollout.Replaced(ev.Summary, short.Items, s.window, s.dropped)
 	s.sealedBy = nil
 	s.unread.short()
+	if d := s.ahead.drop(); d != nil && ev.Ahead == nil { // Lesson 104: what it is of is gone
+		gone := engine.AheadDropped{Err: errOvertaken, Overtaken: true}
+		if d.over() {
+			gone.Took, gone.Written = d.took, d.err == nil
+		}
+		s.deliver(Event{ID: tc.id, Msg: TurnEvent{gone}})
+	}
 	if by := ev.Sealed; by != nil { // Lesson 102
 		s.sealedBy = &rollout.SealedBy{Model: by.Model, CompHash: by.CompHash, Provider: tc.cfg.provider()} // Lesson 103
 		line = rollout.ReplacedBySealed(*s.sealedBy, short.Items, s.window, s.dropped)

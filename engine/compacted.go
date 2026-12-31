@@ -1,6 +1,8 @@
 package engine
 
 import (
+	"time"
+
 	"github.com/programming-pupil/kernel-codex/compact"
 	"github.com/programming-pupil/kernel-codex/tokencount"
 )
@@ -82,6 +84,35 @@ type Compacting struct {
 	// Reads is about how many tokens of the conversation there are to be read for it, if
 	// From is not FromHistory: more than Size has, most of the time, and none of it cached.
 	Reads int64
+	// Ahead: the summary was begun before (CompactingAhead), and is not there yet: the turn
+	// waits for that one, and asks for no other. Lesson 104.
+	Ahead bool
+}
+
+// CompactingAhead: a summary of the conversation, as it is now, is being written on the side,
+// for it is getting near the line. The turn goes on meanwhile. Once it is there it takes its
+// place, before one of the next requests (Compacted.Ahead), or it does not (AheadDropped).
+// Lesson 104.
+type CompactingAhead struct {
+	Size tokencount.Size // about how big the request for it is
+	Line int64           // where the next request would be too long; 0: it is not there yet
+}
+
+// AheadDropped: nothing came of the summary that was written on the side, and Err is why. The
+// conversation is as it was, and is made short when it has to be; or, Overtaken, it is short
+// already, without that one: the user had it made short in their own way, say.
+type AheadDropped struct {
+	Err  error
+	Took time.Duration // 0: it was not done yet
+	// Written: there was one, and it is of no use.
+	Written, Overtaken bool
+}
+
+// Ahead is what there is to say of a summary that was written on the side.
+type Ahead struct {
+	By           string        // the model that wrote it, if it is not the turn's
+	Took, Waited time.Duration // how long that took; how long of it the turn had to wait
+	Kept         int           // how many items came since, and stay as they are, after it
 }
 
 // HandedOn: From, the model that answered last, was to write the summary, and could not,
@@ -143,6 +174,9 @@ type Compacted struct {
 	// Still is what the model was given before and has, or knows where to find, and what
 	// it lost for want of room. nil: nothing. Lesson 100.
 	Still *Still
+	// Ahead: it was written on the side, while the turn went on. nil: the turn waited for all
+	// of it. Lesson 104.
+	Ahead *Ahead
 	// Before is about how big the next request would have been, and After about
 	// how big it is now: with what the user has said, if that is what it is for
 	// (BeforeTurn), else but for what they will say.
@@ -193,9 +227,11 @@ type Still struct {
 	Lost []string
 }
 
-func (Compacting) isEvent()  {}
-func (SummaryCut) isEvent()  {}
-func (HandedOn) isEvent()    {}
-func (NoSummary) isEvent()   {}
-func (NotByServer) isEvent() {}
-func (Compacted) isEvent()   {}
+func (Compacting) isEvent()      {}
+func (CompactingAhead) isEvent() {}
+func (AheadDropped) isEvent()    {}
+func (SummaryCut) isEvent()      {}
+func (HandedOn) isEvent()        {}
+func (NoSummary) isEvent()       {}
+func (NotByServer) isEvent()     {}
+func (Compacted) isEvent()       {}

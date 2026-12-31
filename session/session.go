@@ -392,6 +392,8 @@ type Session struct {
 	// lastBeside are the tools that went beside the conversation then, for the server reads
 	// them first; nil: nobody knows, or none did. Lesson 101.
 	lastBeside []codexapi.Tool
+	// lastRead is what the server has read of it by then. Lesson 104.
+	lastRead lastRead
 	// absent are the models that cannot be asked for a summary any more. Lesson 98.
 	absent absent
 	// unsealed are the models with which the server, asked to make the conversation short,
@@ -412,6 +414,8 @@ type Session struct {
 	// Written and read as last is. Lesson 95.
 	window  int64
 	dropped int
+	// ahead is the summary that is written on the side, if there is one. Lesson 104.
+	ahead ahead
 	// rec writes the session down, if set (Config.Rollout); closeErr is
 	// what closing it said, for ShutdownAndWait. Lesson 38.
 	rec      threadstore.Thread
@@ -1199,6 +1203,7 @@ func (s *Session) turnContext(id string, p *permit) *turnContext {
 		unsealed:  &s.unsealed, // Lesson 102
 		inWords:   &s.inWords,  // Lesson 103
 		unread:    &s.unread,
+		ahead:     &s.ahead, // Lesson 104
 		window:    s.window,
 		terminals: s.terminals,
 		rules:     s.rules,
@@ -1295,6 +1300,7 @@ func (s *Session) closeDown(id string) error {
 		s.warm.stop() // Lesson 33
 		s.warm = nil
 	}
+	s.ahead.close() // Lesson 104
 	// The commands the model started stop with the session, and the
 	// session waits for them to exit (Lesson 50). Codex stops them when
 	// its session closes too. So do the commands the user typed, that
@@ -1308,6 +1314,7 @@ func (s *Session) closeDown(id string) error {
 	s.terminals.Close()
 	s.snapshots.Close() // after the commands that may read them (Lesson 54)
 	s.checks.wait()     // Lesson 34
+	s.ahead.wait()      // Lesson 104: what it was billed is in the file, too
 	if s.rec != nil {
 		s.closeErr = s.rec.Close() // Lesson 38
 	}
