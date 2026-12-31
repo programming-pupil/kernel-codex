@@ -20,7 +20,7 @@ func TestCapabilities(t *testing.T) {
 		t.Errorf("the fake: %+v", c)
 	}
 	chat := model.CapabilitiesOf(model.Chat{})
-	if chat.ReasoningSummaries || chat.ResponsesLite || chat.EffortUpdates || chat.API != "Chat Completions" {
+	if chat.ReasoningSummaries || chat.ResponsesLite || chat.EffortUpdates || chat.Compaction || chat.API != "Chat Completions" {
 		t.Errorf("Chat: %+v", chat)
 	}
 	entry := models.BundledCatalog().Lookup("gpt-6.2-sol", models.Bundled)

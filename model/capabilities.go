@@ -39,11 +39,15 @@ type Capabilities struct {
 	// ToolSearch: the model may look for tools with tool_search, and a
 	// tool_search_output gives them to it. Lesson 65.
 	ToolSearch bool
+	// Compaction: the server makes a conversation short itself, asked with a
+	// compaction_trigger. Which servers do, the provider says besides
+	// (provider.Info.Compacts). Lesson 102.
+	Compaction bool
 }
 
 // AllCapabilities are the Responses API's: all of them.
 var AllCapabilities = Capabilities{API: "Responses", ReasoningSummaries: true, ResponsesLite: true, EffortUpdates: true,
-	CustomTools: true, ToolImages: true, WebSearch: true, ToolSearch: true}
+	CustomTools: true, ToolImages: true, WebSearch: true, ToolSearch: true, Compaction: true}
 
 // Capable is a Model that says what its API carries.
 type Capable interface {

@@ -185,8 +185,8 @@ func Prices(all map[string]Info) spend.Prices {
 
 // Capabilities are a provider's say on the API's optional parts. A field
 // not set leaves the default. Codex's ModelProviderCapabilities
-// (model-provider-info/src/capabilities.rs), which has one more, for a
-// lesson to come; web_search is kcodex's own.
+// (model-provider-info/src/capabilities.rs) has the same, but for
+// web_search, which is kcodex's own.
 type Capabilities struct {
 	// CyberAccessPrograms says whether a request may carry
 	// access_programs.cyber (Lesson 37). Not set: the built-in openai
@@ -202,6 +202,11 @@ type Capabilities struct {
 	// search what the server has kept: "live" and "indexed" are then not
 	// to be had. Not set: it may. Lesson 63.
 	ExternalWebAccess *bool `toml:"external_web_access"`
+	// RemoteCompaction says whether the server makes a conversation short
+	// itself: "v2", asked with a compaction_trigger in a request like any
+	// other, or "unsupported". (v1 was an address of its own, which Codex
+	// does not use any more.) Not set: Compacts. Lesson 102.
+	RemoteCompaction string `toml:"remote_compaction" enum:"v2,unsupported"`
 }
 
 // SupportsCyberAccessPrograms reports whether a request to the provider
@@ -216,6 +221,26 @@ func (i Info) SupportsCyberAccessPrograms(id string) bool {
 	}
 	return id == OpenAI
 }
+
+// Compacts reports whether the provider makes a conversation short itself: what its
+// capabilities say, or, not said, whether it is OpenAI, by its id, or Azure. The last goes
+// by the name or the address, for it has no id of its own: so does Codex
+// (is_azure_responses_provider, codex-api/src/provider.rs). Most servers that speak the
+// Responses API have nothing of the kind. Lesson 102.
+func (i Info) Compacts(id string) bool {
+	switch {
+	case i.Chat(): // whatever is said: Chat Completions has no such item
+		return false
+	case i.Capabilities.RemoteCompaction != "":
+		return i.Capabilities.RemoteCompaction == "v2"
+	}
+	return id == OpenAI || strings.EqualFold(i.Name, "azure") || slices.ContainsFunc(azureHosts, func(s string) bool {
+		return strings.Contains(strings.ToLower(i.BaseURL), s)
+	})
+}
+
+// azureHosts are what the addresses of Azure's servers have in them.
+var azureHosts = []string{"openai.azure.", "cognitiveservices.azure.", "aoai.azure.", "azure-api.", "azurefd.", "windows.net/openai"}
 
 // SearchModes are the modes of allowed the provider's web search can do,
 // Disabled among them always: all of them, but for Live and Indexed where
@@ -331,6 +356,8 @@ func (p Info) Check() error {
 		return errors.New("provider name must not be empty")
 	case p.WireAPI != "" && p.WireAPI != "responses" && !p.Chat():
 		return fmt.Errorf(`wire_api = %q: want "responses" or "chat"`, p.WireAPI)
+	case p.Chat() && p.Capabilities.RemoteCompaction == "v2": // Lesson 102
+		return errors.New(`wire_api = "chat" cannot be combined with capabilities.remote_compaction = "v2"`)
 	case p.StreamMaxRetries != nil && *p.StreamMaxRetries < 0:
 		return fmt.Errorf("stream_max_retries = %d: it must not be negative", *p.StreamMaxRetries)
 	case p.StreamIdleTimeoutMS != nil && *p.StreamIdleTimeoutMS <= 0:

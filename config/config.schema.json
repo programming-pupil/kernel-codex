@@ -196,6 +196,13 @@
               "external_web_access": {
                 "type": "boolean"
               },
+              "remote_compaction": {
+                "enum": [
+                  "v2",
+                  "unsupported"
+                ],
+                "type": "string"
+              },
               "web_search": {
                 "type": "boolean"
               }
