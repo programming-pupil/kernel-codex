@@ -22,6 +22,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+
+	"github.com/programming-pupil/kernel-codex/excerpt"
 )
 
 // SubDir is the folder in kcodex's home with the outputs of all sessions, a
@@ -267,6 +269,36 @@ func (f *Folder) Save(text string) Kept {
 	_, _ = w.Write([]byte(text))
 	w.Close()
 	return w.Keep()
+}
+
+// SaveWhole keeps text if there is room for all of it, and nothing of it if not: whoever
+// has all of it still, and is about to let go of it, has no use for the start. Lesson 101.
+func (f *Folder) SaveWhole(text string) (Kept, bool) {
+	if !f.fits(text) {
+		return Kept{}, false
+	}
+	k := f.Save(text)
+	return k, k.Whole()
+}
+
+// Like is what SaveWhole would return, but for the number of the file: to know how long that
+// is, and that there is room.
+func (f *Folder) Like(text string) (Kept, bool) {
+	if !f.fits(text) {
+		return Kept{}, false
+	}
+	n := int64(len(text))
+	return Kept{Path: f.path(1000), Bytes: n, Lines: excerpt.Lines(text), Of: n}, true
+}
+
+// fits says whether text is something, and there is room for all of it.
+func (f *Folder) fits(text string) bool {
+	if !f.saves() || text == "" {
+		return false
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return int64(len(text)) <= min(f.limits.Output, f.limits.Session-f.used)
 }
 
 // Remove removes all outputs of session id below base. That there are none is

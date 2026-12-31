@@ -440,3 +440,45 @@ func TestAtOnce(t *testing.T) {
 	close(start)
 	wg.Wait()
 }
+
+// TestSaveWhole: all of it, or no file at all: also as the room of the session runs out. What
+// Like says before is what there is to say after, but for the number. Lesson 101.
+func TestSaveWhole(t *testing.T) {
+	f := Open(home(t), id, nil, Limits{Output: 3_000, Session: 5_000})
+	text := log(60) // about 2,300 bytes
+	like, room := f.Like(text)
+	if !room {
+		t.Error("there is no room for it, it says")
+	}
+	if k, ok := f.SaveWhole(""); ok || k.Path != "" {
+		t.Errorf("there is nothing to save, and it saved %+v", k)
+	}
+	k, ok := f.SaveWhole(text)
+	if !ok || !k.Whole() || read(t, k.Path) != text {
+		t.Fatalf("%+v, %v", k, ok)
+	}
+	if like.Path = k.Path; like.Note(Part{}, ByShell) != k.Note(Part{}, ByShell) {
+		t.Errorf("it was to be\n%s\nand is\n%s", like.Note(Part{}, ByShell), k.Note(Part{}, ByShell))
+	}
+	if k, ok := f.SaveWhole(log(100)); ok || k.Path != "" { // more than one output may be
+		t.Errorf("saved %+v", k)
+	}
+	if _, room := f.Like(log(100)); room {
+		t.Error("there is room for more than one output may be, it says")
+	}
+	if _, ok := f.SaveWhole(text); !ok {
+		t.Error("there was room for it once more")
+	}
+	if k, ok := f.SaveWhole(text); ok || k.Path != "" {
+		t.Errorf("there was no room, and it saved %+v", k)
+	}
+	if _, room := f.Like(text); room {
+		t.Error("there is room, it says")
+	}
+	if got := names(t, f); got != "1.txt 2.txt" {
+		t.Errorf("the files are %q", got)
+	}
+	if _, ok := Open("", id, nil, Limits{}).SaveWhole(text); ok {
+		t.Error("it saves without a folder")
+	}
+}
