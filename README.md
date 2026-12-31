@@ -121,6 +121,7 @@
 | 99 | `course/99-after-compact` | 压缩（三）：历史压掉了，命令还在跑：后台命令、脚本连名带号重说一遍，没答的题原样留着，没主的话换个主人 |
 | 100 | `course/100-found-again` | 压缩（四）：拿到过的东西压完怎么找回来：叫过的工具、宿主说过的话、没看过的图原样留；全文和看过的图留一句在哪，文件真在才说 |
 | 101 | `course/101-shorten-old` | 旧的工具结果先缩短：白带掉的够付一次重写了，就一次全缩；缓存反正没了也缩；剩下怎么完的、报错的几行、全文在哪 |
+| 102 | `course/102-server-compact` | 让服务器压：请求末尾多一条，拿回一条谁也读不懂的；压不成，看是哪一种，能退的退回让模型写交接 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -149,51 +150,50 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 101 课 旧的工具结果先缩短：读过的文件、跑过的测试，攒够一批，换成一句和路径
+## 本分支：第 102 课 压缩（五）：让服务器压：拿回一条谁也读不懂的，压不成退回自己压
 
 | | |
 |---|---|
-| 上一课 | `course/100-found-again` |
-| 下一课 | 第 102 课 压缩（五）：服务端压缩与失败回退（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/100-found-again..course/101-shorten-old` |
+| 上一课 | `course/101-shorten-old` |
+| 下一课 | 第 103 课 压缩（六）：封着的那条打不开了：换模型、换服务商、续上老会话，从原来的历史重压（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/101-shorten-old..course/102-server-compact` |
 
-修一个结算页，走了 25 封请求，最后一封两万 token，八成半是工具拿回来的，大多已经过时：改之前的文件，修好之前的报错。删掉一份，缓存就从那儿断，后面全要按没见过的价重付，那一封反而贵一倍多。这一课算清什么时候缩才划算，缩成什么样才不耽误事。
+前几课都是让模型写一份交接。OpenAI 的服务器自己也会压：请求末尾多一条 `compaction_trigger`，它回一条 `compaction`，里头是一长串密文，只有服务器拆得开。Codex 遇到会压的服务商就一律请它，压不成就报错。kcodex 默认还是让模型写，配置里写一句才请服务器；没压成，能换模型写的就换。
 
-- 什么时候缩（`shorten/plan.go`）：旧结果白带掉的钱，够付一次重写了，就把能缩的一次全缩。不用猜后面还有几封，也没有数要挑；最坏大约付两份。便宜缓存的模型自己就等得久。
-- 不等账的三种时候：缓存反正没了（放过半小时、换了模型、换了工具表）；快到压缩线，而且缩了够；旧图攒到 8 MB。
-- 要重写多少，从服务器还认得的地方算（`promptcache.Reached`）：它只往回看 20 个存档点，长会话里从开头就断。
-- 缩成什么样（`shorten/shorten.go`）：怎么完的、说出了毛病的行（最多 10 行）、全文在哪。叫工具的那一步不动，配对不断。
-- 先存再缩（`spill.SaveWhole`）：没存过的先存一份；存不下全部，就不缩。
-- 不缩的（`session/older.go`）：最近三次回信要来的、你回答它的话、省不下 200 token 的、没有文件的图。
-- 接在自动压缩前面：缩了够就不写交接；不够就一份不缩，交接照着完整的写。
-- 会话文件只追加一行 `tool_outputs_shortened`，原文一个字不动。续上、分叉、回滚和内存里一字不差。
-- 预热之前先缩；长连接上前面改过，整份重发。
-- 压缩以后，缩过的那几份在哪，`had_earlier` 一样会说，给当时就没读全的让位。
-- 开关 `shortened_outputs`，默认开。
-- 顺手修了第 90 课的一个毛病（`quota/keeper.go`）：回信等着写额度文件的时候电脑睡着了，醒来把别人写的新数当成假的扔掉，同一档又提醒一遍。
+- 选谁压：`compact_with = "server"`，不写就是模型写。默认不请它，因为记得几件、花多少，换一段会话就变；不变的是，交接读得懂，漏了你看得见，换哪个模型都能读。
+- 哪家服务器会压（`provider/provider.go`）：OpenAI 和 Azure 会，别家默认当不会；会的话写 `capabilities.remote_compaction = "v2"`。走 Chat 接口的一律不会。
+- 请它压（`session/byserver.go`）：对话的下一封，末尾多一条，这一条不进历史、不进文件。回来正好一条、不是空的才收（`compact/sealed.go`）。
+- 不请它的时候：你写了要重点记什么（没地方告诉它）；历史已经超过窗口（没法告诉它丢了哪些）；接着聊的是另一家的模型（读不了）。
+- 压不成（`instead`、`model/elsewhere.go`）：问一句「换个问法，同一个模型会答应吗」。不认得、回来的不对、断了、太长：换模型写，说一声。没钱、限流、钥匙不对、被安全检查拦住、你按了 Esc：停。都没成，历史一个字不动。
+- 它不认得的，这段会话里不再问；只是断了的，下回还问。
+- 放回去只有一个口子（`shortOf`）：工具表、环境、还在跑的命令、没答的题、存下的全文在哪，和模型写交接时一样补。服务器不替你带。
+- 算多大（`tokencount/item.go`）：减掉开头 2,200 个字符，每 15 个算 1 token。九条真的合起来差 2%。
+- 会话文件那一行多了 `sealed_by`：哪个模型压的、它是哪一家（`comp_hash`）。续上、分叉、回滚和内存里一字不差，老文件照样能读。
+- 长连接上，请它压的那封只发末尾那一条。
 
 ```console
-$ kcodex exec "会员用满减券，结算页的价钱算错了……"
+$ kcodex exec compact -c 'compact_with="server"' -last
 …
-older tool results: 9 made short for the model (1 picture), about 13,642 tokens → about 6,141. Sent along so far, they have cost what it costs to be rid of them. All of it is in …
-…
+makes the conversation short
+context compacted: about 5,787 tokens → about 2,436
+3 messages of yours kept word for word
+no summary
+the server made it short: 19,428 characters, and only the server can read them, for gpt-6-luna and models of its kind. The session's file keeps all that was said
 ```
 
 已知的口子：
 
-- 缓存特别便宜、会话又特别长，它等得偏久：同一趟活走到 193 封，省 32%；固定攒满 5,000 token 的省 44%。换来的是最坏的时候不难看。
-- 一轮中间换了工具表，那一封缓存也断了，现在认不出，错过一次白缩的机会。
-- 续上旧会话时，不知道上回是什么工具表，不猜。
-- 源码里正好写着 `error`、`failed` 的行也会留下来，多几行。
-- 预热没成，也当成刚发过，那一封不会按「缓存没了」来缩。
-- 缩过的图只说在哪，打开看到的是现在的文件。
+- 压出来的那条，后来换了模型、换了服务商就打不开，往后每一封都被退。这一课只拦住「压的时候就知道读不了」的，后来才打不开的，下一课救。
+- 压得好不好，程序看不出来：只能查「有一条、不是空的」。
+- 每 15 个字符 1 token，是拿 gpt-6-luna 的九条量的，别的模型没量。
+- 「它不认得」只记在内存里，续上会话会再问一次。
 
-和 Codex 不同：Codex v0.172 平时不缩，工具结果进历史那一刻截一次，往后不动；只有请服务器压缩、请求自己都装不下时，才从最新的往回把结果换成一句话。它也没有对应的开关。
+和 Codex 不同：Codex v0.172 是二选一，服务商会压就只走服务器，失败就是这一轮失败，没有退回让模型写的路；外面留的用户原话最多 64,000 token，kcodex 沿用 20,000；封着的那条它按每 12 个字符 1 token 算。
 
 ```bash
 make test
-go test -race -v ./shorten ./promptcache ./spill ./history ./rollout
-go test -race -v -run 'Shorten|LeftBehind' ./session ./kcodex ./cmd/kcodex
+go test -race -v ./codexapi/... ./compact ./model ./provider ./tokencount ./rollout
+go test -race -v -run 'ByServer|Handover|CompactBySealed' ./session ./kcodex ./cmd/kcodex
 ```
 
 ## 环境
