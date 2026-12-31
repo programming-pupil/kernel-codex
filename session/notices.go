@@ -124,6 +124,16 @@ func withCalls(came, items []codexapi.Item, asMessages bool) []codexapi.Item {
 	return out
 }
 
+// follows is items, a conversation that was made short, and came after it, what was said since
+// then: with the calls that are in came itself, and those that are gone. Lesson 104.
+func follows(items, came []codexapi.Item, asMessages bool) []codexapi.Item {
+	all := slices.Concat(items, slices.DeleteFunc(slices.Clone(came), func(it codexapi.Item) bool {
+		_, _, notice := it.Notice()
+		return notice
+	}))
+	return slices.Concat(items, withCalls(came, all, asMessages))
+}
+
 // came is what came in while the turn ran, for its next request.
 func (tc *turnContext) came() []codexapi.Item {
 	came := tc.pending.take()

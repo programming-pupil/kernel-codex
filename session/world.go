@@ -39,6 +39,10 @@ func (tc *turnContext) world(items []codexapi.Item) []worldstate.Section {
 	}
 }
 
+// worldKinds are the kinds of what world tells. Lesson 104.
+var worldKinds = []fragment.Kind{fragment.ModelInstructions, fragment.DeveloperInstructions, fragment.Tools, fragment.AgentsMD,
+	fragment.EnvironmentContext, fragment.CommandSessions, fragment.ManagedInstructions}
+
 // catchUp is what to tell the model, after items, for it to know the world as
 // it is: before the user's words as a turn starts, and before each request, for
 // what changes while it runs. The tools it has are first (Lesson 85), then what it had

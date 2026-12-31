@@ -162,7 +162,6 @@ func (tc *turnContext) makeShort(ctx context.Context, how *shortening) error {
 		return context.Cause(ctx) // left behind, maybe, and nothing was read (turnHistory.ForPrompt)
 	}
 	tc.req = tc.tools(items)
-	before := tc.sizeOf(tc.cfg.model(), items)
 	end := len(items) - how.fresh - how.since
 	old, dropped := items[:end], tc.dropped
 	var asked tokencount.Size
@@ -234,21 +233,40 @@ func (tc *turnContext) makeShort(ctx context.Context, how *shortening) error {
 	if n, long := sq.tooMuch(); n > 0 {
 		tc.cfg.windows.refused(cfg.ModelName, n, long)
 	}
-	short := tc.shortOf(old, in, tc.cfg.model(), dropped)
+	done := engine.Compacted{Phase: how.phase, Of: how.from.source()}
+	if in.sealed != nil {
+		done.Sealed = &engine.SealedFor{Model: cfg.ModelName, CompHash: m.CompHash}
+	}
+	return tc.putIn(ctx, how, items, old, nil, in, dropped, done)
+}
+
+// putIn puts in in the place of old, what was said, and the conversation that comes of it in
+// the place of items, all there is: for the turn to go on with. came is what stays as it is,
+// between that and what the user has said just now (Lesson 104). done is what the client is to
+// hear, as far as it is known by then. An error: the conversation is what it was.
+//
+// All that has to be true of the moment is asked here, and not when the summary was written:
+// what the model has going, what there is to be found again, what it is to be told.
+func (tc *turnContext) putIn(ctx context.Context, how *shortening, items, old, came []codexapi.Item, in standIn, dropped int, done engine.Compacted) error {
+	before := tc.sizeOf(tc.cfg.model(), items)
+	short := tc.shortOf(old, came, in, tc.cfg.model(), dropped)
 	brought := len(hostcontext.InForce(short.Items)) // before the turn brings more
+	short.Items = follows(short.Items, came, tc.cfg.UntrustedAsMessages)
 	fresh := how.fresh
 	if fresh > 0 {
 		all := tc.withOpening(short.Items)
 		fresh = len(all) - len(short.Items) // it is told more, or less, than it was in the long one
 		short.Items = append(all, withCalls(items[len(items)-how.since:], all, tc.cfg.UntrustedAsMessages)...)
 	}
-	after := tc.sizeAfter(short.Items)
+	after := tc.sizeAfter(tc.cfg.pictures(fixed(short.Items), tc.cfg.model()).ForPrompt())
 	if after.Total() >= before.Total() && !how.longer {
 		return ErrNotShorter
 	}
-	done := engine.Compacted{Phase: how.phase, Summary: in.summary, Of: how.from.source(), Said: short.Said, Left: short.Left, Going: goingOn(short.started, short.Items), Still: short.still(brought, hostcontext.Lost(items, short.Items)), Before: before, After: after}
+	done.Summary, done.Said, done.Left = in.summary, short.Said, short.Left
+	done.Going, done.Still = goingOn(short.started, short.Items), short.still(brought, hostcontext.Lost(items, short.Items))
+	done.Before, done.After = before, after
 	if in.sealed != nil {
-		done.Sealed = &engine.SealedFor{Model: cfg.ModelName, CompHash: m.CompHash, Chars: len(in.sealed.EncryptedContent)}
+		done.Sealed.Chars = len(in.sealed.EncryptedContent)
 	}
 	if ctx.Err() != nil || !tc.replace(short.Short, done, tc.contextLine(tc.asks)) {
 		return context.Cause(ctx)
@@ -304,9 +322,9 @@ type madeShort struct {
 // 2 times of 2, and looked for a file it had saved with find.
 //
 // old has the pictures in it that m does not take (asRead); dropped is how many of the user's
-// messages are not in it any more.
-func (tc *turnContext) shortOf(old []codexapi.Item, in standIn, m models.Info, dropped int) madeShort {
-	short := madeShort{started: tc.started()}
+// messages are not in it any more. came is what goes after all of it, as it is (Lesson 104).
+func (tc *turnContext) shortOf(old, came []codexapi.Item, in standIn, m models.Info, dropped int) madeShort {
+	short := madeShort{started: begunIn(came, tc.started())}
 	if from, first := tc.asGoesOn(m, old), tc.startsWith(old); in.sealed != nil {
 		short.Short = compact.ReplaceSealed(from, first, *in.sealed, tc.keeps(m), dropped)
 	} else {
