@@ -256,7 +256,7 @@ func (tc *turnContext) hadTools(m models.Info, old, short []codexapi.Item) (foun
 		has[name] = true
 	}
 	var called []string // the first first
-	last := fragment.Last(old, fragment.ConversationSummary)
+	last := compact.Last(old)
 	for i, it := range old {
 		if key, _ := fragment.HostKey(it); key == fragment.HadEarlier {
 			for _, t := range worldstate.ReadHad(fragment.HostText(it)).Tools {

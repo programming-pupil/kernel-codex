@@ -118,7 +118,7 @@ func partsOf(items []codexapi.Item, r *requestTools, size tokencount.Size) []Par
 			continue // in r.tokens
 		case userinput.ByUser(it):
 			what = PartUser
-		case kind == fragment.ConversationSummary:
+		case kind == fragment.ConversationSummary, it.IsSealed(): // Lesson 102
 			what = PartSummary
 		case it.Role == "developer" || marked && kind != fragment.UserShell:
 			what = PartTold

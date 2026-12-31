@@ -34,7 +34,7 @@ const leastCut = 50
 // if all that came after the last summary is theirs, and to ask the model would
 // be to pay for the same again.
 func Worth(items []codexapi.Item) bool {
-	return slices.ContainsFunc(items[fragment.Last(items, fragment.ConversationSummary)+1:], func(it codexapi.Item) bool {
+	return slices.ContainsFunc(items[Last(items)+1:], func(it codexapi.Item) bool {
 		if it.Type != "message" {
 			return it.Type != "additional_tools" && it.Type != "configuration_update" && !it.IsContextOutput()
 		}
@@ -75,6 +75,13 @@ type Short struct {
 // take half of the room; the user's words have the rest, and all of it if there is
 // nothing of the kind.
 func Replace(items []codexapi.Item, instructions, summary string, room int64, dropped int) Short {
+	short := replace(items, instructions, room, dropped)
+	short.Items = append(short.Items, fragment.New(fragment.ConversationSummary, "\n"+introduction(short.Said, short.Left)+"\n\n"+summary+"\n"))
+	return short
+}
+
+// replace is Replace, but for the summary.
+func replace(items []codexapi.Item, instructions string, room int64, dropped int) Short {
 	var short Short
 	if instructions != "" {
 		short.Items = append(short.Items, fragment.New(fragment.Instructions, instructions))
@@ -82,8 +89,7 @@ func Replace(items []codexapi.Item, instructions, summary string, room int64, dr
 	stay, said, left := kept(items, room)
 	left += dropped
 	short.Said, short.Left = said, left
-	short.Items = append(append(short.Items, stay...),
-		fragment.New(fragment.ConversationSummary, "\n"+introduction(said, left)+"\n\n"+summary+"\n"))
+	short.Items = append(short.Items, stay...)
 	return short
 }
 

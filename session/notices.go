@@ -5,6 +5,7 @@ import (
 	"sync"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/compact"
 	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/fragment"
 	"github.com/programming-pupil/kernel-codex/hostcontext"
@@ -109,7 +110,7 @@ func (s *Session) recordNotices(id string, said []codexapi.Item) {
 // Else a turn that was left behind never recorded the call (Lesson 11): the model
 // knows of no such script, and is not told of it.
 func withCalls(came, items []codexapi.Item, asMessages bool) []codexapi.Item {
-	short := fragment.Last(items, fragment.ConversationSummary) >= 0
+	short := compact.Last(items) >= 0
 	var out []codexapi.Item
 	for _, it := range came {
 		if it.IsToolOutput() && !slices.ContainsFunc(items, func(o codexapi.Item) bool { return o.IsToolOutput() && o.CallID == it.CallID }) {

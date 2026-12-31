@@ -161,3 +161,23 @@ func TestTools(t *testing.T) {
 		t.Errorf("web_search is %d tokens", got)
 	}
 }
+
+// TestItemSealed: what the server made of a conversation, by its length, against the
+// replies it came in: seven of conversations of 300 to 12,500 tokens, two of one that
+// had been made short once and twice before. Lesson 102.
+func TestItemSealed(t *testing.T) {
+	var got, want int64
+	for _, tt := range []struct{ chars, tokens int64 }{
+		{21_796, 1370}, {24_184, 1493}, {20_472, 1209}, {22_500, 1367}, {19_300, 1030}, {3724, 104}, {3492, 92}, {10_660, 549}, {11_428, 568},
+	} {
+		for _, kind := range []string{"compaction", "context_compaction"} {
+			n := Item(codexapi.Item{Type: kind, EncryptedContent: strings.Repeat("g", int(tt.chars))})
+			near(t, kind, n, tt.tokens, 0.13)
+			got, want = got+n, want+tt.tokens
+		}
+	}
+	near(t, "all of it", got, want, 0.03)
+	if n := Item(codexapi.Item{Type: "compaction"}); n != itemShell {
+		t.Errorf("an empty one: %d", n)
+	}
+}

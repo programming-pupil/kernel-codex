@@ -4,7 +4,6 @@ import (
 	"slices"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
-	"github.com/programming-pupil/kernel-codex/fragment"
 	"github.com/programming-pupil/kernel-codex/hostcontext"
 	"github.com/programming-pupil/kernel-codex/tokencount"
 )
@@ -94,7 +93,7 @@ func unseen(items []codexapi.Item) map[string]codexapi.Item {
 // Codex keeps none, and the search is done again. Claude Code tells the names (2.1.337:
 // "Claude now knows which tools it had loaded and can load them again").
 func loads(items []codexapi.Item) map[string]codexapi.Item {
-	last := fragment.Last(items, fragment.ConversationSummary)
+	last := Last(items)
 	from := map[string]string{} // by the tool's name, the search that gave it last
 	for _, it := range items {
 		for _, name := range loaded(it) {

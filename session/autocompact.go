@@ -9,7 +9,6 @@ import (
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/compact"
 	"github.com/programming-pupil/kernel-codex/engine"
-	"github.com/programming-pupil/kernel-codex/fragment"
 	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/tokencount"
 )
@@ -121,8 +120,8 @@ func (tc *turnContext) warn(format string, args ...any) {
 // the place of. opening: the user has said something after that.
 func (tc *turnContext) least(m models.Info, old []codexapi.Item, opening bool) (a inRequest) {
 	short := tc.shortOf(old, "", m).Items
-	if i := fragment.Last(old, fragment.ConversationSummary); i >= 0 {
-		short[fragment.Last(short, fragment.ConversationSummary)] = old[i]
+	if i := compact.Last(old); i >= 0 {
+		short[compact.Last(short)] = old[i]
 	}
 	if opening {
 		short = tc.withOpening(short)

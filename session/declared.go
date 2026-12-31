@@ -4,8 +4,8 @@ import (
 	"slices"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/compact"
 	"github.com/programming-pupil/kernel-codex/declared"
-	"github.com/programming-pupil/kernel-codex/fragment"
 	"github.com/programming-pupil/kernel-codex/models"
 )
 
@@ -27,7 +27,7 @@ func (c *Config) declares(items []codexapi.Item, lite bool) bool {
 	if !lite || declared.Any(items) {
 		return lite
 	}
-	since := items[fragment.Last(items, fragment.ConversationSummary)+1:]
+	since := items[compact.Last(items)+1:]
 	return c.IncrementalTools && !slices.ContainsFunc(since, codexapi.Item.FromModel)
 }
 

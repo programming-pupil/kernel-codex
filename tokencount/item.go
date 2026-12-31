@@ -33,6 +33,14 @@ const (
 	// token (estimate_reasoning_length in core/src/context_manager/history.rs):
 	// for these eleven that is 11,004 tokens, where the server counts 2,395.
 	sealShell, sealBytes = 3_400, 12
+
+	// madeShell and madeBytes are the same for what the server makes of a conversation
+	// (Lesson 102). By nine of them, 3,492 to 24,184 characters long, whose replies said
+	// 92 to 1,493 tokens; in the next request one of 1,370 took 1,372. Codex takes 12
+	// characters for a token, and nothing for the shell (estimate_compaction_content_length
+	// in protocol/src/protocol.rs), and says of itself that it does not count exactly: for
+	// these nine that is 11,467 tokens, where the server counts 7,782.
+	madeShell, madeBytes = 2_200, 15
 )
 
 // Item is about how many tokens it takes in the input of a request: what the
@@ -53,6 +61,8 @@ func Item(it codexapi.Item) int64 {
 			// The summary is for the user: the model does not read it again.
 			return itemShell + int64(max(len(it.EncryptedContent)-sealShell, 0)/sealBytes)
 		}
+	case "compaction", "context_compaction": // Lesson 102
+		return itemShell + int64(max(len(it.EncryptedContent)-madeShell, 0)/madeBytes)
 	}
 	n := itemShell + Text(it.Namespace) + Text(it.Name) + Text(it.Arguments) + Text(it.Input) + Text(it.Output) + Text(string(it.Action))
 	for _, parts := range [][]codexapi.ContentPart{it.Content, it.OutputParts} {

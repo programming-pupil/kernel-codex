@@ -224,11 +224,12 @@ func withoutPictures(items []codexapi.Item, left *LeftOut) []codexapi.Item {
 func isPicture(p codexapi.ContentPart) bool { return p.Type == "input_image" }
 
 // stays says whether it is there whatever else goes: what somebody told the model. An
-// earlier summary is among that. It is all there is of what was before.
+// earlier summary is among that. It is all there is of what was before. So is what the
+// server made (Lesson 102).
 func stays(it codexapi.Item) bool {
 	k, _ := fragment.KindOf(it)
 	return it.Type == "message" && it.Role != "assistant" && k != fragment.UserShell ||
-		it.Type == "additional_tools" || it.Type == "configuration_update" || it.IsContextOutput()
+		it.Type == "additional_tools" || it.Type == "configuration_update" || it.IsContextOutput() || it.IsSealed()
 }
 
 // withoutOldest is items without the oldest steps, as many as it takes for the rest to
