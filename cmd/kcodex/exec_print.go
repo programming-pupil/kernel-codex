@@ -84,7 +84,9 @@ type execPrinter struct {
 	open int // the questions exec resume asks again, in place of a prompt. Lesson 62
 	// compact: the prompt is what exec compact is to keep. Lesson 95.
 	compact bool
-	diff    turndiff.Diff // what the turn has changed so far. Lesson 57
+	// ephemeral: the session has no file. Lesson 107.
+	ephemeral bool
+	diff      turndiff.Diff // what the turn has changed so far. Lesson 57
 
 	// buffering is whether the safety buffering has been said: the server
 	// says it again and again while its checks go on. Lesson 36.
@@ -422,7 +424,11 @@ func (p *execPrinter) call(c codexapi.Item) {
 		p.shown = c.CallID
 		return
 	}
-	fmt.Fprintf(p.w, "%s\n%s\n", p.style("tool", italic, magenta), p.style(c.QualifiedName()+" "+arguments(c), bold))
+	args := " " + arguments(c)
+	if c.Name == tools.NewContextName { // Lesson 107: the note, once there is a new window
+		args = ""
+	}
+	fmt.Fprintf(p.w, "%s\n%s\n", p.style("tool", italic, magenta), p.style(c.QualifiedName()+args, bold))
 	p.shown = c.CallID
 }
 

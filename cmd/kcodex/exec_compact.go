@@ -209,9 +209,25 @@ func notByServer(ev engine.NotByServer) string {
 // from here on: the summary, all of it, for what is missing in it is gone. One nobody
 // asked for has its first lines here, and the rest in the session's file (Lesson 96).
 func (p *execPrinter) compacted(ev engine.Compacted) {
-	fmt.Fprintf(p.w, "%s about %s tokens → about %s\n", p.style("context compacted:", bold),
+	what := "context compacted:"
+	if ev.New != nil { // Lesson 107
+		what = "new context window, and no summary:"
+	}
+	fmt.Fprintf(p.w, "%s about %s tokens → about %s\n", p.style(what, bold),
 		thousands(int(ev.Before.Total())), thousands(int(ev.After.Total())))
+	if ev.New != nil {
+		fmt.Fprintln(p.w, p.style(leftBehind(*ev.New, !p.ephemeral), yellow))
+	}
 	said := plural(ev.Said, "message") + " of yours kept word for word"
+	if ev.New != nil {
+		switch n := ev.New.Answers; n {
+		case 0:
+		case 1:
+			said += ", and the last answer you got"
+		default:
+			said += fmt.Sprintf(", and the last %d answers you got", n)
+		}
+	}
 	if ev.Left > 0 {
 		said += fmt.Sprintf(", %d older not", ev.Left)
 	}
@@ -230,6 +246,13 @@ func (p *execPrinter) compacted(ev engine.Compacted) {
 	if ev.Of != engine.FromHistory { // Lesson 103
 		fmt.Fprintln(p.w, p.style("written of "+writtenOf(ev.Of)+": every model can read it", dim))
 	}
+	if by := ev.New; by != nil { // Lesson 107
+		if note := harmless(strings.TrimSpace(by.Note)); note != "" {
+			fmt.Fprintln(p.w, p.style("its note to itself", italic, magenta))
+			fmt.Fprintln(p.w, p.style(clip(note, 1_000), dim))
+		}
+		return
+	}
 	if by := ev.Sealed; by != nil { // Lesson 102
 		who := "only the server can read them, for " + by.Model
 		if by.CompHash != "" {
@@ -246,6 +269,27 @@ func (p *execPrinter) compacted(ev engine.Compacted) {
 	} else {
 		p.lines(summary, 6, dim)
 	}
+}
+
+// leftBehind says who had a new context window start, and what is not in it; filed: the session has
+// a file, and a rollback brings it back. If it was the model, nobody asked the user. Lesson 107.
+func leftBehind(w engine.NewWindow, filed bool) string {
+	s := "the model asked for it. Left behind: "
+	if w.ByUser {
+		s = "you started it. Left behind: "
+	}
+	switch w.Calls {
+	case 0:
+		s += "what the model said on the way"
+	case 1:
+		s += "1 call and what came of it"
+	default:
+		s += thousands(w.Calls) + " calls and what came of them"
+	}
+	if filed {
+		s += "; the session's file still has all of it"
+	}
+	return s
 }
 
 // goingOn says what goes on though the conversation does not say any more how it

@@ -367,6 +367,9 @@ func wordsOf(m models.Info, key string, has func(tool string) bool) []catalogWor
 	if t := msgs.Tools.ContextManagement.GetContextRemaining; t != nil && t.Description != nil { // Lesson 106
 		out = append(out, catalogWords{Key: "tools: get_context_remaining", Bytes: len(*t.Description), When: "what is said of get_context_remaining"})
 	}
+	if t := msgs.Tools.ContextManagement.NewContext; t != nil && t.Description != nil { // Lesson 107
+		out = append(out, catalogWords{Key: "tools: new_context", Bytes: len(*t.Description), When: "what is said of new_context"})
+	}
 	return out
 }
 

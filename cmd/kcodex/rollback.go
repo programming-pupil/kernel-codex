@@ -5,6 +5,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/programming-pupil/kernel-codex/ids"
 	"github.com/programming-pupil/kernel-codex/rollout"
@@ -97,10 +98,14 @@ func runSessionsRollback(store *threadstore.Local, args []string, stdout, stderr
 }
 
 // titleOf is what turn, its lines, was about: what the user said to it, or that
-// it made the conversation short, which brings the long one back (Lesson 95).
+// it made the conversation short, which brings the long one back (Lesson 95). A new
+// context window is no turn of its own, if the model started it (Lesson 107).
 func titleOf(turn []rollout.Line) string {
 	for _, l := range turn {
-		if _, ok := rollout.CompactedIn(l); ok {
+		if c, ok := rollout.CompactedIn(l); ok {
+			if c.NewWindow != "" {
+				return strings.TrimSpace(state.RowOf(turn).Title + " (went on in a new context window: what was left behind is back)")
+			}
 			return "(made the conversation short: it is long again)"
 		}
 	}

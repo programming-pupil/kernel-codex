@@ -274,6 +274,12 @@ asks for the summary in your words instead of kcodex's. Nothing is deleted: the 
 keeps every line, and kcodex sessions rollback SESSION_ID, right after, brings
 the long conversation back.
 
+With -enable token_budget the model may leave behind what it did, by itself, in the middle of a
+turn, with a tool, new_context: nothing is summed up then, and it goes on from what you said, the
+answers you got, word for word, a note it writes for itself, and what it finds on the disk. That is
+as good if what comes next has little to do with what was done. exec says so when it does, and the
+rollback brings it all back here, too.
+
 A conversation that gets long is made short like that by itself: before a turn,
 with what you say in it counted in, and between two requests of one, which then
 goes on. The line is at 90% of the model's window, or at
@@ -896,7 +902,7 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 			return 2
 		}
 	}
-	p.goOn, p.attached, p.open, p.compact = goOn, attached(pictures), len(open), compact
+	p.goOn, p.attached, p.open, p.compact, p.ephemeral = goOn, attached(pictures), len(open), compact, *ephemeral
 	given, _ := agent.ToolsFor(cfg.Model) // what is wrong with the entry's words, the turn says
 	p.header(cfg.Model, cmp.Or(params.Effort, "none"), given, prompt)
 	p.startPlugins(plugins, cwd, cfg.Model, params.Effort)

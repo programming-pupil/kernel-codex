@@ -64,7 +64,7 @@ func execTools(root *os.Root, shell bool, cfg config.ToolsConfig, table map[stri
 		ts = append(ts, tools.Sleep())
 	}
 	if on.Enabled(features.TokenBudget) { // Lesson 106
-		ts = append(ts, tools.GetContextRemaining())
+		ts = append(ts, tools.GetContextRemaining(), tools.NewContext()) // Lesson 107
 	}
 	if !on.Enabled(features.ViewImage) {
 		return ts

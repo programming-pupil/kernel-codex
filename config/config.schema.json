@@ -109,7 +109,7 @@
           "type": "boolean"
         },
         "token_budget": {
-          "description": "Let the model ask how much more goes into the conversation, and tell it once when there is little left. Under development; off by default.",
+          "description": "Let the model ask how much more goes into the conversation, tell it once when there is little left, and let it go on in a new context window, without a summary. Under development; off by default.",
           "type": "boolean"
         },
         "ui_plugins": {
