@@ -180,6 +180,41 @@ func TestShortenedGoesAlong(t *testing.T) {
 	}
 }
 
+// TestShortenedThenSummed: when the conversation gives way to a summary, those that were
+// short name their files no more. They are told of with the rest (Lesson 100), but give way
+// to those the model never had all of.
+func TestShortenedThenSummed(t *testing.T) {
+	m := &noting{Model: modeltest.NewFunc(t, func(n int, p model.Prompt) modeltest.Reply {
+		if last := p.Input[len(p.Input)-1]; userinput.ByUser(last) && last.Content[0].Text == "all" {
+			return modeltest.Calls(modeltest.Call("call_all", "exec_command", `{"cmd":"seq 1 30000"}`))
+		} else if last.IsToolOutput() && last.CallID == "call_all" {
+			return modeltest.Answer("好了。")
+		}
+		return pages(n, p)
+	})}
+	cfg, home := shorter(t, m)
+	a, err := kcodex.New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	closedAtEnd(t, a)
+	s := opened(t)(a.Start(t.Context()), nil)
+	say(t, s, "all")
+	say(t, s, "20")
+	short, _ := isShort(t, slices.DeleteFunc(slices.Clone(m.now()), func(it codexapi.Item) bool { return it.CallID == "call_all" }))
+	compacts(t, s)
+	say(t, s, "0")
+	got := hadIn(t, m.now(), home)
+	if len(got) != 6 || !strings.Contains(got[0], fmt.Sprint(short+1-5, " saved outputs from before these")) || !strings.HasPrefix(got[1], "all 30,000 lines of ") {
+		t.Errorf("of %d short ones and one cut, told\n%s", short, strings.Join(got, "\n"))
+	}
+	for _, line := range got[2:] {
+		if !strings.HasPrefix(line, "all 67 lines of page ") {
+			t.Errorf("told %q", line)
+		}
+	}
+}
+
 // TestShortenedPictures: of old pictures a line stays, which says where they are. Before,
 // a request with them comes near to more than a server takes, though they are few tokens.
 func TestShortenedPictures(t *testing.T) {

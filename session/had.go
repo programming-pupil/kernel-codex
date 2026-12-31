@@ -49,7 +49,17 @@ func (tc *turnContext) had(old, short []codexapi.Item) worldstate.Had {
 		}
 	}
 	if n := len(h.Outputs) - worldstate.MostHad; n > 0 {
-		h.Outputs, h.MoreOutputs = h.Outputs[n:], h.MoreOutputs+n
+		// Lesson 101: of what is there for being old, the model has read all, once. It goes
+		// before what it has only seen a part of.
+		aged := n
+		h.Outputs = slices.DeleteFunc(h.Outputs, func(o worldstate.HadOutput) bool {
+			if o.Aged && aged > 0 {
+				aged--
+				return true
+			}
+			return false
+		})
+		h.Outputs, h.MoreOutputs = h.Outputs[aged:], h.MoreOutputs+n
 	}
 	if n := len(h.Pictures) - worldstate.MostHad; n > 0 {
 		h.Pictures, h.MorePictures = h.Pictures[n:], h.MorePictures+n
@@ -93,8 +103,10 @@ func (tc *turnContext) hadIn(items []codexapi.Item) (h worldstate.Had) {
 			text = fragment.HostText(it)
 		}
 		from.learn(call, text)
-		for _, s := range spill.Notes(text) {
-			addOutput(&h, worldstate.HadOutput{Of: from.of(call, text), Path: s.Path, Lines: s.Lines, Start: s.Start, Grows: s.Grows})
+		said := spill.Notes(text)
+		for i, s := range said {
+			aged := i == len(said)-1 && shorten.Aged(text) // Lesson 101
+			addOutput(&h, worldstate.HadOutput{Of: from.of(call, text), Path: s.Path, Lines: s.Lines, Start: s.Start, Grows: s.Grows, Aged: aged})
 		}
 		p := fromTool("", call, it.OutputParts)
 		if path := shorten.PictureIn(text); path != "" { // Lesson 101

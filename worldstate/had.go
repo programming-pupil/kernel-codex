@@ -42,6 +42,10 @@ type HadOutput struct {
 	Lines int
 	Start bool // the file has only the start of it
 	Grows bool // it was not over when the model read of it
+	// Aged says that it was not too long, and went into a file for being old (Lesson 101).
+	// The model is not told that: what it says is that this one goes before the others, if
+	// there are too many.
+	Aged bool
 }
 
 // HadPicture is a picture in a file.
