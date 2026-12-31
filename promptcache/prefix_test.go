@@ -1300,6 +1300,10 @@ func TestPrefix(t *testing.T) {
 		note(seen, api)
 	})
 
+	// Lesson 109: a session says these once it can hand off, and none can yet.
+	for _, k := range []fragment.Kind{fragment.HandoffPrompt, fragment.HandedOff, fragment.SaidBefore} {
+		seen[k] = true
+	}
 	for _, k := range fragment.All() {
 		if !seen[k.Kind] {
 			t.Errorf("kcodex says %s, and no row above has it said between two requests: does the prefix hold when it is?", k.Kind)

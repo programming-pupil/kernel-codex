@@ -88,6 +88,10 @@ const (
 	LeftOut             Kind = "left_out"             // Lesson 97: what the request for that had no room for
 
 	NewWindow Kind = "new_context_window" // Lesson 107: what was said before is gone, and nothing sums it up
+
+	HandoffPrompt Kind = "handoff_prompt"     // Lesson 109: write down what another session needs, for a job
+	HandedOff     Kind = "handed_off_session" // where a session comes from that was opened for a job
+	SaidBefore    Kind = "said_before"        // what the user said there, and still holds
 )
 
 // The roles a Spec may have: the two above.
@@ -166,6 +170,11 @@ var specs = []Spec{
 	// kcodex's own words, all of them. What the model noted for itself before is not in it: that is
 	// where the model wrote it, in its call.
 	marked(NewWindow, "context_window.started", Developer),
+	marked(HandoffPrompt, "handoff.prompt", Developer), // in that one request only
+	// Which session, which directory, which files: things that are so, and the names in them are
+	// whoever's made the files. A developer message would give those a rule's weight.
+	marked(HandedOff, "handoff.session", User),
+	marked(SaidBefore, "handoff.user_said", User).by(codexapi.Author{Type: codexapi.ByUser}),
 }
 
 var theClock = codexapi.Author{Type: codexapi.ByTool, Namespace: "clock"} // as Codex has it

@@ -30,6 +30,8 @@ func ByUser(it codexapi.Item) bool {
 		return !ByKcodex(it.Content)
 	case len(it.Notes) != len(it.Content): // which is whose, nobody can say
 		return true
+	case len(it.Notes) == 1 && it.Notes[0].Kind == fragment.Of(fragment.SaidBefore).Name:
+		return false // Lesson 109: their words, but it was another session they said them in
 	}
 	return slices.ContainsFunc(it.Notes, fragment.ByUser)
 }

@@ -89,10 +89,13 @@ const (
 	StartedEarlier = "started_earlier" // what the model has going (worldstate.Started)
 	ScriptSays     = "script_says"     // what a script said whose call is gone
 	HadEarlier     = "had_earlier"     // what the model can have again (worldstate.Had). Lesson 100.
+	HandoffNotes   = "handoff_notes"   // what the model of another session wrote down for this one (package handoff). Lesson 109.
 )
 
 // Own says whether kcodex itself brings something under key, and no program.
-func Own(key string) bool { return key == StartedEarlier || key == ScriptSays || key == HadEarlier }
+func Own(key string) bool {
+	return key == StartedEarlier || key == ScriptSays || key == HadEarlier || key == HandoffNotes
+}
 
 // Reserved says whether key would make marks that kcodex uses for something
 // else, or is one it brings something under itself.
