@@ -188,14 +188,14 @@ func (v *scribe) reply(p model.Prompt, old []codexapi.Item, aside bool) modeltes
 		case 1:
 			return withUsage(modeltest.Calls(modeltest.Call("call_x", "lookup", `{}`)), size)
 		case 2:
-			return withUsage(modeltest.Answer(handoff+strings.Join(marksIn(old), "")+strings.Repeat("改 main.go。", 6_000)), size)
+			return withUsage(modeltest.Answer(aSummary+strings.Join(marksIn(old), "")+strings.Repeat("改 main.go。", 6_000)), size)
 		}
 	}
 	if modeltest.Triggered(p.Input) {
 		return withUsage(modeltest.Items(codexapi.Item{Type: "compaction", ID: fmt.Sprint("cmp_", v.n), EncryptedContent: "mine:" + p.Model + ":" + strings.Join(marksIn(old), "")}), size)
 	}
 	if asksToSum(p) {
-		return withUsage(modeltest.Answer(handoff+strings.Join(marksIn(old), "")), size)
+		return withUsage(modeltest.Answer(aSummary+strings.Join(marksIn(old), "")), size)
 	}
 	items := []codexapi.Item{{Type: "reasoning", ID: fmt.Sprint("rs_", v.n), EncryptedContent: strings.Repeat("A", 200)}}
 	if v.r.IntN(4) == 0 {

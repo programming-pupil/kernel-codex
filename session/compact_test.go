@@ -25,7 +25,7 @@ import (
 
 // Lesson 95: the conversation made short.
 
-const handoff = "## Task\n把 a 改名成 b\n## Next\n改 main.go"
+const aSummary = "## Task\n把 a 改名成 b\n## Next\n改 main.go"
 
 // long is what a tool returns in these tests: enough for a summary to be shorter.
 var long = strings.Repeat("2031-05-06T07:00:00 a.go:12: a\n", 60)
@@ -105,7 +105,7 @@ func fromFile(t *testing.T, path string) (*Restored, string) {
 // for the summary after it, and the tools it may not call; the next turn sends
 // the short conversation; and the file, read back, has the same.
 func TestCompact(t *testing.T) {
-	s, m, path := worked(t, nil, withUsage(modeltest.Items(modeltest.Message("final_answer", handoff)), 1700), withUsage(modeltest.Answer("好。"), 300))
+	s, m, path := worked(t, nil, withUsage(modeltest.Items(modeltest.Message("final_answer", aSummary)), 1700), withUsage(modeltest.Answer("好。"), 300))
 	before := s.history.ForPrompt()
 	events, done := compactNow(t, s, "端口号")
 	if done.Err != nil || done.Result.Requests != 1 {
@@ -124,7 +124,7 @@ func TestCompact(t *testing.T) {
 	if want := []string{"session.TurnStarted", "engine.RequestSent", "engine.Compacted", "session.TurnComplete"}; !slices.Equal(kinds, want) {
 		t.Errorf("events %q, want %q", kinds, want)
 	}
-	if c.Summary != handoff || c.Said != 1 || c.Left != 0 || c.Before.Total() != 1500 || c.After.Total() >= 700 || c.After.Total() < 100 {
+	if c.Summary != aSummary || c.Said != 1 || c.Left != 0 || c.Before.Total() != 1500 || c.After.Total() >= 700 || c.After.Total() < 100 {
 		t.Errorf("Compacted %+v", c)
 	}
 
@@ -149,7 +149,7 @@ func TestCompact(t *testing.T) {
 	next := m.Prompts()[3]
 	got := describeItems(next.Input)
 	want := []string{"message developer 回答只用一句话。", "message user 查一下 a，别动 legacy/", "message user <conversation_summary>", "message user 接着来"}
-	if len(got) != len(want) || !slices.EqualFunc(got, want, strings.HasPrefix) || !strings.HasSuffix(got[2], handoff+"\n</conversation_summary>") {
+	if len(got) != len(want) || !slices.EqualFunc(got, want, strings.HasPrefix) || !strings.HasSuffix(got[2], aSummary+"\n</conversation_summary>") {
 		t.Errorf("the next request:\n%s", strings.Join(got, "\n"))
 	}
 	if next.ToolChoice != nil {
@@ -190,7 +190,7 @@ func paidFor(t *testing.T, id, path string) []string {
 // next one goes on from it.
 func TestCompactNoSummary(t *testing.T) {
 	stopped := func(code string) modeltest.Reply {
-		r := modeltest.Items(modeltest.Message("final_answer", handoff))
+		r := modeltest.Items(modeltest.Message("final_answer", aSummary))
 		r.Events = r.Events[:len(r.Events)-1]
 		r.End = &codexapi.StreamError{Event: "response.incomplete", Code: code, Message: "stopped"}
 		return r
@@ -208,7 +208,7 @@ func TestCompactNoSummary(t *testing.T) {
 		{"empty", modeltest.Items(), 3, 3, "it wrote nothing"},
 		{"blank", modeltest.Answer(" \n"), 3, 3, "it wrote nothing"},
 		{"thoughts only", modeltest.Items(think), 3, 3, "it wrote nothing"},
-		{"calls a tool", modeltest.Items(modeltest.Message("commentary", handoff), modeltest.Call("call_9", "lookup", `{}`)), 3, 3, "it called lookup"},
+		{"calls a tool", modeltest.Items(modeltest.Message("commentary", aSummary), modeltest.Call("call_9", "lookup", `{}`)), 3, 3, "it called lookup"},
 		{"an old answer again", modeltest.Answer("找到了。"), 3, 3, "none of the headings"},
 		{"cut off", half, 3, 0, model.ErrStreamClosed.Error()},
 		{"filtered", stopped("content_filter"), 3, 0, "content_filter"},
@@ -265,7 +265,7 @@ func TestCompactNoSummary(t *testing.T) {
 
 // TestCompactAgain: asked again, and told what was wrong, the model writes it.
 func TestCompactAgain(t *testing.T) {
-	s, m, _ := worked(t, nil, modeltest.Calls(modeltest.Call("call_9", "lookup", `{}`)), modeltest.Items(modeltest.Message("final_answer", handoff)))
+	s, m, _ := worked(t, nil, modeltest.Calls(modeltest.Call("call_9", "lookup", `{}`)), modeltest.Items(modeltest.Message("final_answer", aSummary)))
 	_, done := compactNow(t, s, "")
 	if done.Err != nil || done.Result.Requests != 2 || s.window != 1 {
 		t.Fatalf("TurnComplete %+v, window %d", done, s.window)
@@ -285,8 +285,8 @@ func TestCompactAgain(t *testing.T) {
 func TestCompactStopped(t *testing.T) {
 	g, beside := modeltest.NewGate(), modeltest.NewGate()
 	for name, reply := range map[string]modeltest.Reply{
-		"while it writes":  modeltest.Items(modeltest.Message("final_answer", handoff)).Hold(1, g),
-		"beside a command": modeltest.Items(modeltest.Message("final_answer", handoff)).Hold(1, beside),
+		"while it writes":  modeltest.Items(modeltest.Message("final_answer", aSummary)).Hold(1, g),
+		"beside a command": modeltest.Items(modeltest.Message("final_answer", aSummary)).Hold(1, beside),
 		"while it waits":   modeltest.Fail(&codexapi.APIError{StatusCode: 503, Message: "down"}),
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -350,7 +350,7 @@ func TestCompactStopped(t *testing.T) {
 // does not go into it: the client keeps it, for the turn after.
 func TestCompactTakesNothingIn(t *testing.T) {
 	asked, summing := modeltest.NewGate(), modeltest.NewGate()
-	s, _, _ := worked(t, nil, modeltest.Answer("好。").Hold(1, asked), modeltest.Items(modeltest.Message("final_answer", handoff)).Hold(1, summing), modeltest.Answer("好。"))
+	s, _, _ := worked(t, nil, modeltest.Answer("好。").Hold(1, asked), modeltest.Items(modeltest.Message("final_answer", aSummary)).Hold(1, summing), modeltest.Answer("好。"))
 	turn, err := s.StartTurn(t.Context(), "再查")
 	if err != nil {
 		t.Fatal(err)
@@ -401,7 +401,7 @@ func TestCompactNothing(t *testing.T) {
 	if _, done := compactNow(t, s, ""); !errors.Is(done.Err, ErrNothingToCompact) || done.Result.Requests != 0 {
 		t.Errorf("a new session: %+v", done)
 	}
-	s, _, _ = worked(t, nil, modeltest.Items(modeltest.Message("final_answer", handoff)))
+	s, _, _ = worked(t, nil, modeltest.Items(modeltest.Message("final_answer", aSummary)))
 	compactNow(t, s, "")
 	if _, done := compactNow(t, s, ""); !errors.Is(done.Err, ErrNothingToCompact) || done.Result.Requests != 0 || s.window != 1 {
 		t.Errorf("right after: %+v, window %d", done, s.window)
@@ -410,7 +410,7 @@ func TestCompactNothing(t *testing.T) {
 
 // TestCompactNotShorter: a summary longer than what it is of.
 func TestCompactNotShorter(t *testing.T) {
-	s, _, path := worked(t, nil, modeltest.Items(modeltest.Message("final_answer", handoff+"\n"+strings.Repeat(long, 3))))
+	s, _, path := worked(t, nil, modeltest.Items(modeltest.Message("final_answer", aSummary+"\n"+strings.Repeat(long, 3))))
 	before := now(t, s)
 	_, done := compactNow(t, s, "")
 	_, saved := fromFile(t, path)
@@ -505,7 +505,7 @@ func TestCompactDropped(t *testing.T) {
 		for range n {
 			rs = append(rs, modeltest.Answer(long))
 		}
-		return append(rs, modeltest.Items(modeltest.Message("final_answer", handoff)))
+		return append(rs, modeltest.Items(modeltest.Message("final_answer", aSummary)))
 	}
 	cfg := small(modeltest.New(t, append(answers(8), answers(1)...)...))
 	cfg.Rollout = newRollout(t, t.TempDir(), nil)
@@ -525,7 +525,7 @@ func TestCompactDropped(t *testing.T) {
 // for its start. What the script of a call that is gone says now comes without one
 // (Lesson 99).
 func TestCompactForgets(t *testing.T) {
-	m := modeltest.New(t, modeltest.Calls(modeltest.Call("a", "lookup", `{}`)), modeltest.Answer(long), modeltest.Items(modeltest.Message("final_answer", handoff)), modeltest.Answer("好。"), modeltest.Answer("好。"))
+	m := modeltest.New(t, modeltest.Calls(modeltest.Call("a", "lookup", `{}`)), modeltest.Answer(long), modeltest.Items(modeltest.Message("final_answer", aSummary)), modeltest.Answer("好。"), modeltest.Answer("好。"))
 	cfg := catalogConfig(m)
 	cfg.Engine.ModelName = "gpt-6.2-sol"
 	s := Start(t.Context(), cfg)
@@ -556,7 +556,7 @@ func TestCompactForgets(t *testing.T) {
 // turn runs. Its call is gone, and the API would refuse what it says.
 func TestCompactScriptSpeaks(t *testing.T) {
 	g := modeltest.NewGate()
-	s, m, _ := worked(t, nil, modeltest.Items(modeltest.Message("final_answer", handoff)), modeltest.Calls(modeltest.Call("call_2", "lookup", `{}`)).Hold(1, g), modeltest.Answer("好。"))
+	s, m, _ := worked(t, nil, modeltest.Items(modeltest.Message("final_answer", aSummary)), modeltest.Calls(modeltest.Call("call_2", "lookup", `{}`)).Hold(1, g), modeltest.Answer("好。"))
 	compactNow(t, s, "")
 	start, err := s.StartTurn(t.Context(), "接着来")
 	if err != nil {
@@ -580,7 +580,7 @@ func TestCompactScriptSpeaks(t *testing.T) {
 // TestCompactDies: the process dies as it writes the line, at each byte of it.
 // Resumed, the session has the long conversation or the short one, whole.
 func TestCompactDies(t *testing.T) {
-	s, _, path := worked(t, nil, modeltest.Items(modeltest.Message("final_answer", handoff)))
+	s, _, path := worked(t, nil, modeltest.Items(modeltest.Message("final_answer", aSummary)))
 	was, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
@@ -621,7 +621,7 @@ func TestCompactDies(t *testing.T) {
 // TestCompactRequestCounts: the third reply is the one: three requests, in order,
 // each with what it is about as big as.
 func TestCompactRequestCounts(t *testing.T) {
-	s, m, _ := worked(t, nil, modeltest.Items(), modeltest.Items(), modeltest.Items(modeltest.Message("final_answer", handoff)))
+	s, m, _ := worked(t, nil, modeltest.Items(), modeltest.Items(), modeltest.Items(modeltest.Message("final_answer", aSummary)))
 	events, done := compactNow(t, s, "")
 	if done.Err != nil || done.Result.Requests != 3 || len(m.Prompts()) != 5 {
 		t.Fatalf("%+v after %d requests", done, len(m.Prompts()))
@@ -650,7 +650,7 @@ func TestCompactWaitsForWarmup(t *testing.T) {
 		s, m, _ := worked(t, func(c *Config) {
 			w = &warming{Model: c.Engine.Model.(*modeltest.Model), gate: modeltest.NewGate()}
 			c.Engine.Model = w
-		}, modeltest.Items(modeltest.Message("final_answer", handoff)))
+		}, modeltest.Items(modeltest.Message("final_answer", aSummary)))
 		submit(t, s, Prewarm{})
 		w.gate.Wait(t)
 		start, err := s.StartCompact(t.Context(), "")
@@ -675,7 +675,7 @@ func TestCompactPrewarm(t *testing.T) {
 		s, _, _ := worked(t, func(c *Config) {
 			w = &warming{Model: c.Engine.Model.(*modeltest.Model)}
 			c.Engine.Model = w
-		}, modeltest.Items(modeltest.Message("final_answer", handoff)))
+		}, modeltest.Items(modeltest.Message("final_answer", aSummary)))
 		if _, done := compactNow(t, s, ""); done.Err != nil {
 			t.Fatal(done.Err)
 		}
@@ -696,7 +696,7 @@ func TestCompactPrewarm(t *testing.T) {
 func TestCompactInstructions(t *testing.T) {
 	s, m, _ := worked(t, func(c *Config) {
 		c.InstructionsNow = func(*Config, models.Info) string { return "回答用两句话。" }
-	}, modeltest.Items(modeltest.Message("final_answer", handoff)), modeltest.Answer("好。"))
+	}, modeltest.Items(modeltest.Message("final_answer", aSummary)), modeltest.Answer("好。"))
 	if _, done := compactNow(t, s, ""); done.Err != nil {
 		t.Fatal(done.Err)
 	}
@@ -711,7 +711,7 @@ func TestCompactInstructions(t *testing.T) {
 // conversation is that one's, also for whoever resumes it: it need not be told
 // that the model has changed (Lesson 84).
 func TestCompactOnAnother(t *testing.T) {
-	cfg := catalogConfig(modeltest.New(t, modeltest.Answer(long), modeltest.Items(modeltest.Message("final_answer", handoff))))
+	cfg := catalogConfig(modeltest.New(t, modeltest.Answer(long), modeltest.Items(modeltest.Message("final_answer", aSummary))))
 	cfg.Engine.ModelName = "gpt-6.1-sol"
 	cfg.Rollout = newRollout(t, t.TempDir(), nil)
 	path := cfg.Rollout.Path()
@@ -731,7 +731,7 @@ func TestCompactOnAnother(t *testing.T) {
 // one cannot sum it up either. The one before can, and is asked, also if nothing is made
 // short unasked; what is left is the chosen one's, and fits (Lesson 98).
 func TestCompactToSwitch(t *testing.T) {
-	m := modeltest.New(t, using(modeltest.Answer("一。"), 300_000), modeltest.Items(modeltest.Message("final_answer", handoff)), modeltest.Answer("三。"))
+	m := modeltest.New(t, using(modeltest.Answer("一。"), 300_000), modeltest.Items(modeltest.Message("final_answer", aSummary)), modeltest.Answer("三。"))
 	cfg := catalogConfig(m)
 	cfg.AutoCompact.Off = true
 	cfg.Engine.ModelName = "gpt-6.1-sol"

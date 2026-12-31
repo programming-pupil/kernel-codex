@@ -150,7 +150,7 @@ func TestByServerInstead(t *testing.T) {
 			if len(not) != 1 || not[0].N != tt.sent || not[0].Err == nil || not[0].Never != tt.never {
 				t.Errorf("NotByServer %+v, want it after request %d, never %v", not, tt.sent, tt.never)
 			}
-			if len(c) != 1 || c[0].Summary != handoff || c[0].Sealed != nil {
+			if len(c) != 1 || c[0].Summary != aSummary || c[0].Sealed != nil {
 				t.Errorf("Compacted %+v", c)
 			}
 			ask := m.Prompts()[2+tt.sent]

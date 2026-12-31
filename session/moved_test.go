@@ -176,7 +176,7 @@ func TestLearnedOnTheSide(t *testing.T) {
 			return modeltest.Fail(err)
 		}
 		if asksToSum(p) {
-			return modeltest.Items(modeltest.Message("final_answer", handoff))
+			return modeltest.Items(modeltest.Message("final_answer", aSummary))
 		}
 		return modeltest.Answer("好。")
 	}

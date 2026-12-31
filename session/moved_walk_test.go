@@ -311,7 +311,7 @@ func (a *abroad) Stream(ctx context.Context, p model.Prompt) (model.Stream, erro
 			}
 			return withUsage(modeltest.Items(codexapi.Item{Type: "compaction", ID: fmt.Sprint("cmp_", a.n), EncryptedContent: a.at.name + ":" + marks}), size)
 		case sums:
-			return withUsage(modeltest.Answer(handoff+marks), size)
+			return withUsage(modeltest.Answer(aSummary+marks), size)
 		}
 		return withUsage(modeltest.Items(a.next(p)...), size)
 	}).Stream(ctx, p)

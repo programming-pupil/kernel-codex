@@ -119,7 +119,7 @@ func (v *vaults) answer(at *visit, n int, p model.Prompt) modeltest.Reply {
 	}
 	if asksToSum(p) {
 		v.reads = p
-		return cost(modeltest.Message("final_answer", handoff))
+		return cost(modeltest.Message("final_answer", aSummary))
 	}
 	var items []codexapi.Item
 	if !v.plain {

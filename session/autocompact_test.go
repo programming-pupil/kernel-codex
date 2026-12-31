@@ -40,7 +40,7 @@ func asksToSum(p model.Prompt) bool {
 
 // sums is a reply with a summary, of a request of n tokens.
 func sums(n int) modeltest.Reply {
-	return withUsage(modeltest.Items(modeltest.Message("final_answer", handoff)), n)
+	return withUsage(modeltest.Items(modeltest.Message("final_answer", aSummary)), n)
 }
 
 // weighed is r, its usage what tokencount makes of p, the request it answers, and of
@@ -1345,7 +1345,7 @@ func TestOverTurns(t *testing.T) {
 					case 0:
 						return weighed(p, modeltest.Items())
 					case 1:
-						return weighed(p, modeltest.Items(modeltest.Message("final_answer", handoff+strings.Repeat("很长\n", r.IntN(4000)))))
+						return weighed(p, modeltest.Items(modeltest.Message("final_answer", aSummary+strings.Repeat("很长\n", r.IntN(4000)))))
 					}
 					return weighed(p, sums(0))
 				}

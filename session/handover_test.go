@@ -82,7 +82,7 @@ func (pl *place) answer(n int, p model.Prompt) modeltest.Reply {
 		}
 		return withUsage(r, int(size))
 	case what == "summary":
-		return withUsage(modeltest.Items(modeltest.Message("final_answer", handoff)), int(size))
+		return withUsage(modeltest.Items(modeltest.Message("final_answer", aSummary)), int(size))
 	case what == "sealed":
 		return withUsage(modeltest.Items(modeltest.Sealed(p.Model, 2_000)), int(size))
 	}
@@ -397,7 +397,7 @@ func TestSwitchToSmaller(t *testing.T) {
 func TestSwitchStopped(t *testing.T) {
 	pl := looked()
 	begun := modeltest.NewGate()
-	pl.summary = func(int, model.Prompt) modeltest.Reply { return modeltest.Answer(handoff).Hold(0, begun) }
+	pl.summary = func(int, model.Prompt) modeltest.Reply { return modeltest.Answer(aSummary).Hold(0, begun) }
 	s, path := at(t, pl, reads)
 	turn(t, s, "看看")
 	before := pl.prompts[1].Input
@@ -453,7 +453,7 @@ func TestSwitchNotShorter(t *testing.T) {
 	pl := town()
 	pl.windows["small"], pl.counts = 8_000, 7_300
 	pl.summary = func(int, model.Prompt) modeltest.Reply {
-		return modeltest.Items(modeltest.Message("final_answer", handoff+strings.Repeat("还有一件。", 4_000)))
+		return modeltest.Items(modeltest.Message("final_answer", aSummary+strings.Repeat("还有一件。", 4_000)))
 	}
 	s, _ := at(t, pl, reads)
 	turn(t, s, "看看")
@@ -593,7 +593,7 @@ func TestTheOneBeforeCannot(t *testing.T) {
 					if p.Model == "big" {
 						return modeltest.Calls(modeltest.Call("call_x", "lookup", `{"q":"b"}`))
 					}
-					return modeltest.Items(modeltest.Message("final_answer", handoff))
+					return modeltest.Items(modeltest.Message("final_answer", aSummary))
 				}
 			}
 			if tt.no != nil {
@@ -721,7 +721,7 @@ func TestNeitherCan(t *testing.T) {
 func TestStoppedInTheMiddle(t *testing.T) {
 	pl := looked()
 	begun := modeltest.NewGate()
-	pl.summary = func(int, model.Prompt) modeltest.Reply { return modeltest.Answer(handoff).Hold(0, begun) }
+	pl.summary = func(int, model.Prompt) modeltest.Reply { return modeltest.Answer(aSummary).Hold(0, begun) }
 	s, _ := at(t, pl, reads)
 	turn(t, s, "看看")
 	switchTo(t, s, "small")

@@ -65,7 +65,7 @@ func TestTooLongWalk(t *testing.T) {
 						case 0:
 							return cost(modeltest.Items())
 						case 1:
-							return cost(modeltest.Items(modeltest.Message("final_answer", handoff+strings.Repeat("很长\n", r.IntN(800)))))
+							return cost(modeltest.Items(modeltest.Message("final_answer", aSummary+strings.Repeat("很长\n", r.IntN(800)))))
 						}
 						return cost(sums(int(size)))
 					}

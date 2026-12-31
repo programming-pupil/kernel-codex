@@ -272,8 +272,8 @@ func TestAheadOfNoUse(t *testing.T) {
 	}{
 		{"refused", compact.ByModel, modeltest.Fail(down), "no"},
 		{"a call", compact.ByModel, step(9, 1_900), "it called lookup"},
-		{"cut short", compact.ByModel, modeltest.Reply{Events: []codexapi.Event{codexapi.OutputItemDone{Item: modeltest.Message("final_answer", handoff)}}, End: &codexapi.StreamError{Code: "server_error", Message: "gone"}}, "gone"},
-		{"too long", compact.ByModel, withUsage(modeltest.Answer(handoff+strings.Repeat("改 main.go。", 300)), 1_900), errSavesLittle.Error()},
+		{"cut short", compact.ByModel, modeltest.Reply{Events: []codexapi.Event{codexapi.OutputItemDone{Item: modeltest.Message("final_answer", aSummary)}}, End: &codexapi.StreamError{Code: "server_error", Message: "gone"}}, "gone"},
+		{"too long", compact.ByModel, withUsage(modeltest.Answer(aSummary+strings.Repeat("改 main.go。", 300)), 1_900), errSavesLittle.Error()},
 		{"the server makes nothing", compact.ByServer, sums(1_900), ""},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
