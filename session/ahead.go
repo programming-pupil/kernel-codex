@@ -142,8 +142,18 @@ func (a *ahead) close() {
 // request to be booked, for one that was stopped is paid for too (Lesson 89).
 func (a *ahead) wait() { a.wg.Wait() }
 
-// errOvertaken is why a draft is of no use, though it was written.
-var errOvertaken = errors.New("the conversation was made short without it")
+// Why a draft is of no use, though it was written.
+var (
+	errSavesLittle = errors.New("with all that came since, the conversation would not be much shorter")
+	errMadeHere    = errors.New("the server has made the conversation short itself meanwhile")
+	errNotAnyones  = errors.New("the server made it, and it is not sure that this model can open it")
+	errOvertaken   = errors.New("the conversation was made short without it")
+)
+
+// worthIt is by how many tokens the conversation has to get shorter for a summary to be written
+// ahead, and put in: by a quarter of what the line is at. A summary of little is paid for in
+// full, and the next one is due soon.
+func worthIt(line compact.Line) int64 { return line.At / 4 }
 
 // writeAhead has the summary begun, on the side, if it is time for that: l, a look at the turn's
 // next request, says that it is near the line. It goes on by itself, and the turn does not
@@ -158,6 +168,7 @@ func (tc *turnContext) writeAhead(m models.Info, l look) {
 	if !l.near || s.refused != nil || tc.ahead.had(tc.window) {
 		return
 	}
+	last, _ := tc.last.get()
 	read, items := tc.last.read(), tc.history.ForPrompt()
 	if read.items == 0 || read.items > len(items) {
 		return // the server has answered nothing yet; or the turn was left behind
@@ -167,6 +178,18 @@ func (tc *turnContext) writeAhead(m models.Info, l look) {
 		return
 	}
 	size := read.size(old, tc.req, m.UsableContextWindow())
+	least := worthIt(tc.cfg.AutoCompact.Line(m))
+	// first is what the conversation came to when it was made short last, by the server's own
+	// count. If that was not much less than now, neither will this be.
+	if size.Total()-max(last.first, tc.least(m, old, false).size.Total()) < least {
+		return
+	}
+	if o, p, _, _ := tc.old(l); o.asCounted(p.Spares, last, 0) >= least {
+		return // at the line, old outputs are made short, and that is enough (Lesson 101)
+	}
+	if k := tc.cfg.Limits; k != nil && !k.RoomBeside(m.Slug, size.Total(), time.Now()) {
+		return // the turn needs what is left
+	}
 	cfg, input := tc.summaryRequest(old)
 	cfg.AccessProgram = tc.asks
 	ask := compact.Request{Prompt: tc.cfg.CompactPrompt}
@@ -285,10 +308,22 @@ func (tc *turnContext) fromAhead(ctx context.Context, m models.Info, how *shorte
 		ev.Ahead.By = d.by.Model
 	}
 	if d.in.sealed != nil {
+		if tc.inWords.Load() || tc.cfg.opens(m, d.by) != doesOpen {
+			tc.noAhead(d, errNotAnyones)
+			return false, nil
+		}
 		ev.Sealed = &engine.SealedFor{Model: d.by.Model, CompHash: d.by.CompHash}
 	}
+	if sealedIn(came) {
+		tc.noAhead(d, errMadeHere)
+		return false, nil
+	}
+	if how.phase != engine.Asked {
+		how.saves = worthIt(tc.cfg.AutoCompact.Line(m))
+	}
 	err = tc.putIn(ctx, how, items, tc.asRead(items[:d.n]), came, d.in, tc.dropped, ev)
-	if errors.Is(err, ErrNotShorter) {
+	how.saves = 0
+	if errors.Is(err, ErrNotShorter) || errors.Is(err, errSavesLittle) {
 		tc.noAhead(d, err)
 		return false, nil
 	}

@@ -233,8 +233,18 @@ func (tc *turnContext) old(l look) (o older, p shorten.Plan, why shorten.Why, du
 	}
 	at, beside := tc.last.sent()
 	why, due = p.Now(o.cold(last.by, at, beside, tc.req), over)
+	if why == shorten.Cold && newlyShort(tc.window, last) {
+		return o, p, "", false
+	}
 	return o, p, why, due
 }
+
+// newlyShort says that the conversation was made short, and that the model has not answered
+// since. The server has nothing of it, and what stands after the summary could be made shorter
+// for nothing; but that is there because the summary was written before it came, and does not
+// speak of it (Lesson 104). The model is to read it once as it is, with the summary, and then it
+// is as old as anything else.
+func newlyShort(window int64, last lastTurn) bool { return window > 0 && last.items == 0 }
 
 // shortenOld makes short what tools returned long ago, if it is time for that before the
 // turn's next request, which l is a look at. false: nothing is another than it was.
@@ -272,7 +282,7 @@ func (s *Session) shortenIdle(cfg *Config, m models.Info) {
 	}
 	p, req := o.look(), cfg.requestTools(m, o.items)
 	why, due := p.Now(o.cold(s.last.by, s.lastAt, s.lastBeside, req), 0)
-	if !due {
+	if !due || why == shorten.Cold && newlyShort(s.window, s.last) {
 		return
 	}
 	size := s.last.size(s.lastTools, o.items, req, m.UsableContextWindow())

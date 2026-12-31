@@ -18,6 +18,8 @@ import (
 	"github.com/programming-pupil/kernel-codex/fragment"
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
+	"github.com/programming-pupil/kernel-codex/models"
+	"github.com/programming-pupil/kernel-codex/quota"
 	"github.com/programming-pupil/kernel-codex/tools/unifiedexec"
 	"github.com/programming-pupil/kernel-codex/worldstate"
 )
@@ -251,6 +253,48 @@ func TestAheadWaits(t *testing.T) {
 
 // TestAheadOfNoUse: nothing comes of it. The conversation is made short at the line, as if there
 // had been none; and it is not begun a second time before that.
+func TestAheadOfNoUse(t *testing.T) {
+	down := &codexapi.APIError{StatusCode: 400, Message: "no"}
+	for _, tt := range []struct {
+		name string
+		by   compact.By
+		sum  modeltest.Reply
+		why  string
+	}{
+		{"refused", compact.ByModel, modeltest.Fail(down), "no"},
+		{"a call", compact.ByModel, step(9, 1_900), "it called lookup"},
+		{"cut short", compact.ByModel, modeltest.Reply{Events: []codexapi.Event{codexapi.OutputItemDone{Item: modeltest.Message("final_answer", handoff)}}, End: &codexapi.StreamError{Code: "server_error", Message: "gone"}}, "gone"},
+		{"too long", compact.ByModel, withUsage(modeltest.Answer(handoff+strings.Repeat("改 main.go。", 300)), 1_900), errSavesLittle.Error()},
+		{"the server makes nothing", compact.ByServer, sums(1_900), ""},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			d := &desk{turns: []modeltest.Reply{step(1, 1_000), step(2, 1_800), step(3, 1_850), step(4, 2_100), answers("都改完了。", 900)}, sums: []modeltest.Reply{tt.sum, sums(2_200)}}
+			s := atDesk(t, d, map[string]func(*Session){"call_3": written}, func(c *Config) { c.CompactBy = tt.by })
+			evs := hears(t, s, "把 a 和 b 都改了")
+			got := aheads(evs)
+			i := slices.IndexFunc(got, func(s string) bool { return strings.HasPrefix(s, "dropped: ") })
+			if i < 0 || !strings.Contains(got[i], tt.why) {
+				t.Fatalf("events %q", got)
+			}
+			// It is said, and let go of, as soon as it is over, and not only at the line. It may have
+			// been over before the third request went out, or not.
+			if i > slices.Index(got, "request 4") {
+				t.Errorf("events %q", got)
+			}
+			same(t, "events", slices.Delete(got, i, i+1), []string{"request 1", "request 2", "begun", "request 3", "request 4", "compacting", "request 5", "compacted", "request 6"})
+			if done := ended(evs); done.Err != nil {
+				t.Errorf("TurnComplete %+v", done)
+			}
+			if modeltest.Triggered(which(t, d.side, 1).Input) || len(d.side) != 2 {
+				t.Errorf("%d requests for a summary, the second of the server or not", len(d.side))
+			}
+			if e := which(t, of[engine.AheadDropped](evs), 0); e.Written != (tt.name == "too long") {
+				t.Errorf("%+v", e)
+			}
+		})
+	}
+}
+
 // TestAheadAgain: one for each time the conversation was made short.
 func TestAheadAgain(t *testing.T) {
 	d := &desk{
@@ -290,6 +334,14 @@ func TestAheadRefusedStill(t *testing.T) {
 
 // TestAheadMadeHere: the server makes the conversation short by itself while the summary is being
 // written. What it made is of more than that: it stays.
+func TestAheadMadeHere(t *testing.T) {
+	own := step(3, 1_850)
+	own.Events = append([]codexapi.Event{codexapi.OutputItemDone{Item: modeltest.Sealed("gpt-6-luna", 400)}}, own.Events...)
+	d := &desk{turns: []modeltest.Reply{step(1, 1_000), step(2, 1_800), own, answers("都改完了。", 900)}, sums: []modeltest.Reply{sums(1_900)}}
+	s := atDesk(t, d, map[string]func(*Session){"call_3": written}, nil)
+	same(t, "events", aheads(hears(t, s, "把 a 和 b 都改了")), []string{"request 1", "request 2", "begun", "request 3", "dropped: " + errMadeHere.Error(), "request 4"})
+}
+
 // TestAheadTidied: the answer is there, and the conversation is to be made short now, while the
 // user reads it (compact.When.AfterTurn). One is on its way: no other is begun.
 func TestAheadTidied(t *testing.T) {
@@ -500,13 +552,151 @@ func TestAheadForNext(t *testing.T) {
 }
 
 // TestAheadNotBegun: when none is, though the conversation is long enough for it.
+func TestAheadNotBegun(t *testing.T) {
+	full := quota.NewKeeper()
+	says(full, 96)
+	for _, tt := range []struct {
+		name   string
+		first  int
+		change func(*Config)
+	}{
+		{"it is not wanted", 1_000, func(c *Config) { c.AutoCompact.Ahead = 0 }},
+		{"nothing is made short unasked", 1_000, func(c *Config) { c.AutoCompact.Off = true }},
+		{"it was as long when it was made short last", 1_600, nil},
+		{"no room to ask: it is at the line that the request is cut to what fits", 1_000, window(2_200, 0)},
+		{"the account's limit is as good as reached", 1_000, func(c *Config) { c.Limits = full }},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			d := &desk{turns: []modeltest.Reply{step(1, tt.first), step(2, 1_800), step(3, 1_850), answers("都改完了。", 1_900)}}
+			s := atDesk(t, d, nil, tt.change)
+			same(t, "events", aheads(hears(t, s, "把 a 和 b 都改了")), []string{"request 1", "request 2", "request 3", "request 4"})
+			if s.ahead.last != 0 {
+				t.Error("one was begun")
+			}
+		})
+	}
+}
+
 // TestAheadOldEnough: at the line, what tools returned long ago is to be made short, and that is
 // enough (Lesson 101): no summary is begun. It is if that is not enough.
+func TestAheadOldEnough(t *testing.T) {
+	for _, tt := range []struct {
+		line int64
+		want bool
+	}{{7_500, false}, {4_000, true}} {
+		pl := town()
+		var mu sync.Mutex // it is asked two things at a time here
+		s, _ := inPlace(t, pl, func(c *Config) {
+			c.Engine.Model = modeltest.NewFunc(t, func(n int, p model.Prompt) modeltest.Reply {
+				mu.Lock()
+				defer mu.Unlock()
+				return pl.answer(n, p)
+			})
+			c.AutoCompact.Ahead = compact.AheadPercent
+			c.Lookup = func(name string) models.Info {
+				m := pl.lookup(name)
+				m.AutoCompactTokenLimit = tt.line
+				return m
+			}
+		})
+		evs := hears(t, s, "8")
+		if done := ended(evs); done.Err != nil {
+			t.Fatal(done.Err)
+		}
+		if begun := len(of[engine.CompactingAhead](evs)) > 0; begun != tt.want {
+			t.Errorf("the line at %d: %q", tt.line, aheads(evs))
+		}
+		// What was made short since, the server has not read.
+		if s.shortenOutputs("", nil, 0, engine.Shortened{}); s.lastRead != (lastRead{}) {
+			t.Errorf("the server has read %+v, and that is another by now", s.lastRead)
+		}
+	}
+}
+
 // TestAheadInWords: the server is not asked on the side where it would not be at the line: some
 // model of this session could not open what it had made; or it was asked once, on the side, and
 // does no such thing.
+func TestAheadInWords(t *testing.T) {
+	refused := &codexapi.APIError{StatusCode: 400, Message: "unknown item type"}
+	for _, inWords := range []bool{true, false} {
+		d := &desk{turns: []modeltest.Reply{step(1, 1_000), step(2, 1_800), step(3, 1_850), answers("都改完了。", 900)}, sums: []modeltest.Reply{sums(1_900)}}
+		if !inWords {
+			d.turns = []modeltest.Reply{step(1, 1_000), step(2, 1_800), step(3, 2_100), answers("都改完了。", 900)}
+			d.sums = []modeltest.Reply{modeltest.Fail(refused), sums(1_900)}
+		}
+		asks := d.sums
+		s := atDesk(t, d, map[string]func(*Session){"call_3": written}, func(c *Config) { c.CompactBy = compact.ByServer })
+		s.inWords.Store(inWords)
+		if evs := hears(t, s, "把 a 和 b 都改了"); ended(evs).Err != nil || len(of[engine.Compacted](evs)) != 1 {
+			t.Errorf("%q", happened(evs))
+		}
+		if in := which(t, d.side, len(asks)-1).Input; modeltest.Triggered(in) || modeltest.Triggered(d.side[0].Input) == inWords {
+			t.Errorf("in words %v: %d requests, the last %q", inWords, len(d.side), order(in))
+		}
+	}
+}
+
 // TestAheadOnAnother: the user goes on with a model that has less room. The summary is there
 // already, and the one before is not asked. What the server made is for its own family.
+func TestAheadOnAnother(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		by   compact.By
+		to   string
+		want []string
+	}{
+		{"in words", compact.ByModel, "gpt-5.5", []string{"put in, 1 after it", "request 1"}},
+		{"in words, and not there yet", compact.ByModel, "gpt-5.5", []string{"waits", "put in, 1 after it", "request 1"}},
+		{"sealed, of its family", compact.ByServer, "gpt-6-sol", []string{"put in, 1 after it", "request 1"}},
+		{"sealed, of another", compact.ByServer, "gpt-5.5", []string{"dropped: " + errNotAnyones.Error(), "compacting", "request 1", "compacted", "request 2"}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			g, waits := modeltest.NewGate(), tt.want[0] == "waits"
+			d := &desk{turns: []modeltest.Reply{step(1, 1_000), answers("a 改完了。", 1_800), answers("b 改完了。", 700)}, sums: []modeltest.Reply{sums(1_900)}}
+			if tt.by == compact.ByServer {
+				d.sums = []modeltest.Reply{withUsage(modeltest.Items(modeltest.Sealed("gpt-6-luna", 400)), 1_900)}
+				if tt.to == "gpt-5.5" {
+					d.sums = append(d.sums, sums(1_900))
+				}
+			}
+			if waits {
+				d.sums[0] = d.sums[0].Hold(0, g)
+			}
+			s := atDesk(t, d, nil, func(c *Config) {
+				c.CompactBy = tt.by
+				c.Lookup = func(name string) models.Info {
+					m := models.Info{Slug: name, ContextWindow: 100_000, EffectiveContextWindowPercent: 95, AutoCompactTokenLimit: 2_000, CompHash: compHashOf(name)}
+					if name != "gpt-6-luna" {
+						m.ContextWindow, m.AutoCompactTokenLimit = 50_000, 1_500
+					}
+					return m
+				}
+			})
+			hears(t, s, "把 a 改了")
+			if waits {
+				g.Wait(t)
+				time.AfterFunc(50*time.Millisecond, g.Open)
+			} else {
+				written(s)
+			}
+			switchTo(t, s, tt.to)
+			evs := hears(t, s, "还有 b")
+			same(t, "events", aheads(evs), tt.want)
+			if done := ended(evs); done.Err != nil {
+				t.Error(done.Err)
+			}
+			if c := which(t, of[engine.Compacted](evs), 0); c.Ahead != nil && c.Ahead.By != "gpt-6-luna" {
+				t.Errorf("%+v", c.Ahead)
+			}
+		})
+	}
+}
+
+func compHashOf(name string) string {
+	m, _ := models.BundledCatalog().Find(name)
+	return m.CompHash
+}
+
 // TestSince: what of what came after goes after the summary, and what is told anew.
 func TestSince(t *testing.T) {
 	call, script := modeltest.Call("c1", "lookup", `{}`), modeltest.CustomCall("c0", "exec", "")

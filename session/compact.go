@@ -142,6 +142,9 @@ type shortening struct {
 	longer bool
 	// from is what is summed up, if not the conversation as the session has it. Lesson 103.
 	from *original
+	// saves is by how many tokens the short conversation has to be shorter, or it is of no use;
+	// 0: by any. Lesson 104.
+	saves int64
 }
 
 // makeShort asks the model for a summary, or the server to make the conversation short
@@ -267,6 +270,9 @@ func (tc *turnContext) putIn(ctx context.Context, how *shortening, items, old, c
 	after := tc.sizeAfter(tc.cfg.pictures(fixed(short.Items), tc.cfg.model()).ForPrompt())
 	if after.Total() >= before.Total() && !how.longer {
 		return ErrNotShorter
+	}
+	if how.saves > 0 && before.Total()-after.Total() < how.saves { // Lesson 104
+		return errSavesLittle
 	}
 	done.Summary, done.Said, done.Left = in.summary, short.Said, short.Left
 	done.Going, done.Still = goingOn(short.started, short.Items), short.still(brought, hostcontext.Lost(items, short.Items))
