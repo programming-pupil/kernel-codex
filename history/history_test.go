@@ -2,6 +2,7 @@ package history
 
 import (
 	"encoding/json"
+	"reflect"
 	"testing"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
@@ -109,5 +110,37 @@ func TestReplace(t *testing.T) {
 	}
 	if got != "二 摘要 四 " || h.Len() != 3 || before[0].Content[0].Text != "一" || len(before) != 3 {
 		t.Errorf("history %q (Len %d); read before: %d items, the first %q", got, h.Len(), len(before), before[0].Content[0].Text)
+	}
+}
+
+// TestShorten: the results of the calls named are others, in their places; what a script
+// said since, with the same id, is not one; nor is anything else another, or the caller's.
+// Lesson 101.
+func TestShorten(t *testing.T) {
+	var h History
+	script := codexapi.Item{Type: "custom_tool_call", CallID: "c2", Name: "exec"}
+	h.Record(codexapi.UserMessage("一"), codexapi.Item{Type: "function_call", CallID: "c1", Name: "read"}, script,
+		codexapi.FunctionCallOutput("c1", "all of it"), codexapi.ScriptNotice(script, 3, "half way"), codexapi.ToolOutput(script, "done"), codexapi.ScriptNotice(script, 3, "the end"))
+	before := h.ForPrompt()
+	parts := codexapi.Item{Type: "function_call_output", CallID: "c1", OutputParts: []codexapi.ContentPart{codexapi.TextPart("a")}}
+	short := []codexapi.Item{codexapi.ToolOutput(script, "d"), parts, codexapi.FunctionCallOutput("c9", "x"), codexapi.FunctionCallOutput("", "x")}
+	if n := h.Shorten(short...); n != 2 {
+		t.Errorf("%d places, want 2", n)
+	}
+	parts.OutputParts[0].Text = "changed by the caller"
+	for i, it := range h.ForPrompt() {
+		want := before[i]
+		switch i {
+		case 3:
+			want.Output, want.OutputParts = "", []codexapi.ContentPart{codexapi.TextPart("a")}
+		case 5:
+			want.Output = "d"
+		}
+		if !reflect.DeepEqual(it, want) {
+			t.Errorf("item %d is %+v, want %+v", i, it, want)
+		}
+	}
+	if before[3].Output != "all of it" {
+		t.Error("what was read before is another")
 	}
 }

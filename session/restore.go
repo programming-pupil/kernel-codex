@@ -122,6 +122,13 @@ func Restore(saved *rollout.Saved) *Restored {
 			// What was counted before was the conversation that is gone.
 			r.last.tokens, r.last.first, tokensAt = 0, 0, -1
 			short = true
+		case rollout.ShortenedLine: // Lesson 101
+			short, ok := rollout.ShortenedIn(l)
+			if !ok {
+				r.skipped++
+				continue
+			}
+			r.shorten(items, short)
 		case rollout.TurnContextLine:
 			var tc turnContextLine
 			if json.Unmarshal(l.Payload, &tc) != nil {

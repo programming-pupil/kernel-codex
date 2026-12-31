@@ -123,6 +123,12 @@ type Line struct {
 	End  uint64 `json:"-"`
 }
 
+// At is when the line was written; zero if it does not say. Lesson 101.
+func (l Line) At() time.Time {
+	at, _ := time.Parse(time.RFC3339Nano, l.Timestamp)
+	return at
+}
+
 // ErrClosed: the Recorder is closed.
 var ErrClosed = errors.New("rollout: closed")
 

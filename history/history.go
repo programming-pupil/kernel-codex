@@ -11,12 +11,13 @@ import (
 	"github.com/programming-pupil/kernel-codex/codexapi"
 )
 
-// History is a conversation that only grows at the end, but for the one time
-// all of it gives way to a shorter one (Replace). Record appends; nothing
-// changes or removes an item by itself once it is recorded. Editing an item
-// changes the prefix of everything after it: the server reuses less of its
-// prompt cache, and from GPT-6.2 on it drops the reasoning items that come
-// after the edit (prefix_mismatch). A change goes at the end, as a new item.
+// History is a conversation that only grows at the end, but for the times that
+// it is made shorter: all of it (Replace), or what tools returned long ago
+// (Shorten). Record appends; nothing else changes or removes an item once it is
+// recorded. Editing an item changes the prefix of everything after it: the
+// server reuses less of its prompt cache, and from GPT-6.2 on it drops the
+// reasoning items that come after the edit (prefix_mismatch). A change goes at
+// the end, as a new item.
 //
 // A History is not safe for concurrent use; a later lesson adds the lock.
 type History struct {
@@ -38,6 +39,32 @@ func (h *History) Record(items ...codexapi.Item) {
 func (h *History) Replace(items ...codexapi.Item) {
 	h.items = nil // not [:0]: the old one would stay in memory behind it
 	h.Record(items...)
+}
+
+// Shorten puts each of outputs, results of tools, in the place of the one that
+// answers the same call, and says how many places it found. Nothing else moves.
+// All that comes after the first of them has to be read anew, which is paid for
+// once: so it is done to many at a time, and seldom. Lesson 101.
+func (h *History) Shorten(outputs ...codexapi.Item) (n int) {
+	for _, it := range outputs {
+		if i := Answers(h.items, it.CallID); i >= 0 {
+			h.items[i] = clone(it)
+			n++
+		}
+	}
+	return n
+}
+
+// Answers is where in items the result of the call id is; -1: nowhere. What the script
+// of that call has said since (codexapi.ScriptNotice) has the same id, and is none.
+func Answers(items []codexapi.Item, id string) int {
+	return slices.IndexFunc(items, func(it codexapi.Item) bool {
+		if id == "" || it.CallID != id || !it.IsToolOutput() {
+			return false
+		}
+		_, _, notice := it.Notice()
+		return !notice
+	})
 }
 
 // ForPrompt returns the whole conversation for the next request: every item
