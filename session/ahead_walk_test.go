@@ -43,6 +43,8 @@ type scribe struct {
 	// of is the session it is asked by. What a request on the side has after what its summary is
 	// of, the answer with which the turn ended, say, is to stay (Lesson 105).
 	of *Session
+	// shelf is what it has in its cache, and sees what is asked of it; nil: it has none. Lesson 105.
+	shelf *shelf
 }
 
 // onTheSide is v for what is sent beside the turn's requests.
@@ -79,6 +81,9 @@ func (v *scribe) mark(kind string) string {
 }
 
 func (v *scribe) lookup(name string) models.Info {
+	if v.shelf != nil {
+		return v.shelf.lookup(name)
+	}
 	m := models.Info{Slug: name, ContextWindow: 20_000, EffectiveContextWindowPercent: 95, CompHash: "x"}
 	switch name {
 	case "b":
@@ -98,6 +103,7 @@ func (v *scribe) stream(ctx context.Context, p model.Prompt, aside bool) (model.
 	if err := modeltest.PairingError(p.Input); err != nil {
 		v.t.Errorf("to %s: %v", p.Model, err)
 	}
+	had := 0
 	v.mu.Lock()
 	old := p.Input
 	if aside {
@@ -111,6 +117,11 @@ func (v *scribe) stream(ctx context.Context, p model.Prompt, aside bool) (model.
 		}
 		a.mu.Unlock()
 	}
+	v.mu.Unlock()
+	if v.shelf != nil {
+		had = v.shelf.ask(p, old, aside)
+	}
+	v.mu.Lock()
 	v.flying++
 	wait := time.Duration(1+v.r.IntN(3)) * time.Second
 	if aside {
@@ -134,7 +145,13 @@ func (v *scribe) stream(ctx context.Context, p model.Prompt, aside bool) (model.
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	}
-	return modeltest.NewFunc(v.t, func(int, model.Prompt) modeltest.Reply { return v.reply(p, old, aside) }).Stream(ctx, p)
+	return modeltest.NewFunc(v.t, func(int, model.Prompt) modeltest.Reply {
+		r := v.reply(p, old, aside)
+		if v.shelf != nil {
+			r = found(r, had)
+		}
+		return r
+	}).Stream(ctx, p)
 }
 
 func (v *scribe) reply(p model.Prompt, old []codexapi.Item, aside bool) modeltest.Reply {
