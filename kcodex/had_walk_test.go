@@ -123,6 +123,7 @@ func walkHad(t *testing.T, seed uint64, saw func(string, int)) {
 		c.Model.(*noting).Model = modeltest.NewFunc(t, looker)
 		c.ToolSearchFrom, c.RunDynamicTool = 1, ranIt
 		c.ModelOverrides.ContextWindow = window
+		c.Features = map[string]bool{"shortened_outputs": false} // Lesson 101: what was sent once is not the same then
 	})
 	for i := range 8 {
 		if err := os.WriteFile(filepath.Join(home, fmt.Sprintf("%d.png", i)), gray(t, 8, 8), 0o600); err != nil {

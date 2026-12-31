@@ -115,6 +115,7 @@ func TestWalkOutputs(t *testing.T) {
 		cfg := kcodex.Config{Model: m, ModelName: "gpt-6-luna", SessionsDir: filepath.Join(home, "sessions"), OutputsDir: outputs, OutputLimits: limits,
 			Tools: []kcodex.Tool{own, kcodex.ReadFile(root), kcodex.ExecCommand(), kcodex.WriteStdin(), kcodex.CodeMode(), kcodex.CodeModeWait()}}
 		cfg.ModelOverrides.ToolOutputTokenLimit = 1000 + r.Int64N(1500)
+		cfg.Features = map[string]bool{"shortened_outputs": false} // Lesson 101: what was sent once is not the same then
 		a, err := kcodex.New(cfg)
 		if err != nil {
 			t.Fatal(err)
@@ -360,7 +361,7 @@ func TestWalkOutputs(t *testing.T) {
 				}
 				_ = s.Close()
 				off, asItCame = r.IntN(4) == 0, r.IntN(4) == 0
-				cfg.Features = map[string]bool{"saved_outputs": !off, "washed_outputs": !asItCame}
+				cfg.Features = map[string]bool{"saved_outputs": !off, "washed_outputs": !asItCame, "shortened_outputs": false}
 				if a, err = kcodex.New(cfg); err != nil {
 					t.Fatal(err)
 				}
