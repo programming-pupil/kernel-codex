@@ -44,9 +44,8 @@ type shortenings struct {
 	// up. It says how much that model takes once it has taken a shorter one (windows.refused);
 	// till then, how much to leave for it (keeps). Lesson 98.
 	unproven *rejection
-	// unread is what the server said when it was sent something that it could not open; nil: it
-	// was not, or there is nothing of the kind any more. Lesson 103.
-	unread error
+	// thoughtless is how often the server could not open a thought. Lesson 103.
+	thoughtless int
 	// noFile says that what tools returned could not be saved, and so not made short: the
 	// turn does not try again. Lesson 101.
 	noFile bool
@@ -169,9 +168,11 @@ func (tc *turnContext) makeRoom(ctx context.Context, how *shortening) error {
 	for s := &tc.short; ; {
 		m := tc.cfg.model() // each time: its window may turn out to be smaller (Lesson 97)
 		l := tc.look(m, how.fresh+how.since)
-		if by, un := tc.unopened(m); un { // Lesson 103: whatever the line says
+		if _, un := tc.unopened(m); un { // Lesson 103: whatever the line says
 			if tc.cfg.AutoCompact.Off {
-				return &UnopenedError{Model: m.Slug, By: by, Said: s.unread, Off: true}
+				no := tc.stuck(m)
+				no.Off = true
+				return no
 			}
 			if err := tc.giveWay(ctx, m, how, l, engine.Sealed); err != nil {
 				return err
@@ -231,10 +232,12 @@ func (tc *turnContext) giveWay(ctx context.Context, m models.Info, how *shorteni
 	// If the turn's model refuses that, too, it is its turn: it goes down step by step
 	// till one is taken (squeeze), which the one before had no reason to.
 	s.tried = s.refused == nil || was.By == "" || tc.absent.has(was.By)
-	s.refused, s.unread, s.replies = nil, nil, 0
+	s.refused, s.replies = nil, 0
 	if errors.Is(err, ErrNotShorter) {
 		s.stays, s.warned = l.now.size.Total(), true
 		tc.warn("%v. It goes on, over the line", fmt.Errorf(notCompacted, err))
+	} else if _, un := tc.unopened(m); err != nil && un && why != engine.Sealed && ctx.Err() == nil {
+		return nil // so it turned out, and is made again, of what was said (Lesson 103)
 	} else if err != nil {
 		return fmt.Errorf(notCompacted, err)
 	} else {
@@ -256,7 +259,7 @@ func (tc *turnContext) byWhom(ev *engine.Compacting, w writer) {
 		return
 	}
 	made := tc.last.madeBy()
-	ev.Unopened = &engine.Unopened{SealedFor: engine.SealedFor{Model: made.Model, CompHash: made.CompHash}, Provider: made.Provider, Said: tc.short.unread}
+	ev.Unopened = &engine.Unopened{SealedFor: engine.SealedFor{Model: made.Model, CompHash: made.CompHash}, Provider: made.Provider, Said: tc.unread.sealedFor(tc.cfg.model().Slug)}
 	for _, it := range tc.history.ForPrompt() {
 		if it.IsSealed() {
 			ev.Unopened.Chars = len(it.EncryptedContent)

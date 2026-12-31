@@ -87,6 +87,9 @@ func instead(err error) (yes, never bool) {
 	if errors.As(err, &none) || errors.As(err, &un) {
 		return true, true
 	}
+	if _, shut := model.AsUnreadable(err); shut {
+		return false, false // the model, asked in words, could not open it either (Lesson 103)
+	}
 	if !model.Otherwise(err) {
 		return false, false
 	}

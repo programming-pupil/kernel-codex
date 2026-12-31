@@ -72,6 +72,7 @@ type turnContext struct {
 	last     turnLast      // the session's: who answered last, and the usage (Lesson 35)
 	absent   *absent       // the session's: the models it cannot ask any more (Lesson 98)
 	unsealed *absent       // the session's: the models its server makes nothing short with (Lesson 102)
+	unread   *unread       // the session's: what the server could not open (Lesson 103)
 	inWords  *atomic.Bool  // the session's: the server is not asked any more (Lesson 103)
 	// window is the session's: only a turn changes it, and none beside it. Lesson
 	// 95.
@@ -237,8 +238,12 @@ func (regularTask) run(ctx context.Context, tc *turnContext, _ string) (engine.R
 		}
 		from = res.Paused
 		next := shortening{phase: engine.WithinTurn, sent: res.Requests}
-		if err != nil { // the request was too long for the server (Lesson 97)
-			if err := tc.refused(err); err != nil {
+		if err != nil { // the request was too long for the server (Lesson 97), or it cannot read it
+			if _, shut := model.AsUnreadable(err); shut { // Lesson 103
+				if tc.notOpened(m.Slug, tc.cfg.thoughts(tc.history, tc.unread).ForPrompt(), err) == nothingUnread {
+					return engine.Result{Requests: res.Requests}, err
+				}
+			} else if err := tc.refused(err); err != nil {
 				return engine.Result{Requests: res.Requests}, err
 			}
 			now := len(tc.history.ForPrompt())
@@ -267,7 +272,7 @@ func (tc *turnContext) setUp(m models.Info, warn func(error)) (engine.Config, be
 // leg runs the turn from where it is: to its end, or until the conversation is too
 // long for the next request (engine.Result.Paused, Lesson 96). cfg and b are setUp's.
 func (tc *turnContext) leg(ctx context.Context, m models.Info, cfg engine.Config, b besides, warn func(error)) (engine.Result, error) {
-	h := tc.history
+	h := tc.cfg.thoughts(tc.history, tc.unread) // Lesson 103
 	if tc.cfg.Lookup != nil {
 		var effort string
 		if cfg.Reasoning != nil {

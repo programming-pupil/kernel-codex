@@ -403,6 +403,7 @@ type Session struct {
 	// and forth between two models would pay for the whole of the conversation each time. For
 	// this session only, and not in its file. Lesson 103.
 	inWords atomic.Bool
+	unread  unread // what the server could not open. Lesson 103
 	// sealedBy is who made what the server made of the conversation; nil: it made nothing of
 	// it, or nobody said who. Written and read as last is. Lesson 103.
 	sealedBy *rollout.SealedBy
@@ -1194,6 +1195,7 @@ func (s *Session) turnContext(id string, p *permit) *turnContext {
 		absent:    &s.absent,
 		unsealed:  &s.unsealed, // Lesson 102
 		inWords:   &s.inWords,  // Lesson 103
+		unread:    &s.unread,
 		window:    s.window,
 		terminals: s.terminals,
 		rules:     s.rules,

@@ -76,11 +76,11 @@ func (s *Session) madeBy() rollout.SealedBy {
 }
 
 // unopened says whether there is a part in the conversation that m cannot open, for all that
-// is known, and who made it.
+// is known, or as its server has said, and who made it.
 func (tc *turnContext) unopened(m models.Info) (by rollout.SealedBy, yes bool) {
 	if !sealedIn(tc.history.ForPrompt()) {
 		return rollout.SealedBy{}, false
 	}
 	by = tc.last.madeBy()
-	return by, tc.cfg.opens(m, by) == cannotOpen
+	return by, tc.cfg.opens(m, by) == cannotOpen || tc.unread.sealedFor(m.Slug) != nil
 }

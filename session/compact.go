@@ -97,18 +97,22 @@ func (t compactTask) compact(ctx context.Context, tc *turnContext) (sent int, _ 
 	last, _ := tc.last.get()
 	_, at := compact.When{Counts: tc.cfg.AutoCompact.Counts}.Line(m).Passed(size, last.first)
 	how := shortening{keep: t.keep}
-	why := tc.handover(m, size, at > 0)
-	ws, err := tc.writers(m, &how, why)
-	if err != nil {
-		return 0, err
+	for {
+		why := tc.handover(m, size, at > 0)
+		ws, err := tc.writers(m, &how, why)
+		if err != nil {
+			return how.sent, err
+		}
+		if why != engine.NoHandover { // else there is nothing to say: it is what the user asked for
+			ev := engine.Compacting{Phase: engine.Asked, Size: tc.size(m, nil), Counted: size, Line: at, Why: why}
+			tc.byWhom(&ev, ws[0])
+			tc.emit(TurnEvent{ev})
+		}
+		err = tc.sumUp(ctx, &how, why, ws)
+		if _, un := tc.unopened(m); err == nil || !un || why == engine.Sealed || ctx.Err() != nil {
+			return how.sent, err
+		} // so it turned out, and it is made again, of what was said (Lesson 103)
 	}
-	if why != engine.NoHandover { // else there is nothing to say: it is what the user asked for
-		ev := engine.Compacting{Phase: engine.Asked, Size: tc.size(m, nil), Counted: size, Line: at, Why: why}
-		tc.byWhom(&ev, ws[0])
-		tc.emit(TurnEvent{ev})
-	}
-	err = tc.sumUp(ctx, &how, why, ws)
-	return how.sent, err
 }
 
 // shortening is one time a conversation is made short.
@@ -202,6 +206,9 @@ func (tc *turnContext) makeShort(ctx context.Context, how *shortening) error {
 		if ctx.Err() != nil {
 			return context.Cause(ctx)
 		}
+		if asks && tc.notOpened(cfg.ModelName, input, why) == thoughtsUnread { // Lesson 103
+			return tc.makeShort(ctx, how) // without them
+		}
 		never := errors.Is(why, errNotAll)
 		if asks {
 			var yes bool
@@ -218,6 +225,9 @@ func (tc *turnContext) makeShort(ctx context.Context, how *shortening) error {
 	}
 	if !asks {
 		if in.summary, err = tc.modelWrites(ctx, cfg, how, input, ask, sq); err != nil {
+			if ctx.Err() == nil && tc.notOpened(cfg.ModelName, input, err) == thoughtsUnread { // Lesson 103
+				return tc.makeShort(ctx, how) // without them
+			}
 			return err
 		}
 	}
@@ -323,7 +333,7 @@ func (tc *turnContext) summaryRequest(items []codexapi.Item) (engine.Config, []c
 	cfg, _, _ := tc.cfg.requests(m)
 	r := tc.tools(items)
 	cfg.Tools, cfg.Declared = r.now, r.declared
-	var h engine.History = fixed(items)
+	h := tc.cfg.thoughts(fixed(items), tc.unread) // Lesson 103
 	if tc.cfg.Lookup != nil {
 		if r := cfg.Reasoning; r != nil {
 			r.Effort = tc.pin.now(m, r.Effort)
@@ -400,6 +410,7 @@ func (s *Session) replace(tc *turnContext, short compact.Short, ev engine.Compac
 	s.pin.pinned(Pinned{})
 	line := rollout.Replaced(ev.Summary, short.Items, s.window, s.dropped)
 	s.sealedBy = nil
+	s.unread.short()
 	if by := ev.Sealed; by != nil { // Lesson 102
 		s.sealedBy = &rollout.SealedBy{Model: by.Model, CompHash: by.CompHash, Provider: tc.cfg.provider()} // Lesson 103
 		line = rollout.ReplacedBySealed(*s.sealedBy, short.Items, s.window, s.dropped)

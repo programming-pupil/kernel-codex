@@ -31,6 +31,7 @@ type place struct {
 	reply   func(n int, p model.Prompt) modeltest.Reply // to a turn; nil: "好。"
 	summary func(n int, p model.Prompt) modeltest.Reply // nil: one of a page
 	sealed  func(n int, p model.Prompt) modeltest.Reply // to a compaction_trigger; nil: one. Lesson 102
+	shut    func(p model.Prompt) error                  // what it says of what it cannot open; nil: it opens all. Lesson 103
 }
 
 // notThere is what OpenAI says of a model it does not have.
@@ -55,6 +56,12 @@ func (pl *place) answer(n int, p model.Prompt) modeltest.Reply {
 	if err := pl.gone[p.Model]; err != nil {
 		note("no")
 		return modeltest.Fail(err)
+	}
+	if pl.shut != nil {
+		if err := pl.shut(p); err != nil {
+			note("shut")
+			return modeltest.Fail(err)
+		}
 	}
 	if w := pl.windows[p.Model]; size > w {
 		note("too long")

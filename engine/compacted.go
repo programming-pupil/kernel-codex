@@ -57,16 +57,6 @@ const (
 	FromSummary Source = "since_summary"
 )
 
-// Unopened is what the server made of the conversation, and the turn's model cannot open. It
-// is the reason Sealed. Lesson 103.
-type Unopened struct {
-	SealedFor
-	// Provider is at whose server it was made.
-	Provider string
-	// Said is what the server said when it was sent that; nil: it was not, for it was known.
-	Said error
-}
-
 // Compacting: the conversation is about to be made short, by itself: the model is
 // asked for the summary next. That takes some seconds in which nothing else
 // happens, so whoever waits is told why. Lesson 96. If the user asked for it (Asked), it

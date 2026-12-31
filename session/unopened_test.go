@@ -13,6 +13,8 @@ import (
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
 	"github.com/programming-pupil/kernel-codex/models"
+	"github.com/programming-pupil/kernel-codex/rollout"
+	"github.com/programming-pupil/kernel-codex/userinput"
 )
 
 // Lesson 103: the turn's model cannot open what the server made of the conversation.
@@ -322,7 +324,7 @@ func TestNobodyCanOpenIt(t *testing.T) {
 	var un *UnopenedError
 	if err := ended(evs).Err; !errors.As(err, &un) || !errors.Is(err, errNoFile) || un.Model != "huge" || un.By.Model != "big" || un.Off || len(pl.asked) != 0 {
 		t.Errorf("asked %q, %v", pl.asked, err)
-	} else if !strings.Contains(err.Error(), "with big, and huge cannot open it, nor is there anybody to make it short again: the session has no file. Go on with big, or start a new session") {
+	} else if !strings.Contains(err.Error(), "with big, and huge cannot open it, nor is there another model to sum it up; what was said before is not to be had: the session has no file. Start a new session") {
 		t.Error(err)
 	}
 	if got := now(t, s); !strings.HasPrefix(got, strings.TrimSuffix(was, "]")) || ended(evs).Result.Requests != 0 {
@@ -423,6 +425,137 @@ func TestNoThoughtsInIt(t *testing.T) {
 	}
 }
 
+// TestMadeByOneNotInTheCatalog: the server had it when it made it, so it is asked, and gone
+// back to.
+func TestMadeByOneNotInTheCatalog(t *testing.T) {
+	pl := shut(t)
+	s, _ := sealedOn(t, pl, func(c *Config) {
+		c.Rollout = nil
+		c.Lookup = func(name string) models.Info {
+			m := pl.lookup(name)
+			if name == "big" {
+				m.Origin = models.Synthetic
+			}
+			return m
+		}
+	})
+	switchTo(t, s, "huge")
+	pl.gone = map[string]error{"big": &codexapi.APIError{StatusCode: 503, Code: "server_is_overloaded"}}
+	if err := turn(t, s, "三").Err; err == nil || !strings.HasSuffix(err.Error(), ". Go on with big, or start a new session") {
+		t.Errorf("asked %q, %v", pl.asked, err)
+	}
+	pl.gone, pl.asked = nil, nil
+	if err := turn(t, s, "四").Err; err != nil || !slices.Equal(pl.asked, []string{"big summary", "huge turn"}) {
+		t.Errorf("asked %q, %v", pl.asked, err)
+	}
+}
+
+// TestNotAskedTwice: the one that has more room is gone, and the new one cannot do it either. The
+// next turn does not begin with the one that is gone.
+func TestNotAskedTwice(t *testing.T) {
+	pl := shut(t)
+	s, _ := sealedOn(t, pl)
+	pl.windows["new"], pl.gone = 3_400, map[string]error{"big": notThere("big")}
+	pl.summary = func(int, model.Prompt) modeltest.Reply {
+		return modeltest.Fail(&codexapi.APIError{StatusCode: 400, Code: "invalid_value", Message: "no"})
+	}
+	switchTo(t, s, "new")
+	for _, want := range [][]string{{"big summary no", "new summary"}, {"new summary"}} {
+		pl.asked = nil
+		if err := turn(t, s, "三").Err; err == nil || !slices.Equal(pl.asked, want) {
+			t.Errorf("asked %q, want %q; %v", pl.asked, want, err)
+		}
+	}
+}
+
+// TestNoRoomForItEither: the one before can open it, and has no room to be asked anything by
+// now. Then the new one does it, as well as it can.
+func TestNoRoomForItEither(t *testing.T) {
+	pl := shut(t)
+	s, _ := sealedOn(t, pl)
+	pl.windows["new"], pl.windows["big"], pl.reply = 3_400, 300, nil
+	switchTo(t, s, "new")
+	evs := hears(t, s, "三")
+	if want := []string{"new summary", "new turn"}; ended(evs).Err != nil || !slices.Equal(pl.asked, want) {
+		t.Fatalf("asked %q, want %q; %v", pl.asked, want, ended(evs).Err)
+	}
+	if _, h, _ := whoAndWhy(evs); h.From != "big" || h.To != "new" || !errors.Is(h.Err, ErrNoRoomToAsk) || h.Of != engine.FromSaid {
+		t.Errorf("%+v", h)
+	}
+}
+
+// TestPicturesInIt: a picture in what was said goes to the one who sums it up, if it takes any.
+func TestPicturesInIt(t *testing.T) {
+	for _, tt := range []struct{ to, want string }{
+		{"huge", "PNG, 640x480"},
+		{"blind", "image content omitted because you do not support image inputs"},
+	} {
+		pl := shut(t)
+		pl.windows["blind"] = 100_000
+		s, _ := sealedOn(t, pl, func(c *Config) {
+			c.Lookup = func(name string) models.Info {
+				m := pl.lookup(name)
+				if m.InputModalities = []string{"text", "image"}; name == "blind" {
+					m.InputModalities = []string{"text"}
+				}
+				return m
+			}
+		})
+		switchTo(t, s, "big") // it takes pictures, and the server makes it short with one in it
+		r, err := s.StartTurnInput(t.Context(), userinput.Input{userinput.Image(flat(t, 640, 480))}, SettingsUpdate{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		complete(t, s, r.TurnID)
+		sealUp(t, s)
+		switchTo(t, s, tt.to)
+		pl.asked, pl.prompts = nil, nil
+		if done := turn(t, s, "三"); done.Err != nil || !slices.Equal(pl.asked, []string{tt.to + " summary", tt.to + " turn"}) {
+			t.Fatalf("%s: asked %q, %v", tt.to, pl.asked, done.Err)
+		}
+		if got := parts(pl.prompts[0].Input); len(got) != 1 || got[0] != tt.want {
+			t.Errorf("%s: %q, want %q", tt.to, got, tt.want)
+		}
+	}
+}
+
+// TestDroppedOnce: what the user said is all in the original, though the server's short one
+// had no room for some of it: that it is not in the new one either is counted once.
+func TestDroppedOnce(t *testing.T) {
+	pl := shut(t)
+	s, path := at(t, pl, reads, byServer)
+	turn(t, s, "一。"+strings.Repeat("说明", 15_000)) // more than stays of what the user says
+	turn(t, s, "二。"+strings.Repeat("说明", 15_000))
+	sealUp(t, s)
+	was := s.dropped
+	if was == 0 {
+		t.Fatal("nothing was dropped")
+	}
+	switchTo(t, s, "huge")
+	if done := turn(t, s, "三"); done.Err != nil {
+		t.Fatal(done.Err)
+	}
+	if saved, _ := fromFile(t, path); s.dropped != was || saved.dropped != was {
+		t.Errorf("%d are gone, %d in the file; want %d, as before", s.dropped, saved.dropped, was)
+	}
+}
+
+// TestNotAskedElsewhere: the one that made it was another provider's. This one may have a model
+// of the same name, and it is not asked to open it, whoever has room for what was said.
+func TestNotAskedElsewhere(t *testing.T) {
+	pl := shut(t)
+	s, path := sealedOn(t, pl)
+	if err := s.ShutdownAndWait(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	pl.windows["new"] = 3_400 // not half of it
+	s = again(t, pl, path, on("new"), func(c *Config) { c.Provider = "corp" })
+	pl.reply = nil
+	if done := turn(t, s, "三"); done.Err != nil || slices.ContainsFunc(pl.asked, func(a string) bool { return strings.HasPrefix(a, "big") }) {
+		t.Errorf("asked %q, %v", pl.asked, done.Err)
+	}
+}
+
 // TestStoppedWhileItReads: the user stops the turn while the new one reads what was said: the
 // conversation is as it was, with what they said in it.
 func TestStoppedWhileItReads(t *testing.T) {
@@ -440,5 +573,51 @@ func TestStoppedWhileItReads(t *testing.T) {
 	toEnd(t, s, start.TurnID)
 	if r, saved := fromFile(t, path); saved != now(t, s) || r.sealedBy == nil || !sealedIn(r.items) || !slices.Contains(saidIn(model.Prompt{Input: r.items}), "三") {
 		t.Errorf("%q, by %+v", describeItems(r.items), r.sealedBy)
+	}
+}
+
+// TestUnopenedErrorWords: what there is to do is said, and not what does not help.
+func TestUnopenedErrorWords(t *testing.T) {
+	big := rollout.SealedBy{Model: "big", Provider: "openai"}
+	const begin = "a part of the conversation is as the server made it, with big, and huge cannot open it"
+	for want, e := range map[string]*UnopenedError{
+		begin + ". auto_compaction is off: make the conversation short again, from what was said (kcodex exec compact), or go back to big":                                                                                                 {Model: "huge", By: big, At: "openai", Off: true},
+		begin + ", nor is there another model to sum it up; what was said before is not to be had: the session has no file. Go on with big at openai, or start a new session":                                                              {Model: "huge", By: big, At: "gw", Lost: errNoFile},
+		begin + " (no), and big could not sum it up (gone); what was said before is not to be had: the session has no file. Start a new session":                                                                                           {Model: "huge", By: big, At: "openai", Said: errors.New("no"), Lost: errNoFile, Asked: "big", Err: errors.New("gone"), Gone: true},
+		"a part of the conversation is as the server made it, and huge cannot open it. auto_compaction is off: make the conversation short again, from what was said (kcodex exec compact), or go back to the model that it was made with": {Model: "huge", Off: true},
+	} {
+		if e.Error() != want {
+			t.Errorf("got  %q\nwant %q", e, want)
+		}
+	}
+}
+
+// TestGoneIsGone: the one that made it is not there any more: nobody is told to go back to it.
+// If it is only busy, they are. It is asked each time: there is nobody else.
+func TestGoneIsGone(t *testing.T) {
+	for _, tt := range []struct {
+		name string
+		says error
+		gone bool
+	}{
+		{"not there", notThere("big"), true},
+		{"not for this key", &codexapi.APIError{StatusCode: 403, Message: "no"}, true},
+		{"over its limit", &codexapi.APIError{StatusCode: 429, Type: "usage_limit_reached", Message: "wait"}, false},
+	} {
+		pl := shut(t)
+		s, _ := sealedOn(t, pl, func(c *Config) { c.Rollout = nil })
+		switchTo(t, s, "huge")
+		pl.gone = map[string]error{"big": tt.says}
+		for range 2 {
+			var un *UnopenedError
+			pl.asked = nil
+			err := turn(t, s, "三").Err
+			if !errors.As(err, &un) || un.Gone != tt.gone || !slices.Equal(pl.asked, []string{"big summary no"}) {
+				t.Fatalf("%s: asked %q, %v", tt.name, pl.asked, err)
+			}
+			if advice := "Go on with big, or s"; strings.Contains(err.Error(), advice) == tt.gone {
+				t.Errorf("%s: %v", tt.name, err)
+			}
+		}
 	}
 }

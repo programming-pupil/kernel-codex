@@ -80,7 +80,7 @@ func (tc *turnContext) begin(ctx context.Context, m models.Info, now, said []cod
 	if err := tc.alone(m, tc.history.ForPrompt(), coming); err != nil {
 		return err // Lesson 96: it is not recorded
 	}
-	if _, un := tc.unopened(m); un { // Lesson 103
+	if _, shut := tc.unopened(m); shut { // Lesson 103
 		tc.history.Record(said...)
 		how.fresh = len(said)
 		return nil // makeRoom has it made short before anything is sent, or stops if that is off
@@ -153,6 +153,11 @@ func (tc *turnContext) sumUp(ctx context.Context, how *shortening, why engine.Ha
 			return nil
 		case ctx.Err() != nil, errors.Is(err, ErrNotShorter):
 			return err
+		case w.lost != nil: // Lesson 103
+			un := tc.stuck(tc.cfg.model())
+			un.Lost, un.Asked, un.Err = w.lost, w.model, err
+			un.Gone = w.model == un.By.Model && (tc.noBack(w.model) || notForUs(err))
+			return un
 		case i > 0:
 			return fmt.Errorf("%s could not sum it up (%w), nor could %s (%w)", ws[0].model, before, w.model, err)
 		case i == len(ws)-1, w.no == nil && !model.Elsewhere(err):

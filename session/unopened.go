@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 
+	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/rollout"
@@ -42,6 +44,7 @@ type writer struct {
 	by    *turnContext // the turn as it would be on it (as); the turn itself, if it is its model
 	of    *original    // nil: of the conversation as the session has it
 	no    error        // why it may not be asked; nil: it may
+	lost  error        // why there is nobody after it: what was said is not to be had; nil: that is not why
 }
 
 // writers are who is to be asked for the summary, for the turn to go on with m, one after the
@@ -73,8 +76,11 @@ func (tc *turnContext) reopen(m models.Info, how *shortening) ([]writer, error) 
 	own := writer{model: m.Slug, by: tc, of: &said}
 	switch {
 	case lost != nil && !can:
-		return nil, &UnopenedError{Model: m.Slug, By: made, Lost: lost, Said: tc.short.unread}
+		un := tc.stuck(m)
+		un.Lost, un.Gone = lost, tc.noBack(made.Model)
+		return nil, un
 	case lost != nil:
+		other.lost = lost
 		return []writer{other}, nil
 	case !can:
 		return []writer{own}, nil
@@ -109,6 +115,9 @@ func (tc *turnContext) roomFor(w writer, how *shortening) int64 {
 // that can be asked. The one that answered last, if it can: it has read all of
 // it, and the server has that in its cache for it. Else the one it was made with.
 //
+// That the catalog does not have it is no reason: the server made it with that model, and so it
+// had it (gpt-5.4-nano, say, 2026-12-31).
+//
 // Only at the server that made it: a session has one provider at a time, and another's model
 // of that name is another's.
 func (tc *turnContext) opener(m models.Info, made rollout.SealedBy) (writer, bool) {
@@ -117,14 +126,14 @@ func (tc *turnContext) opener(m models.Info, made rollout.SealedBy) (writer, boo
 	}
 	last, _ := tc.last.get()
 	for _, a := range []answerer{last.by, {model: made.Model, compHash: made.CompHash}} {
-		if a.model == "" || a.model == m.Slug || tc.absent.has(a.model) || !tc.cfg.mayAsk(a.model) {
+		if a.model == "" || a.model == m.Slug || tc.absent.has(a.model) {
 			continue
 		}
 		info := models.Info{Slug: a.model}
 		if tc.cfg.Lookup != nil {
 			info = tc.cfg.Lookup(a.model)
 		}
-		if tc.cfg.opens(info, made) == cannotOpen {
+		if tc.cfg.opens(info, made) == cannotOpen || tc.unread.sealedFor(a.model) != nil {
 			continue
 		}
 		if by, err := tc.as(a); err == nil {
@@ -140,23 +149,64 @@ func (tc *turnContext) opener(m models.Info, made rollout.SealedBy) (writer, boo
 type UnopenedError struct {
 	Model string           // the model the turn asked for
 	By    rollout.SealedBy // who made it
+	At    string           // the provider the session is with, by its id
 	// Said is what the server said to it; nil: it was not sent.
 	Said error
 	// Off: auto_compaction is off, and nobody makes a conversation short unasked.
 	Off bool
 	// Lost is why what was said before is not to be had; nil with Off.
 	Lost error
+	// Asked is who can open it, and was asked to sum it up; "": there was nobody to ask. It
+	// could not: Err.
+	Asked string
+	Err   error
+	// Gone: who made it is not there any more, or may not be asked. There is no going back to it.
+	Gone bool
 }
 
-func (e *UnopenedError) Unwrap() []error { return []error{e.Said, e.Lost} }
+// noBack says that the model called name was not there when it was asked, or may not be asked, or
+// cannot open what it had made itself: with another key, it does not.
+func (tc *turnContext) noBack(name string) bool {
+	_, err := tc.as(answerer{model: name})
+	return err != nil || tc.absent.has(name) || tc.unread.sealedFor(name) != nil
+}
+
+// notForUs says whether err is that the server does not have the model, or not for this key: it
+// will not have it tomorrow. A busy one, or one over its limit, is worth waiting for.
+func notForUs(err error) bool {
+	var ae *codexapi.APIError
+	return errors.As(err, &ae) && (ae.StatusCode == http.StatusNotFound || ae.StatusCode == http.StatusForbidden || ae.Code == "model_not_found")
+}
+
+// stuck is the error for that, as far as the turn knows by itself.
+func (tc *turnContext) stuck(m models.Info) *UnopenedError {
+	return &UnopenedError{Model: m.Slug, By: tc.last.madeBy(), At: tc.cfg.provider(), Said: tc.unread.sealedFor(m.Slug)}
+}
+
+func (e *UnopenedError) Unwrap() []error { return []error{e.Said, e.Err, e.Lost} }
 
 func (e *UnopenedError) Error() string {
-	s := fmt.Sprintf("a part of the conversation is as the server made it, with %s, and %s cannot open it", e.By.Model, e.Model)
-	if e.Said != nil {
+	s, back := "a part of the conversation is as the server made it", "the model that it was made with"
+	if e.By.Model != "" {
+		s, back = s+", with "+e.By.Model, e.By.Model
+	}
+	if s += fmt.Sprintf(", and %s cannot open it", e.Model); e.Said != nil {
 		s += fmt.Sprintf(" (%v)", e.Said)
 	}
-	if e.Off {
-		return s + fmt.Sprintf(". auto_compaction is off: make the conversation short again, from what was said (kcodex exec compact), or go back to %s", e.By.Model)
+	if e.By.Provider != "" && e.By.Provider != e.At {
+		back += " at " + e.By.Provider // that is where it was made
 	}
-	return s + fmt.Sprintf(", nor is there anybody to make it short again: %v. Go on with %s, or start a new session", e.Lost, e.By.Model)
+	if e.Off {
+		return s + ". auto_compaction is off: make the conversation short again, from what was said (kcodex exec compact), or go back to " + back
+	}
+	if e.Asked == "" {
+		s += ", nor is there another model to sum it up"
+	} else {
+		s += fmt.Sprintf(", and %s could not sum it up (%v)", e.Asked, e.Err)
+	}
+	s += fmt.Sprintf("; what was said before is not to be had: %v. ", e.Lost)
+	if e.Gone {
+		return s + "Start a new session"
+	}
+	return s + "Go on with " + back + ", or start a new session"
 }

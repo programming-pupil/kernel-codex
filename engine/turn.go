@@ -393,6 +393,8 @@ type Result struct {
 	// Paused, if not nil: the turn is not over, it stopped for a moment
 	// (Config.Pause). Lesson 96. With an error, the server found the last request
 	// too long: whoever makes the conversation shorter may go on from there. Lesson 97.
+	// Or it could not open something in it that only a server can: whoever has it do
+	// without that may (Lesson 103, model.AsUnreadable).
 	Paused *Paused
 }
 
@@ -514,7 +516,9 @@ func RunTurn(ctx context.Context, cfg Config, h History, userMessage string) (Re
 				cfg.notify(FellBack{N: res.Requests, Err: err})
 				t = tries{} // the other way, its tries from zero
 			} else {
-				if _, long := model.AsTooLong(err); long { // Lesson 97
+				_, long := model.AsTooLong(err)    // Lesson 97
+				_, shut := model.AsUnreadable(err) // Lesson 103
+				if long || shut {
 					res.Paused = &Paused{Requests: res.Requests, state: cfg.turnState, notes: cfg.notes, called: called}
 				}
 				return res, err
