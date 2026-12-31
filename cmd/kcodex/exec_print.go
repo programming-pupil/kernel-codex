@@ -309,6 +309,8 @@ func (p *execPrinter) print(ev engine.Event) {
 		fmt.Fprintln(p.w, p.style(noSummary(ev), yellow))
 	case engine.Compacted:
 		p.compacted(ev)
+	case engine.Shortened: // Lesson 101
+		fmt.Fprintln(p.w, p.style(shortened(ev), dim))
 	case engine.FellBack: // Lesson 32
 		fmt.Fprintln(p.w, p.style(fmt.Sprintf("falling back from WebSocket to HTTP: %v", ev.Err), yellow))
 	case engine.Rerouted: // Lesson 36: Codex exec says it in the same words

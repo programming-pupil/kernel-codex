@@ -219,6 +219,15 @@ screen at the end of each call: 24 rows of 80 columns, what is highlighted, and 
 the cursor is. The feature terminal_screens, off, has it read the bytes, of a terminal
 that is said to be a dumb one, where most of these programs do not start.
 
+What tools returned long ago, a file that was read, a test that was run, goes along
+with every request after it. Once that has cost as much as it does to have the
+server read anew what comes after it, or that is read anew in any case (half an hour
+has gone by, another model), it is made short: for each, the model has the lines
+that speak of something wrong, and the path of a file in tool_outputs that has all
+of it. What the last three replies asked for stays, and so do your answers. The
+session's file keeps all that was said. The feature shortened_outputs, off, leaves
+the conversation as it is.
+
 An index of the sessions, state_1.json in the kcodex home, is read from
 their files as they are written: exec resume finds a session by it, and
 -last reads only the files it needs to, not all of them. Each file it
