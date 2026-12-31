@@ -294,7 +294,7 @@ func (s *Session) steer(ctx context.Context, id string, in *turnInput, st *Setti
 	if in.mode == steerOnly && in.turnID != a.id {
 		return TurnStart{NotStarted: ExpectedTurnMismatch, Running: a.id}
 	}
-	if a.task.kind() == kindCompact {
+	if a.task.kind().apart() {
 		return TurnStart{NotStarted: NotSteerable, Running: a.id}
 	}
 	if len(in.said.Content) == 0 {

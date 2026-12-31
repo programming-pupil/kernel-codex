@@ -20,6 +20,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/environment"
 	"github.com/programming-pupil/kernel-codex/fragment"
+	"github.com/programming-pupil/kernel-codex/handoff"
 	"github.com/programming-pupil/kernel-codex/history"
 	"github.com/programming-pupil/kernel-codex/ids"
 	"github.com/programming-pupil/kernel-codex/imagegen"
@@ -351,6 +352,10 @@ type Config struct {
 	// had pinned it: a fork takes over the pin of the session it forks,
 	// open in the process (Session.Pinned). Lesson 45.
 	Pinned Pinned
+	// HandedOff, if not nil, is what the session was opened with, from another one: the model
+	// is told of it before the user's first words, and again whenever the conversation has it
+	// no more. Lesson 109.
+	HandedOff *handoff.Brief
 }
 
 // Session is a conversation run by a goroutine of its own, the loop. A
@@ -1134,7 +1139,7 @@ func (s *Session) startTaskWith(ctx context.Context, id string, t task, input ut
 	s.active.shell = tc.shell
 	s.active.waits = tc.waits // Lesson 61
 	tc.answered = s.active.answered.Store
-	if t.kind() == kindRegular || t.kind() == kindCompact {
+	if t.kind() == kindRegular || t.kind().apart() {
 		tc.warm, s.warm = s.warm, nil // the warmup is the turn's to wait for (Lesson 33)
 	}
 	go s.runTask(taskCtx, tc, t)
@@ -1265,6 +1270,7 @@ func (s *Session) turnContext(id string, p *permit) *turnContext {
 		return done
 	}
 	tc.original = func() (original, error) { return s.original(id, p) }                                // Lesson 103
+	tc.past = func() (*rollout.Saved, error) { return s.past(p) }                                      // Lesson 109
 	tc.older = func(items []codexapi.Item) (older, bool) { return s.older(&tc.cfg, tc.saving, items) } // Lesson 101
 	tc.replaceOld = func(short []codexapi.Item, tokens int64, ev engine.Shortened) (done bool) {
 		p.do(func() {

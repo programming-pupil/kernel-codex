@@ -40,8 +40,8 @@ func (s *Session) abortTurn(reason AbortReason) {
 	a.cancel()
 	start := time.Now()
 	// To make the conversation short is no part of it: stopped, that leaves it
-	// as it was, and the scripts of earlier turns run on. Lesson 95.
-	apart := a.task.kind() == kindCompact
+	// as it was, and the scripts of earlier turns run on. Lesson 95. Nor is to hand off.
+	apart := a.task.kind().apart()
 	var stopped []int
 	if !apart {
 		stopped = s.stopScripts() // Lesson 72: those of earlier turns, too

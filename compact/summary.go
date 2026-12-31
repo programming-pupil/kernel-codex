@@ -53,6 +53,12 @@ func (r Request) Summary(reply *codexapi.Response) (string, *NoSummary) {
 	default:
 		return "", &NoSummary{"it wrote nothing"}
 	}
+	if r.Notes != nil { // Lesson 109
+		if lacks := r.Notes.Lacks(text); lacks != "" {
+			return "", &NoSummary{lacks}
+		}
+		return text, nil
+	}
 	if r.Prompt == "" && !headed(text) {
 		return "", &NoSummary{fmt.Sprintf("none of the headings is in what it wrote (%q)", start(text))}
 	}

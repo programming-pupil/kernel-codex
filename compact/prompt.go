@@ -78,6 +78,19 @@ type Request struct {
 	// Left is what the conversation before it is without: all of it did not fit the
 	// window. Lesson 97.
 	Left LeftOut
+	// Notes, if not nil, are asked for in the place of a summary. Lesson 109.
+	Notes *Notes
+}
+
+// Notes are something else to be written of the conversation: it is read whole for that as for
+// a summary, by the same models, and what may go wrong is the same.
+type Notes struct {
+	// Prompt asks for them.
+	Prompt string
+	// Kind is what the message is that has it.
+	Kind fragment.Kind
+	// Lacks says what is wrong with a text that came back, "" if they are there.
+	Lacks func(text string) string
 }
 
 // unread tells the model of what is left out. The marks where it was say how much is
@@ -90,10 +103,25 @@ const unread = `
 
 This conversation is too long to be read whole, even for this, so you do not have all of it: left out is %s. It says so where that was. It happened all the same, and whoever goes on will not see it either. Do not guess at what it said, and do not write that it was empty, that nothing was wrong there, or that something was not done. Where it matters, write under Half done what has to be looked at again, and with which command or in which file.`
 
+// unreadNotes is the same for Notes, which have other headings.
+const unreadNotes = `
+
+This conversation is too long to be read whole, even for this, so you do not have all of it: left out is %s. It says so where that was. It happened all the same. Do not guess at what it said, and do not write that something was not done or not found there; where it matters, say that you have not seen it.`
+
 // Message is the message that asks for it. again is why the reply before was no
 // summary, nil the first time.
 func (r Request) Message(again *NoSummary) codexapi.Item {
 	var b strings.Builder
+	if n := r.Notes; n != nil {
+		b.WriteString(n.Prompt)
+		if r.Left.Any() {
+			fmt.Fprintf(&b, unreadNotes, r.Left)
+		}
+		if again != nil {
+			b.WriteString("\n\nYou were asked this before, and what came was not that: " + again.Why + ". Write it now, as text, and do nothing else.")
+		}
+		return fragment.New(n.Kind, "\n"+b.String()+"\n")
+	}
 	if r.Prompt != "" {
 		b.WriteString(r.Prompt)
 	} else {

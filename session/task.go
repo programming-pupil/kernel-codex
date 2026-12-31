@@ -95,6 +95,8 @@ type turnContext struct {
 	replaceOld func([]codexapi.Item, int64, engine.Shortened) bool
 	// original is what was said before the server made something of it. Lesson 103.
 	original func() (original, error)
+	// past is all that is kept of the session. Lesson 109.
+	past func() (*rollout.Saved, error)
 	// persist writes lines to the session's file, if it has one, through
 	// the permit: a turn left behind writes nothing more (Lesson 38).
 	persist func(...rollout.Item)

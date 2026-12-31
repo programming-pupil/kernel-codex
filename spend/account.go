@@ -35,6 +35,9 @@ const (
 	// tell who look at how often they came back too late: so it is apart from the others. Lesson
 	// 105.
 	Idle Purpose = "compact_idle"
+	// Handoff: what another session needs for a job was written down. It is as large as the one
+	// for a summary, and this session goes on as it was. Lesson 109.
+	Handoff Purpose = "handoff"
 )
 
 // Counts are what the server counted of one request, or of several added up.

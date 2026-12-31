@@ -147,6 +147,10 @@ type shortening struct {
 	// saves is by how many tokens the short conversation has to be shorter, or it is of no use;
 	// 0: by any. Lesson 104.
 	saves int64
+	// notes are asked for, if not nil, and nothing takes the place of anything: what came is
+	// in wrote. Lesson 109.
+	notes *compact.Notes
+	wrote string
 }
 
 // makeShort asks the model for a summary, or the server to make the conversation short
@@ -193,12 +197,15 @@ func (tc *turnContext) makeShort(ctx context.Context, how *shortening) error {
 	}
 	cfg, input := by.summaryRequest(read)
 	cfg.AccessProgram = by.asks
-	ask := compact.Request{Prompt: tc.cfg.CompactPrompt, Keep: how.keep}
+	ask, purpose := compact.Request{Prompt: tc.cfg.CompactPrompt, Keep: how.keep, Notes: how.notes}, spend.Compact
+	if how.notes != nil {
+		purpose = spend.Handoff
+	}
 	sq := newSqueeze(m, input, by.req.beside(), ask, asked) // Lesson 97
 	if r := tc.short.refused; r != nil && by == tc && how.from == nil {
 		sq.after(r)
 	}
-	cfg.Billed = func(b engine.Bill) { tc.billed(spend.Compact, b, sq.size) }
+	cfg.Billed = func(b engine.Bill) { tc.billed(purpose, b, sq.size) }
 	cfg.Notify = func(ev engine.Event) {
 		if e, ok := ev.(engine.RequestSent); ok {
 			e.Context = sq.size
@@ -208,7 +215,11 @@ func (tc *turnContext) makeShort(ctx context.Context, how *shortening) error {
 	}
 	var in standIn
 	var err error
-	asks, why := tc.serverMay(by, how, sq) // Lesson 102
+	var asks bool
+	var why error
+	if how.notes == nil {
+		asks, why = tc.serverMay(by, how, sq) // Lesson 102
+	}
 	if asks {
 		in.sealed, why = tc.serverMakes(ctx, cfg, how, input)
 	}
@@ -243,6 +254,10 @@ func (tc *turnContext) makeShort(ctx context.Context, how *shortening) error {
 	}
 	if n, long := sq.tooMuch(); n > 0 {
 		tc.cfg.windows.refused(cfg.ModelName, n, long)
+	}
+	if how.notes != nil { // Lesson 109: the conversation stays as it is
+		how.wrote = in.summary
+		return nil
 	}
 	done := engine.Compacted{Phase: how.phase, Of: how.from.source()}
 	if in.sealed != nil {

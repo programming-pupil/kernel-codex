@@ -46,9 +46,10 @@ var worldKinds = []fragment.Kind{fragment.ModelInstructions, fragment.DeveloperI
 // catchUp is what to tell the model, after items, for it to know the world as
 // it is: before the user's words as a turn starts, and before each request, for
 // what changes while it runs. The tools it has are first (Lesson 85), then what it had
-// going, and has no more (Lesson 99).
+// going, and has no more (Lesson 99); last what it is to know of the session this one was
+// opened from (Lesson 109), for the user's words are about that.
 func (tc *turnContext) catchUp(items []codexapi.Item) []codexapi.Item {
-	return slices.Concat(tc.tools(items).changed(items), tc.startedGone(items), worldstate.Tell(items, tc.world(items)...))
+	return slices.Concat(tc.tools(items).changed(items), tc.startedGone(items), worldstate.Tell(items, tc.world(items)...), tc.opened(items))
 }
 
 // instructions are what the model goes by, on the turn's model. nil: what it
