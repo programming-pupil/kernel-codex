@@ -32,6 +32,7 @@ instant_interrupt               under development  true
 local_thread_store_compression  under development  false
 saved_outputs                   stable             true
 shell_snapshot                  stable             true
+shortened_outputs               stable             true
 sleep_tool                      stable             true
 terminal_screens                stable             true
 ui_plugins                      experimental       false
@@ -57,6 +58,7 @@ instant_interrupt               under development  false
 local_thread_store_compression  under development  false
 saved_outputs                   stable             true
 shell_snapshot                  stable             true
+shortened_outputs               stable             true
 sleep_tool                      stable             true
 terminal_screens                stable             true
 ui_plugins                      experimental       false
@@ -83,6 +85,7 @@ instant_interrupt               under development  true
 local_thread_store_compression  under development  false
 saved_outputs                   stable             true
 shell_snapshot                  stable             true
+shortened_outputs               stable             true
 sleep_tool                      stable             true
 terminal_screens                stable             true
 ui_plugins                      experimental       false
@@ -107,6 +110,7 @@ instant_interrupt               under development  true
 local_thread_store_compression  under development  false
 saved_outputs                   stable             true
 shell_snapshot                  stable             true
+shortened_outputs               stable             true
 sleep_tool                      stable             true
 terminal_screens                stable             true
 ui_plugins                      experimental       false

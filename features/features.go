@@ -167,6 +167,10 @@ const (
 	// without being told to. kcodex's own flag: in Codex a user can move the line, but
 	// not do without it. Lesson 96.
 	AutoCompaction = "auto_compaction"
+	// ShortenedOutputs: what tools returned long ago gives way to a few lines and the
+	// path of a file with all of it, once that is cheaper than to go on sending it. kcodex's
+	// own flag: Codex keeps all of it till the conversation is compacted. Lesson 101.
+	ShortenedOutputs = "shortened_outputs"
 	// UIPlugins: the programs of the config's [ui_plugins] may write a line
 	// into kcodex's screen. kcodex's own flag: Codex's plugin host has none,
 	// for nothing starts it yet. Lesson 75.
@@ -174,8 +178,8 @@ const (
 )
 
 // All is kcodex's features. Their stages and defaults are Codex's, but
-// for SavedOutputs, WashedOutputs, TerminalScreens, AutoCompaction and UIPlugins,
-// which Codex does not have, and the defaults of ImageGeneration, and of CommandSessions
+// for SavedOutputs, WashedOutputs, TerminalScreens, AutoCompaction, ShortenedOutputs
+// and UIPlugins, which Codex does not have, and the defaults of ImageGeneration, and of CommandSessions
 // and IncrementalExecTools, which Codex turned on after v0.172 (PRs 65746 and
 // 68665): its instant_interrupt is under development, yet on by default.
 var All = Registry{
@@ -254,6 +258,10 @@ var All = Registry{
 	{
 		Key: AutoCompaction, Stage: Stable, Default: true,
 		Doc: "make a conversation short once it is getting too long for the model",
+	},
+	{
+		Key: ShortenedOutputs, Stage: Stable, Default: true,
+		Doc: "send what tools returned long ago as a few lines and the path of a file, once that is cheaper",
 	},
 	{
 		Key: ImageGeneration, Stage: Stable, Default: false,

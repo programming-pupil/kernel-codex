@@ -77,6 +77,10 @@
           "description": "Run the shell's startup files once per session, for all its commands. Stable; on by default.",
           "type": "boolean"
         },
+        "shortened_outputs": {
+          "description": "Send what tools returned long ago as a few lines and the path of a file, once that is cheaper. Stable; on by default.",
+          "type": "boolean"
+        },
         "sleep_tool": {
           "description": "Let the model wait without holding a process, until something comes in. Stable; on by default.",
           "type": "boolean"
