@@ -21,15 +21,29 @@ import (
 
 // The approval policies: when kcodex is to ask the user before a command
 // runs. Codex's AskForApproval has these three, and granular, which says
-// it for each kind of request. kcodex asks nobody yet: the policy is kept
-// and frozen with each turn, as Codex does, for the lessons on approval to
-// read.
+// it for each kind of request. The policy is frozen with each turn, as in
+// Codex: one that is changed while a turn runs is for the next, and a call
+// that waits to be agreed to waits on. They are for a session that asks at
+// all (Config.Approvals). Lesson 110:
 const (
-	// ApprovalUntrusted asks before any command not known to be safe.
+	// ApprovalUntrusted asks before every command, unless it is known to
+	// change nothing (Lesson 111: so far, none is).
+	//
+	// Codex goes by it in projects that are not trusted, and nowhere else:
+	// written in its config, it is an error by now (core/src/config/mod.rs).
+	// Its users asked for it back (issue 39973). It stays here: somebody who
+	// wants to be asked about everything has to be able to say so.
 	ApprovalUntrusted = "untrusted"
-	// ApprovalOnRequest lets the model ask when it needs to. Codex's default.
+	// ApprovalOnRequest asks before a command that nothing else keeps from
+	// harm. In Codex that is the sandbox, and it asks before a command leaves
+	// it: with none, "danger-full-access", it asks about none, and runs them
+	// all. kcodex has no sandbox before Lesson 115, and to do the same would
+	// be to ask about nothing: until then it asks about each. The default,
+	// here and there.
 	ApprovalOnRequest = "on-request"
-	// ApprovalNever never asks: what fails goes back to the model.
+	// ApprovalNever never asks, and what must be asked for does not run: it is
+	// refused, and the model reads why. It does not let everything through;
+	// that is ApprovalsOff.
 	ApprovalNever = "never"
 )
 

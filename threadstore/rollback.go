@@ -33,7 +33,8 @@ import (
 //
 // Nor is what they cost: the lines that say so go on in what the session is
 // left with (spend.Dropped, Lesson 89). Nor which files they changed, for those
-// stay changed (rollout.DroppedChanges, Lesson 109).
+// stay changed (rollout.DroppedChanges, Lesson 109), nor who let what run
+// (rollout.DroppedApprovals, Lesson 110).
 
 // RollbackParams say which turns a rollback drops: the last Turns, or
 // turn Before and every one after it. One of the two.
@@ -183,7 +184,7 @@ func (l *Local) Rollback(p RollbackParams) (*rollout.Saved, error) {
 	meta.SetDynamicTools(src.HostTools()) // Lesson 67
 	opts := l.options()
 	opts.FileID = newerFileID(path)
-	staged, err := rollout.Stage(l.dir, meta, opts, append(spend.Dropped(p.ID, src.Lines, n), rollout.DroppedChanges(src.Lines[n:])...)...)
+	staged, err := rollout.Stage(l.dir, meta, opts, kept(p.ID, src.Lines, n)...)
 	if err != nil {
 		return nil, err
 	}
@@ -250,7 +251,7 @@ func (m *Memory) Rollback(p RollbackParams) (*rollout.Saved, error) {
 		return nil, err
 	}
 	ts := saved(p.ID, s.lines).HostTools()
-	more := append(spend.Dropped(p.ID, s.lines, n), rollout.DroppedChanges(s.lines[n:])...)
+	more := kept(p.ID, s.lines, n)
 	dropped := s.lines[n:]
 	s.lines = slices.Clone(s.lines[:n])
 	s.touched = m.now()
@@ -267,4 +268,11 @@ func (m *Memory) Rollback(p RollbackParams) (*rollout.Saved, error) {
 		s.lines = append(s.lines, rollout.Line{Timestamp: rollout.Stamp(s.touched), Ordinal: uint64(n + i), Type: it.Type, Payload: payload})
 	}
 	return saved(p.ID, s.lines), nil
+}
+
+// kept are the lines that keep what goes back with no conversation, of the lines of
+// session id from the n-th on, which a rollback drops: what they cost, which files
+// they changed, and who let what run.
+func kept(id string, lines []rollout.Line, n int) []rollout.Item {
+	return slices.Concat(spend.Dropped(id, lines, n), rollout.DroppedChanges(lines[n:]), rollout.DroppedApprovals(lines, n))
 }

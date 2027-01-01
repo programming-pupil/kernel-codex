@@ -136,6 +136,8 @@ type turnContext struct {
 	// waits are what the turn waits for the client to answer; the loop has
 	// them in the slot. Lesson 61.
 	waits *waits
+	// approvals is the session's. Lesson 110.
+	approvals *consents
 	// inForce is the session's config in force, where new tools of the
 	// host's are found; host is what a call to one of them has to pass;
 	// given are the tools the request the turn is at was made with, from
@@ -341,6 +343,9 @@ func (tc *turnContext) leg(ctx context.Context, m models.Info, cfg engine.Config
 	}
 	cfg.Remind = tc.remind(m) // Lesson 68
 	cfg.Floor = tc.floor      // Lesson 72
+	if tc.cfg.Approvals != ApprovalsOff {
+		cfg.Approve = tc.approve // Lesson 110
+	}
 	cfg.Pending = tc.came
 	cfg.Pause = func() bool { // Lesson 96
 		if _, _, _, asks := asksAnew(tc.history.ForPrompt()); asks { // Lesson 107
@@ -373,7 +378,7 @@ func (tc *turnContext) leg(ctx context.Context, m models.Info, cfg engine.Config
 		Plan:   func(u plan.Update) { tc.emit(TurnEvent{engine.PlanUpdate{Update: u}}) },
 		Images: tc.images, NoImages: tc.noImages, Ask: tc.ask, Deferred: b.later, Dynamic: tc.callHost, Gone: tc.gone,
 		Scriptable: b.scripts, Nested: engine.Nested, Cells: tc.cells, Outlive: engine.Outlive,
-		Clock: tc.cfg.Clock, Came: tc.pending.came,
+		Clock: tc.cfg.Clock, Came: tc.pending.came, Held: tc.approvals.heldUp,
 		Outputs: tc.saving.folder, Reader: tc.saving.how, Wash: tc.cfg.WashOutputs, Screens: tc.cfg.Screens,
 		Post: func(callID string, qs []ask.Posted) {
 			tc.emit(TurnEvent{engine.QuestionsPosted{CallID: callID, Questions: qs}})

@@ -35,6 +35,9 @@ import (
 // of its history each request is built from (ensure_call_outputs_present,
 // core/src/context_manager/normalize.rs): "Forks and recovered sessions
 // can inherit a call before its output was written."
+//
+// Of a call that waited for the user to agree to it, the file knows more:
+// it did not run (notRun, Lesson 110).
 
 // Restored is a session read back from its file, for a session to go on
 // from (Config.Restored).
@@ -217,6 +220,7 @@ func restore(saved *rollout.Saved, turn string, original bool) *Restored {
 		}
 	}
 	r.scripted.See(items)
+	agreed := rollout.Approvals(saved.Lines)
 	// The calls left unanswered, each answered right after it: what a
 	// reply counted ends further on by as many answers before it.
 	for i, it := range items {
@@ -228,7 +232,7 @@ func restore(saved *rollout.Saved, turn string, original bool) *Restored {
 		}
 		r.items = append(r.items, it)
 		if it.IsToolCall() && !answered[it.CallID] {
-			r.items = append(r.items, codexapi.ToolOutput(it, "aborted"))
+			r.items = append(r.items, codexapi.ToolOutput(it, cmp.Or(notRun(agreed, it.CallID), "aborted"))) // Lesson 110
 		}
 	}
 	if tokensAt >= 0 {

@@ -218,6 +218,12 @@ type Config struct {
 	// reads. Lesson 66.
 	Warnings []string
 
+	// Approvals says whether somebody is asked before a call runs that changes
+	// something, ApprovalTimeout how long it waits for them; past it the call
+	// does not run, the turn goes on, and the model reads why. 0: as long as it
+	// takes. The zero Approvals: nobody is, and every call runs. Lesson 110.
+	Approvals       Approvals
+	ApprovalTimeout time.Duration
 	// Approval and Cwd are the approval policy and the working directory
 	// the session starts with; with Engine.ModelName and the effort of
 	// Engine.Reasoning, they are its Settings, which UpdateSettings
@@ -487,7 +493,9 @@ type Session struct {
 	// session's. Interrupt stops the scripts, CleanBackgroundTerminals
 	// does, and the end of the session. Lesson 72.
 	cells *tools.Cells
-	floor *engine.Floor
+	// approvals is what the user agreed to, and what they are asked. Lesson 110.
+	approvals *consents
+	floor     *engine.Floor
 	// startedHere are the notes this session made of what it has going, for a
 	// conversation made short. Lesson 99.
 	startedHere startedNotes
@@ -707,6 +715,7 @@ func Start(ctx context.Context, cfg Config) *Session {
 	if cfg.AgentsMD != nil {
 		s.rules = agentsmd.NewReader(*cfg.AgentsMD) // Lesson 81
 	}
+	s.approvals = &consents{}
 	s.cells = tools.NewCells(0)
 	if cfg.Restored != nil {
 		s.cells = cfg.Restored.scripted.Cells()
@@ -1051,6 +1060,8 @@ func (s *Session) handle(ctx context.Context, sub submission) (exit bool) {
 		if err := s.takeAnswer(op); err != nil {
 			s.deliver(Event{ID: sub.id, Msg: Error{Err: err}})
 		}
+	case approvalOp: // Lesson 110
+		s.respondApproval(op)
 	case dynamicToolOp: // Lesson 66
 		op.reply <- s.takeResult(op.DynamicToolResponse)
 	case contextSizeOp: // Lesson 88
@@ -1253,7 +1264,8 @@ func (s *Session) turnContext(id string, p *permit) *turnContext {
 		cells:     s.cells,
 		floor:     s.floor,
 		waits:     &waits{},
-		inForce:   s.cfg.Load, // Lesson 67, as the next two
+		approvals: s.approvals, // Lesson 110
+		inForce:   s.cfg.Load,  // Lesson 67, as the next two
 		host:      &s.host,
 		given:     cfg.Engine.Tools,
 
@@ -1351,6 +1363,8 @@ func (s *Session) closeDown(id string) error {
 	// still run beside a turn that is over; the history says so (Lesson
 	// 52).
 	s.stopBesides(func(*beside) bool { return true })
+	// Once the scripts are over, so are the calls they made: what was said to each
+	// that waited for the user is in the file, which is closed below (Lesson 110).
 	s.cells.Close() // Lesson 72: before what their calls use
 	// What scripts said, and no turn came for: whoever resumes the session
 	// has it. Lesson 73.

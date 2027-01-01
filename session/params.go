@@ -122,6 +122,10 @@ func (c *Config) allRequests(m models.Info) (engine.Config, error) {
 	cfg := c.Engine
 	cfg.Tools = slices.Clone(cfg.Tools)
 	for i, t := range cfg.Tools {
+		if c.Approvals == ApprovalsAsk { // Lesson 110
+			cfg.Tools[i] = tools.OfferAsked(t, c.NoTTY, c.commands(nil))
+			continue
+		}
 		cfg.Tools[i] = tools.Offer(t, c.NoTTY, c.commands(nil))
 	}
 	if c.Lookup == nil {
