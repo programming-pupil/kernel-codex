@@ -167,6 +167,11 @@ func loadProject(cwd, home, userFile string, v Values, origins map[string]*Layer
 				return ProjectInfo{}, nil, nil, err
 			}
 		}
+		if reason == "" {
+			if err := l.ownPermissions(); err != nil { // Lesson 119
+				return ProjectInfo{}, nil, nil, err
+			}
+		}
 		layers = append(layers, l)
 	}
 	return p, layers, warnings, nil

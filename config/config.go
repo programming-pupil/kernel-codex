@@ -97,7 +97,14 @@ type Layer struct {
 	// raw is the text Values were read from: where a line stands in it is what a person who wants it changed asks
 	// first (Lesson 119). nil: there was none.
 	raw []byte
+	// permissions are what a project says of them, default_permissions and [permissions]: not in Values, for
+	// it does not come on top of what the user says. Lesson 119.
+	permissions map[string]any
 }
+
+// Permissions says whether l is a project's, and says what may be read and written there. It may take something
+// away from what the user says, and give nothing: Stack.Profiles. Lesson 119.
+func (l *Layer) Permissions() bool { return len(l.permissions) > 0 && l.Disabled == "" }
 
 // Stack is the layers, lowest precedence first, disabled ones included.
 type Stack struct {

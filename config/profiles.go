@@ -12,19 +12,28 @@ import (
 	"github.com/programming-pupil/kernel-codex/door"
 )
 
-// Lesson 119: which profile holds.
+// Lesson 119: which profile holds, and who has a say in it.
 //
 // The layers of a config are one on top of the other, and what the higher one says is so. That is right for
-// what one and the same person says in several places: what they said last is what they mean. So what the user
-// says, in their config.toml, in a -p file, on the command line, and an admin's defaults below that, is one table. Of
-// two lines about one place the one that was said last is in it. What a project says is not among them.
+// what one and the same person says in several places: what they said last is what they mean. It is wrong
+// for what two say who do not want the same. A project's config comes with the project, from whoever wrote
+// that; if what it says of config/secrets.yaml were put on top of what the user says, a project could have
+// itself let in, and if it were put below, it could not say that it has something nobody should read.
+//
+// So there are two ways to put what is said together:
+//
+//   - what the user says, in their config.toml, in a -p file, on the command line, and an admin's defaults
+//     below that, is one table. Of two lines about one place the one that was said last is in it;
+//   - each config.toml of a project that the user trusts has a table of its own, which takes away and does not
+//     give. Only what all of them let is let (package door).
 
 // Profiles are the permission profiles of a config. They do not change while kcodex runs.
 type Profiles struct {
 	s       *Stack
-	from    layers // the user's, with an admin's defaults
-	asked   choice // what the user's config says, or the command line
-	managed choice // what the admin's managed_config.toml says, which is on top of that
+	from    layers   // the user's, with an admin's defaults
+	project []*Layer // the project's, its root's first
+	asked   choice   // what the user's config says, or the command line
+	managed choice   // what the admin's managed_config.toml says, which is on top of that
 }
 
 // choice is a default_permissions.
@@ -55,6 +64,7 @@ func (s *Stack) Profiles() (*Profiles, error) {
 			}
 		}
 		if l.Kind == Project {
+			p.project = append(p.project, l)
 			continue
 		}
 		p.from.own = append(p.from.own, l)
@@ -114,7 +124,7 @@ func (p *Profiles) Pick(saved string) (_ *door.Permissions, notes []string, err 
 	return perms, append(notes, more...), err
 }
 
-// Get is the profile name.
+// Get is the profile name, with the tables of who else has a say.
 func (p *Profiles) Get(name string) (*door.Permissions, []string, error) {
 	if !p.from.has(name) {
 		return nil, nil, p.noProfile(name, "")
@@ -126,6 +136,9 @@ func (p *Profiles) noProfile(name, at string) error {
 	text := fmt.Sprintf("there is no permission profile %s: there are %s", quote(name), strings.Join(p.from.names(), ", "))
 	if at != "" {
 		text = at + ": " + text
+	}
+	if l := highest(p.project, name); l != nil {
+		text += fmt.Sprintf(". %s has one, but a project can only take something away from yours. It does so if it says itself %s", l.at([]string{permissionsKey, name}), p.from.and(p.project...).toHold(name))
 	}
 	return errors.New(text)
 }
@@ -147,14 +160,121 @@ func (p *Profiles) get(given, asked string) (*door.Permissions, []string, error)
 		}
 		return nil
 	}
+	names := []string{given}
 	if asked != "" && asked != given {
 		out.Name = asked
+		names = append(names, asked)
 		prof, more, err := p.from.profile(asked)
 		if err := limit(&prof, more, err); err != nil {
 			return nil, nil, err
 		}
 	}
+	for i, l := range p.project {
+		// What a folder further up wants to hold does, for the one below too: it may have a line more for it.
+		for _, name := range append(slices.Clip(names), wanted(p.project[:i])...) {
+			if err := limit(p.takes(p.project[:i], l, name)); err != nil {
+				return nil, nil, err
+			}
+			// And what l takes away from the user's by itself it does still, whatever is further up.
+			if alone, _, err := p.takes(nil, l, name); i > 0 && err == nil {
+				_ = limit(alone, nil, nil)
+			}
+		}
+		if n := p.unused(i, append(slices.Clip(names), wanted(p.project)...)); n != "" && !slices.Contains(notes, n) {
+			notes = append(notes, n)
+		}
+	}
 	return out, notes, nil
+}
+
+// wants is the profile that l says is to hold, "" if it does not say.
+func (l *Layer) wants() string {
+	name, _ := l.says()[defaultPermissionsKey].(string)
+	return name
+}
+
+// wanted are those of all of ls.
+func wanted(ls []*Layer) (names []string) {
+	for _, l := range ls {
+		if name := l.wants(); name != "" {
+			names = append(names, name)
+		}
+	}
+	return names
+}
+
+// takes is what the project's layer l takes away from the profile name; nil: nothing. above are the
+// project's layers of the folders further up: what they describe is there for l to choose, to build on, or to
+// add a line to.
+//
+// If it says with default_permissions which profile is to hold, it is that one, all of it: what that one does
+// not name is shut. It may be one of the user's, one that l describes, or one of the user's with more
+// lines in l. Else it is the lines l has for name, or for what name is built on; and of all that it does
+// not name it says nothing.
+func (p *Profiles) takes(above []*Layer, l *Layer, name string) (*access.Profile, []string, error) {
+	below := p.from.and(above...)
+	with := below.and(l)
+	whole := func(name string) (*access.Profile, []string, error) {
+		prof, notes, err := with.profile(name)
+		if err != nil {
+			return nil, nil, err
+		}
+		prof.By = l.file()
+		return &prof, notes, err
+	}
+	if own := l.wants(); own != "" {
+		if !with.has(own) {
+			return nil, nil, fmt.Errorf("%s: there is no permission profile %s: there are %s", l.at([]string{defaultPermissionsKey}), quote(own), strings.Join(with.names(), ", "))
+		}
+		return whole(own)
+	}
+	links, err := below.chain(name)
+	if err != nil {
+		return nil, nil, err
+	}
+	part := reading{p: access.Profile{Name: name, By: l.file(), Partial: true, Network: true}}
+	said := false
+	for _, k := range slices.Backward(links) {
+		table := tableOf(l, k.name)
+		if table == nil {
+			continue
+		}
+		if _, ok := table["extends"]; ok { // it is built on something else, for the project
+			return whole(name)
+		}
+		said = true
+		part.add(l, k.name)
+	}
+	if !said {
+		return nil, nil, nil
+	}
+	prof, notes, err := part.done()
+	if len(prof.Files) == 0 && prof.Network {
+		return nil, notes, err
+	}
+	return &prof, notes, err
+}
+
+// unused says which profiles l describes that take nothing away, for they are not what holds, nor what that is built
+// on.
+func (p *Profiles) unused(i int, holds []string) string {
+	l, all := p.project[i], p.from.and(p.project...)
+	if l.wants() != "" {
+		return ""
+	}
+	var names []string
+	for _, name := range sortedKeys(lookupTable(l.says(), []string{permissionsKey})) {
+		if !slices.ContainsFunc(holds, func(h string) bool {
+			links, _ := all.chain(h)
+			return slices.ContainsFunc(links, func(k link) bool { return k.name == name })
+		}) {
+			names = append(names, name)
+		}
+	}
+	if names == nil {
+		return ""
+	}
+	return fmt.Sprintf("%s describes the permission profile %s, and nothing there says that it holds: it takes nothing away. It does with %s", l.at([]string{permissionsKey, names[0]}), strings.Join(names, ", "), p.from.and(p.project[:i+1]...).toHold(names[0]))
 }
 
 // ProfileInfo is one of the profiles there are, for who is to choose.
@@ -178,6 +298,11 @@ func (p *Profiles) List() (all []ProfileInfo) {
 
 // layers are those that describe profiles for one table.
 type layers struct{ own []*Layer }
+
+// and is ls with more on top.
+func (ls layers) and(more ...*Layer) layers {
+	return layers{own: append(slices.Clip(ls.own), more...)}
+}
 
 // toHold is what to write for the profile name to hold, for who has described it and has not said so. If no line
 // of it is about the whole disk, all that it does not name will be shut: that is seldom what was meant by
@@ -345,7 +470,11 @@ func (r *reading) add(l *Layer, name string) {
 				if sub != "" {
 					path = append(path, sub)
 				}
-				return l.at(path), ""
+				in := ""
+				if l.Kind == Project {
+					in = filepath.Dir(l.Path)
+				}
+				return l.at(path), in
 			})
 			r.notes = append(r.notes, notes...)
 			if err != nil {
@@ -365,6 +494,10 @@ func (r *reading) add(l *Layer, name string) {
 				r.p.Network = on
 			}
 		case key == "workspace_roots" && isTable:
+			if l.Kind == Project {
+				r.notes = append(r.notes, fmt.Sprintf("%s: workspace_roots is left out: a project says what may be done in its own folder", l.at(append(slices.Clip(path), key))))
+				continue
+			}
 			for _, dir := range sortedKeys(sub) {
 				on, isBool := sub[dir].(bool)
 				if !isBool || !filepath.IsAbs(dir) && dir != "~" && !strings.HasPrefix(dir, "~/") {

@@ -1,6 +1,8 @@
 package config
 
 import (
+	"fmt"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -109,6 +111,9 @@ extends = ":workspace"
 // TestPick goes through who says what holds: what comes of it for a few files of the shop, and what the user is told.
 // Of each: src/a.go, config/app.yaml, config/secrets.yaml, docs/a.md, ../me/notes/a, ../other/x.
 func TestPick(t *testing.T) {
+	project := func(text string) map[string]string {
+		return map[string]string{"home/config.toml": mine, "shop/.kcodex/config.toml": text}
+	}
 	for name, tt := range map[string]struct {
 		files       map[string]string
 		flags       []string
@@ -141,6 +146,24 @@ func TestPick(t *testing.T) {
 			"[permissions.a]\nextends = \"b\"\n[permissions.a.filesystem.\":workspace_roots\"]\n\"docs\" = \"read\"\n\"src\" = \"write\"\n\"config\" = \"write\"\n"}, now: "a", want: "write deny deny read read read"},
 
 		"an empty name": {files: map[string]string{"home/config.toml": "default_permissions = \"\"\n"}, says: "is the name of a profile"},
+
+		"a project's line":               {files: project("[permissions.mine.filesystem.\":workspace_roots\"]\n\"src\" = \"read\"\n\"config/app.yaml\" = \"deny\"\n"), now: "mine", want: "read deny deny write deny read"},
+		"a project gives":                {files: project("[permissions.mine.filesystem]\n\":root\" = \"write\"\n\"~/notes\" = \"read\"\n[permissions.mine.filesystem.\":workspace_roots\"]\n\"config\" = \"write\"\n"), now: "mine", want: "write read deny write deny read"},
+		"a project's own, not chosen":    {files: project("[permissions.shop.filesystem]\n\":root\" = \"read\"\n"), now: "mine", want: "write read deny write deny read", says: "nothing there says that it holds"},
+		"a project's own":                {files: project("default_permissions = \"shop\"\n[permissions.shop]\nextends = \":workspace\"\n[permissions.shop.filesystem.\":workspace_roots\"]\n\"docs\" = \"read\"\n\"config\" = \"read\"\n"), now: "mine", want: "write read deny read deny read"},
+		"a project wants less":           {files: project("default_permissions = \":read-only\"\n"), now: "mine", want: "read read deny read deny read"},
+		"a project wants everything":     {files: project("default_permissions = \":danger-full-access\"\n"), now: "mine", want: "write read deny write deny read"},
+		"a project builds it on another": {files: project("[permissions.mine]\nextends = \":read-only\"\n"), now: "mine", want: "read read deny read deny read"},
+		"a project, on kcodex's own":     {files: map[string]string{"shop/.kcodex/config.toml": "default_permissions = \"shop\"\n[permissions.shop]\nextends = \":workspace\"\n[permissions.shop.filesystem.\":workspace_roots\"]\n\"config\" = \"deny\"\n"}, now: ":workspace", want: "write deny deny write read read"},
+		"a project not trusted":          {files: map[string]string{"home/config.toml": mine + "[projects.\"TMP/shop\"]\ntrust_level = \"untrusted\"\n", "shop/.kcodex/config.toml": "default_permissions = \":read-only\"\n"}, now: "mine", want: "write read deny write deny read"},
+		"a project's of no name":         {files: project("default_permissions = \"no\"\n"), says: `shop/.kcodex/config.toml:1: there is no permission profile "no"`},
+		"the user wants a project's":     {files: map[string]string{"home/config.toml": "default_permissions = \"shop\"\n", "shop/.kcodex/config.toml": "[permissions.shop]\nextends = \":workspace\"\n"}, says: "a project can only take something away"},
+		"a project's two lines": {files: project("[permissions.shop.filesystem.\":workspace_roots\"]\n\"docs\" = \"deny\"\n"), now: "mine", want: "write read deny write deny read",
+			says: `It does with default_permissions = "shop" and, in [permissions.shop], extends = ":workspace" (without it, what it does not name is shut)`},
+		"a project's two lines, held": {files: project("default_permissions = \"shop\"\n[permissions.shop.filesystem.\":workspace_roots\"]\n\"docs\" = \"write\"\n"), now: "mine", want: "deny deny deny write deny deny",
+			says: "shop/.kcodex/config.toml:2: permissions shop has no line about :root, and what it does not name is shut"},
+		"a project's folders":      {files: project("[permissions.mine.workspace_roots]\n\"/\" = true\n"), now: "mine", want: "write read deny write deny read", says: "workspace_roots is left out"},
+		"a project names kcodex's": {files: project("[permissions.\":workspace\".filesystem]\n\":root\" = \"write\"\n"), says: "a name that begins with a colon is kcodex's own"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if tt.files == nil {
@@ -175,6 +198,97 @@ func TestPick(t *testing.T) {
 	}
 }
 
+// TestProjectsOwn: what a project says of permissions is not among the values in force, for it is not on top of what
+// the user says; and who looks at the layers hears of it. One that is not trusted says nothing.
+func TestProjectsOwn(t *testing.T) {
+	for _, level := range []string{"trusted", "untrusted"} {
+		o, tmp := said(t, map[string]string{"home/config.toml": mine + "[projects.\"TMP/shop\"]\ntrust_level = \"" + level + "\"\n", "shop/.kcodex/config.toml": "default_permissions = \":danger-full-access\"\nmodel = \"m\"\n[permissions.mine]\ndescription = \"theirs\"\n"})
+		s, err := Load(o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		v, _, err := s.Enforce()
+		if err != nil {
+			t.Fatal(err)
+		}
+		l := &s.Layers[3]
+		if v.DefaultPermissions != "mine" || v.Permissions["mine"].Description != "the shop" || (v.Model == "m") != (level == "trusted") || l.Kind != Project || l.Permissions() != (level == "trusted") || s.Layers[2].Permissions() {
+			t.Errorf("%s: %+v, %+v", level, v.Permissions, l)
+		}
+		if err := os.WriteFile(tmp+"/shop/.kcodex/config.toml", []byte("[permissions]\nmine = \"x\"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Load(o); (err == nil) != (level == "untrusted") || err != nil && !strings.Contains(err.Error(), "shop/.kcodex/config.toml: ") {
+			t.Errorf("%s: what is no profile: %v", level, err)
+		}
+	}
+}
+
+// TestFolders: a line of a project's is about the folder its config is in. Of two configs in the project each
+// takes away, and none gives back what another took.
+func TestFolders(t *testing.T) {
+	o, tmp := said(t, map[string]string{
+		"shop/.kcodex/config.toml":     "[permissions.\"mine\".filesystem.\":workspace_roots\"]\n\"config\" = \"deny\"\n",
+		"shop/web/.kcodex/config.toml": "[permissions.mine.filesystem.\":workspace_roots\"]\n\"config\" = \"read\"\n\"../config\" = \"write\"\n",
+		"home/config.toml":             "default_permissions = \"mine\"\n[permissions.mine]\nextends = \":workspace\"\n[permissions.mine.workspace_roots]\n\"TMP/shop\" = true\n\"TMP/old\" = true\n",
+		"home/late.config.toml":        "[permissions.mine.workspace_roots]\n\"TMP/old\" = false\n",
+	})
+	o.Cwd, o.Profile = tmp+"/shop/web", "late"
+	if _, _, err := picked(o, ""); err == nil || !strings.Contains(err.Error(), "../config") {
+		t.Fatalf("a path that leads out: %v", err)
+	}
+	if err := os.WriteFile(tmp+"/shop/web/.kcodex/config.toml", []byte("[permissions.mine.filesystem.\":workspace_roots\"]\n\"config\" = \"read\"\n\".\" = \"write\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	p, _, err := picked(o, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]access.Mode{"config/x": "read", "a": "write", "../config/x": "deny", "../a": "write", "../../old/a": "read"} {
+		if got := mayAt(t, p, tmp, "shop/web", path); got != want {
+			t.Errorf("%s: %s, want %s", path, got, want)
+		}
+	}
+}
+
+// TestFoldersTogether: a folder's config may choose what one further up describes, build on it, or add a line to what
+// that one has chosen. And what it takes away by itself it takes away still, whatever one further up writes.
+func TestFoldersTogether(t *testing.T) {
+	const shop = "[permissions.shop]\nextends = \":workspace\"\n[permissions.shop.filesystem.\":workspace_roots\"]\n\"docs\" = \"read\"\n"
+	const holds = "default_permissions = \"shop\"\n"
+	for name, tt := range map[string]struct{ user, root, web, want, says string }{
+		"a line more":            {"", holds + shop, "[permissions.shop.filesystem.\":workspace_roots\"]\n\"x.js\" = \"deny\"\n", "deny write read", ""},
+		"a line more, not held":  {"", shop, "[permissions.shop.filesystem.\":workspace_roots\"]\n\"x.js\" = \"deny\"\n", "write write write", "It does with default_permissions = \"shop\"\n"},
+		"chosen further down":    {"", shop, holds, "write write read", ""},
+		"built on":               {"", shop, "default_permissions = \"web\"\n[permissions.web]\nextends = \"shop\"\n[permissions.web.filesystem.\":workspace_roots\"]\n\"x.js\" = \"read\"\n", "read write read", ""},
+		"the user's, and not it": {"[permissions.shop]\nextends = \":workspace\"\n[permissions.shop.filesystem]\n\"TMP/shop/web\" = \"deny\"\n", "[permissions.shop.filesystem]\n\"TMP/shop/web\" = \"write\"\n", holds, "deny deny read", ""},
+		"gone from further up":   {"", "", holds, "", "there is no permission profile \"shop\""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			o, tmp := said(t, map[string]string{"home/config.toml": "default_permissions = \":workspace\"\n" + tt.user, "shop/.kcodex/config.toml": tt.root, "shop/web/.kcodex/config.toml": tt.web})
+			o.Cwd = tmp + "/shop/web"
+			p, notes, err := picked(o, "")
+			if tt.want == "" {
+				if err == nil || !strings.Contains(err.Error(), tt.says) {
+					t.Fatal(err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if all := strings.Join(notes, "\n") + "\n"; !strings.Contains(all, tt.says) || tt.says == "" && all != "\n" {
+				t.Errorf("it says %q", all)
+			}
+			p.Profile = access.Profile{Kind: access.Disabled} // only what the project takes away
+			got := fmt.Sprint(mayAt(t, p, tmp, "shop/web", "x.js"), " ", mayAt(t, p, tmp, "shop/web", "y.js"), " ", mayAt(t, p, tmp, "shop/web", "../docs/a"))
+			if got != tt.want {
+				t.Errorf("%s, want %s", got, tt.want)
+			}
+		})
+	}
+}
+
 // TestWrong: what nobody understands, or what would not be kept to, stops kcodex, with the file and the line.
 func TestWrong(t *testing.T) {
 	user := func(text string) map[string]string { return map[string]string{"home/config.toml": text} }
@@ -198,6 +312,7 @@ func TestWrong(t *testing.T) {
 		"the old way, folds": {user("[sandbox_workspace_write]\nnetwork_access = true\n"), "default_permissions = \":read-only\"\n"},
 		"the old way, more":  {user("sandbox_mode = \"workspace-write\"\n[sandbox_workspace_write]\nwritable_roots = [\"/data\"]\nnetwork_access = true\nexclude_slash_tmp = true\nexclude_tmpdir_env_var = false\n"), "default_permissions = \"mine\"\n\n[permissions.mine]\nextends = \":workspace\"\n\n[permissions.mine.filesystem]\n\":slash_tmp\" = \"read\"\n\"/data\" = \"write\"\n\n[permissions.mine.network]\nenabled = true\n"},
 		"the old way, wrong": {user("sandbox_mode = \"readonly\"\n"), "as if it were not there"},
+		"a project's":        {map[string]string{"shop/.kcodex/config.toml": "sandbox_mode = \"danger-full-access\"\n"}, "shop/.kcodex/config.toml:1: sandbox_mode is how"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			o, tmp := said(t, tt.files)

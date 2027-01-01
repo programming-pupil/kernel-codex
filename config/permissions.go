@@ -5,6 +5,8 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/pelletier/go-toml/v2"
+
 	"github.com/programming-pupil/kernel-codex/access"
 )
 
@@ -47,8 +49,31 @@ const (
 	defaultPermissionsKey = "default_permissions"
 )
 
+// ownPermissions takes what the project's layer l says of permissions out of its Values.
+func (l *Layer) ownPermissions() error {
+	l.permissions = map[string]any{}
+	for _, key := range []string{defaultPermissionsKey, permissionsKey} {
+		if v, ok := l.Values[key]; ok {
+			l.permissions[key] = v
+			delete(l.Values, key)
+		}
+	}
+	b, err := toml.Marshal(l.permissions)
+	if err == nil {
+		var v Values
+		err = toml.Unmarshal(b, &v)
+	}
+	if err != nil {
+		return fmt.Errorf("config: %s: %w", l.file(), err)
+	}
+	return nil
+}
+
 // says is where l says something of permissions.
 func (l *Layer) says() map[string]any {
+	if l.Kind == Project {
+		return l.permissions
+	}
 	return l.Values
 }
 
