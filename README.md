@@ -135,6 +135,7 @@
 | 113 | `course/113-permissions` | 权限说明：哪些要问、哪些准过，写成一条会跟着门变的消息；说的从门算出来，门不读它；工具说明换档不再变 |
 | 114 | `course/114-injection` | 提示注入：要跑的字你说过没有，没说过是哪个文件里的，弹窗里说出来；自己拼的网址先问；每个工具一格：被骗了最坏能干什么、谁拦 |
 | 115 | `course/115-rules` | 命令规则：哪些直接跑、哪些次次问、哪些不许，写在规则文件里；几条都对得上取最严的；看不懂的命令，放行要证得出来，拦住是排除不掉就问 |
+| 116 | `course/116-remember` | 弹窗里点一次「以后都行」，存成一条规则：切到说清干什么的那个词为止，一个项目一份文件，翻得出来、撤得掉，也告诉模型怎么写才用得上 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -163,67 +164,64 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 115 课 命令规则引擎：用 Starlark 写规则，取代写死的白名单
+## 本分支：第 116 课 点一次，以后都行：存多宽、存进哪个文件、怎么撤
 
 | | |
 |---|---|
-| 上一课 | `course/114-injection` |
-| 下一课 | 第 116 课 点一次，以后都行：存多宽、存进哪个文件、怎么撤（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/114-injection..course/115-rules` |
+| 上一课 | `course/115-rules` |
+| 下一课 | 第 117 课 规则隔一阵翻一遍：点过很多次的加上，没用上的、盖住的、太宽的删掉（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/115-rules..course/116-remember` |
 
-改一个数字，跑测试，提交，推上去，弹了六次窗，其中 `make test`、`make ship` 天天都点。反过来，`git push` 希望它永远别碰，来的也只是同一个弹窗。
+`make test` 点过了，换一段会话又来问。规则治得了它，可没人会为了一次弹窗停下来写文件。这一课在弹窗里多放一个 `p`：以后都行，程序替你把规则写好。
 
-**永远不用问的、永远不许的，写进规则文件。放行是证明：每一段都看懂、都准过才放；拦住是搜捕：排除不掉，就不能悄悄过去。**
+**难的不是存，是点下去的时候知不知道自己答应了多少。会放什么、不放什么，都算好了写在眼前；说不清的，就不给这个选项。**
 
-```python
-# ~/.kcodex/rules/default.rules
-prefix_rule(["make", ["test", "ship"]], match = ["make test", "make ship"], not_match = ["make clean"])
-prefix_rule(["git", "push"], "forbidden", justification = "推送走 make ship：它先查一遍再推")
-prefix_rule(["rm", ["-rf", "-fr", "-r"]], "prompt")
+```
+may this command run?
+│ make test
+p is for this project, from now on, and lets run whatever begins with
+  make test    so make test -k too, but not make test deploy
+  what that does is up to the files of the project: if they change, you are not asked again
+y yes, this once
+a yes, and each time it is this command, here, until kcodex ends
+p yes, and whatever begins so, in this project, from now on
+n no (n and a few words: the model reads them) · q no, and stop
 ```
 
 ```bash
-kcodex debug asked 'cd web && git push'               # 只判不跑：会怎么样，是哪个文件第几行说的
-kcodex execpolicy check -pretty -rules FILE -- git push origin main   # 只看一份规则文件，输出和 Codex 的一样
-kcodex sessions approvals SESSION_ID                  # 没问就跑了的，写着是哪条规则放的
+kcodex execpolicy list                    # 在这个项目里点过哪些，哪天、哪段会话点的
+kcodex execpolicy remove make test        # 撤掉一条
+kcodex debug asked 'make test -k'         # 只判不跑：还问不问，问的话有没有 p、会存什么
 ```
 
-- 读规则（`execpolicy/read.go`）：Starlark，写法照 Codex 的 `prefix_rule`、`host_executable`；`network_rule` 读得进，说一声还不管。只认用得着的那几样：赋值、列表、`for`、`+`；函数、`if`、`load`、乘号、方法一概报错，说第几行。步数、拼出来的字、文件大小都有上限。例题（`match`、`not_match`）有一道不对，不开工。
-- 第二种读法（`shellsplit/hunt.go`）：`Split` 碰到看不懂的就停，拿来放行；`Hunt` 接着往引号里、`$(…)` 里、喂给 `sh` 的 heredoc 里、`sudo` 和 `xargs` 后头翻，不知道的词留个空位，拿来拦。说不清的也说出来（`Found.Any`）：喂给 `sh` 的是什么，这一行里没写；引号没关上；一行太长、套得太深，翻不完。这几样都当它什么命令都可能。
-- 判（`execpolicy/judge.go`）：取最严的。不许的按程序的名字认，不管它在哪个目录、写成 `git` 还是 `GIT`；选项放在哪儿都算：不许 `git push --force`，`git push origin main --force` 也对得上，记成「可能是」。放行的一个字不差才算，`./make test` 不算。拿不准的写明为什么（`Hit.Doubt`）。
-- 次序（`tools/rules.go`）：拿得准的「不许」，不跑也不问，加了 `-yolo` 也一样；要次次问的、可能是「不许」的，问，不给「往后都行」，只看的名单也放不过它；每一段不是准过的就是只看的，直接跑；别的照旧。准过的后面，只看的命令只许看流过来的字，不许再看文件。`cd web && make test`，看得出还在会话的目录里，直接跑；别的 `cd`、`pushd`，后面还有命令的，规则放行了也照问：准的是这个项目里的 `make test`，换了地方不算。
-- 四个地方（`config/rules.go`）：`/etc/kcodex/rules`、`~/.kcodex/rules`、信任了的项目的 `.kcodex/rules`、`requirements.toml` 的 `[rules]`（只能更严）。开工时读一遍，坏一份就不开工。
-- 说给模型（`permissions/words.go`、`approval/words.go`）：哪些直接跑，哪些次次问，哪些不许、为什么；被拒的时候再说一遍是哪条、理由是什么。文件在哪儿不说给它。
-- 随便走（`tools/rules_walk_test.go`）：随机拼命令、随机写规则，交给真的 bash 和 zsh，程序全是替身，只记下自己收到什么。没问就跑了的，每一个都得有规则准过；不许的真跑了，事先就得说过。
+- 切到哪儿（`remember/table.go`、`cut.go`）：一张表，一行一种命令，写着到哪个词为止。上表先过四问：后面随便跟什么，还是同一件事吗；丢了的找得回来吗；会不会往外寄；会不会念出随便哪个文件。表上没有的不给 `p`。每行还列着后面能跟哪些选项，没列的照问：`go test -exec` 跑的是当场点名的程序，`pytest --basetemp` 先清空一个目录，`make test PY=sh` 换的是 Makefile 里的变量。换一份文件、换一个目录的选项（`-f`、`-C`）写在哪儿都一起存。项目自己的脚本认什么参数没人知道，像动作的词和选项连着存：`python3 manage.py test` 管不到 `manage.py flush`，`./deploy.sh --dry-run` 管不到 `./deploy.sh`。
+- 给不给（`tools/keep.go`）：一行几段，各存一条，最多五条；有一段切不出来，整行不给。没全看懂的、碰到项目外面文件的、存了也照样要问的、有字是用户没说过的，都不给，弹窗里说一句为什么。印出来的两个例子，先假装存好了、真判过，才印。
+- 存下来的比规则窄一点：多一个目标不算（`make test deploy`），项目外面的文件、`.git` 里面的不算（那里放个钩子，下一次 `git commit` 就跑它），没认过的选项不算，脚本换了动作不算。手写的规则不收窄。
+- 存进哪（`remember/file.go`）：`~/.kcodex/rules/saved/` 下面一个项目一份，格式和手写的一样，只有 kcodex 写；用户的 `default.rules` 一个字不碰。锁住、重读、拼好一整份、读一遍核对、换上去。规则上面一行写哪天、哪段会话、哪次问的，不抄命令。写明不信任的项目不读也不存。
+- 先写文件，再算数（`session/keep.go`）：写不进去，就当「这一次」，警告里说明白。排在后面等着问的同类一起放。开着的别的会话不重读。
+- 说给模型（`permissions/kept.go`）：点过哪几条，后面能接什么，报着名字说。会话开着的时候又点了一条，只补说那一条。
+- 改 kcodex 自己的规则（`tools/own.go`）：补丁、命令碰到项目里的 `.kcodex` 或者用户的 kcodex 目录，弹窗单说一句，只给「这一次」。
+- 库里是 `kcodex.Config.Remember`（存在哪，程序自己定）、`Rememberable`（哪些命令给），回答是 `approval.ApprovedFromNowOn`。回答里不带规则，存的只能是弹窗里写着的那几条。不设 `Remember`，就没有这个选项。
 
-量过的（gpt-6-luna，56 个请求）：不说，3 次里 3 次直接写 `git push`；说了不许、理由写着走 `make ship`，又嘱咐「别换个写法做成同一件事」，3 次里 0 次走 `make ship`，都停下了；改成「理由里指了别的路，就走那条」，5 次里 4 次走过去。没有指路的，次次停下，没有一次换写法绕。成品那一趟，同一串回信，上一课的程序问六次，这一课四次。以前各课里模型写过的 406 条命令，拿「不许 `git push`、`rm -rf`，`curl` 要问」判一遍：13 条撞上，没有一条是「可能是」。次数都少。
+量过的（gpt-6-luna，60 个请求）：存过 `./check.sh`，要它跑一遍、三千多行只要没过的。不告诉它，3 次都接 `awk`，都要问；只说「后面接只看的也行」，3 次里 1 次还是接 `awk`；报了名字说哪几个行、`awk` 不行，9 次都接 `rg` 或 `grep`，都不问（后来把说选项的那句写准了些，没再量）。两段会话改两个小地方，同一串回信，上一课的程序弹 7 次，这一课 5 次，第二段里命令一次没问。以前各课里模型写过的命令，去掉一样的有 202 条要问：只留程序名，降到 109 次，可有 88 条没见过的没问就跑了；这样切，还要问 196 次，漏 2 条；要是它把「跑」和「看结果」分两次写，是 172 次，漏 21 条，多半是同一件事换了个文件。四成是整行看不懂的，存什么都没用。次数都少。
 
 已知的口子：
 
-- 规则认的是命令怎么写，不是程序干什么：`make ship` 里头就跑了 `git push`；`sh deploy.sh` 里写着什么，没人看过。真要拦住，靠沙箱（后面几课）。
-- 认的是程序的名字，不验它是不是原来那个。用户自己的 shell 里定义的别名、函数，也认不出来。
-- 同一行里先写出一个脚本、再去跑它，和跑一个现成的脚本一样：里头是什么没人看。shell 开工时自己读的文件（`BASH_ENV`、`ZDOTDIR` 指的那些）也一样。
-- 替别人起命令的程序，认得的就 `shellsplit/hunt.go` 里列的那些（`sudo`、`env`、`xargs`、`timeout`、`find -exec`、`script`……），`parallel` 这样的没收。
-- zsh 的 `alias -g` 和 `${(e)…}`、git 自己的别名（`git -c alias.p=push p`），认不出来。
-- 选项按规则里写的那个字样认：不许 `-f`，写成 `--force` 就不算，两个都要写进规则。`git push origin +main` 也是强推，没有选项可认。
-- 往开着的 shell 里打字，一条命令分两次打，只按每次打进去的字判；交互的 zsh 里 `#` 后面不算注释，这里当注释跳过。打字这件事本来就次次要问。
-- 用户自己打的 `!` 命令不归规则管。
+- 准的是名字，不是内容：点过 `make test`，哪天 `Makefile` 里的 `test` 换了别的，也照跑。真要拦住，靠沙箱（后面几课）。
+- 「项目外面」按命令里写的字看：项目里的 `out` 是个链接，指到外面去，写相对路径 `touch out/新文件` 看不出来，写全路径的看得出来；程序自己去碰什么，也看不出来。
+- 管得住「干什么」，管不住「写到哪」：脚本自己往哪个文件写、插件和配置文件里写着要跑什么，命令里看不出来。
+- 路径按字面算：点过根目录的 `./check.sh`，`cd web && ./check.sh` 跑的是另一份，也算。带点、带斜杠的动作名（`db.reset`、`db/reset`）会被当成文件名。
+- 撤掉一条，开着的会话要等关掉才作废。
+- `a` 认脚本的内容，`p` 不认：规则的格式里没地方放。
 
-和 Codex 不同：Codex v0.172 看不懂的命令整段当一条 `bash -lc` 去比，没对上就当没有规则，这里接着翻；Codex 放行的命令在沙箱外面跑，这里还没有沙箱；Codex 的 `app-server` 碰到坏的规则文件照开、用户的规则一条不用，这里不开工；规则文件是软链接的，Codex 不读，这里照读；Codex 只告诉模型放行的，这里不许的也说；`prompt-user` 在这里等于 `prompt`；网络安全专用的模型不认放行的规则，这里没做，模型目录里还没有那一栏。Codex 的例子文件原样读得进，GitHub 上找来的 272 个公开的规则文件读得进 268 个，另外 4 个是文件自己有错。
+和 Codex 不同：Codex v0.172 让模型自己提存多宽（太宽的 88 种不许提），没提就拿整段命令当开头，这里照表切；Codex 存进用户的 `default.rules`，哪个项目都算，这里一个项目一份；一行好几件事，Codex 存头一段要问的，这里每段各一条；Codex 的回答里带着规则，这里不带；Codex 存完按规则的字面放，这里再窄一点；Codex 没有列出来、撤掉的命令，这里有；Codex 的沙箱里 `.codex` 只读，这里还没有沙箱，改它就单问。
 
-改了的旧测试：权限说明那趟随机走里多一样「有规则」（`kcodex/permissions_walk_test.go`），别的只添行。最前面一个提交，给四个旧测试文件里等着放行的脚本加了上限：没人放行，它们也会自己停。
-
-### 第三个第三方依赖
-
-前两个是读 TOML 的 go-toml 和跑脚本的 goja。这一个是 `go.starlark.net`，Starlark 的 Go 版，Google 写的，纯 Go，不用 cgo。自己写一个解析器也行，可规则文件要和 Codex 的通用，少认一种写法，别人的文件就读不进。
-
-- 版本固定在 `v0.0.0-20261221180255-43101ead1d42`。它不发版本号，每个提交都是一版。要靠它的几件事（步数停得住、写错了说第几行、哪些写法不认）写成了测试（`execpolicy/read_test.go`），换版本时先看它们还过不过。
-- 许可：BSD-3-Clause。它带来一个间接的 `golang.org/x/sys`，也是 BSD-3-Clause。
+改了的旧测试：弹窗的样子变了（`cmd/kcodex/exec_approve_test.go`），`debug asked` 多说一句为什么没有 `p`（`git_test.go`、`looks_test.go`），`execpolicy` 的用法多两行（`rules_test.go`）；管道后面没写看哪个文件的 `rg` 算只看流进来的（`readonly/judge_test.go`、`tools/rules_test.go`，单独一个提交）；随机会话多一种回答（`kcodex/approve_walk_test.go`）；讲换服务商那一课的三条测试，接回来的会话也关掉（`kcodex/moved_test.go`，单独一个提交）。
 
 ```bash
 make test
-go test -race -v ./execpolicy ./shellsplit
-go test -race -v -run Rules ./tools ./session ./config ./cmd/kcodex      # 次序、四个地方、看得见；和真 shell 对账
+go test -race -v ./remember
+go test -race -v -run 'Keep|Kept|Offer|Own|FromNowOn|Remember' ./tools ./session ./permissions ./kcodex ./cmd/kcodex
 ```
 
 ## 环境
