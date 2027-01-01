@@ -96,6 +96,10 @@
           "description": "Compress the session files not written to for a week, in the background. Under development; off by default.",
           "type": "boolean"
         },
+        "read_only_commands": {
+          "description": "Run a command that only looks without asking. Stable; on by default.",
+          "type": "boolean"
+        },
         "saved_outputs": {
           "description": "Save the outputs that are too long for the model, and tell it where to find all of it. Stable; on by default.",
           "type": "boolean"

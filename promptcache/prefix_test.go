@@ -1258,6 +1258,7 @@ func TestPrefix(t *testing.T) {
 			name: "asked before a command runs: yes, no, nobody, stopped; resumed; killed while it asked, and resumed; forked",
 			config: func(c *kcodex.Config) {
 				c.BypassApprovals, c.Tools = false, append(c.Tools, kcodex.ExecCommand())
+				c.Features = map[string]bool{"read_only_commands": false} // echo only looks: Lesson 111
 				c.Approve = func(ctx context.Context, r kcodex.ApprovalRequest) (kcodex.ApprovalAnswer, error) {
 					switch r.Text {
 					case "echo yes":

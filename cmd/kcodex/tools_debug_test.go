@@ -73,7 +73,7 @@ func TestDebugTools(t *testing.T) {
 	workDir(t)
 	t.Setenv("OPENAI_API_KEY", "")
 	var stdout, stderr bytes.Buffer
-	if code := run([]string{"debug", "tools", "-c", catalogWith(t, map[string]string{"list_dir": strings.Repeat("x", 255)}), "gpt-6-luna"}, &stdout, &stderr); code != 0 {
+	if code := run([]string{"debug", "tools", "-disable", "read_only_commands", "-c", catalogWith(t, map[string]string{"list_dir": strings.Repeat("x", 255)}), "gpt-6-luna"}, &stdout, &stderr); code != 0 {
 		t.Fatalf("exit code = %d, stderr: %s", code, stderr.String())
 	}
 	want := `gpt-6-luna gets 4 tools, 1,722 bytes in every request

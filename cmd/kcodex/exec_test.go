@@ -123,7 +123,8 @@ func TestExecDevNullIsNotATerminal(t *testing.T) {
 // TestExecShellOnlyWithTheFlag: exec_command and write_stdin are the
 // model's only with -dangerously-bypass-approvals-and-sandbox, or -yolo:
 // kcodex has no sandbox and asks no approval yet. Without it, a call to
-// one is to a tool the model does not have. Lesson 50.
+// one is to a tool the model does not have. Lesson 50. Without the commands
+// that only look (Lesson 111), that is.
 func TestExecShellOnlyWithTheFlag(t *testing.T) {
 	for _, flag := range []string{"", "-yolo", "-dangerously-bypass-approvals-and-sandbox"} {
 		m := modeltest.New(t,
@@ -131,7 +132,7 @@ func TestExecShellOnlyWithTheFlag(t *testing.T) {
 			modeltest.Answer("跑完了。"))
 		useModel(t, m)
 		workDir(t)
-		args := []string{"exec", "跑一下"}
+		args := []string{"exec", "-disable", "read_only_commands", "跑一下"}
 		if flag != "" {
 			args = []string{"exec", flag, "跑一下"}
 		}

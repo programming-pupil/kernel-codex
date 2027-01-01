@@ -33,6 +33,7 @@ incremental_exec_tools          under development  true
 incremental_tools               stable             true
 instant_interrupt               under development  true
 local_thread_store_compression  under development  false
+read_only_commands              stable             true
 saved_outputs                   stable             true
 shell_snapshot                  stable             true
 shortened_outputs               stable             true
@@ -63,6 +64,7 @@ incremental_exec_tools          under development  true
 incremental_tools               stable             true
 instant_interrupt               under development  false
 local_thread_store_compression  under development  false
+read_only_commands              stable             true
 saved_outputs                   stable             true
 shell_snapshot                  stable             true
 shortened_outputs               stable             true
@@ -94,6 +96,7 @@ incremental_exec_tools          under development  true
 incremental_tools               stable             true
 instant_interrupt               under development  true
 local_thread_store_compression  under development  false
+read_only_commands              stable             true
 saved_outputs                   stable             true
 shell_snapshot                  stable             true
 shortened_outputs               stable             true
@@ -123,6 +126,7 @@ incremental_exec_tools          under development  true
 incremental_tools               stable             true
 instant_interrupt               under development  true
 local_thread_store_compression  under development  false
+read_only_commands              stable             true
 saved_outputs                   stable             true
 shell_snapshot                  stable             true
 shortened_outputs               stable             true

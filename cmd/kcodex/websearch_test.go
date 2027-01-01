@@ -119,7 +119,7 @@ func TestExecWebSearchProvider(t *testing.T) {
 func TestDebugToolsWebSearch(t *testing.T) {
 	configHome(t, "web_search = \"cached\"\n", "")
 	workDir(t)
-	out, _ := execOut(t, "debug", "tools", "gpt-5.5")
+	out, _ := execOut(t, "debug", "tools", "-disable", "read_only_commands", "gpt-5.5")
 	for _, want := range []string{"gpt-5.5 gets 4 tools", "\nweb_search (web_search, 49 bytes)\n  the server's own: ", "in tokens you pay for\n  cached\n"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q:\n%s", want, out)

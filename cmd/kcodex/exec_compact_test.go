@@ -285,9 +285,10 @@ func TestExecTooLong(t *testing.T) {
 		long, long, long, long)
 	useModel(t, m)
 	workDir(t)
-	id, _ := execRun(t, "一号桥的端口是多少？")
-	exec0(t, "exec", "resume", id, "二号呢？")
-	exec0(t, "exec", "resume", id, "三号呢？")
+	const off = "features.read_only_commands=false" // the sizes are those of a request without a shell
+	id, _ := execRun(t, "-c", off, "一号桥的端口是多少？")
+	exec0(t, "exec", "resume", "-c", off, id, "二号呢？")
+	exec0(t, "exec", "resume", "-c", off, id, "三号呢？")
 	for _, tt := range []struct {
 		say  string
 		want []string
@@ -297,7 +298,7 @@ func TestExecTooLong(t *testing.T) {
 		{"五号呢？", []string{" tokens, which the server found too long: making it short before the turn starts\n", "\ntoo long for the server: the request for the summary goes with about ",
 			"\ncontext compacted: about ", "warning: the server says that a request was too long for ", "put model_context_window = ", "7315。\n"}},
 	} {
-		_, stderr := exec0(t, "exec", "resume", id, tt.say)
+		_, stderr := exec0(t, "exec", "resume", "-c", off, id, tt.say)
 		for _, want := range tt.want {
 			if !strings.Contains(stderr, want) {
 				t.Fatalf("%s: stderr has no %q:\n%s", tt.say, want, stderr)

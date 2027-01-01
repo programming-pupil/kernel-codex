@@ -194,6 +194,11 @@ const (
 	// user said so, and by itself never. Lesson 107. Codex's flag, which does more there: a
 	// conversation that gets too long is left behind too, and not summed up.
 	TokenBudget = "token_budget"
+	// ReadOnlyCommands: a command that is known to change nothing runs without the user being
+	// asked. kcodex's own flag, for who wants to be asked about all of them, or an admin who
+	// does: Codex had a list like it, with no flag, and took it out in August of 2026, for its
+	// sandbox holds what it lets run. Lesson 111.
+	ReadOnlyCommands = "read_only_commands"
 	// UIPlugins: the programs of the config's [ui_plugins] may write a line
 	// into kcodex's screen. kcodex's own flag: Codex's plugin host has none,
 	// for nothing starts it yet. Lesson 75.
@@ -202,7 +207,7 @@ const (
 
 // All is kcodex's features. Their stages and defaults are Codex's, but
 // for SavedOutputs, WashedOutputs, TerminalScreens, AutoCompaction, IdleCompaction, ShortenedOutputs,
-// FittedOutputs and UIPlugins, which Codex does not have, and the defaults of ImageGeneration, of AsyncCompaction,
+// FittedOutputs, ReadOnlyCommands and UIPlugins, which Codex does not have, and the defaults of ImageGeneration, of AsyncCompaction,
 // which Codex has off, and of CommandSessions
 // and IncrementalExecTools, which Codex turned on after v0.172 (PRs 65746 and
 // 68665): its instant_interrupt is under development, yet on by default.
@@ -314,6 +319,10 @@ var All = Registry{
 	{
 		Key: CodeModeOnly, Stage: UnderDevelopment, Default: false,
 		Doc: "give the model its tools in scripts alone; not set, the model catalog says",
+	},
+	{
+		Key: ReadOnlyCommands, Stage: Stable, Default: true,
+		Doc: "run a command that only looks without asking",
 	},
 	{
 		Key: UIPlugins, Stage: Experimental, Default: false,

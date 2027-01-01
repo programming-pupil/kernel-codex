@@ -62,7 +62,7 @@ func TestModelInstructions(t *testing.T) {
 		cfg  kcodex.Config
 		want string
 	}{
-		{"runs commands", kcodex.Config{ModelInstructions: true, Tools: both}, has("exec_command", "apply_patch")},
+		{"runs commands", kcodex.Config{ModelInstructions: true, BypassApprovals: true, Tools: both}, has("exec_command", "apply_patch")},
 		{"looks only", kcodex.Config{ModelInstructions: true, Tools: looks}, has()},
 		{"a model without a shell", kcodex.Config{ModelInstructions: true, Tools: both, Catalog: &noShell}, has("apply_patch")},
 		{"the model's own", kcodex.Config{ModelInstructions: true, Tools: both, Catalog: its("You are Luna.")}, "You are Luna."},

@@ -41,7 +41,7 @@ func approving(t *testing.T, m *modeltest.Model, typed string, args ...string) (
 	}
 	atTerminal(t, typed)
 	var stderr bytes.Buffer
-	code = run(append(append([]string{"exec", "-color", "never", "-ask-wait", "0"}, args...), "做吧"), io.Discard, &stderr)
+	code = run(append(append([]string{"exec", "-color", "never", "-ask-wait", "0", "-disable", "read_only_commands"}, args...), "做吧"), io.Discard, &stderr)
 	es, _ := os.ReadDir(dir)
 	for _, e := range es {
 		if e.Type().IsRegular() && e.Name() != "go.mod" { // workDir's
