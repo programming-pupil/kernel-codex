@@ -13,10 +13,7 @@
 // /private/tmp, a link and what it leads to have one answer, for they are one file.
 package access
 
-import (
-	"cmp"
-	"slices"
-)
+import "slices"
 
 // Mode is what may be done with what a line is about.
 type Mode string
@@ -176,9 +173,10 @@ type Entry struct {
 	Place Place
 	// Glob is what has to fit below Place, if the line has a pattern.
 	Glob *Glob
-	// Own: kcodex put it here, to keep what a folder that may be written has in it. A line of
-	// whoever wrote the table about the same place goes before it.
-	Own bool
+	// Kept, if not "", is the name of a kept folder that leads here: .git may be a file that says
+	// where the repository is, or a link. kcodex puts such an entry in, and it only ever takes away: what
+	// another line lets be written is not, here and below, if that line is not about this very place.
+	Kept string
 }
 
 // Kept are names of folders that are not written in, wherever they are in a folder that may be:
@@ -198,10 +196,8 @@ type Verdict struct {
 	// Line is the line that says so. If Nothing, there is none.
 	Line    Line
 	Nothing bool
-	// Kept is the name in Path that is why it is not to be written, though Line lets it.
+	// Kept is the kept folder that is why it is not to be written, though Line lets it.
 	Kept string
-	// Own: the line is kcodex's own.
-	Own bool
 	// Lost is why nobody can tell where the path leads. Then it is not OK.
 	Lost string
 }
@@ -218,53 +214,43 @@ func (v Verdict) Final() bool {
 // A pattern is tried first, and no line goes before it: it is there for what may turn up
 // anywhere, and a line that lets a folder be written knows nothing of that. Of the other lines
 // the one that is nearest to the file says, and of several about one place, deny before write
-// before read.
+// before read. What may be written by that is not, if there is a kept folder on the way down from
+// there.
 func Judge(table []Entry, p Place, what Mode) Verdict {
 	v := Verdict{What: what, Path: p.Path, Nothing: true}
-	for _, e := range table {
-		if e.Glob != nil && e.hit(p) {
-			return Verdict{What: what, Path: p.Path, Line: e.Line, Own: e.Own}
-		}
-	}
 	at := -1
-	var by Entry
 	for _, e := range table {
-		if e.Glob != nil {
-			continue
-		}
-		// What takes something away does so if the two may be one; what gives, if they surely are.
-		i := p.on(e.Place, e.Mode.Allows(what))
-		if i < 0 || i < at {
-			continue
-		}
-		if i > at || cmp.Or(compareOwn(e, by), cmp.Compare(e.Mode.over(), by.Mode.over())) > 0 {
-			at, by = i, e
-		}
-	}
-	if at < 0 {
-		return v
-	}
-	v.Nothing, v.Line, v.Own, v.OK = false, by.Line, by.Own, by.Mode.Allows(what)
-	if v.OK && what == Write {
-		for _, s := range p.Steps[at+1:] {
-			if k := kept(s.Name); k != "" {
-				v.OK, v.Kept = false, k
-				break
+		switch {
+		case e.Kept != "":
+		case e.Glob != nil:
+			if e.Hits(p) {
+				return Verdict{What: what, Path: p.Path, Line: e.Line}
+			}
+		default:
+			// What takes something away does so if the two may be one; what gives, if they surely are.
+			i := p.on(e.Place, e.Mode.Allows(what))
+			if i > at || i >= 0 && i == at && e.Mode.over() > v.Line.Mode.over() {
+				at, v.Line, v.Nothing = i, e.Line, false
 			}
 		}
 	}
-	return v
-}
-
-// compareOwn has the line that is not kcodex's go before the one that is.
-func compareOwn(a, b Entry) int {
-	switch {
-	case a.Own == b.Own:
-		return 0
-	case b.Own:
-		return 1
+	v.OK = at >= 0 && v.Line.Mode.Allows(what)
+	if !v.OK || what != Write {
+		return v
 	}
-	return -1
+	for i, s := range p.Steps[at+1:] {
+		v.Kept = kept(s.Name)
+		for _, e := range table {
+			if e.Kept != "" && v.Kept == "" && p.on(e.Place, false) == at+1+i {
+				v.Kept = e.Kept
+			}
+		}
+		if v.Kept != "" {
+			v.OK = false
+			break
+		}
+	}
+	return v
 }
 
 func kept(name string) string {
@@ -276,14 +262,18 @@ func kept(name string) string {
 	return ""
 }
 
-// hit says whether e's pattern fits p, or a folder that p is in.
-func (e Entry) hit(p Place) bool {
+// Hits says whether e's pattern fits p, or a folder that p is in.
+func (e Entry) Hits(p Place) bool {
 	i := p.on(e.Place, false)
 	return i >= 0 && e.Glob.Match(p.Steps[i+1:])
 }
 
-// Under says whether what e is about is in the folder p, or may be: then whoever reads all there
-// is in p comes by it. If e has a pattern, nobody can say without a look at what there is.
-func (e Entry) Under(p Place) bool {
-	return e.Place.on(p, false) >= 0 || e.Glob != nil && p.on(e.Place, false) >= 0
-}
+// Under says whether what e's pattern fits may be in the folder p: for that, somebody has to look at
+// what there is.
+func (e Entry) Under(p Place) bool { return e.Place.In(p) || p.In(e.Place) }
+
+// There says whether what e is about is there.
+func (e Entry) There() bool { return e.Place.there() == len(e.Place.Steps) }
+
+// In says whether p is what q is, or is in it.
+func (p Place) In(q Place) bool { return p.on(q, false) >= 0 }

@@ -1,0 +1,419 @@
+// Package door is the one way for the model's hand to a file (Lesson 118): it has the table of what may
+// be read and written (package access), knows what its lines are about on this machine, and looks at
+// each file as it is opened.
+//
+// As it is opened, and not before: between a look at a path and the opening of it, a link may come to
+// lead somewhere else. So what has been opened is what is looked at, and a file is written in the
+// folder that was looked at, whatever its name leads to by then.
+//
+// It is for what kcodex opens itself. A command opens what it likes, until there is a cage around it
+// (Lesson 120); of one that only looks, it is known beforehand what it will read, and the door is asked
+// about that.
+package door
+
+import (
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/programming-pupil/kernel-codex/access"
+	"github.com/programming-pupil/kernel-codex/whereis"
+)
+
+// Setting is what the names in a table stand for.
+type Setting struct {
+	// Roots are the folders the session works in, :workspace_roots, absolute.
+	Roots []string
+	// Project is the root of the project they are in, if that is further up. Who starts kcodex in a
+	// folder of the project means the same config/secrets.yaml as who starts it at the top: what is denied
+	// below :workspace_roots is denied below Project too. What is let is not: it is let where the session works.
+	Project string
+	// Home is ~, and Tmp :tmpdir; "": there is none.
+	Home, Tmp string
+	// Also are folders of kcodex's own: what it has saved there for the model to read, it may read, if no
+	// line says otherwise.
+	Also []string
+}
+
+// Door is a profile, on this machine. The nil Door lets everything through: whoever gives no profile has
+// what there was before there were any.
+type Door struct {
+	profile access.Profile
+	at      Setting
+}
+
+// New is a door that keeps to p. An error says what in p is no line.
+func New(p access.Profile, at Setting) (*Door, error) {
+	if err := p.Check(); err != nil {
+		return nil, fmt.Errorf("permissions %s: %w", p.Name, err)
+	}
+	if !p.Holds() {
+		return nil, nil
+	}
+	for _, l := range p.Files {
+		if strings.HasPrefix(l.At, "~") && at.Home == "" {
+			return nil, fmt.Errorf("permissions %s: %s: nobody said where ~ is", p.Name, l.Where())
+		}
+	}
+	return &Door{p, at}, nil
+}
+
+// Profile is what the door keeps to.
+func (d *Door) Profile() access.Profile {
+	if d == nil {
+		return access.Profile{Kind: access.Disabled}
+	}
+	return d.profile
+}
+
+// Table is the lines with their places, as they are now: a folder that was not there when the session
+// began may be by now, and a link may lead somewhere else. It takes some hundred looks at the disk, each a
+// thousandth of a millisecond or two.
+//
+// A line about a place nobody can get to, for its links go round or a folder on the way is shut, is about
+// nothing now; it is looked at again the next time.
+func (d *Door) Table() []access.Entry {
+	if d == nil {
+		return nil
+	}
+	var table []access.Entry
+	for _, l := range d.profile.Files {
+		sub, glob, err := l.Split()
+		if err != nil {
+			continue // New has seen to it
+		}
+		for _, base := range d.bases(l) {
+			if p, err := whereis.Of(filepath.Join(base, filepath.FromSlash(sub))); err == nil {
+				table = append(table, access.Entry{Line: l, Place: p, Glob: glob})
+			}
+		}
+	}
+	return append(table, kept(table)...)
+}
+
+// bases are the folders l.At stands for.
+func (d *Door) bases(l access.Line) []string {
+	switch l.At {
+	case access.Root:
+		return []string{string(filepath.Separator)}
+	case access.Workspace:
+		all := slices.Clone(d.at.Roots)
+		if l.Mode == access.Deny && l.Sub != "" && d.at.Project != "" && !slices.Contains(all, d.at.Project) {
+			all = append(all, d.at.Project)
+		}
+		return all
+	case access.TmpDir:
+		if filepath.IsAbs(d.at.Tmp) {
+			return []string{d.at.Tmp}
+		}
+		return nil
+	case access.SlashTmp:
+		return []string{"/tmp"}
+	case access.Minimal:
+		return nil
+	}
+	if rest, ok := strings.CutPrefix(l.At, "~"); ok {
+		return []string{filepath.Join(d.at.Home, filepath.FromSlash(rest))}
+	}
+	return []string{filepath.FromSlash(l.At)}
+}
+
+// kept are the places that the kept folders lead to, right below each folder that may be written, if that is
+// not where they are: a link, or .git as a file, as in a linked worktree and in a submodule, which says where
+// the repository is; and that may share its settings and hooks with another (commondir). Who has a line
+// for the kept folder itself has seen to that.
+func kept(table []access.Entry) (more []access.Entry) {
+	add := func(l access.Line, name, path string) {
+		if p, err := whereis.Of(path); err == nil {
+			more = append(more, access.Entry{Line: l, Place: p, Kept: name})
+		}
+	}
+	for _, e := range table {
+		if e.Mode != access.Write {
+			continue
+		}
+		for _, name := range access.Kept {
+			path := filepath.Join(e.Place.Path, name)
+			info, err := os.Lstat(path)
+			if err != nil || info.IsDir() {
+				continue // by its name it is kept
+			}
+			p, err := whereis.Name(path)
+			if err != nil || slices.ContainsFunc(table, func(o access.Entry) bool { return o.Mode == access.Write && same(o.Place, p) }) {
+				continue
+			}
+			add(e.Line, name, path)
+			if name != ".git" {
+				continue
+			}
+			dir := gitDir(path)
+			if dir == "" {
+				continue
+			}
+			add(e.Line, name, dir)
+			if common := firstLine(filepath.Join(dir, "commondir")); common != "" {
+				add(e.Line, name, beside(dir, common))
+			}
+		}
+	}
+	return more
+}
+
+// gitDir is where the .git that is a file says that the repository is, or the link; "": it says nothing.
+func gitDir(path string) string {
+	info, err := os.Stat(path)
+	if err != nil {
+		return ""
+	}
+	if info.IsDir() {
+		return path
+	}
+	if to, ok := strings.CutPrefix(firstLine(path), "gitdir:"); ok {
+		return beside(filepath.Dir(path), strings.TrimSpace(to))
+	}
+	return ""
+}
+
+func beside(dir, path string) string {
+	if filepath.IsAbs(path) {
+		return path
+	}
+	return filepath.Join(dir, path)
+}
+
+// firstLine is the first line of the small file at path; "" if it is none.
+func firstLine(path string) string {
+	info, err := os.Stat(path)
+	if err != nil || !info.Mode().IsRegular() || info.Size() > 1<<16 {
+		return ""
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return ""
+	}
+	line, _, _ := strings.Cut(string(b), "\n")
+	return strings.TrimSpace(line)
+}
+
+func same(a, b access.Place) bool {
+	x, y := a.Steps[len(a.Steps)-1], b.Steps[len(b.Steps)-1]
+	return x.ID != "" && x.ID == y.ID
+}
+
+// Ask says whether what path, absolute, leads to may be read, or written.
+func (d *Door) Ask(path string, what access.Mode) access.Verdict {
+	p, err := whereis.Of(path)
+	return d.judge(p, err, path, what)
+}
+
+// AskName is Ask about what carries the name: of a link, the link, as for who removes it.
+func (d *Door) AskName(path string, what access.Mode) access.Verdict {
+	p, err := whereis.Name(path)
+	return d.judge(p, err, path, what)
+}
+
+// Judge is Ask about a place that is known.
+func (d *Door) Judge(p access.Place, what access.Mode) access.Verdict {
+	return d.judge(p, nil, p.Path, what)
+}
+
+func (d *Door) judge(p access.Place, err error, path string, what access.Mode) access.Verdict {
+	switch {
+	case d == nil:
+		return access.Verdict{What: what, OK: true, Path: path}
+	case err != nil:
+		return access.Verdict{What: what, Path: path, Lost: reason(err).Error()}
+	}
+	table := d.Table()
+	v := access.Judge(table, p, what)
+	if v.OK {
+		if l := twin(table, p); l != nil {
+			v.OK, v.Line, v.Kept = false, *l, ""
+		}
+	}
+	if v.Nothing && what == access.Read {
+		for _, dir := range d.at.Also {
+			if in, err := whereis.Of(dir); err == nil && p.In(in) {
+				return access.Verdict{What: what, OK: true, Path: p.Path, Line: access.Line{At: dir, Mode: access.Read}}
+			}
+		}
+	}
+	return v
+}
+
+// twin is the line that denies a folder in which the file p has another name; nil: there is none. Of a file
+// with a line of its own nobody has to look for it: it is the same file, whatever it is called. Of a folder
+// the line says nothing about a name outside it; so, if the file has more names than this, they are looked for
+// there.
+//
+// It does not look forever, and not for what a pattern denies, which may be anywhere: somebody who can give a
+// file a second name can keep it from being found. In a package manager's folder each file has several names, and
+// to let none of them be read for that would be no help to anybody.
+func twin(table []access.Entry, p access.Place) *access.Line {
+	info, err := os.Lstat(p.Path)
+	if err != nil || whereis.Names(info) < 2 {
+		return nil
+	}
+	id, left := whereis.ID(info, p.Path), mostTwins
+	var in func(dir string) bool
+	in = func(dir string) bool {
+		all, _ := os.ReadDir(dir)
+		for _, e := range all {
+			if left--; left < 0 {
+				return false
+			}
+			path := filepath.Join(dir, e.Name())
+			if e.IsDir() {
+				if in(path) {
+					return true
+				}
+			} else if info, err := e.Info(); err == nil && whereis.ID(info, path) == id {
+				return access.Judge(table, mustPlace(path), access.Read).Line.Mode == access.Deny
+			}
+		}
+		return false
+	}
+	for _, e := range table {
+		if e.Mode == access.Deny && e.Glob == nil && e.There() && in(e.Place.Path) {
+			return &e.Line
+		}
+	}
+	return nil
+}
+
+// mostTwins is how many files are looked at for that.
+const mostTwins = 10_000
+
+func mustPlace(path string) access.Place {
+	p, _ := whereis.Of(path)
+	return p
+}
+
+// Opened says whether f, which was opened at path, may be read. Whoever opens a file for the model calls it
+// before the first byte is read. What counts is the file that is open: if path leads to another by now, that
+// is an error as well.
+func (d *Door) Opened(f *os.File, path string) error {
+	if d == nil {
+		return nil
+	}
+	info, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	p, err := whereis.Of(path)
+	if err == nil && p.Steps[len(p.Steps)-1].ID != whereis.ID(info, p.Path) {
+		return fmt.Errorf("%s: another file took its place as it was opened. Try again", path)
+	}
+	return d.judge(p, err, path, access.Read).Err()
+}
+
+// Hidden is something in a folder that is not to be read.
+type Hidden struct {
+	Path string // "": nobody can say which, for there was no end of files to look at
+	Line access.Line
+}
+
+// The most that Inside looks at: after that it says that it does not know.
+const (
+	mostFiles = 50_000
+	mostTime  = 2 * time.Second
+)
+
+// Inside is what whoever reads all there is in the folder dir would come by, and is not to read; nil:
+// nothing. It is looked for, not guessed: with **/*.env denied, a search through a project that has none
+// is like any other.
+func (d *Door) Inside(dir string) *Hidden {
+	if d == nil {
+		return nil
+	}
+	p, err := whereis.Of(dir)
+	if err != nil {
+		return &Hidden{}
+	}
+	var globs []access.Entry
+	for _, e := range d.Table() {
+		switch {
+		case e.Mode != access.Deny || e.Glob == nil && !e.There():
+		case e.Glob == nil && (e.Place.In(p) || severalNames(e.Place.Path)):
+			return &Hidden{e.Place.Path, e.Line}
+		case e.Glob != nil && e.Under(p):
+			globs = append(globs, e)
+		}
+	}
+	if len(globs) == 0 {
+		return nil
+	}
+	s := search{globs: globs, until: time.Now().Add(mostTime)}
+	if h := s.in(p); h != nil {
+		return h
+	}
+	return nil
+}
+
+// severalNames says whether the file at path has more than one: another may be anywhere, and no line is about
+// it.
+func severalNames(path string) bool {
+	info, err := os.Lstat(path)
+	return err == nil && whereis.Names(info) > 1
+}
+
+type search struct {
+	globs []access.Entry
+	until time.Time
+	seen  int
+}
+
+func (s *search) in(p access.Place) *Hidden {
+	for _, g := range s.globs {
+		if g.Hits(p) {
+			return &Hidden{p.Path, g.Line}
+		}
+	}
+	f, err := os.Open(p.Path)
+	if err != nil {
+		return nil // who searches cannot either; or it is a file
+	}
+	defer f.Close()
+	for {
+		all, err := f.ReadDir(256)
+		for _, e := range all {
+			if s.seen++; s.seen > mostFiles || s.seen%256 == 0 && time.Now().After(s.until) {
+				return &Hidden{Line: s.globs[0].Line}
+			}
+			next := access.Place{Path: filepath.Join(p.Path, e.Name()), Steps: append(slices.Clip(p.Steps), access.Step{Name: e.Name()})}
+			info, err := e.Info()
+			if err != nil {
+				continue
+			}
+			next.Steps[len(next.Steps)-1].ID = whereis.ID(info, next.Path)
+			if e.IsDir() {
+				if h := s.in(next); h != nil {
+					return h
+				}
+				continue
+			}
+			for _, g := range s.globs {
+				if g.Hits(next) {
+					return &Hidden{next.Path, g.Line}
+				}
+			}
+		}
+		if err != nil || len(all) == 0 {
+			return nil
+		}
+	}
+}
+
+// reason is err without the path in front, which is not the one that was asked for.
+func reason(err error) error {
+	var p *fs.PathError
+	if errors.As(err, &p) {
+		return p.Err
+	}
+	return err
+}

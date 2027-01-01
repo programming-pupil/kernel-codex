@@ -238,13 +238,29 @@ func TestVerdict(t *testing.T) {
 	if v := access.Judge(nil, d.at("/etc"), access.Read); v.OK || !v.Nothing || !v.Final() {
 		t.Errorf("no table: %+v", v)
 	}
-	// kcodex's own line goes after one of the user's about the same place, whatever they say.
-	own := entry(t, d, access.Line{At: work + "/.git", Mode: access.Read})
-	own.Own = true
-	for _, more := range [][]access.Entry{table(t, d, ".git = write"), nil} {
-		all := slices.Concat(entries, []access.Entry{own}, more)
-		if v := access.Judge(all, d.at(work+"/.git/config"), access.Write); v.OK != (more != nil) || v.Own != (more == nil) {
-			t.Errorf("%+v", v)
+	// .git is a file here, and says that the repository is in store.
+	kept := entry(t, d, access.Line{At: work + "/store", Mode: access.Read})
+	kept.Kept = ".git"
+	for _, c := range []struct {
+		more string
+		what access.Mode
+		ok   bool
+		line string
+	}{
+		{"", access.Write, false, ":workspace_roots = write"},
+		{"", access.Read, true, ":workspace_roots = write"},
+		{"store = write", access.Write, true, ":workspace_roots/store = write"},
+		{"store/x = write", access.Write, true, ":workspace_roots/store/x = write"},
+		{". = deny", access.Read, false, ":workspace_roots = deny"}, // it gives nothing
+		{". = deny", access.Write, false, ":workspace_roots = deny"},
+	} {
+		all := append(slices.Clone(entries), kept)
+		if c.more != "" {
+			all = append(all, table(t, d, c.more)...)
+		}
+		v := access.Judge(all, d.at(work+"/store/x/config"), c.what)
+		if v.OK != c.ok || v.Line.String() != c.line || (v.Kept == ".git") != (!c.ok && c.line == ":workspace_roots = write") {
+			t.Errorf("%q, %s: %+v", c.more, c.what, v)
 		}
 	}
 	opens := access.Opens(append(entries, table(t, d, "config/open = read", "src = read")...))

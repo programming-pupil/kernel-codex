@@ -189,7 +189,7 @@ func Opens(table []Entry) (pairs [][2]Line) {
 			continue
 		}
 		for _, e := range table {
-			if e.Mode == Deny || e.Own || e.Place.on(d.Place, false) < 0 || d.Place.on(e.Place, false) >= 0 {
+			if e.Mode == Deny || e.Kept != "" || !e.Place.In(d.Place) || d.Place.In(e.Place) {
 				continue
 			}
 			pairs = append(pairs, [2]Line{d.Line, e.Line})
