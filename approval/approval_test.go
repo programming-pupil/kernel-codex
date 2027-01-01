@@ -516,6 +516,8 @@ func TestIs(t *testing.T) {
 		"text": {func(r *Request) { r.Text += " " }, false}, "dir": {func(r *Request) { r.Dir = "/w/api" }, false}, "shell": {func(r *Request) { r.Shell = "/bin/sh" }, false},
 		"login": {func(r *Request) { r.Login = true }, false}, "tty": {func(r *Request) { r.TTY = true }, false}, "into": {func(r *Request) { r.Into = "sh" }, false},
 		"paths": {func(r *Request) { r.Paths = []string{"/etc/a"} }, false}, "runs": {func(r *Request) { r.Runs = []File{{Path: "/w/fix.sh", Sum: "2"}} }, false},
+		"nobody need be asked any more": {func(r *Request) { r.Need, r.Runs = Free, nil }, true}, // Lesson 116
+		"nor about that":                {func(r *Request) { r.Need, r.Text = Free, "sh" }, false},
 	} {
 		now := r
 		if c.change(&now); now.Is(r) != c.is {

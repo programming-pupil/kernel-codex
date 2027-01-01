@@ -18,6 +18,9 @@ import (
 //  3. Each is one that a rule allows, or only looks: it runs.
 //  4. No rule is about it: as if there were none (Lessons 110 and 111).
 //
+// What the user said yes to from now on (Lesson 116) is with those that allow, and a little
+// narrower: see keptRule.
+//
 // The first two go by what may be in the line, the third by what is.
 
 // forbidden is a Request for what the rules of stops forbid for sure.
@@ -46,12 +49,13 @@ func forbidden(stops []execpolicy.Hit) (approval.Request, bool) {
 // If the line does not run, left is parts with what the rules change in them: it is not for a
 // command that a rule allows that the user is asked, but for the others.
 func (t Turn) allowed(line, dir string, parts []readonly.Part) (hits []execpolicy.Hit, left []readonly.Part) {
-	if !t.Rules.Has(execpolicy.Allow) || t.away(dir) {
+	if !t.Rules.Has(execpolicy.Allow) && !t.kept().Has(execpolicy.Allow) || t.away(dir) {
 		return nil, parts
 	}
 	l := shellsplit.Split(line)
 	free, known := l.Rest == nil, len(parts) >= len(l.Commands)
 	left = slices.Clone(parts)
+	at := dir
 	for i, c := range l.Commands {
 		looks := known && parts[i].Why == ""
 		if !looks && slices.Contains(moves, c.Args[0]) && i+1 < len(l.Commands) {
@@ -62,12 +66,15 @@ func (t Turn) allowed(line, dir string, parts []readonly.Part) (hits []execpolic
 			continue
 		}
 		if looks && (hits == nil || t.Looks.Given(c.Args, c.After == shellsplit.Pipe)) {
-			if c.Args[0] == "cd" && t.away(within(dir, c.Args[1])) { // it is the first, and has one word: readonly says so
+			if at = led(c, at); t.away(at) {
 				return nil, parts
 			}
 			continue
 		}
 		h, ok := t.Rules.Allowed(c.Args, c.Text)
+		if !ok {
+			h, ok = t.keptRule(c, dir, at)
+		}
 		switch {
 		case ok:
 			hits = append(hits, h)

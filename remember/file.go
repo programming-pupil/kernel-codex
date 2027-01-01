@@ -18,9 +18,10 @@ import (
 )
 
 // A Keeper keeps what the user says yes to from now on, for a session, and for those to come.
+// Several calls may be at it at once.
 // File is one; a program that embeds kcodex may have a place of its own for it.
 type Keeper interface {
-	// Rules are those that were kept before, for a session that begins now.
+	// Rules are those that were kept before the session began, and by Keep since.
 	Rules() *execpolicy.Policy
 	// Keep adds a rule for each of words, and says in which place, for the user to read. What is
 	// kept already it does not keep twice. An error, and none of them is kept.
@@ -112,7 +113,7 @@ func (f *File) Keep(words [][]string, from From) (place string, err error) {
 
 // add writes them to the file, and says in which lines they are.
 func (f *File) add(words [][]string, from From) (at []int, err error) {
-	return at, change(f.path, func(text string, old *execpolicy.Policy) (string, error) {
+	err = change(f.path, func(text string, old *execpolicy.Policy) (string, error) {
 		if text == "" {
 			text = "# What you said yes to from now on, in " + oneLine(f.project) + ". kcodex adds to it as you do.\n" +
 				"# It takes them for a little less than they say: for nothing outside of the project, for no other thing\n" +
@@ -135,6 +136,7 @@ func (f *File) add(words [][]string, from From) (at []int, err error) {
 		}
 		return text, nil
 	})
+	return at, err
 }
 
 // same is the rule in p for just these words; nil: there is none. One for fewer does not take

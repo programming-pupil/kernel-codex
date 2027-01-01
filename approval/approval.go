@@ -33,6 +33,7 @@ import (
 
 	"github.com/programming-pupil/kernel-codex/execpolicy"
 	"github.com/programming-pupil/kernel-codex/readonly"
+	"github.com/programming-pupil/kernel-codex/remember"
 )
 
 // Need says whether a call has to be agreed to. The zero value asks: a tool
@@ -113,6 +114,11 @@ type Request struct {
 	Else string `json:"-"`
 	// Once: "from now on" is not to be had.
 	Once bool `json:"once,omitempty"`
+	// Keep are the rules that a yes from now on, for good, would keep: with all of them the
+	// command runs, and whatever else begins as they say. Whoever asks shows them. None: that
+	// yes is not to be had, and NoKeep, if it is not "", is why. Lesson 116.
+	Keep   []remember.Offer `json:"keep,omitempty"`
+	NoKeep string           `json:"no_keep,omitempty"`
 	// Script is the call that is a script, if it is the script that makes
 	// this one (Lesson 70).
 	Script string `json:"script,omitempty"`
@@ -172,8 +178,13 @@ func real(path string) string {
 }
 
 // Is says whether r is the call that o was: whether whoever agreed to o has
-// agreed to r. Not what is said about it, but what will run.
+// agreed to r. Not what is said about it, but what will run. One that is Free by now is, if it is
+// still the same command: they may have said yes from now on, to whatever a script has in it.
 func (r Request) Is(o Request) bool {
+	if r.Need == Free {
+		r.Need = o.Need
+		return r.sameWords(o)
+	}
 	return r.sameWords(o) && len(r.changed(o)) == 0
 }
 
@@ -265,6 +276,11 @@ const (
 	// ApprovedForSession: and whatever has the same Keys, while this session
 	// is open.
 	ApprovedForSession Decision = "approved_for_session"
+	// ApprovedFromNowOn: and whatever begins as Request.Keep says, in this session and in those
+	// to come. It is kept in a file, where the user can read it, and take it out. Which rules
+	// that are, the answer does not say: they are those the user was shown, and no others.
+	// Codex's approved_execpolicy_amendment has one with it. Lesson 116.
+	ApprovedFromNowOn Decision = "approved_from_now_on"
 	// Denied: it does not run, and the turn goes on.
 	Denied Decision = "denied"
 	// Abort: it does not run, and the turn stops: the user has something to
@@ -273,7 +289,9 @@ const (
 )
 
 // Allows says whether the call may run. What is no decision allows nothing.
-func (d Decision) Allows() bool { return d == Approved || d == ApprovedForSession }
+func (d Decision) Allows() bool {
+	return d == Approved || d == ApprovedForSession || d == ApprovedFromNowOn
+}
 
 // By is who decided.
 type By string
@@ -298,6 +316,9 @@ type Answer struct {
 	// Note is what the user says to it, for the model: "leave dist alone".
 	Note string `json:"note,omitempty"`
 	By   By     `json:"by,omitempty"` // the session sets it: who answers does not say who they are
+	// Kept is where the rules are kept now, if Decision is ApprovedFromNowOn: a file, as a rule.
+	// The session sets it too.
+	Kept string `json:"kept,omitempty"`
 	// After is how long the call waited for it.
 	After time.Duration `json:"-"`
 }

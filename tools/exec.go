@@ -25,6 +25,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/patch"
 	"github.com/programming-pupil/kernel-codex/plan"
 	"github.com/programming-pupil/kernel-codex/readonly"
+	"github.com/programming-pupil/kernel-codex/remember"
 	"github.com/programming-pupil/kernel-codex/shellenv"
 	"github.com/programming-pupil/kernel-codex/spill"
 	"github.com/programming-pupil/kernel-codex/tools/unifiedexec"
@@ -73,6 +74,12 @@ type Turn struct {
 	// Rules are the user's for commands: which run without a question, which are asked about
 	// each time, and which do not run. nil: there are none. Lesson 115.
 	Rules *execpolicy.Policy
+	// Kept are the rules the user said yes to from now on, in this session or before, which are
+	// for this project: as it is now, for they may say so while the turn goes on. nil: there are
+	// none. Keeps says for which commands there may be more; nil: for none, there is no place to
+	// keep them. Lesson 116.
+	Kept  func() *execpolicy.Policy
+	Keeps *remember.Table
 	// Diff adds up what the turn's patches change; nil: nobody does.
 	// Lesson 57.
 	Diff *turndiff.Tracker

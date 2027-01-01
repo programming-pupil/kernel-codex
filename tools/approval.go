@@ -118,14 +118,16 @@ func (execCommand) Approval(ctx context.Context, call Call) approval.Request {
 			return r
 		}
 	}
+	parts := r.Parts
 	if sh.Path == t.Shell.User.Path {
 		hits, left := t.allowed(args.Cmd, dir, r.Parts)
 		if hits != nil && len(stops) == 0 {
 			r.Need, r.Parts, r.Rules = approval.Free, nil, hits
 			return r
 		}
-		r.Parts, r.Ruled = left, t.Rules.Has(execpolicy.Allow)
+		r.Parts, r.Ruled = left, t.Rules.Has(execpolicy.Allow) || t.kept().Has(execpolicy.Allow)
 	}
+	r.Keep, r.NoKeep = t.keep(r, parts) // Lesson 116
 	r.Runs, r.Unclear = approval.Programs(dir, args.Cmd)
 	for _, part := range r.Parts {
 		for _, f := range part.Found {
