@@ -1,0 +1,289 @@
+// Package access says what may be read and what may be written (Lesson 118).
+//
+// Until now each way to a file had a rule of its own: read_file kept to the working
+// directory, a command was asked about if a name in it looked like a key, a patch if it
+// was a patch. Nowhere could anybody write "config/secrets.yaml is not to be read".
+//
+// A Profile is that place: a table of paths, and next to each deny, read or write. This
+// package is the reading of it, and no more. It opens nothing and asks nobody. Package
+// whereis turns a path into a Place, which is which file it is and which folders it is in;
+// Judge goes from the file up through those folders, and the first that has a line says.
+//
+// So it is files that are compared, not names: README.md and readme.md, /tmp and
+// /private/tmp, a link and what it leads to have one answer, for they are one file.
+package access
+
+import (
+	"cmp"
+	"slices"
+)
+
+// Mode is what may be done with what a line is about.
+type Mode string
+
+const (
+	Deny  Mode = "deny"  // neither read nor written, whoever says yes
+	Read  Mode = "read"  // read, and written only if somebody agrees
+	Write Mode = "write" // both
+)
+
+// Allows says whether m lets somebody do what: Read, or Write.
+func (m Mode) Allows(what Mode) bool { return m == Write || m == Read && what == Read }
+
+// over is the order of the lines about one place: deny, then write, then read. Codex's
+// FileSystemAccessMode has the same.
+func (m Mode) over() int { return slices.Index([]Mode{Read, Write, Deny}, m) }
+
+// Kind is who keeps to a profile.
+type Kind string
+
+const (
+	// Managed: kcodex does. Its own tools ask the table, and, from Lesson 120 on, a command
+	// runs in a cage that is built from it.
+	Managed Kind = "managed"
+	// Disabled: nobody does. Everything may be read and written.
+	Disabled Kind = "disabled"
+	// External: somebody else does, from outside: all of kcodex runs in a container, say. It
+	// looks like Disabled from here, and is not the same to whoever reads it: there is a
+	// cage, and to build another in it may not even be possible.
+	External Kind = "external"
+)
+
+// Profile is what a session may touch.
+type Profile struct {
+	Name string
+	Kind Kind // "": Managed
+	// Files is the table. Which line comes first does not matter. What no line is about is
+	// not to be touched: an empty table denies everything.
+	Files []Line
+	// Network: commands may use the network. Nothing keeps to it before there is a cage.
+	Network bool
+}
+
+// Holds says whether there is anything in p to keep to.
+func (p Profile) Holds() bool { return p.Kind != Disabled && p.Kind != External }
+
+// The names a line may begin with in the place of a path: the same profile is then good on
+// another machine, and in another project.
+const (
+	Root      = ":root"            // the whole disk
+	Workspace = ":workspace_roots" // each folder the session works in
+	TmpDir    = ":tmpdir"          // $TMPDIR, if it is set
+	SlashTmp  = ":slash_tmp"       // /tmp
+	// Minimal is what programs need to start: for the cage to say what that is. No path is
+	// judged by it.
+	Minimal = ":minimal"
+)
+
+// Line is one line of the table.
+type Line struct {
+	// At is an absolute path, one that begins with ~, or one of the names.
+	At string
+	// Sub is a path, or for Deny a pattern, below At. "": At itself. With everything below it, either way.
+	Sub  string
+	Mode Mode
+}
+
+// Where is what l is about, in one piece: ":workspace_roots/docs".
+func (l Line) Where() string {
+	switch {
+	case l.Sub == "":
+		return l.At
+	case l.At == "/":
+		return l.At + l.Sub
+	}
+	return l.At + "/" + l.Sub
+}
+
+func (l Line) String() string { return l.Where() + " = " + string(l.Mode) }
+
+// Default is the profile a session has that was given none: read anything, write where it
+// works, and in the folders for what is thrown away. It denies nothing: a file whose name
+// says that there is a key in it is asked about (Lesson 111), and who wants more than that
+// writes a line. Codex's :workspace has the same lines.
+func Default() Profile {
+	return Profile{Name: ":workspace", Files: []Line{
+		{At: Root, Mode: Read},
+		{At: Workspace, Mode: Write},
+		{At: SlashTmp, Mode: Write},
+		{At: TmpDir, Mode: Write},
+	}}
+}
+
+// ID is which file or folder something is, whatever it is called. "": it is not there.
+type ID string
+
+// Step is a folder on the way to a file, or the file.
+type Step struct {
+	Name string
+	// Also are its other names in that folder, if the one asked for may not be how the disk
+	// spells it. A pattern is tried on all of them.
+	Also []string
+	ID   ID
+}
+
+// Place is where a path leads, with no link left in it: the root of the disk first, the thing
+// itself last. From the first step that is not there, none is.
+type Place struct {
+	Path  string
+	Steps []Step
+}
+
+// there is the number of steps of p that are there.
+func (p Place) there() int {
+	n := slices.IndexFunc(p.Steps, func(s Step) bool { return s.ID == "" })
+	if n < 0 {
+		return len(p.Steps)
+	}
+	return n
+}
+
+// on is the last step of p that is what q is, or -1: how deep in p the line stands that is
+// about q. strict: a name that is not there yet is the same only if it is written the same.
+//
+// It is the last, and need not be at the same depth in both: on macOS /System/Volumes/Data/tmp
+// is a second way to a folder, and no link.
+func (p Place) on(q Place, strict bool) int {
+	n := q.there()
+	if n == 0 {
+		return -1
+	}
+	rest := q.Steps[n:]
+	for i := p.there() - 1; i >= 0; i-- {
+		if p.Steps[i].ID != q.Steps[n-1].ID {
+			continue
+		}
+		if len(rest) == 0 {
+			return i
+		}
+		// What is to be made below q is in p only if p is not there from the same folder on.
+		if i != p.there()-1 || len(p.Steps)-1-i < len(rest) {
+			return -1
+		}
+		for k, s := range rest {
+			if name := p.Steps[i+1+k].Name; name != s.Name && (strict || !SameName(name, s.Name)) {
+				return -1
+			}
+		}
+		return i + len(rest)
+	}
+	return -1
+}
+
+// Entry is a line, and a place on this disk that it is about.
+type Entry struct {
+	Line
+	Place Place
+	// Glob is what has to fit below Place, if the line has a pattern.
+	Glob *Glob
+	// Own: kcodex put it here, to keep what a folder that may be written has in it. A line of
+	// whoever wrote the table about the same place goes before it.
+	Own bool
+}
+
+// Kept are names of folders that are not written in, wherever they are in a folder that may be:
+// what is in them has other programs run something. .git has hooks, and a config that names
+// programs (Lesson 112); .kcodex and .codex have rules and settings; .agents has skills; .aws may
+// name a program that fetches the key. They are kept whether they are there or not: who makes the
+// first one writes what will be read next. Codex keeps the same but for .kcodex
+// (PROTECTED_METADATA_PATH_NAMES), and only right below the folder that may be written.
+var Kept = []string{".git", ".kcodex", ".agents", ".codex", ".aws"}
+
+// Verdict is the answer to whether something may be read, or written, and what says so.
+type Verdict struct {
+	What Mode // what was asked: Read or Write
+	OK   bool
+	// Path is where it is.
+	Path string
+	// Line is the line that says so. If Nothing, there is none.
+	Line    Line
+	Nothing bool
+	// Kept is the name in Path that is why it is not to be written, though Line lets it.
+	Kept string
+	// Own: the line is kcodex's own.
+	Own bool
+	// Lost is why nobody can tell where the path leads. Then it is not OK.
+	Lost string
+}
+
+// Final says whether a yes of anybody's changes nothing about v. That it may be read and not
+// written, somebody can overrule, this once. What is denied, or not in the table at all, they
+// cannot: who wrote the table can.
+func (v Verdict) Final() bool {
+	return !v.OK && (v.Nothing || v.Lost != "" || v.Line.Mode == Deny)
+}
+
+// Judge says whether what is at p may be read, or written, by the table.
+//
+// A pattern is tried first, and no line goes before it: it is there for what may turn up
+// anywhere, and a line that lets a folder be written knows nothing of that. Of the other lines
+// the one that is nearest to the file says, and of several about one place, deny before write
+// before read.
+func Judge(table []Entry, p Place, what Mode) Verdict {
+	v := Verdict{What: what, Path: p.Path, Nothing: true}
+	for _, e := range table {
+		if e.Glob != nil && e.hit(p) {
+			return Verdict{What: what, Path: p.Path, Line: e.Line, Own: e.Own}
+		}
+	}
+	at := -1
+	var by Entry
+	for _, e := range table {
+		if e.Glob != nil {
+			continue
+		}
+		// What takes something away does so if the two may be one; what gives, if they surely are.
+		i := p.on(e.Place, e.Mode.Allows(what))
+		if i < 0 || i < at {
+			continue
+		}
+		if i > at || cmp.Or(compareOwn(e, by), cmp.Compare(e.Mode.over(), by.Mode.over())) > 0 {
+			at, by = i, e
+		}
+	}
+	if at < 0 {
+		return v
+	}
+	v.Nothing, v.Line, v.Own, v.OK = false, by.Line, by.Own, by.Mode.Allows(what)
+	if v.OK && what == Write {
+		for _, s := range p.Steps[at+1:] {
+			if k := kept(s.Name); k != "" {
+				v.OK, v.Kept = false, k
+				break
+			}
+		}
+	}
+	return v
+}
+
+// compareOwn has the line that is not kcodex's go before the one that is.
+func compareOwn(a, b Entry) int {
+	switch {
+	case a.Own == b.Own:
+		return 0
+	case b.Own:
+		return 1
+	}
+	return -1
+}
+
+func kept(name string) string {
+	for _, k := range Kept {
+		if SameName(name, k) {
+			return k
+		}
+	}
+	return ""
+}
+
+// hit says whether e's pattern fits p, or a folder that p is in.
+func (e Entry) hit(p Place) bool {
+	i := p.on(e.Place, false)
+	return i >= 0 && e.Glob.Match(p.Steps[i+1:])
+}
+
+// Under says whether what e is about is in the folder p, or may be: then whoever reads all there
+// is in p comes by it. If e has a pattern, nobody can say without a look at what there is.
+func (e Entry) Under(p Place) bool {
+	return e.Place.on(p, false) >= 0 || e.Glob != nil && p.on(e.Place, false) >= 0
+}
