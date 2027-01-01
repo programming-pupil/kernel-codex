@@ -3,7 +3,6 @@
 package main
 
 import (
-	"bufio"
 	"bytes"
 	"os/exec"
 	"strconv"
@@ -31,8 +30,8 @@ func hosts(t *testing.T, pid int) []int {
 		t.Fatal(err)
 	}
 	var pids []int
-	for sc := bufio.NewScanner(bytes.NewReader(out)); sc.Scan(); {
-		f := strings.Fields(sc.Text())
+	for line := range strings.Lines(string(out)) { // a bufio.Scanner stops at one of more than 64 KB, and there are such commands
+		f := strings.Fields(line)
 		if len(f) == 4 && f[1] == strconv.Itoa(pid) && f[3] == "kcodex-script-host" {
 			n, _ := strconv.Atoi(f[0])
 			pids = append(pids, n)
