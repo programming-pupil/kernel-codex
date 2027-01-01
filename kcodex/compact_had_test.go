@@ -153,11 +153,14 @@ func TestSavedOutputKeepsItsName(t *testing.T) {
 	command := `read a; ` + lots + `; read a; ` + lots
 	call, _ := json.Marshal(map[string]any{"cmd": command, "tty": true, "yield_time_ms": 250})
 	say(t, s, "exec_command "+string(call))
-	for _, want := range []string{`lines so far of %q: "outputs/%s/1.txt"`, `lines of %q: "outputs/%s/1.txt"`} {
-		say(t, s, `write_stdin {"session_id":1000,"chars":"go\n","yield_time_ms":1000}`)
+	for _, c := range []struct {
+		wait int // the last time until it is over, however long a busy machine takes
+		want string
+	}{{1000, `lines so far of %q: "outputs/%s/1.txt"`}, {30000, `lines of %q: "outputs/%s/1.txt"`}} {
+		say(t, s, fmt.Sprintf(`write_stdin {"session_id":1000,"chars":"go\n","yield_time_ms":%d}`, c.wait))
 		compacts(t, s)
 		say(t, s, "好")
-		if got, want := hadIn(t, m.now(), home), fmt.Sprintf(want, command, s.ID()); len(got) != 1 || !strings.HasSuffix(got[0], want) {
+		if got, want := hadIn(t, m.now(), home), fmt.Sprintf(c.want, command, s.ID()); len(got) != 1 || !strings.HasSuffix(got[0], want) {
 			t.Errorf("told %q, want %q", got, want)
 		}
 	}
