@@ -24,28 +24,45 @@ jobs:
       matrix:
         os: [ubuntu-latest]
         go: ["1.25.x", "stable"]
+        part: [session, rest]
         include:
           - os: macos-latest
             go: stable
+            part: session
+          - os: macos-latest
+            go: stable
+            part: rest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version: ${{ matrix.go }}
       - name: gofmt
+        if: matrix.part == 'rest'
         run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
       - name: vet
+        if: matrix.part == 'rest'
         run: go vet ./...
       # Lesson 111: package readonly runs rg, to see that it reads out no key,
       # and no runner brings one.
       - name: ripgrep
+        if: matrix.part == 'rest'
         run: |
           if [ "$RUNNER_OS" = macOS ]; then brew install ripgrep
           else sudo apt-get update -q && sudo apt-get install -y -q ripgrep; fi
-      # Package session alone takes over eight minutes on macOS with -race,
-      # and go test stops a package after ten if it is not told otherwise.
+      # Lesson 116: package session took sixteen minutes on macOS with -race, and went on
+      # growing; go test gives a package twenty. So it runs on a machine of its own, and in two
+      # goes: its random walks, and all else. That each of its tests is in one of the two, and
+      # each package in one of the parts, TestCIRunsAll says (session/ci_test.go).
       - name: test
-        run: go test -race -shuffle=on -count=1 -timeout 20m ./...
+        if: matrix.part == 'rest'
+        run: go test -race -shuffle=on -count=1 -timeout 20m $(go list ./... | grep -v '/session$')
+      - name: test session, the walks
+        if: matrix.part == 'session'
+        run: go test -race -shuffle=on -count=1 -timeout 20m -run Walk ./session
+      - name: test session, the others
+        if: matrix.part == 'session'
+        run: go test -race -shuffle=on -count=1 -timeout 20m -skip Walk ./session
 
   lint:
     runs-on: ubuntu-latest
