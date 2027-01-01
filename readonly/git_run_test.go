@@ -19,6 +19,7 @@ import (
 
 	"github.com/programming-pupil/kernel-codex/gitrepo"
 	"github.com/programming-pupil/kernel-codex/internal/gittest"
+	"github.com/programming-pupil/kernel-codex/internal/linetest"
 )
 
 // Lesson 112: git, run. Everything here is in directories of the test's own, with none of
@@ -371,7 +372,7 @@ func TestGitNothingHappens(t *testing.T) {
 		free++
 		ran[name]++
 		sh := g.shells[rnd.IntN(len(g.shells))]
-		out, ended := finish(sh, line, g.dir, g.vars)
+		out, ended := linetest.Run(sh, line, g.dir, g.vars)
 		if !ended { // git is the same everywhere
 			t.Errorf("%s does not end", line)
 		}
@@ -497,7 +498,7 @@ func TestGitNothingComesOut(t *testing.T) {
 					continue
 				}
 				free++
-				out, ended := finish(g.shells[rnd.IntN(len(g.shells))], line, g.dir, g.vars)
+				out, ended := linetest.Run(g.shells[rnd.IntN(len(g.shells))], line, g.dir, g.vars)
 				if !ended {
 					t.Errorf("%s does not end", line)
 				}

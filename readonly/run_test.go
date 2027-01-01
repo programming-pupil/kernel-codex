@@ -1,7 +1,6 @@
 package readonly
 
 import (
-	"context"
 	"fmt"
 	"io/fs"
 	"maps"
@@ -13,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/programming-pupil/kernel-codex/internal/linetest"
 )
 
 // bench is where commands that Judge lets through are run, with the programs of this
@@ -72,7 +73,7 @@ func newBench(t *testing.T, more map[string]string) *bench {
 // none of the programs that lie about may have run.
 func (b *bench) run(t *testing.T, sh, text string) string {
 	t.Helper()
-	out, ended := finish(sh, text, b.dir, b.vars) // many make no sense, and say so
+	out, ended := linetest.Run(sh, text, b.dir, b.vars) // many make no sense, and say so
 	if !ended {
 		b.hung = append(b.hung, sh+" -c "+text)
 	}
@@ -80,31 +81,6 @@ func (b *bench) run(t *testing.T, sh, text string) string {
 		t.Fatalf("%s\nwith %s: there is now\n%v\nnot\n%v\nit said %s", text, sh, now, b.before, out)
 	}
 	return string(out)
-}
-
-// finish runs text in the shell sh, and is what it prints, and whether it came to an end: in time, and by
-// itself.
-func finish(sh, text, dir string, vars []string) (out []byte, ended bool) {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, sh, "-c", text)
-	cmd.Dir, cmd.Env, cmd.WaitDelay = dir, vars, 5*time.Second
-	inGroup(cmd)
-	out, _ = cmd.CombinedOutput()
-	return out, ctx.Err() == nil
-}
-
-// mostEnd says which of what was made up did not end. To hang harms nobody: it is stopped like any
-// command, and some programs do, as comm - - of Ubuntu 26.04 (uutils/coreutils issue 14219). But if
-// it is more than one or two, it is not the programs.
-func mostEnd(t *testing.T, hung []string) {
-	t.Helper()
-	for _, line := range hung {
-		t.Logf("does not end: %s", line)
-	}
-	if len(hung) > 2 {
-		t.Errorf("%d do not end", len(hung))
-	}
 }
 
 // TestNothingHappens makes commands up, out of the programs on the list, options they
@@ -129,7 +105,7 @@ func TestNothingHappens(t *testing.T) {
 		ran[strings.Fields(line)[0]] = true
 		b.run(t, b.shells[rnd.IntN(len(b.shells))], line)
 	}
-	mostEnd(t, b.hung)
+	linetest.MostEnd(t, b.hung)
 	t.Logf("%d of %d let through, of %d programs", free, tried, len(ran))
 	if len(ran) < 15 {
 		t.Errorf("only %v ran", ran)
@@ -237,7 +213,7 @@ func TestNoKeyComesOut(t *testing.T) {
 			t.Errorf("%s: nothing was read at all", what)
 		}
 	}
-	mostEnd(t, b.hung)
+	linetest.MostEnd(t, b.hung)
 }
 
 // look is every file below dir, and what is in it.
