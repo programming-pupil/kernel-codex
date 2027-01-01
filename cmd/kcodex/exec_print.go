@@ -106,8 +106,10 @@ type execPrinter struct {
 
 	// Lesson 110: exec_approve.go.
 	approvals string // for the header: who is asked before something runs
-	yolo      bool   // nobody is
-	rules     string // for the header: the project's files whose rules the model is told
+	// permissions is for the header: what the model may read and write is not what it is for everybody (Lesson 119).
+	permissions string
+	yolo        bool   // nobody is
+	rules       string // for the header: the project's files whose rules the model is told
 	// commandRules is for the header too: where the rules for commands are from. Lesson 115.
 	commandRules string
 	asked        string // the call the user was asked about last: it is on the screen
@@ -164,6 +166,9 @@ func (p *execPrinter) header(model, effort string, tools []codexapi.Tool, prompt
 	lines = append(lines, [2]string{"tools", strings.Join(names, ", ")})
 	if p.approvals != "" { // Lesson 110
 		lines = append(lines, [2]string{"approvals", p.approvals})
+	}
+	if p.permissions != "" { // Lesson 119
+		lines = append(lines, [2]string{"permissions", p.permissions})
 	}
 	if p.rules != "" { // Lesson 114
 		lines = append(lines, [2]string{"project rules", p.rules})

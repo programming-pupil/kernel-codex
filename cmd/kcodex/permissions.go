@@ -1,0 +1,130 @@
+package main
+
+import (
+	"cmp"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+
+	"github.com/programming-pupil/kernel-codex/access"
+	"github.com/programming-pupil/kernel-codex/config"
+	"github.com/programming-pupil/kernel-codex/door"
+	kc "github.com/programming-pupil/kernel-codex/kcodex"
+	"github.com/programming-pupil/kernel-codex/whereis"
+)
+
+// Lesson 119: which permissions hold while kcodex exec runs, by the config, the requirements, and the
+// command line; and the same for the commands that say what it would do.
+
+// permissionsFlag is -permission-profile NAME: one more -c, among the others in the order given.
+type permissionsFlag struct{ to *config.Overrides }
+
+func (f permissionsFlag) String() string { return "" }
+
+func (f permissionsFlag) Set(name string) error {
+	if name == "" {
+		return errors.New("it is the name of a profile: kcodex debug access -list shows them")
+	}
+	*f.to = append(*f.to, config.Override{Path: []string{"default_permissions"}, Value: name})
+	return nil
+}
+
+// permissions are the profiles there are for whoever runs kcodex, here.
+type permissions struct {
+	all  *config.Profiles
+	cfg  config.Values
+	yolo bool
+}
+
+func permissionsIn(stack *config.Stack, cfg config.Values, yolo bool) (*permissions, error) {
+	all, err := stack.Profiles()
+	if err != nil {
+		return nil, err
+	}
+	return &permissions{all: all, cfg: cfg, yolo: yolo}, nil
+}
+
+// pick are those that hold. What the user is to know goes to w.
+func (p *permissions) pick(w io.Writer) (*door.Permissions, error) {
+	if p.yolo {
+		if err := p.all.Yolo(); err != nil {
+			return nil, err
+		}
+	}
+	got, notes, err := p.all.Pick("")
+	if p.yolo {
+		got, notes, err = p.all.Get(access.FullAccess)
+	}
+	if err != nil {
+		return nil, err
+	}
+	for _, n := range notes {
+		fmt.Fprintln(w, "kcodex: warning:", n)
+	}
+	return p.here(got), nil
+}
+
+// here is got for whoever runs kcodex, here.
+func (p *permissions) here(got *door.Permissions) *door.Permissions {
+	home, _ := os.UserHomeDir() // without one, a line about ~ is an error
+	got.RootMarkers, got.Home, got.Tmp = p.cfg.ProjectRootMarkers, home, os.Getenv("TMPDIR")
+	return got
+}
+
+// holdBack gives ac the permissions that hold.
+func holdBack(ac *kc.Config, stack *config.Stack, cfg config.Values, yolo bool, w io.Writer) error {
+	p, err := permissionsIn(stack, cfg, yolo)
+	if err != nil {
+		return err
+	}
+	if ac.Permissions, err = p.pick(w); err != nil {
+		return err
+	}
+	return nil
+}
+
+// permissionsHeader is what the header says of them: nothing of those that hold where nobody has said anything. With
+// -yolo nobody is asked, as if they had agreed to everything: then who shuts nothing takes nothing away.
+func permissionsHeader(p *door.Permissions, dir string, yolo bool) string {
+	if p == nil || p.Called() == access.Writes && p.Limits == nil && p.Name == "" {
+		return ""
+	}
+	text := inLine(p.Profile.Name)
+	if p.Name != "" {
+		text += ", in the place of " + inLine(p.Name)
+	}
+	var less []string
+	for _, l := range p.Limits {
+		if l.By != "" && (!yolo || l.Shuts()) {
+			less = append(less, shortFile(l.By, dir))
+		}
+	}
+	if less != nil {
+		text += ", less what " + strings.Join(less, " and ") + " does not let"
+	}
+	return text
+}
+
+// stands says where the line l of somebody's permissions is, for whoever wants it changed. Of one that is
+// kcodex's own, or that came from a file by itself, there is nothing to say.
+func stands(l access.Line, dir string) string {
+	if l.From == "" || strings.HasPrefix(l.From, ":") {
+		return ""
+	}
+	return " (" + shortFile(l.From, dir) + ")"
+}
+
+var fileLine = regexp.MustCompile(`^(.*?)(:\d+)?$`)
+
+// shortFile is at, a file with maybe a line of it behind, as it is called from dir, or from ~.
+func shortFile(at, dir string) string {
+	m := fileLine.FindStringSubmatch(at)
+	if m == nil || !filepath.IsAbs(m[1]) {
+		return inLine(at)
+	}
+	return shortPath(whereis.Real(m[1]), whereis.Real(cmp.Or(dir, "."))) + m[2]
+}

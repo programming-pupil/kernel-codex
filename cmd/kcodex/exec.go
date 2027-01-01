@@ -93,7 +93,7 @@ import (
 //
 // Lesson 111: a command that only looks runs without a question, there and anywhere.
 
-const execUsage = `Usage: kcodex exec [-m model] [-e effort] [-p profile] [-c key=value]... [-enable NAME]... [-disable NAME]... [-strict-config] [-trust] [-oss [-local-provider ollama|lmstudio]] [-cyber-access-program PROGRAM] [-color auto|always|never] [-ephemeral] [-diff FILE] [-dangerously-bypass-approvals-and-sandbox] [-ask-wait DURATION] [-i FILE]... [PROMPT | - | -from DRAFT]
+const execUsage = `Usage: kcodex exec [-m model] [-e effort] [-p profile] [-c key=value]... [-enable NAME]... [-disable NAME]... [-permission-profile NAME] [-strict-config] [-trust] [-oss [-local-provider ollama|lmstudio]] [-cyber-access-program PROGRAM] [-color auto|always|never] [-ephemeral] [-diff FILE] [-dangerously-bypass-approvals-and-sandbox] [-ask-wait DURATION] [-i FILE]... [PROMPT | - | -from DRAFT]
        kcodex exec resume [those flags, but -ephemeral] [-last [-all] | [-all] NAME | SESSION_ID] [PROMPT | -]
        kcodex exec fork [those flags] [-copy] [-through TURN | -before TURN] (NAME | SESSION_ID) [PROMPT | -]
        kcodex exec compact [the flags of resume] [-no-summary] [-last [-all] | [-all] NAME | SESSION_ID] [WHAT TO KEEP | -]
@@ -151,6 +151,23 @@ about each patch; a is for all that changes no other files than these. The
 commands it runs find an apply_patch in their PATH, which is kcodex itself
 under another name.
 
+What the model may read and write with its tools is a table, a permission
+profile: default_permissions names it in config.toml, or -permission-profile
+here. kcodex has three: :workspace, which holds if you say nothing, lets it
+read everything, and write in the working directory and the folders for what is
+temporary; :read-only lets it write nowhere, unless you say yes to it;
+:danger-full-access holds nothing back. One of your own begins with one of them:
+  default_permissions = "mine"
+  [permissions.mine]
+  extends = ":workspace"
+  [permissions.mine.filesystem.":workspace_roots"]
+  "config" = "deny"
+  "config/app.yaml" = "read"
+What is denied stays so, whatever you say yes to. A project you trust may have
+such a table too, and so may an admin: each only takes away. kcodex debug access
+shows what holds here, and whose line it is. A command you say yes to can still open what it likes:
+kcodex looks at what a command names, and has no cage for it yet.
+
 With stdin or stderr anywhere else (a pipe, a file, a CI job) nobody can say
 yes. What only looks runs there as well. Nothing else does, and there is no
 apply_patch: the model tells you what to run, and what to change.
@@ -159,7 +176,9 @@ it so at a terminal too.
 
 -dangerously-bypass-approvals-and-sandbox, or -yolo, gives the model those
 tools anywhere, and asks nobody: use it only where anything may run (a
-container, a throwaway checkout). No key in a config file does the same.
+container, a throwaway checkout). No key in a config file does the same. It is as
+if you had said yes to everything: what a project's table denies stays so, and
+what it only keeps from being written is written.
 
 A command still running when its call is done runs on, and the model polls
 it; when kcodex exec ends, it stops them all. A command sees every variable
@@ -480,8 +499,11 @@ An admin's /etc/kcodex/requirements.toml has the last word: the models
 one may use (allowed_models), where requests go (openai_base_url,
 model_provider, [model_providers.<id>], each one whole), how far the
 model may search (allowed_web_search_modes), when you are to be asked
-(allowed_approval_policies: with it, there is no -yolo), which features are on
-or off ([features]). A value of yours it replaces gets a
+(allowed_approval_policies: with it, there is no -yolo), which permission
+profiles there are to choose from (allowed_permission_profiles, and
+default_permissions for who chose another), what nobody may read
+([permissions.filesystem] deny_read), which features are on or off
+([features]). A value of yours it replaces gets a
 warning; kcodex debug config shows the requirements and where each comes
 from. It may name a config server ([config_server] base_url): kcodex
 fetches its fragments as it starts, defaults below your config.toml and
@@ -866,9 +888,12 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	ac.BypassApprovals, ac.AllowedApprovals = *yolo, rules.AllowedApprovalPolicies
-	ac.Rules = said.Policy                 // Lesson 115
-	remembers(&ac, said)                   // Lesson 116
-	holdBack(&ac, cfg, *yolo)              // Lesson 118
+	ac.Rules = said.Policy                                           // Lesson 115
+	remembers(&ac, said)                                             // Lesson 116
+	if err := holdBack(&ac, stack, cfg, *yolo, stderr); err != nil { // Lessons 118 and 119
+		fmt.Fprintln(stderr, "kcodex:", err)
+		return 1
+	}
 	ac.AllowedModels = rules.AllowedModels // what a change of settings may pick (Lesson 23)
 	// How often to try again is the provider's (Lesson 26). Its 0 is no
 	// retries; the facade's 0 is its default, so 0 goes as NoRetries.
@@ -1018,9 +1043,10 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	screen := &serial{w: stderr}
 	p := &execPrinter{w: screen, color: color, model: info, params: params, provider: providerID,
 		hideReasoning: cfg.HideAgentReasoning, session: sess.ID(), used: sess.SpentHere, search: ac.WebSearch, imageGen: ac.ImageGen}
-	p.approvals, p.yolo = may.words(), *yolo // Lesson 110
-	p.rules = projectRules(ac.AgentsMD, cwd) // Lesson 114
-	p.commandRules = rulesHeader(said, cwd)  // Lesson 115
+	p.approvals, p.yolo = may.words(), *yolo                      // Lesson 110
+	p.permissions = permissionsHeader(ac.Permissions, cwd, *yolo) // Lesson 119
+	p.rules = projectRules(ac.AgentsMD, cwd)                      // Lesson 114
+	p.commandRules = rulesHeader(said, cwd)                       // Lesson 115
 	if saved != nil {
 		p.workdir = cwd
 	}

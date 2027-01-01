@@ -6,15 +6,11 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"os"
 	"path/filepath"
 
-	"github.com/programming-pupil/kernel-codex/access"
 	"github.com/programming-pupil/kernel-codex/agentsmd"
 	"github.com/programming-pupil/kernel-codex/approval"
 	"github.com/programming-pupil/kernel-codex/codexapi"
-	"github.com/programming-pupil/kernel-codex/config"
-	"github.com/programming-pupil/kernel-codex/door"
 	"github.com/programming-pupil/kernel-codex/features"
 	"github.com/programming-pupil/kernel-codex/provenance"
 	"github.com/programming-pupil/kernel-codex/readonly"
@@ -63,31 +59,16 @@ func runDebugAsked(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	stack, cfg, err := loadConfig(c, stderr)
-	var dir, home string
-	if err == nil {
-		dir, err = os.Getwd()
-	}
-	if err == nil {
-		home, err = config.Home(os.Getenv("KCODEX_HOME"))
-	}
-	held := access.Default() // Lesson 118
-	if err == nil && *file != "" {
-		var notes []string
-		held, notes, err = profileIn(*file)
-		for _, n := range notes {
-			fmt.Fprintln(stderr, "kcodex: warning:", n)
-		}
-	}
-	var d *door.Door
-	if err == nil {
-		d, err = permissionsOf(held, cfg).At(dir, filepath.Join(home, spill.SubDir))
-	}
 	var said []codexapi.Item // Lesson 114
 	if err == nil && *resume != "" {
 		var src *forkSource
 		if src, err = findToLookAt("debug asked", *resume); err == nil {
 			said = session.EverSaid(src.saved)
 		}
+	}
+	var h *heldHere // Lessons 118 and 119
+	if err == nil {
+		h, err = permissionsHere(stack, cfg, *file, stderr)
 	}
 	if err != nil {
 		fmt.Fprintln(stderr, "kcodex:", err)
@@ -98,8 +79,9 @@ func runDebugAsked(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "kcodex:", err)
 		return 1
 	}
+	dir, home := h.at.Roots[0], h.home
 	ac, on := agentConfig(cfg), features.All.Resolve(knownFeatures(cfg.Features))
-	turn := tools.Turn{Cwd: dir, Terminals: unifiedexec.NewManager(), Env: ac.CommandEnv, Shell: usershell.Commands{User: ac.Shell, NoLogin: ac.NoLoginShell}, Rules: rules.Policy, Home: home, Door: d}
+	turn := tools.Turn{Cwd: dir, Terminals: unifiedexec.NewManager(), Env: ac.CommandEnv, Shell: usershell.Commands{User: ac.Shell, NoLogin: ac.NoLoginShell}, Rules: rules.Policy, Home: home, Door: h.door}
 	if on.Enabled(features.ReadOnlyCommands) {
 		turn.Looks = readonly.Known
 	}

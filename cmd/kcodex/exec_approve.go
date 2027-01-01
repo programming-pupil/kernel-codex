@@ -336,6 +336,12 @@ func (p *execPrinter) shut(r approval.Request) {
 		if v.Sure {
 			why = " is not to be read, by your permissions: " + inLine(v.Line.String())
 		}
+		if at := stands(v.Line, r.Dir); at != "" { // Lesson 119: it may be the project's, or the admin's
+			why = " is not to be read, and this has to do with it: " + inLine(v.Line.String()) + at
+			if v.Sure {
+				why = " is not to be read: " + inLine(v.Line.String()) + at
+			}
+		}
 		fmt.Fprintln(p.w, p.style(clip(shortPath(v.Path, home), aboutChars)+clip(why, aboutChars), yellow))
 	}
 }
@@ -359,6 +365,9 @@ func (p *execPrinter) beyond(r approval.Request) {
 			return
 		}
 		why := " is there to be read only, by your permissions: " + inLine(v.Line.String())
+		if at := stands(v.Line, r.Dir); at != "" { // Lesson 119
+			why = " is there to be read only: " + inLine(v.Line.String()) + at
+		}
 		switch {
 		case v.Kept != "":
 			why = ": what is in " + v.Kept + " can have other programs run something"

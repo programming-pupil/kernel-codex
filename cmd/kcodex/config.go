@@ -61,6 +61,7 @@ func (c *configFlags) add(fs *flag.FlagSet) {
 	fs.Var(&c.profile, "p", "use the profile `NAME`: NAME.config.toml in the kcodex home, on top of config.toml")
 	fs.Var(featureFlag{&c.overrides, true}, "enable", "turn the feature `NAME` on: -c features.NAME=true")
 	fs.Var(featureFlag{&c.overrides, false}, "disable", "turn the feature `NAME` off: -c features.NAME=false")
+	fs.Var(permissionsFlag{&c.overrides}, "permission-profile", "what the model may read and write is what the permission profile `NAME` says: -c default_permissions=NAME")
 	fs.BoolVar(&c.strict, "strict-config", false, "a config key kcodex does not read is an error, not a warning")
 }
 
@@ -390,6 +391,9 @@ func printConfig(w io.Writer, s *config.Stack) {
 		}
 		if l.Disabled != "" {
 			fmt.Fprintf(w, "     disabled: %s\n", l.Disabled)
+		}
+		if l.Permissions() { // Lesson 119
+			fmt.Fprintln(w, "     it says what may be read and written here. That takes away from what you say, and gives nothing: kcodex debug access")
 		}
 	}
 	fmt.Fprintln(w, "values in force:")

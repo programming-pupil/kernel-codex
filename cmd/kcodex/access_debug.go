@@ -15,7 +15,6 @@ import (
 	"github.com/programming-pupil/kernel-codex/approval"
 	"github.com/programming-pupil/kernel-codex/config"
 	"github.com/programming-pupil/kernel-codex/door"
-	kc "github.com/programming-pupil/kernel-codex/kcodex"
 	"github.com/programming-pupil/kernel-codex/spill"
 	"github.com/programming-pupil/kernel-codex/whereis"
 )
@@ -24,10 +23,17 @@ import (
 // about, and for each path whether it may be read and written, and which line says so. A table is easy to
 // write and hard to read: whether the line one has added does what one meant, nobody sees by looking at it.
 
-const debugAccessUsage = `Usage: kcodex debug access [-f FILE] [-p profile] [-c key=value]... [-strict-config] [PATH]...
+const debugAccessUsage = `Usage: kcodex debug access [-list | -f FILE] [-permission-profile NAME] [-p profile] [-c key=value]... [-strict-config] [PATH]...
 
-What may be read and written here, and which line of the table says so. FILE is
-a profile, as it stands below [permissions.<name>] in a config file:
+What may be read and written here, and which line of which table says so: the
+profile that default_permissions names in your config, or -permission-profile,
+or :workspace, if nothing does. Where a line comes from a file, the file is
+named, and the line in it. What a project you trust takes away from that, or an
+admin, is a table of its own below: only what all of them let is let. -list says
+which profiles there are, and which of them are not to be had.
+
+FILE is a profile by itself, as it stands below [permissions.<name>] in a config
+file, to try out:
 
   [filesystem]
   ":root" = "read"
@@ -37,8 +43,8 @@ a profile, as it stands below [permissions.<name>] in a config file:
   "config/secrets.yaml" = "deny"
   "**/*.env" = "deny"
 
-Without -f it is the profile a session has that was given none. Nothing is
-opened but FILE, and what has to be looked at to tell which file a path is.
+Nothing is opened but these files, and what has to be looked at to tell which
+file a path is.
 `
 
 func runDebugAccess(args []string, stdout, stderr io.Writer) int {
@@ -48,54 +54,93 @@ func runDebugAccess(args []string, stdout, stderr io.Writer) int {
 	var c configFlags
 	c.add(fs)
 	file := fs.String("f", "", "the file with the profile")
+	list := fs.Bool("list", false, "the profiles there are")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	p, notes := access.Default(), []string(nil)
-	_, cfg, err := loadConfig(c, stderr)
-	if err == nil && *file != "" {
-		p, notes, err = profileIn(*file)
+	if *list && (*file != "" || fs.NArg() > 0) {
+		fmt.Fprintln(stderr, "kcodex: debug access: -list goes alone")
+		return 2
 	}
-	for _, n := range notes {
-		fmt.Fprintln(stderr, "kcodex: warning:", n)
-	}
-	var dir, home string
+	stack, cfg, err := loadConfig(c, stderr)
+	var h *heldHere
 	if err == nil {
-		dir, err = os.Getwd()
+		h, err = permissionsHere(stack, cfg, *file, stderr)
 	}
-	if err == nil {
-		home, err = config.Home(os.Getenv("KCODEX_HOME"))
-	}
-	var d *door.Door
-	all := permissionsOf(p, cfg)
-	at := all.Setting(dir, filepath.Join(home, spill.SubDir))
-	if err == nil {
-		d, err = door.New(p, at)
+	if err == nil && *list {
+		printProfiles(stdout, h.all.List(), h.p.InForce())
+		return 0
 	}
 	if err != nil {
 		fmt.Fprintln(stderr, "kcodex:", err)
 		return 1
 	}
-	printTable(stdout, d, at)
+	printTable(stdout, h)
 	for i, path := range fs.Args() {
 		if i == 0 {
 			fmt.Fprintln(stdout)
 		}
-		printAccess(stdout, d, at, path)
+		printAccess(stdout, h.door, h.at, path)
 	}
 	return 0
 }
 
-// permissionsOf is p for whoever runs kcodex, here.
-func permissionsOf(p access.Profile, cfg config.Values) *door.Permissions {
-	home, _ := os.UserHomeDir() // without one, a line about ~ is an error
-	return &door.Permissions{Profile: p, RootMarkers: cfg.ProjectRootMarkers, Home: home, Tmp: os.Getenv("TMPDIR")}
+// heldHere are the permissions that hold in a folder.
+type heldHere struct {
+	p    *door.Permissions
+	door *door.Door
+	at   door.Setting
+	home string // kcodex's
+	all  *config.Profiles
 }
 
-// holdBack gives ac the profile that holds if nobody has chosen one, unless everything is let: -yolo.
-func holdBack(ac *kc.Config, cfg config.Values, yolo bool) {
-	if !yolo {
-		ac.Permissions = permissionsOf(access.Default(), cfg)
+// permissionsHere are those that hold for a session of exec's here; with file, the profile in it, by itself. What the user is to know goes to w.
+func permissionsHere(stack *config.Stack, cfg config.Values, file string, w io.Writer) (*heldHere, error) {
+	all, err := permissionsIn(stack, cfg, false)
+	if err != nil {
+		return nil, err
+	}
+	h := &heldHere{all: all.all}
+	dir, err := os.Getwd()
+	if err != nil {
+		return nil, err
+	}
+	if h.home, err = config.Home(os.Getenv("KCODEX_HOME")); err != nil {
+		return nil, err
+	}
+	if file == "" {
+		h.p, err = all.pick(w)
+	} else {
+		prof, notes, wrong := profileIn(file)
+		for _, n := range notes {
+			fmt.Fprintln(w, "kcodex: warning:", n)
+		}
+		h.p, err = all.here(&door.Permissions{Profile: prof}), wrong
+	}
+	if err != nil {
+		return nil, err
+	}
+	also := filepath.Join(h.home, spill.SubDir)
+	h.at = h.p.Setting(dir, also)
+	h.door, err = h.p.At(dir, also)
+	return h, err
+}
+
+// printProfiles lists the profiles there are; the one called now holds.
+func printProfiles(w io.Writer, all []config.ProfileInfo, now string) {
+	width := 0
+	for _, i := range all {
+		width = max(width, len(inLine(i.Name)))
+	}
+	for _, i := range all {
+		mark, text := " ", inLine(i.Description)
+		if i.Name == now {
+			mark = "*"
+		}
+		if i.Not != "" {
+			text = "not to be had: " + inLine(i.Not)
+		}
+		fmt.Fprintln(w, strings.TrimRight(fmt.Sprintf("%s %-*s  %s", mark, width, inLine(i.Name), text), " "))
 	}
 }
 
@@ -116,19 +161,53 @@ func profileIn(path string) (access.Profile, []string, error) {
 	return p, notes, err
 }
 
-func printTable(w io.Writer, d *door.Door, at door.Setting) {
-	p := d.Profile()
-	fmt.Fprintf(w, "permissions %s\n", approval.Show(cmp.Or(p.Name, "without a name")))
-	if !p.Holds() {
-		fmt.Fprintf(w, "  %s: nothing is held back\n", p.Kind)
-		return
+// printTable says what the permissions come to where the session works.
+func printTable(w io.Writer, h *heldHere) {
+	p, d, at := h.p, h.door, h.at
+	dir := at.Roots[0]
+	name := approval.Show(cmp.Or(p.Profile.Name, "without a name"))
+	if p.Name != "" {
+		name += ", in the place of " + inLine(p.Name)
 	}
-	table := d.Table()
+	fmt.Fprintf(w, "permissions %s\n", name)
+	for _, root := range p.Profile.Roots {
+		fmt.Fprintf(w, "  %s is %s as well\n", access.Workspace, inLine(root))
+	}
+	if !p.Profile.Holds() {
+		fmt.Fprintf(w, "  %s: nothing is held back\n", p.Profile.Kind)
+	}
+	for _, t := range d.Tables() {
+		if t.Limit {
+			switch {
+			case t.By == "": // who asked for it has it take away from what they got
+				fmt.Fprintf(w, "and no more than %s lets, which is what was asked for:\n", inLine(t.Name))
+			case t.Partial:
+				fmt.Fprintf(w, "less what %s takes away:\n", shortFile(t.By, dir))
+			default:
+				fmt.Fprintf(w, "and no more than %s lets, by %s:\n", inLine(t.Name), shortFile(t.By, dir))
+			}
+		}
+		printLines(w, t, dir)
+	}
+	for _, v := range d.Vain() { // Lesson 119
+		by := approval.Show(v.By.Line.String()) + stands(v.By.Line, dir)
+		if v.By.Nothing {
+			by = "what another table does not name is shut, and it"
+		}
+		fmt.Fprintf(w, "note: %s%s gives nothing here: %s does not let it\n", approval.Show(v.Line.String()), stands(v.Line, dir), by)
+	}
+	if d != nil && at.Project != "" && at.Project != dir && d.Denies() {
+		fmt.Fprintf(w, "  what is denied below %s is denied below the project's root as well: %s\n", access.Workspace, approval.Show(at.Project))
+	}
+}
+
+func printLines(w io.Writer, t door.Table, dir string) {
+	table := t.Entries()
 	width := 0
-	for _, l := range p.Files {
+	for _, l := range t.Files {
 		width = max(width, len(l.Where()))
 	}
-	for _, l := range p.Files {
+	for _, l := range t.Files {
 		var places []string
 		for _, e := range table {
 			if e.Line == l && e.Kept == "" {
@@ -145,9 +224,11 @@ func printTable(w io.Writer, d *door.Door, at door.Setting) {
 		if places == nil {
 			places = []string{"nothing here"}
 		}
-		fmt.Fprintf(w, "  %-*s  %-5s  %s\n", width, approval.Show(l.Where()), l.Mode, strings.Join(places, "; "))
+		fmt.Fprintf(w, "  %-*s  %-5s  %s%s\n", width, approval.Show(l.Where()), l.Mode, strings.Join(places, "; "), stands(l, dir))
 	}
-	fmt.Fprintf(w, "  in what may be written, these may only be read, there or not: %s\n", strings.Join(access.Kept, " "))
+	if !t.Limit {
+		fmt.Fprintf(w, "  in what may be written, these may only be read, there or not: %s\n", strings.Join(access.Kept, " "))
+	}
 	for _, e := range table {
 		if e.Kept != "" {
 			fmt.Fprintf(w, "  and so is %s, where %s leads\n", approval.Show(e.Place.Path), e.Kept)
@@ -156,13 +237,11 @@ func printTable(w io.Writer, d *door.Door, at door.Setting) {
 	for _, o := range access.Opens(table) {
 		fmt.Fprintf(w, "  note: %q opens a part of what %q shuts\n", approval.Show(o[1].String()), approval.Show(o[0].String()))
 	}
-	if at.Project != "" && at.Project != at.Roots[0] {
-		fmt.Fprintf(w, "  what is denied below %s is denied below the project's root as well: %s\n", access.Workspace, approval.Show(at.Project))
-	}
 }
 
 // printAccess says what may be done with path: on the first line in a few words, then by which line.
 func printAccess(w io.Writer, d *door.Door, at door.Setting, path string) {
+	dir := at.Roots[0]
 	full := path
 	if !filepath.IsAbs(path) {
 		full = at.Roots[0] + string(filepath.Separator) + path // not filepath.Join: link/.. is for the link to say
@@ -187,11 +266,12 @@ func printAccess(w io.Writer, d *door.Door, at door.Setting, path string) {
 	case v.Nothing:
 		fmt.Fprint(w, ": kcodex keeps there what it has saved for the model")
 	case v.Kept != "":
-		fmt.Fprintf(w, ": %s, but for %s", approval.Show(v.Line.String()), v.Kept)
+		fmt.Fprintf(w, ": %s%s, but for %s", approval.Show(v.Line.String()), stands(v.Line, dir), v.Kept)
 	case v.Names > 1:
-		fmt.Fprintf(w, ": %s, but it is one file with %d names", approval.Show(v.Line.String()), v.Names)
+		fmt.Fprintf(w, ": %s%s, but it is one file with %d names", approval.Show(v.Line.String()), stands(v.Line, dir), v.Names)
+	case v.Line == (access.Line{}):
 	default:
-		fmt.Fprintf(w, ": %s", approval.Show(v.Line.String()))
+		fmt.Fprintf(w, ": %s%s", approval.Show(v.Line.String()), stands(v.Line, dir))
 	}
 	fmt.Fprintln(w)
 	if real := whereis.Real(filepath.Clean(at.Roots[0])); v.Path != filepath.Clean(full) {
@@ -209,7 +289,7 @@ func printAccess(w io.Writer, d *door.Door, at door.Setting, path string) {
 			if h.Path != "" {
 				what = approval.Show(h.Path) + ", which is not to be read"
 			}
-			fmt.Fprintf(w, "  in it is %s: %s\n", what, approval.Show(h.Line.String()))
+			fmt.Fprintf(w, "  in it is %s: %s%s\n", what, approval.Show(h.Line.String()), stands(h.Line, dir))
 		}
 	}
 }

@@ -153,8 +153,10 @@ func lookAtExec(c configFlags, l lookAt, stderr io.Writer) (*kc.Agent, config.Va
 	}
 	ac.BypassApprovals, ac.AllowedApprovals = l.shell, rules.AllowedApprovalPolicies
 	ac.Rules = said.Policy
-	remembers(&ac, said)        // Lesson 116
-	holdBack(&ac, cfg, l.shell) // Lesson 118
+	remembers(&ac, said)                                               // Lesson 116
+	if err := holdBack(&ac, stack, cfg, l.shell, stderr); err != nil { // Lessons 118 and 119
+		return nil, cfg, err
+	}
 	asker := &execAsker{term: newTerminal(stdin), p: &execPrinter{w: stderr}}
 	if h.asks {
 		ac.Approve, ac.ApprovalTimeout = asker.approve, askWait

@@ -107,9 +107,10 @@ const debugUsage = `Usage:
       whether you are asked before the model's COMMAND runs here, and what
       in it is not known to only look; with -resume, also what of it you never
       said in SESSION, and where the model read it; it does not run
-  kcodex debug access [-f FILE] [-p profile] [-c key=value]... [PATH]...
-      what may be read and written here, by the table of permissions in FILE
-      or the one there is without: for each PATH, and by which line
+  kcodex debug access [-list | -f FILE] [-permission-profile NAME] [-p profile] [-c key=value]... [PATH]...
+      what may be read and written here, by the permissions that hold, or the
+      table in FILE: each line, and who wrote it where; for each PATH, and by
+      which line; -list: the profiles there are
   kcodex debug tools [-json] [-yolo] [-p profile] [-c key=value]... [MODEL]
       the tools kcodex exec gives MODEL, as its requests describe them,
       with the bytes each takes; nothing is sent
