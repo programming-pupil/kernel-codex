@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/programming-pupil/kernel-codex/gitrepo"
+	"github.com/programming-pupil/kernel-codex/whereis"
 )
 
 // Lesson 112: git. Every letter of "git status --short" is understood, and what it does is
@@ -240,7 +241,8 @@ func (j *judge) elsewhere(r gitrepo.Repo) string {
 		return "the repository is in " + r.Common + ", outside the working directory"
 	}
 	for _, path := range r.Reads {
-		real, err := follow(path)
+		p, err := whereis.Of(path)
+		real := p.Path
 		if err != nil || !j.inside(real) {
 			return "git reads " + cmp.Or(real, path) + " there, outside the working directory"
 		}

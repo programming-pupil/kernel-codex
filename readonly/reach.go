@@ -1,13 +1,13 @@
 package readonly
 
 import (
-	"errors"
-	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/programming-pupil/kernel-codex/whereis"
 )
 
 // in is path, as a program that runs in dir finds it. Not filepath.Join: that
@@ -29,10 +29,11 @@ func (j *judge) reach(dir, path string, k kind) string {
 	if path == os.DevNull {
 		return ""
 	}
-	real, err := follow(in(dir, path))
+	p, err := whereis.Of(in(dir, path))
 	if err != nil {
 		return path + ": it is not to be seen where that is"
 	}
+	real := p.Path
 	if !j.inside(real) {
 		if real != filepath.Clean(path) {
 			j.told = path + " leads outside the working directory" // who made a link wrote where it leads
@@ -66,26 +67,6 @@ func (j *judge) inside(path string) bool {
 		rel, err := filepath.Rel(root, path)
 		return err == nil && filepath.IsLocal(rel)
 	})
-}
-
-// follow is where path is, links followed to the end. What is not there is where it
-// would be.
-func follow(path string) (string, error) {
-	rest := ""
-	for {
-		real, err := filepath.EvalSymlinks(path)
-		if err == nil {
-			return filepath.Join(real, rest), nil
-		}
-		if fi, lerr := os.Lstat(path); !errors.Is(err, fs.ErrNotExist) || lerr == nil && fi.Mode()&fs.ModeSymlink != 0 {
-			return "", err // a link to nowhere: a name in another place
-		}
-		i := strings.LastIndexByte(path, filepath.Separator)
-		if i < 0 || path[i+1:] == ".." {
-			return "", err
-		}
-		path, rest = path[:max(i, 1)], filepath.Join(path[i+1:], rest)
-	}
 }
 
 // secrets are names of files that hold keys, and secretDirs of directories: what is in .git

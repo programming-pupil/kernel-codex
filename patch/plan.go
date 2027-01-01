@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/programming-pupil/kernel-codex/diff"
+	"github.com/programming-pupil/kernel-codex/whereis"
 )
 
 // Plan is a patch worked out against the files as they are: what every
@@ -253,16 +254,16 @@ func locate(dir, name string, followLast bool) (*target, error) {
 		return nil, err
 	}
 	if err == nil && followLast {
-		real, err := filepath.EvalSymlinks(path)
-		return &target{name: name, path: real, info: info}, err
+		p, err := whereis.Of(path)
+		return &target{name: name, path: p.Path, info: info}, err
 	}
 	if err != nil {
 		if _, err := os.Lstat(path); err == nil {
 			return nil, errors.New("it is a link to a file that is not there")
 		}
 	}
-	parent, err := realDir(filepath.Dir(path))
-	return &target{name: name, path: filepath.Join(parent, filepath.Base(path)), info: info}, err
+	p, err := whereis.Name(path)
+	return &target{name: name, path: p.Path, info: info}, err
 }
 
 // Locate is where the file name really is, from dir, links followed, and
@@ -273,16 +274,6 @@ func Locate(dir, name string) (path string, info fs.FileInfo, err error) {
 		return "", nil, err
 	}
 	return t.path, t.info, nil
-}
-
-// realDir is dir with the links in it followed, as far as it exists.
-func realDir(dir string) (string, error) {
-	real, err := filepath.EvalSymlinks(dir)
-	if up := filepath.Dir(dir); errors.Is(err, fs.ErrNotExist) && up != dir {
-		real, err = realDir(up)
-		return filepath.Join(real, filepath.Base(dir)), err
-	}
-	return real, err
 }
 
 // follow is what the link t points to; nil if nothing.

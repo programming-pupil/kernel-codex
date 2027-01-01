@@ -25,7 +25,6 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -34,6 +33,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/execpolicy"
 	"github.com/programming-pupil/kernel-codex/readonly"
 	"github.com/programming-pupil/kernel-codex/remember"
+	"github.com/programming-pupil/kernel-codex/whereis"
 )
 
 // Need says whether a call has to be agreed to. The zero value asks: a tool
@@ -138,10 +138,10 @@ type Request struct {
 // of a patch, for what it calls docs/a.md may be anywhere, if docs is a link, and
 // its text does not say so; or Dir, where it runs, if it has no Paths.
 func (r Request) Outside() []string {
-	home := real(cmp.Or(r.Home, r.Dir))
+	home := whereis.Real(cmp.Or(r.Home, r.Dir))
 	at := r.Paths
 	if len(at) == 0 && r.Dir != "" {
-		at = []string{real(r.Dir)}
+		at = []string{whereis.Real(r.Dir)}
 	}
 	var out []string
 	for _, p := range at {
@@ -150,34 +150,6 @@ func (r Request) Outside() []string {
 		}
 	}
 	return out
-}
-
-// real is path with the links in it followed, as far as it is there: of a file that is not there yet, the folder
-// is, and ./... of go test ./... never is. A link to what is not there yet leads to it all the same:
-// who writes to it makes it. Lesson 116.
-func real(path string) string {
-	at, rest := path, ""
-	for range 100 { // links may go round
-		if p, err := filepath.EvalSymlinks(at); err == nil {
-			return filepath.Join(p, rest)
-		}
-		up := filepath.Dir(at)
-		if to, err := os.Readlink(at); err == nil {
-			if !filepath.IsAbs(to) {
-				if p, err := filepath.EvalSymlinks(up); err == nil {
-					up = p
-				}
-				to = filepath.Join(up, to)
-			}
-			at = to
-			continue
-		}
-		if up == at {
-			break
-		}
-		at, rest = up, filepath.Join(filepath.Base(at), rest)
-	}
-	return path
 }
 
 // Is says whether r is the call that o was: whether whoever agreed to o has
