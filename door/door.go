@@ -82,7 +82,7 @@ func (d *Door) Now() *Door {
 		return nil
 	}
 	table := d.Table()
-	return &Door{d.profile, d.at, table, sync.OnceValue(func() map[access.ID]access.Line { return shutTwins(table) })}
+	return &Door{d.profile, d.at, table, sync.OnceValue(func() map[access.ID]access.Line { return d.findTwins(table) })}
 }
 
 // Denies says whether there is a line that denies something.
@@ -300,11 +300,12 @@ func (d *Door) judge(p access.Place, err error, path string, what access.Mode) a
 // twin is the line that denies the file p under another name it has; nil: none does. Of a file with a line of
 // its own nobody has to look for it: it is the same file, whatever it is called. Of a folder the line says nothing
 // about a name outside it, nor does a pattern about a name that does not fit; so, if the file has more names than
-// this, they are looked for where the line is about.
+// this, they are looked for where the line is about, and if that is more than the project, in the project (lookIn).
 //
 // It does not look forever: in a package manager's folder each file has several names, and to let none of them be
 // read for that would be no help to anybody. Somebody who can give a file a second name can keep it from being
-// found, in a big enough heap of others.
+// found, in a big enough heap of others. Nor is one found if a line about the whole disk is all that shuts the
+// file, and where that line fits is not in the project: with its own folder in the line, it is.
 func (d *Door) twin(table []access.Entry, p access.Place) *access.Line {
 	info, err := os.Lstat(p.Path)
 	if err != nil || whereis.Names(info) < 2 {
@@ -320,29 +321,31 @@ func (d *Door) shutTwins(table []access.Entry) map[access.ID]access.Line {
 	if d.twins != nil {
 		return d.twins()
 	}
-	return shutTwins(table)
+	return d.findTwins(table)
 }
 
-// shutTwins are the files with more names than one that table denies, each with its line: those near the top of
+// findTwins are the files with more names than one that table denies, each with its line: those near the top of
 // where the line is about first.
-func shutTwins(table []access.Entry) map[access.ID]access.Line {
+func (d *Door) findTwins(table []access.Entry) map[access.ID]access.Line {
 	twins := map[access.ID]access.Line{}
 	about := map[string][]access.Entry{} // by where to look: most patterns are about all of the project
-	var order []string
+	var order []access.Place
 	for _, e := range table {
 		if e.Mode != access.Deny || e.Glob == nil && !e.There() {
 			continue
 		}
-		if about[e.Place.Path] == nil {
-			order = append(order, e.Place.Path)
+		for _, in := range d.lookIn(e.Place) {
+			if about[in.Path] == nil {
+				order = append(order, in)
+			}
+			about[in.Path] = append(about[in.Path], e)
 		}
-		about[e.Place.Path] = append(about[e.Place.Path], e)
 	}
-	for _, path := range order {
-		lines := about[path]
+	for _, in := range order {
+		lines := about[in.Path]
 		left := mostTwins
-		for dirs := []access.Place{lines[0].Place}; len(dirs) > 0 && left > 0; dirs = dirs[1:] {
-			all, _ := os.ReadDir(dirs[0].Path)
+		for dirs := []access.Place{in}; len(dirs) > 0 && left > 0; dirs = dirs[1:] {
+			all, _ := readDir(dirs[0].Path)
 			for _, f := range all {
 				if left--; left < 0 {
 					break
@@ -368,6 +371,30 @@ func shutTwins(table []access.Entry) map[access.ID]access.Line {
 	return twins
 }
 
+// lookIn is where to look for the files that a line about at is about: there; or, if the folders that the session
+// works in are in there, in those alone, and in the project they are in. /**/secrets.yaml is about the whole disk:
+// who goes through that is not done before the user gives up, or stops before it comes to the project; and a Mac asks
+// the user if kcodex may see their documents, when all that the model wanted was a file of the project.
+func (d *Door) lookIn(at access.Place) (in []access.Place) {
+	dirs := append(slices.Clone(d.at.Roots), d.at.Project)
+	for _, dir := range dirs {
+		if dir == "" {
+			continue
+		}
+		p, err := whereis.Of(dir)
+		if err == nil && p.In(at) && !slices.ContainsFunc(in, func(o access.Place) bool { return o.Path == p.Path }) {
+			in = append(in, p)
+		}
+	}
+	if in == nil {
+		return []access.Place{at}
+	}
+	return in
+}
+
+// readDir is os.ReadDir, and a test sees what is listed.
+var readDir = os.ReadDir
+
 // below is the place of what is called as info says in the folder dir.
 func below(dir access.Place, info fs.FileInfo) access.Place {
 	p := named(dir, info.Name())
@@ -380,7 +407,7 @@ func named(dir access.Place, name string) access.Place {
 	return access.Place{Path: filepath.Join(dir.Path, name), Steps: append(slices.Clip(dir.Steps), access.Step{Name: name})}
 }
 
-// mostTwins is how many files are looked at for that, in each place that lines are about.
+// mostTwins is how many files are looked at for that, in each place that is looked in.
 const mostTwins = 10_000
 
 // Open opens the file or folder at path, absolute, for the model to read, with open, which knows how. It is

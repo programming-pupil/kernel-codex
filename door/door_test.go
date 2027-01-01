@@ -324,6 +324,48 @@ func TestTwins(t *testing.T) {
 	}
 }
 
+// TestTwinsNear: a line may be about more than the project, the whole disk even, and a second name is looked for in
+// the project alone. So a heap of files elsewhere does not keep it from being found, and nobody's documents are gone
+// through for it. A line about a folder elsewhere has it looked for in there, as ever.
+func TestTwinsNear(t *testing.T) {
+	tmp, err := filepath.EvalSymlinks(t.TempDir())
+	must(t, err)
+	lay(t, tmp, "a/shop/web/src/x", "a/shop/conf/secrets.yaml", "a/shop/web/src/twin => a/shop/conf/secrets.yaml",
+		"notes/old/secrets.yaml", "a/shop/web/note => notes/old/secrets.yaml", "0/")
+	for i := range 10_001 { // one more than it looks at in one place, and they come first
+		must(t, os.WriteFile(filepath.Join(tmp, "0", strconv.Itoa(i)), nil, 0o600))
+	}
+	var listed []string
+	defer door.Listed(func(dir string) { listed = append(listed, dir) })()
+	at := door.Setting{Roots: []string{tmp + "/a/shop/web"}, Project: tmp + "/a/shop", Home: tmp}
+	for _, tt := range []struct {
+		line       string
+		twin, note access.Mode
+		in         string // the folder it is looked for in
+	}{
+		{tmp + "/**/secrets.yaml = deny", access.Deny, access.Read, "a/shop"}, // of the note, the line is all there is
+		{"~/**/secrets.yaml = deny", access.Deny, access.Read, "a/shop"},
+		{tmp + "/a/**/secrets.yaml = deny", access.Deny, access.Read, "a/shop"},
+		{"**/secrets.yaml = deny", access.Deny, access.Read, "a/shop"},
+		{"~ = deny", access.Deny, access.Deny, "a/shop"}, // but for the files that are asked about
+		{"~/notes/**/secrets.yaml = deny", access.Read, access.Deny, "notes"},
+		{"~/notes = deny", access.Read, access.Deny, "notes"},
+	} {
+		d := open(t, at, ":root = read", tt.line)
+		for _, d := range []*door.Door{d, d.Now()} {
+			listed = nil
+			if twin, note := mode(d, tmp+"/a/shop/web/src/twin"), mode(d, tmp+"/a/shop/web/note"); twin != tt.twin || note != tt.note {
+				t.Errorf("%s: twin %s, want %s; note %s, want %s", tt.line, twin, tt.twin, note, tt.note)
+			}
+			for _, dir := range listed {
+				if in := filepath.Join(tmp, tt.in); dir != in && !strings.HasPrefix(dir, in+"/") {
+					t.Fatalf("%s: %s is listed", tt.line, dir)
+				}
+			}
+		}
+	}
+}
+
 // TestSameFileWalk makes folders, links and tables at random, and asks about files in ways at random: where
 // os.SameFile says that two ways come to one file, the answer is one, by a second name of it too.
 func TestSameFileWalk(t *testing.T) {
