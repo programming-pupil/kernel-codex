@@ -268,3 +268,19 @@ func TestVerdict(t *testing.T) {
 		t.Errorf("opens %v", opens)
 	}
 }
+
+// TestReadProfile: what stands below permissions.<name>.
+func TestReadProfile(t *testing.T) {
+	p, notes, err := access.ReadProfile("shop", map[string]any{"description": "x", "filesystem": map[string]any{":root": "read"}, "network": map[string]any{"enabled": true}})
+	if err != nil || notes != nil || p.Name != "shop" || !p.Network || len(p.Files) != 1 || !p.Holds() {
+		t.Errorf("%+v, %q, %v", p, notes, err)
+	}
+	if p, notes, err := access.ReadProfile("none", nil); err != nil || len(notes) != 1 || len(p.Files) != 0 || !p.Holds() {
+		t.Errorf("%+v, %q, %v", p, notes, err)
+	}
+	for _, bad := range []map[string]any{{"filesytem": map[string]any{}}, {"filesystem": "read"}, {"network": map[string]any{"enabled": "yes"}}, {"network": map[string]any{"domains": true}}, {"extends": ":workspace"}} {
+		if _, _, err := access.ReadProfile("bad", bad); err == nil {
+			t.Errorf("%v is taken", bad)
+		}
+	}
+}

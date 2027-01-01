@@ -197,3 +197,32 @@ func Opens(table []Entry) (pairs [][2]Line) {
 	}
 	return pairs
 }
+
+// ReadProfile reads one profile, which is what stands below permissions.<name> in a config file. Where it
+// comes from, what it builds on, and who may choose it is not its business.
+func ReadProfile(name string, table map[string]any) (p Profile, notes []string, err error) {
+	p.Name = name
+	var errs []error
+	for _, key := range slices.Sorted(maps.Keys(table)) {
+		switch v, isTable := table[key].(map[string]any); {
+		case key == "filesystem" && isTable:
+			p.Files, notes, err = ReadFiles(v)
+			errs = append(errs, err)
+		case key == "network" && isTable:
+			for k, v := range v {
+				on, isBool := v.(bool)
+				if k != "enabled" || !isBool {
+					errs = append(errs, fmt.Errorf("network.%s: all that is known there is enabled, true or false", k))
+				}
+				p.Network = on
+			}
+		case key == "description":
+		default:
+			errs = append(errs, fmt.Errorf("%s: that is nothing a profile has here: it has [filesystem] and [network]", key))
+		}
+	}
+	if _, ok := table["filesystem"]; !ok {
+		notes = append(notes, "there is no [filesystem]: nothing may be read or written")
+	}
+	return p, notes, errors.Join(errs...)
+}

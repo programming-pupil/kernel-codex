@@ -107,6 +107,9 @@ const debugUsage = `Usage:
       whether you are asked before the model's COMMAND runs here, and what
       in it is not known to only look; with -resume, also what of it you never
       said in SESSION, and where the model read it; it does not run
+  kcodex debug access [-f FILE] [-p profile] [-c key=value]... [PATH]...
+      what may be read and written here, by the table of permissions in FILE
+      or the one there is without: for each PATH, and by which line
   kcodex debug tools [-json] [-yolo] [-p profile] [-c key=value]... [MODEL]
       the tools kcodex exec gives MODEL, as its requests describe them,
       with the bytes each takes; nothing is sent
@@ -176,6 +179,8 @@ func runDebug(args []string, stdout, stderr io.Writer) int {
 		return runDebugEnv(args[1:], stdout, stderr)
 	case len(args) > 0 && args[0] == "asked":
 		return runDebugAsked(args[1:], stdout, stderr)
+	case len(args) > 0 && args[0] == "access":
+		return runDebugAccess(args[1:], stdout, stderr)
 	case len(args) > 0 && args[0] == "tools":
 		return runDebugTools(args[1:], stdout, stderr)
 	case len(args) > 0 && args[0] == "prompt-input":
