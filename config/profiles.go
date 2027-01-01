@@ -24,16 +24,24 @@ import (
 //
 //   - what the user says, in their config.toml, in a -p file, on the command line, and an admin's defaults
 //     below that, is one table. Of two lines about one place the one that was said last is in it;
-//   - each config.toml of a project that the user trusts has a table of its own, which takes away and does not
-//     give. Only what all of them let is let (package door).
+//   - each of the others has a table of its own, which takes away and does not give: each config.toml of a
+//     project that the user trusts, and what the requirements let nobody read. Only what all of them let is
+//     let (package door).
+//
+// And if the admin does not let the user have the profile they asked for, the admin's holds, and the one
+// that was asked for becomes such a table too. Else who asks for less than the admin's would get
+// more, for asking (Codex issue 47464).
 
 // Profiles are the permission profiles of a config. They do not change while kcodex runs.
 type Profiles struct {
 	s       *Stack
-	from    layers   // the user's, with an admin's defaults
+	from    layers   // the user's, with an admin's defaults, and the profiles of the requirements
 	project []*Layer // the project's, its root's first
-	asked   choice   // what the user's config says, or the command line
-	managed choice   // what the admin's managed_config.toml says, which is on top of that
+	deny    *access.Profile
+	allowed map[string]bool // nil: any
+	instead string          // the one that holds if what is asked for is not allowed
+	asked   choice          // what the user's config says, or the command line
+	managed choice          // what the admin's managed_config.toml says, which is on top of that
 }
 
 // choice is a default_permissions.
@@ -45,8 +53,8 @@ type choice struct {
 
 func (c choice) at() string { return c.l.at([]string{defaultPermissionsKey}) }
 
-// Profiles reads what the config and the requirements say of profiles. What is wrong with a profile is only
-// said of one that is to hold.
+// Profiles reads what the config and the requirements say of profiles. An error says what is wrong with who may
+// choose what; what is wrong with a profile is only said of one that is to hold.
 func (s *Stack) Profiles() (*Profiles, error) {
 	p := &Profiles{s: s}
 	for i := range s.Layers {
@@ -76,7 +84,93 @@ func (s *Stack) Profiles() (*Profiles, error) {
 			p.asked = choice{name, l, l.Kind == Flags}
 		}
 	}
-	return p, nil
+	var err error
+	if p.from.admin, p.deny, err = s.Requirements.requiredProfiles(); err != nil {
+		return nil, err
+	}
+	for _, l := range p.from.admin {
+		for _, name := range sortedKeys(lookupTable(l.says(), []string{permissionsKey})) {
+			if has := highest(p.from.own, name); has != nil {
+				path := []string{permissionsKey, name}
+				return nil, fmt.Errorf("config: %s: %s: the requirements have a profile of that name (%s): call yours something else", has.at(path), KeyPath(path), l.at(path))
+			}
+		}
+	}
+	return p, p.checkRequired()
+}
+
+// checkRequired reads which profiles the requirements allow. An admin who got it wrong hears of it before
+// anybody works by it; Codex stops at the same (validate_required_permission_profile_catalog).
+func (p *Profiles) checkRequired() (err error) {
+	if p.allowed, err = p.s.allowedProfiles(); err != nil {
+		return err
+	}
+	eff := p.s.Requirements.Effective()
+	fallback, isSet := eff[defaultPermissionsKey]
+	p.instead, _ = fallback.(string)
+	said := func(key string) string {
+		return fmt.Sprintf("requirements: %s (%s)", key, p.s.Requirements.Source(key))
+	}
+	switch {
+	case isSet && p.instead == "":
+		return fmt.Errorf("%s is the name of a profile", said(defaultPermissionsKey))
+	case p.allowed == nil && isSet:
+		return fmt.Errorf("%s: it is what holds in the place of a profile that is not allowed, and %s does not say which are", said(defaultPermissionsKey), allowedProfilesKey)
+	case p.allowed == nil:
+		return nil
+	}
+	for _, name := range yes(p.allowed) {
+		// Codex takes one that is described in any config it has loaded, the user's too, and its documentation says to
+		// describe them in the requirements. Here they have to be there: a name is no hold on whoever says what is in it.
+		if _, ok := access.BuiltIn(name); !ok && highest(p.from.admin, name) == nil {
+			text := fmt.Sprintf("requirements: %s: they do not describe the profile %s", allowedProfilesKey, quote(name))
+			if l := highest(p.from.own, name); l != nil {
+				path := []string{permissionsKey, name}
+				text += fmt.Sprintf(". %s does, and could say anything there: it has to be in the requirements", l.at(path))
+			}
+			return errors.New(text)
+		}
+	}
+	if !isSet {
+		if !p.allowed[access.Writes] || !p.allowed[access.ReadOnly] {
+			return fmt.Errorf("requirements: %s does not have both %s and %s: then %s has to say what holds in the place of one that is not allowed", allowedProfilesKey, access.Writes, access.ReadOnly, defaultPermissionsKey)
+		}
+		p.instead = access.Writes
+	}
+	if !p.allowed[p.instead] {
+		return fmt.Errorf("%s = %s is not one that %s allows", said(defaultPermissionsKey), quote(p.instead), allowedProfilesKey)
+	}
+	if name := p.managed.name; name != "" && !p.allowed[name] { // one admin, or two, who do not agree
+		return fmt.Errorf("requirements: %s does not have %s, and %s says that it holds", allowedProfilesKey, name, p.managed.at())
+	}
+	return nil
+}
+
+// Allowed is an error if the requirements do not let anybody have the profile name.
+func (p *Profiles) Allowed(name string) error {
+	switch {
+	case p.managed.name != "" && name != p.managed.name:
+		return fmt.Errorf("permissions %s: %s says that %s holds", name, p.managed.at(), p.managed.name)
+	case p.allowed != nil && !p.allowed[name]:
+		return fmt.Errorf("permissions %s: the requirements allow %s", name, strings.Join(yes(p.allowed), ", "))
+	}
+	return nil
+}
+
+// Yolo is an error if nobody may have everything, with nobody asked (-yolo). What the requirements let
+// nobody read is one reason: of what runs unasked, nobody looks at what it reads. Another profile on the same
+// command line is the other: whoever writes both believes that it holds.
+func (p *Profiles) Yolo() error {
+	if p.asked.flag && p.asked.name != access.FullAccess {
+		return fmt.Errorf("the command line has %s = %s too: nobody is asked about a command then, and nothing keeps one to that", defaultPermissionsKey, quote(p.asked.name))
+	}
+	if err := p.Allowed(access.FullAccess); err != nil {
+		return err
+	}
+	if p.deny != nil {
+		return fmt.Errorf("the requirements have files that are not to be read (%s)", p.deny.By)
+	}
+	return nil
 }
 
 // Pick is the profile that holds, for who has chosen none since kcodex started. saved is what a session went by
@@ -108,8 +202,13 @@ func (p *Profiles) Pick(saved string) (_ *door.Permissions, notes []string, err 
 	switch {
 	case p.managed.name != "":
 		given = p.managed.name
+	case asked == "" && p.allowed != nil:
+		given = p.instead
 	case asked == "":
 		given = access.Writes
+	}
+	if p.allowed != nil && !p.allowed[given] {
+		given = p.instead
 	}
 	if p.managed.name != "" && !p.from.has(given) {
 		return nil, nil, p.noProfile(given, p.managed.at())
@@ -118,13 +217,17 @@ func (p *Profiles) Pick(saved string) (_ *door.Permissions, notes []string, err 
 		return nil, nil, p.noProfile(asked, at)
 	}
 	if asked != "" && asked != given {
-		notes = append(notes, fmt.Sprintf("permissions %s (%s) are not to be had: %s has %s in their place. What %s does not let is not let all the same", asked, at, p.managed.at(), given, asked))
+		by := "the requirements have"
+		if given == p.managed.name {
+			by = p.managed.at() + " has"
+		}
+		notes = append(notes, fmt.Sprintf("permissions %s (%s) are not to be had: %s %s in their place. What %s does not let is not let all the same", asked, at, by, given, asked))
 	}
 	perms, more, err := p.get(given, asked)
 	return perms, append(notes, more...), err
 }
 
-// Get is the profile name, with the tables of who else has a say.
+// Get is the profile name, with the tables of who else has a say. Whether name is allowed, Allowed says.
 func (p *Profiles) Get(name string) (*door.Permissions, []string, error) {
 	if !p.from.has(name) {
 		return nil, nil, p.noProfile(name, "")
@@ -184,7 +287,7 @@ func (p *Profiles) get(given, asked string) (*door.Permissions, []string, error)
 			notes = append(notes, n)
 		}
 	}
-	return out, notes, nil
+	return out, notes, limit(p.deny, nil, nil)
 }
 
 // wants is the profile that l says is to hold, "" if it does not say.
@@ -215,10 +318,17 @@ func (p *Profiles) takes(above []*Layer, l *Layer, name string) (*access.Profile
 	below := p.from.and(above...)
 	with := below.and(l)
 	whole := func(name string) (*access.Profile, []string, error) {
-		prof, notes, err := with.profile(name)
+		links, err := with.chain(name)
+		for _, k := range links {
+			if highest(p.from.admin, k.name) != nil && tableOf(l, k.name) != nil {
+				path := []string{permissionsKey, k.name}
+				return nil, nil, fmt.Errorf("config: %s: %s: the requirements have a profile of that name: call this one something else", l.at(path), KeyPath(path))
+			}
+		}
 		if err != nil {
 			return nil, nil, err
 		}
+		prof, notes, err := with.profile(name)
 		prof.By = l.file()
 		return &prof, notes, err
 	}
@@ -284,11 +394,13 @@ type ProfileInfo struct {
 	Not string
 }
 
-// List are the profiles there are: kcodex's first, then by name.
+// List are the profiles that may be chosen, and those that may not: kcodex's first, then by name.
 func (p *Profiles) List() (all []ProfileInfo) {
 	for _, name := range p.from.names() {
 		i := ProfileInfo{Name: name, Description: p.from.description(name)}
-		if _, _, err := p.get(name, ""); err != nil {
+		if err := p.Allowed(name); err != nil {
+			i.Not = err.Error()
+		} else if _, _, err := p.get(name, ""); err != nil {
 			i.Not = err.Error()
 		}
 		all = append(all, i)
@@ -296,12 +408,13 @@ func (p *Profiles) List() (all []ProfileInfo) {
 	return all
 }
 
-// layers are those that describe profiles for one table.
-type layers struct{ own []*Layer }
+// layers are those that describe profiles for one table. An admin's are apart: what is theirs is built on theirs
+// alone, and on kcodex's, or whoever else writes down a profile of that name has a say in it.
+type layers struct{ own, admin []*Layer }
 
 // and is ls with more on top.
 func (ls layers) and(more ...*Layer) layers {
-	return layers{own: append(slices.Clip(ls.own), more...)}
+	return layers{own: append(slices.Clip(ls.own), more...), admin: ls.admin}
 }
 
 // toHold is what to write for the profile name to hold, for who has described it and has not said so. If no line
@@ -331,13 +444,13 @@ func tableOf(l *Layer, name string) map[string]any {
 
 func (ls layers) has(name string) bool {
 	_, ok := access.BuiltIn(name)
-	return ok || highest(ls.own, name) != nil
+	return ok || highest(ls.own, name) != nil || highest(ls.admin, name) != nil
 }
 
 // names are all there are.
 func (ls layers) names() []string {
 	all := map[string]bool{}
-	for _, l := range ls.own {
+	for _, l := range slices.Concat(ls.own, ls.admin) {
 		for name := range lookupTable(l.says(), []string{permissionsKey}) {
 			all[name] = true
 		}
@@ -346,7 +459,7 @@ func (ls layers) names() []string {
 }
 
 func (ls layers) description(name string) string {
-	for _, l := range slices.Backward(ls.own) {
+	for _, l := range slices.Backward(slices.Concat(ls.own, ls.admin)) {
 		if text, _ := tableOf(l, name)["description"].(string); text != "" {
 			return text
 		}
@@ -363,14 +476,19 @@ type link struct {
 // chain is the profile name, what it extends, what that does, and so on.
 func (ls layers) chain(name string) (links []link, err error) {
 	var said string // where the one before says so
-	for {
+	for admin := false; ; {
 		if _, ok := access.BuiltIn(name); ok {
 			if name == access.FullAccess && links != nil {
 				return nil, fmt.Errorf("%s: a profile cannot be built on %s: that one has no lines, and what it lets is everything", said, name)
 			}
 			return append(links, link{name: name}), nil
 		}
-		k := link{name: name, from: ls.own}
+		k := link{name: name}
+		if admin = admin || highest(ls.admin, name) != nil; admin {
+			k.from = ls.admin
+		} else {
+			k.from = ls.own
+		}
 		if highest(k.from, name) == nil {
 			return nil, fmt.Errorf("%s: there is no permission profile %s", said, quote(name))
 		}
@@ -426,7 +544,7 @@ func (ls layers) profile(name string) (access.Profile, []string, error) {
 	case err != nil || !p.Holds():
 	case len(p.Files) == 0:
 		notes = append(notes, fmt.Sprintf("permissions %s has no line: nothing may be read or written", name))
-	case !p.Everywhere():
+	case !p.Everywhere() && highest(ls.admin, name) == nil: // what the admin wrote, the user cannot change
 		l := highest(ls.own, name)
 		notes = append(notes, fmt.Sprintf("%s: permissions %s has no line about :root, and what it does not name is shut. With extends = %s it has one", l.at([]string{permissionsKey, name}), name, quote(access.Writes)))
 	}

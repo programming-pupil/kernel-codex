@@ -16,7 +16,8 @@ package config
 //   - a definition: [model_providers.<id>] (Lesson 26). It replaces the
 //     user's provider of that id, whole;
 //   - a pin: [features], each feature named on or off;
-//   - a rule more: [rules] (Lesson 115). Those of the user's stay, and the stricter counts.
+//   - a rule more: [rules] (Lesson 115). Those of the user's stay, and the stricter counts;
+//   - a profile of permissions: which may be had, and what nobody may read in any (Lesson 119).
 //
 // One is held in no way, and is a word to the model:
 // additional_developer_instructions (Lesson 82).
@@ -98,6 +99,14 @@ type Rules struct {
 	// CommandRules forbid commands, or have the user asked about them. Those of a higher
 	// layer are added to those of a lower one: see Stack.CommandRules. Lesson 115.
 	CommandRules RequiredRules `toml:"rules"`
+	// AllowedPermissionProfiles, if not nil, are the profiles that may hold, each true; one that is not in it may
+	// not. DefaultPermissions is the one that holds in the place of one that may not; not set, :workspace, if that
+	// and :read-only may. Lesson 119.
+	AllowedPermissionProfiles map[string]bool `toml:"allowed_permission_profiles"`
+	DefaultPermissions        string          `toml:"default_permissions"`
+	// Permissions are profiles for users to have, and in filesystem.deny_read what none of theirs may let be read:
+	// see requiredProfiles. Lesson 119.
+	Permissions map[string]any `toml:"permissions"`
 	// ConfigServer is where the rest of the admin's config comes from
 	// (cloud.go).
 	ConfigServer ConfigServer `toml:"config_server"`
@@ -273,6 +282,15 @@ func (s *Stack) enforce() (Values, []string, map[string]any, error) {
 			v.ApprovalPolicy = allowed[0]
 			replaced[key] = v.ApprovalPolicy
 		}
+	}
+	profiles, err := s.Profiles() // Lesson 119
+	if err != nil {
+		return v, nil, nil, err
+	}
+	// Who asked for another hears so as it is picked (Profiles.Pick): a session may have asked too.
+	if p := profiles; p.allowed != nil && !p.allowed[v.DefaultPermissions] {
+		v.DefaultPermissions = p.instead
+		replaced[defaultPermissionsKey] = p.instead
 	}
 	if modes := rules.AllowedWebSearchModes; modes != nil { // Lesson 63
 		const key = "web_search"

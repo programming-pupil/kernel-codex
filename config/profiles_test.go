@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -111,6 +112,7 @@ extends = ":workspace"
 // TestPick goes through who says what holds: what comes of it for a few files of the shop, and what the user is told.
 // Of each: src/a.go, config/app.yaml, config/secrets.yaml, docs/a.md, ../me/notes/a, ../other/x.
 func TestPick(t *testing.T) {
+	const fallback = "[allowed_permission_profiles]\n\":read-only\" = true\n\"corp\" = true\n[permissions.corp]\nextends = \":read-only\"\n[permissions.corp.filesystem.\":workspace_roots\"]\n\"docs\" = \"write\"\n"
 	project := func(text string) map[string]string {
 		return map[string]string{"home/config.toml": mine, "shop/.kcodex/config.toml": text}
 	}
@@ -164,6 +166,18 @@ func TestPick(t *testing.T) {
 			says: "shop/.kcodex/config.toml:2: permissions shop has no line about :root, and what it does not name is shut"},
 		"a project's folders":      {files: project("[permissions.mine.workspace_roots]\n\"/\" = true\n"), now: "mine", want: "write read deny write deny read", says: "workspace_roots is left out"},
 		"a project names kcodex's": {files: project("[permissions.\":workspace\".filesystem]\n\":root\" = \"write\"\n"), says: "a name that begins with a colon is kcodex's own"},
+
+		"deny_read":               {files: map[string]string{"etc/requirements.toml": "[permissions.filesystem]\ndeny_read = [\"TMP/shop/docs\", \"TMP/shop/**/*.go\"]\n"}, now: ":workspace", want: "deny write write deny read read"},
+		"deny_read and the rest":  {files: map[string]string{"home/config.toml": mine, "etc/requirements.toml": "[permissions.filesystem]\ndeny_read = [\"~/other\", \"TMP/other\"]\n"}, now: "mine", want: "write read deny write deny deny"},
+		"deny_read, everything":   {files: map[string]string{"etc/requirements.toml": "[permissions.filesystem]\ndeny_read = [\"TMP/shop/docs\"]\n"}, flags: []string{`default_permissions=":danger-full-access"`}, now: ":danger-full-access", want: "write write write deny write write"},
+		"not allowed":             {files: map[string]string{"home/config.toml": mine, "etc/requirements.toml": "default_permissions = \"corp\"\n" + fallback}, called: "mine", now: "corp", want: "read read deny write deny read", says: "permissions mine (TMP/home/config.toml:1) are not to be had: the requirements have corp in their place"},
+		"not allowed, by flag":    {files: map[string]string{"etc/requirements.toml": "default_permissions = \"corp\"\n" + fallback}, flags: []string{`default_permissions=":danger-full-access"`}, called: ":danger-full-access", now: "corp", want: "read read read write read read", says: "(-c) are not to be had"},
+		"not allowed, a session":  {files: map[string]string{"home/config.toml": mine, "etc/requirements.toml": "default_permissions = \"corp\"\n" + fallback}, saved: "mine", called: "mine", now: "corp", want: "read read deny write deny read", says: "permissions mine (the session) are not to be had"},
+		"allowed":                 {files: map[string]string{"home/config.toml": "default_permissions = \":read-only\"\n", "etc/requirements.toml": "default_permissions = \"corp\"\n" + fallback}, now: ":read-only", want: "read read read read read read"},
+		"allowed, and none asked": {files: map[string]string{"etc/requirements.toml": "default_permissions = \"corp\"\n" + fallback}, now: "corp", want: "read read read write read read"},
+		"the admin's file wins":   {files: map[string]string{"home/config.toml": mine, "etc/managed_config.toml": "default_permissions = \":read-only\"\n"}, flags: []string{`default_permissions=":workspace"`}, called: ":workspace", now: ":read-only", want: "read read read read read read", says: "etc/managed_config.toml:1 has :read-only in their place"},
+		"the office's profile":    {files: map[string]string{"home/config.toml": "default_permissions = \"corp\"\n[permissions.corp]\n", "etc/requirements.toml": "default_permissions = \"corp\"\n" + fallback}, says: "the requirements have a profile of that name"},
+		"built on the office's":   {files: map[string]string{"home/config.toml": "default_permissions = \"more\"\n[permissions.more]\nextends = \"corp\"\n[permissions.more.filesystem.\":workspace_roots\"]\n\"src\" = \"write\"\n", "etc/requirements.toml": "[permissions.corp]\nextends = \":read-only\"\n[permissions.corp.filesystem.\":workspace_roots\"]\n\"docs\" = \"deny\"\n"}, now: "more", want: "write read read deny read read"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if tt.files == nil {
@@ -221,6 +235,63 @@ func TestProjectsOwn(t *testing.T) {
 		if _, err := Load(o); (err == nil) != (level == "untrusted") || err != nil && !strings.Contains(err.Error(), "shop/.kcodex/config.toml: ") {
 			t.Errorf("%s: what is no profile: %v", level, err)
 		}
+	}
+}
+
+// TestFrom: each line knows the file it is written in, and which line of that.
+func TestFrom(t *testing.T) {
+	o, tmp := said(t, map[string]string{
+		"etc/config.toml":          "[permissions.base.filesystem]\n\":root\" = \"read\"\n\n\"~/notes\" = \"deny\"\n",
+		"home/config.toml":         "default_permissions = \"mine\"\n[permissions.mine]\nextends = \"base\"\n[permissions.mine.filesystem]\n\"~/notes\" = \"read\"\n[permissions.mine.filesystem.\":workspace_roots\"]\n\".\" = \"write\"\n\"docs\" = \"read\"\n",
+		"shop/.kcodex/config.toml": "# ours\n[permissions.mine.filesystem]\n\":workspace_roots\" = { \"docs\" = \"deny\" }\n",
+		"etc/requirements.toml":    "[permissions.filesystem]\ndeny_read = [\n  \"~/keys\",\n]\n",
+	})
+	o.Overrides = over(t, `permissions.mine.filesystem.:workspace_roots.src="read"`)
+	p, notes, err := picked(o, "")
+	if err != nil || len(notes) > 0 {
+		t.Fatal(err, notes)
+	}
+	var all []string
+	for _, tab := range append([]access.Profile{p.Profile}, p.Limits...) {
+		for _, l := range tab.Files {
+			all = append(all, strings.ReplaceAll(l.String()+" "+l.From+" "+l.In, tmp, "TMP"))
+		}
+	}
+	want := []string{
+		":root = read TMP/etc/config.toml:2 ",
+		"~/notes = read TMP/home/config.toml:5 ",
+		":workspace_roots = write TMP/home/config.toml:7 ",
+		":workspace_roots/docs = read TMP/home/config.toml:8 ",
+		":workspace_roots/src = read -c ",
+		":workspace_roots/docs = deny TMP/shop/.kcodex/config.toml:3 TMP/shop",
+		"~/keys = deny TMP/etc/requirements.toml:2 ",
+	}
+	if !reflect.DeepEqual(all, want) {
+		t.Errorf("%s\nwant\n%s", strings.Join(all, "\n"), strings.Join(want, "\n"))
+	}
+	if got := p.Limits[0].By + " " + p.Limits[1].By; strings.ReplaceAll(got, tmp, "TMP") != "TMP/shop/.kcodex/config.toml TMP/etc/requirements.toml" {
+		t.Errorf("by %s", got)
+	}
+}
+
+// TestDenyReadAdds: of two files of requirements the higher one has its way, but for what nobody may read: each adds
+// to that.
+func TestDenyReadAdds(t *testing.T) {
+	o, tmp := said(t, map[string]string{"etc/requirements.toml": "[permissions.filesystem]\ndeny_read = [\"TMP/shop/docs\"]\n[config_server]\nbase_url = \"http://config.test\"\n"})
+	o.Fetch = func(string) (*Bundle, error) {
+		return &Bundle{Requirements: Fragments{EnterpriseManaged: []Fragment{{ID: "req-1", Name: "org", Contents: "[permissions.filesystem]\ndeny_read = [\"" + tmp + "/shop/src\"]\n"}}}}, nil
+	}
+	p, _, err := picked(o, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]access.Mode{"docs/a": "deny", "src/a": "deny", "web/a": "write"} {
+		if got := mayAt(t, p, tmp, "shop", path); got != want {
+			t.Errorf("%s: %s, want %s", path, got, want)
+		}
+	}
+	if len(p.Limits) != 1 || p.Limits[0].By != "the requirements" {
+		t.Errorf("by %+v", p.Limits)
 	}
 }
 
@@ -292,6 +363,7 @@ func TestFoldersTogether(t *testing.T) {
 // TestWrong: what nobody understands, or what would not be kept to, stops kcodex, with the file and the line.
 func TestWrong(t *testing.T) {
 	user := func(text string) map[string]string { return map[string]string{"home/config.toml": text} }
+	admin := func(text string) map[string]string { return map[string]string{"etc/requirements.toml": text} }
 	for name, tt := range map[string]struct {
 		files map[string]string
 		says  string
@@ -313,6 +385,28 @@ func TestWrong(t *testing.T) {
 		"the old way, more":  {user("sandbox_mode = \"workspace-write\"\n[sandbox_workspace_write]\nwritable_roots = [\"/data\"]\nnetwork_access = true\nexclude_slash_tmp = true\nexclude_tmpdir_env_var = false\n"), "default_permissions = \"mine\"\n\n[permissions.mine]\nextends = \":workspace\"\n\n[permissions.mine.filesystem]\n\":slash_tmp\" = \"read\"\n\"/data\" = \"write\"\n\n[permissions.mine.network]\nenabled = true\n"},
 		"the old way, wrong": {user("sandbox_mode = \"readonly\"\n"), "as if it were not there"},
 		"a project's":        {map[string]string{"shop/.kcodex/config.toml": "sandbox_mode = \"danger-full-access\"\n"}, "shop/.kcodex/config.toml:1: sandbox_mode is how"},
+		"an admin's":         {admin("allowed_sandbox_modes = [\"read-only\", \"workspace-write\"]\n"), "etc/requirements.toml:1: allowed_sandbox_modes is how Codex said it once, and kcodex does not keep to it. In its place, write:\n\ndefault_permissions = \":read-only\"\n\n[allowed_permission_profiles]\n\":read-only\" = true\n\":workspace\" = true\n"},
+
+		"an admin's, the widest first":           {admin("allowed_sandbox_modes = [\"danger-full-access\", \"workspace-write\"]\n"), "default_permissions = \":workspace\"\n\n[allowed_permission_profiles]\n\":workspace\" = true\n\":danger-full-access\" = true\n"},
+		"an admin's, one of a name nobody knows": {admin("allowed_sandbox_modes = [\"external\", \"danger-full-access\", \"read-only\"]\n"), "default_permissions = \":read-only\"\n\n[allowed_permission_profiles]\n\":read-only\" = true\n\":danger-full-access\" = true\n"},
+
+		"allowed, no such": {admin("default_permissions = \"corp\"\n[allowed_permission_profiles]\ncorp = true\n"), "they do not describe the profile \"corp\""},
+		"allowed, the user's": {map[string]string{"etc/requirements.toml": "default_permissions = \"mine\"\n[allowed_permission_profiles]\nmine = true\n", "home/config.toml": mine},
+			"they do not describe the profile \"mine\". home/config.toml:2 does, and could say anything there: it has to be in the requirements"},
+		"two admins": {map[string]string{"etc/requirements.toml": "default_permissions = \":workspace\"\n[allowed_permission_profiles]\n\":workspace\" = true\n", "etc/managed_config.toml": "default_permissions = \":read-only\"\n"},
+			"allowed_permission_profiles does not have :read-only, and etc/managed_config.toml:1 says that it holds"},
+		"an admin's, no such":     {map[string]string{"etc/managed_config.toml": "default_permissions = \"corp\"\n"}, "etc/managed_config.toml:1: there is no permission profile \"corp\""},
+		"allowed, and none holds": {admin("[allowed_permission_profiles]\n\":read-only\" = true\n"), "then default_permissions has to say what holds"},
+		"allowed, not that":       {admin("default_permissions = \":workspace\"\n[allowed_permission_profiles]\n\":read-only\" = true\n"), "is not one that allowed_permission_profiles allows"},
+		"allowed, false":          {admin("default_permissions = \":workspace\"\n[allowed_permission_profiles]\n\":read-only\" = true\n\":workspace\" = false\n"), "is not one that allowed_permission_profiles allows"},
+		"no list":                 {admin("default_permissions = \":workspace\"\n"), "allowed_permission_profiles does not say which are"},
+		"a list is no list":       {admin("allowed_permission_profiles = [\":read-only\"]\n"), "etc/requirements.toml): cannot decode TOML array"},
+		"a list, wrong":           {admin("[allowed_permission_profiles]\n\":read-only\" = \"yes\"\n"), "cannot decode TOML string into bool"},
+		"a name of two things":    {admin("[permissions.network]\nenabled = false\n"), "etc/requirements.toml:1: permissions.network: this kcodex cannot keep to that"},
+		"deny_write":              {admin("[permissions.filesystem]\ndeny_write = [\"/x\"]\n"), "all that is known there is deny_read"},
+		"deny_read, a name":       {admin("[permissions.filesystem]\ndeny_read = [\"secrets.yaml\"]\n"), "etc/requirements.toml:2"},
+		"deny_read, a place":      {admin("[permissions.filesystem]\ndeny_read = [\":root\"]\n"), "is no path"},
+		"an admin's colon":        {admin("[permissions.\":read-only\"]\n"), "begins with a colon"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			o, tmp := said(t, tt.files)
@@ -321,5 +415,68 @@ func TestWrong(t *testing.T) {
 				t.Errorf("%v\nwant %s", err, tt.says)
 			}
 		})
+	}
+}
+
+// TestProfiles: what there is to choose from, and what may be.
+func TestProfiles(t *testing.T) {
+	files := map[string]string{
+		"home/config.toml": mine,
+		"etc/requirements.toml": "default_permissions = \":read-only\"\n[allowed_permission_profiles]\n\":read-only\" = true\nours = true\nbroken = true\nmine = false\n" +
+			"[permissions.ours]\ndescription = \"the office's\"\n[permissions.ours.filesystem]\n\":root\" = \"read\"\n[permissions.broken]\nextends = \"gone\"\n",
+	}
+	o, _ := said(t, files)
+	s, err := Load(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := s.Profiles()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var all []string
+	for _, i := range p.List() {
+		not, _, _ := strings.Cut(i.Not[strings.LastIndex(i.Not, "/")+1:], ":")
+		all = append(all, fmt.Sprintf("%s|%s|%s", i.Name, i.Description, not))
+	}
+	want := []string{":read-only||", ":workspace||permissions ", ":danger-full-access||permissions ", "broken||requirements.toml", "mine|the shop|permissions mine", "ours|the office's|"}
+	if !reflect.DeepEqual(all, want) {
+		t.Errorf("%q, want %q", all, want)
+	}
+	if err := p.Yolo(); err == nil || !strings.Contains(err.Error(), "the requirements allow :read-only, broken, ours") {
+		t.Errorf("-yolo: %v", err)
+	}
+	if got, _, err := p.Get("ours"); err != nil || got.Called() != "ours" {
+		t.Errorf("%+v, %v", got, err)
+	}
+	if _, _, err := p.Get("nobody's"); err == nil {
+		t.Error("a name of nobody's")
+	}
+	v, warnings, err := s.Enforce()
+	if err != nil || v.DefaultPermissions != ":read-only" || len(warnings) > 0 {
+		t.Errorf("%q, %q, %v", v.DefaultPermissions, warnings, err)
+	}
+
+	for name, tt := range map[string]struct{ files, flags, says string }{
+		"nothing":        {"", "", ""},
+		"files to read":  {"[permissions.filesystem]\ndeny_read = [\"/keys\"]\n", "", "files that are not to be read (TMP/etc/requirements.toml)"},
+		"another beside": {"", "default_permissions=\":read-only\"", "the command line has default_permissions = \":read-only\" too"},
+		"the same":       {"", "default_permissions=\":danger-full-access\"", ""},
+	} {
+		o, tmp := said(t, map[string]string{"etc/requirements.toml": tt.files, "home/config.toml": mine})
+		if tt.flags != "" {
+			o.Overrides = over(t, tt.flags)
+		}
+		s, err := Load(o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		p, err := s.Profiles()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := p.Yolo(); (err == nil) != (tt.says == "") || err != nil && !strings.Contains(err.Error(), strings.ReplaceAll(tt.says, "TMP", tmp)) {
+			t.Errorf("-yolo, %s: %v, want %q", name, err, tt.says)
+		}
 	}
 }
