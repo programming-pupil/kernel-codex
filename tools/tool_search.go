@@ -66,7 +66,7 @@ func (d deferred) Spec() codexapi.Tool {
 // tools of examples/shop. Codex made it before every request, searched or
 // not, which took 113 ms for those of one session, and now keeps it until
 // the tools change (ToolSearchHandlerCache, pull request 27258).
-func ToolSearch() Tool { return Parallel(toolSearch{}) }
+func ToolSearch() Tool { return Parallel(Free(toolSearch{})) }
 
 type toolSearch struct{}
 

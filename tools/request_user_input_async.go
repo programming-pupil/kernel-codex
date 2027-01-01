@@ -29,7 +29,7 @@ import (
 //
 // Give it to a model whose catalog entry lists it
 // (models.Info.AsksWithoutWaiting), where somebody reads the questions.
-func RequestUserInputAsync() Tool { return FinishOnCancel(Parallel(requestUserInputAsync{})) }
+func RequestUserInputAsync() Tool { return FinishOnCancel(Parallel(Free(requestUserInputAsync{}))) }
 
 // requestUserInputAsyncSpec is Codex's schema, word for word
 // (core/src/tools/handlers/request_user_input_async.rs), and Codex's

@@ -53,6 +53,7 @@ type Cells struct {
 type cell struct {
 	*codemode.Cell
 	id     int
+	call   string // the call that started it. Lesson 110
 	source string // the script, for Kept
 	note   string // of tools it calls that there are none of (missing)
 	told   bool   // somebody has its end
@@ -136,7 +137,7 @@ func (t *Cells) start(ctx context.Context, s codemode.Script, w whole, call Call
 		}
 		s.Notify = func(text string) { t.notice(codexapi.ScriptNotice(it, id, text)) }
 	}
-	c := &cell{Cell: codemode.Start(ctx, s), id: t.next, source: s.Source, note: note, whole: w}
+	c := &cell{Cell: codemode.Start(ctx, s), id: t.next, call: call.ID, source: s.Source, note: note, whole: w}
 	t.next++
 	t.cells = append(t.cells, c)
 	return c, nil

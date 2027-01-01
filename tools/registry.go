@@ -290,6 +290,40 @@ func (r *Registry) RunOutput(ctx context.Context, call codexapi.Item) (out codex
 	fail := func(format string, args ...any) (codexapi.Result, bool) {
 		return codexapi.Result{Text: "error: " + fmt.Sprintf(format, args...)}, false
 	}
+	e, c, wrong := r.find(ctx, call)
+	if wrong != "" {
+		return fail("%s", wrong)
+	}
+	defer func() {
+		if v := recover(); v != nil {
+			out, success = fail("%s panicked: %v", call.QualifiedName(), v)
+		}
+	}()
+	if fits := c.Turn.Fits; fits != nil { // Lesson 106: what a script calls has no part, and Truncation goes for it
+		c.Turn.Truncation = fits(call.CallID)
+	}
+	var err error
+	if p, ok := as[PartsTool](e.tool); ok { // Lesson 59
+		out, err = p.HandleParts(ctx, c)
+	} else {
+		out.Text, err = e.tool.Handle(ctx, c)
+	}
+	var told *Failure
+	if errors.As(err, &told) { // Lesson 70
+		return told.Result, false
+	}
+	if err != nil {
+		return fail("%v", err)
+	}
+	return out, true
+}
+
+// find is the tool that call is for, and the call as it gets it; or what is
+// wrong with it, which the model reads after "error: ".
+func (r *Registry) find(ctx context.Context, call codexapi.Item) (e entry, c Call, wrong string) {
+	fail := func(format string, args ...any) (entry, Call, string) {
+		return entry{}, Call{}, fmt.Sprintf(format, args...)
+	}
 	name := call.Name
 	if call.Type == "tool_search_call" { // Lesson 65: it says in its type what it calls
 		name = codexapi.ToolSearchTool
@@ -322,31 +356,9 @@ func (r *Registry) RunOutput(ctx context.Context, call codexapi.Item) (out codex
 			return fail("the arguments do not fit the schema of %s:\n%v", call.QualifiedName(), err)
 		}
 	}
-	defer func() {
-		if v := recover(); v != nil {
-			out, success = fail("%s panicked: %v", call.QualifiedName(), v)
-		}
-	}()
-	c := Call{ID: call.CallID, Namespace: call.Namespace, Name: name, Arguments: call.Arguments,
+	return e, Call{ID: call.CallID, Namespace: call.Namespace, Name: name, Arguments: call.Arguments,
 		Turn:     TurnOf(ctx), // Lesson 50: what the session put in the turn's context
-		Freeform: freeform, Input: call.Input}
-	if fits := c.Turn.Fits; fits != nil { // Lesson 106: what a script calls has no part, and Truncation goes for it
-		c.Turn.Truncation = fits(call.CallID)
-	}
-	var err error
-	if p, ok := as[PartsTool](e.tool); ok { // Lesson 59
-		out, err = p.HandleParts(ctx, c)
-	} else {
-		out.Text, err = e.tool.Handle(ctx, c)
-	}
-	var told *Failure
-	if errors.As(err, &told) { // Lesson 70
-		return told.Result, false
-	}
-	if err != nil {
-		return fail("%v", err)
-	}
-	return out, true
+		Freeform: freeform, Input: call.Input}, ""
 }
 
 // Parallel says whether calls to the tool named may run alongside other

@@ -1038,6 +1038,7 @@ func toolset(reg *tools.Registry) engine.Toolset {
 		// Lesson 49: a tool that finishes its calls itself when the turn is stopped
 		FinishesOnCancel: reg.FinishesOnCancel,
 		MakesCalls:       reg.MakesCalls, // Lesson 72: exec and wait; what they run takes the places
+		Approval:         reg.Approval,   // Lesson 110: what somebody has to agree to first
 	}
 }
 

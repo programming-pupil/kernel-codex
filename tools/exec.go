@@ -133,6 +133,10 @@ type Turn struct {
 	// turn's next request, what the user steered in, say; closed already,
 	// if something does now. nil: nothing ever comes. Lesson 68.
 	Came func() <-chan struct{}
+	// Held is how long the script that the call script started has stood still
+	// for the user, who was asked about its calls, and a channel that is closed
+	// once it goes on, if it stands still now. nil: nobody is asked. Lesson 110.
+	Held func(script string) (total time.Duration, asking <-chan struct{})
 }
 
 type turnKey struct{}
@@ -180,7 +184,7 @@ func WriteStdin() Tool { return Parallel(writeStdin{}) }
 // is checked against all of them; a model may be offered fewer (Offer).
 // strict is false, as in Codex: the optional parameters may be left out.
 var (
-	execCommandSpec = execCommandTool(execParams{tty: true, shell: true, login: true})
+	execCommandSpec = execCommandTool(execParams{tty: true, shell: true, login: true, why: true})
 	writeStdinSpec  = codexapi.Tool{
 		Type: "function", Name: "write_stdin", Strict: false,
 		Description: "Writes characters to an existing unified exec session and returns recent output.",
@@ -195,12 +199,15 @@ var (
 )
 
 // execParams are the parameters exec_command may do without.
-type execParams struct{ tty, shell, login bool }
+type execParams struct {
+	tty, shell, login, why bool
+	must                   bool // it may not do without why, says the schema
+}
 
 // execCommandTool is exec_command's description, with the parameters in p;
 // without tty, it says no word of a PTY either.
 func execCommandTool(p execParams) codexapi.Tool {
-	in, tty, sh := "", "", ""
+	in, tty, sh, why := "", "", "", ""
 	if p.tty {
 		in = " in a PTY"
 		tty = `"tty":{"type":"boolean","description":"True allocates a PTY for the command; false or omitted uses plain pipes."},`
@@ -211,16 +218,23 @@ func execCommandTool(p execParams) codexapi.Tool {
 	if p.login {
 		sh += `"login":{"type":"boolean","description":"Request login-shell startup. Omit to inherit."},`
 	}
+	required := `"cmd"`
+	if p.must {
+		required += `,"justification"`
+	}
+	if p.why { // Lesson 110: Codex has a justification too, of a command that is to run without the sandbox
+		why = `"justification":{"type":"string","description":"The user is asked before a command runs. In one short sentence, in their language: what this one changes, and why it is needed. They read it above the command itself."},`
+	}
 	return codexapi.Tool{
 		Type: "function", Name: "exec_command", Strict: false,
 		Description: "Runs a command" + in + ", returning output or a session ID for ongoing interaction.",
 		Parameters: json.RawMessage(`{"type":"object","properties":{` +
 			`"cmd":{"type":"string","description":"Shell command to execute."},` +
 			`"workdir":{"type":"string","description":"Working directory for the command. Defaults to the turn cwd."},` +
-			tty + sh +
+			tty + sh + why +
 			`"yield_time_ms":{"type":"number","description":"Wait before yielding output. Defaults to 10000 ms; effective range is 250-30000 ms."},` +
 			`"max_output_tokens":{"type":"number","description":"Output token budget. Defaults to 10000 tokens; larger requests may be capped by policy."}` +
-			`},"required":["cmd"],"additionalProperties":false}`),
+			`},"required":[` + required + `],"additionalProperties":false}`),
 		OutputSchema: json.RawMessage(unifiedexec.DataSchema), // Lesson 70
 	}
 }
@@ -233,9 +247,21 @@ func execCommandTool(p execParams) codexapi.Tool {
 // calls it then refuses. Lesson 54. Any other tool, a program's own
 // exec_command included, is t as it is.
 func Offer(t codexapi.Tool, noTTY bool, sh usershell.Commands) codexapi.Tool {
+	return offer(t, noTTY, sh, false)
+}
+
+// OfferAsked is Offer in a session whose user is asked before commands run:
+// exec_command has a parameter for why, and has to have it, as the model is
+// told: while it was optional, gpt-6-luna gave none for five commands out of
+// five. A command that comes without is asked about all the same. Lesson 110.
+func OfferAsked(t codexapi.Tool, noTTY bool, sh usershell.Commands) codexapi.Tool {
+	return offer(t, noTTY, sh, true)
+}
+
+func offer(t codexapi.Tool, noTTY bool, sh usershell.Commands, why bool) codexapi.Tool {
 	if t.Name == execCommandSpec.Name && bytes.Equal(t.Parameters, execCommandSpec.Parameters) {
 		known := sh.User.Known()
-		return execCommandTool(execParams{tty: !noTTY, shell: known, login: known && !sh.NoLogin})
+		return execCommandTool(execParams{tty: !noTTY, shell: known, login: known && !sh.NoLogin, why: why, must: why})
 	}
 	return t
 }
@@ -260,6 +286,17 @@ var errNoTerminals = errors.New("this session runs no commands")
 
 type execCommand struct{}
 
+type execArgs struct {
+	Cmd             string  `json:"cmd"`
+	Workdir         string  `json:"workdir"`
+	TTY             bool    `json:"tty"`
+	Shell           string  `json:"shell"`
+	Login           *bool   `json:"login"`
+	Justification   string  `json:"justification"` // Lesson 110
+	YieldTimeMS     *uint64 `json:"yield_time_ms"`
+	MaxOutputTokens *uint   `json:"max_output_tokens"`
+}
+
 func (execCommand) Spec() codexapi.Tool { return execCommandSpec }
 
 func (t execCommand) Handle(ctx context.Context, call Call) (string, error) {
@@ -272,15 +309,7 @@ func (t execCommand) Handle(ctx context.Context, call Call) (string, error) {
 func (execCommand) HandleParts(ctx context.Context, call Call) (codexapi.Result, error) {
 	var none codexapi.Result
 	start := time.Now()
-	var args struct {
-		Cmd             string  `json:"cmd"`
-		Workdir         string  `json:"workdir"`
-		TTY             bool    `json:"tty"`
-		Shell           string  `json:"shell"`
-		Login           *bool   `json:"login"`
-		YieldTimeMS     *uint64 `json:"yield_time_ms"`
-		MaxOutputTokens *uint   `json:"max_output_tokens"`
-	}
+	var args execArgs
 	if err := decodeArguments(call.Arguments, &args); err != nil {
 		return none, err
 	}
@@ -365,6 +394,15 @@ func within(dir, name string) string {
 	return filepath.Join(dir, name)
 }
 
+// absolute is dir, "" the directory the program is in, as whoever is asked is to
+// see it. Lesson 110.
+func absolute(dir string) string {
+	if abs, err := filepath.Abs(dir); err == nil {
+		return abs
+	}
+	return dir
+}
+
 // isDir says whether dir is a directory: "" is the one the program is in.
 func isDir(dir string) bool {
 	info, err := os.Stat(cmp.Or(dir, "."))
@@ -387,6 +425,13 @@ func stopped(took time.Duration, session int) string {
 
 type writeStdin struct{}
 
+type writeArgs struct {
+	SessionID       int     `json:"session_id"`
+	Chars           string  `json:"chars"`
+	YieldTimeMS     *uint64 `json:"yield_time_ms"`
+	MaxOutputTokens *uint   `json:"max_output_tokens"`
+}
+
 func (writeStdin) Spec() codexapi.Tool { return writeStdinSpec }
 
 func (t writeStdin) Handle(ctx context.Context, call Call) (string, error) {
@@ -396,12 +441,7 @@ func (t writeStdin) Handle(ctx context.Context, call Call) (string, error) {
 
 func (writeStdin) HandleParts(ctx context.Context, call Call) (codexapi.Result, error) {
 	var none codexapi.Result
-	var args struct {
-		SessionID       int     `json:"session_id"`
-		Chars           string  `json:"chars"`
-		YieldTimeMS     *uint64 `json:"yield_time_ms"`
-		MaxOutputTokens *uint   `json:"max_output_tokens"`
-	}
+	var args writeArgs
 	if err := decodeArguments(call.Arguments, &args); err != nil {
 		return none, err
 	}

@@ -484,6 +484,15 @@ func (m *Manager) Dir(id int) string {
 	return ""
 }
 
+// Typed is the command id if it can be typed at: it runs, on a terminal. Else
+// it is "". Lesson 110.
+func (m *Manager) Typed(id int) string {
+	if s := m.lookup(id); s != nil && s.cmd.typeIn != nil && !s.cmd.hasExited() {
+		return s.line
+	}
+	return ""
+}
+
 // TerminateAll stops every command in the table, and all they started,
 // and returns once they exited. A call waiting on one gets its exit
 // code. Commands started later run as before. Codex:

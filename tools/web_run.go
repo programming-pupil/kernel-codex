@@ -44,7 +44,7 @@ func WebRun() Tool {
 		}
 		return search(ctx, c)
 	})
-	return Namespaced(WebNamespace, "Tools in the web namespace.", Parallel(run))[0]
+	return Namespaced(WebNamespace, "Tools in the web namespace.", Parallel(Free(run)))[0]
 }
 
 // The description and the schema are Codex's, unchanged: see

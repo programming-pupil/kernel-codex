@@ -17,7 +17,7 @@ import (
 // It answers with what was so as the request went out that the model answers with this call:
 // what the calls beside it return is not in it, nor is the reply itself. Codex has it so too: it
 // goes by the last usage the server told it of.
-func GetContextRemaining() Tool { return Parallel(contextRemaining{}) }
+func GetContextRemaining() Tool { return Parallel(Free(contextRemaining{})) }
 
 var contextRemainingSpec = codexapi.Tool{
 	Type: "function", Name: "get_context_remaining", Strict: false,

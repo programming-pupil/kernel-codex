@@ -25,7 +25,7 @@ const NewContextName = "new_context"
 //
 // A script has none of it (DirectOnly): it would be the end of the conversation that is waiting
 // for the script. Codex has it so too.
-func NewContext() Tool { return DirectOnly(Parallel(newContext{}))[0] }
+func NewContext() Tool { return DirectOnly(Parallel(Free(newContext{})))[0] }
 
 // NewContextStarts is what it returns. It is read after the fact, in the new window.
 const NewContextStarts = "The new context window starts right after this."

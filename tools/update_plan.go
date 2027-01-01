@@ -17,7 +17,7 @@ import (
 // the description costs its tokens in every request. Codex gives the
 // model update_plan only if the config says so ([tools.update_plan]
 // enabled = true), since August 2026; so does kcodex exec.
-func UpdatePlan() Tool { return updatePlan{} }
+func UpdatePlan() Tool { return Free(updatePlan{}) }
 
 // updatePlanSpec is Codex's, word for word
 // (core/src/tools/handlers/plan_spec.rs). The description says what a call

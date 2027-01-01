@@ -89,17 +89,23 @@ func (applyPatch) Watch() func(piece string) string {
 }
 
 func (applyPatch) Handle(ctx context.Context, call Call) (string, error) {
-	text := call.Input // Lesson 56: the patch as the model wrote it
-	if !call.Freeform {
-		var args struct {
-			Input string `json:"input"`
-		}
-		if err := decodeArguments(call.Arguments, &args); err != nil {
-			return "", err
-		}
-		text = args.Input
+	text, err := patchOf(call)
+	if err != nil {
+		return "", err
 	}
 	return runPatch(ctx, call.Turn, call.Turn.Cwd, text)
+}
+
+// patchOf is the patch as the model wrote it.
+func patchOf(call Call) (string, error) {
+	if call.Freeform { // Lesson 56
+		return call.Input, nil
+	}
+	var args struct {
+		Input string `json:"input"`
+	}
+	err := decodeArguments(call.Arguments, &args)
+	return args.Input, err
 }
 
 // runPatch applies a patch for a call, exec_command's too, and adds what it

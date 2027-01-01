@@ -26,7 +26,7 @@ const (
 // (Turn.Clock), in UTC, to the second. Nothing else in a request says what
 // time it is.
 func CurrTime() Tool {
-	return Namespaced(clockNamespace, clockDescription, Parallel(currTime{}))[0]
+	return Namespaced(clockNamespace, clockDescription, Parallel(Free(currTime{})))[0]
 }
 
 var currTimeSpec = codexapi.Tool{
@@ -63,7 +63,7 @@ const maxSleep = 12 * time.Hour
 // It runs alone: a call after it in the same reply is one the model wants
 // made afterwards.
 func Sleep() Tool {
-	return Namespaced(clockNamespace, clockDescription, sleep{})[0]
+	return Namespaced(clockNamespace, clockDescription, Free(sleep{}))[0]
 }
 
 var sleepSpec = codexapi.Tool{

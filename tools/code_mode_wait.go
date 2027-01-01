@@ -28,7 +28,7 @@ const CodeModeWaitName = "wait"
 //
 // Like exec it runs alone among the calls of a reply, and is itself no call
 // that others wait for: those are the script's (MakesCalls).
-func CodeModeWait() Tool { return FinishOnCancel(codeModeWait{}) }
+func CodeModeWait() Tool { return FinishOnCancel(Free(codeModeWait{})) }
 
 type codeModeWait struct{}
 
@@ -105,7 +105,7 @@ func (turn Turn) look(ctx context.Context, c *cell, d time.Duration, maxTokens *
 	if turn.Came != nil {
 		came = turn.Came()
 	}
-	c.Wait(ctx, d, came)
+	turn.wait(ctx, c, d, came)
 	if rest := minYield - time.Since(start); rest > 0 && closed(came) {
 		c.Wait(ctx, rest, nil)
 	}
@@ -125,6 +125,55 @@ func (turn Turn) look(ctx context.Context, c *cell, d time.Duration, maxTokens *
 		return codexapi.Result{}, &Failure{r}
 	}
 	return r, nil
+}
+
+// wait waits for c, d at most, as c.Wait does; but the time the user takes to
+// say whether a call of its may run does not count. Told that the script runs
+// on, the model would ask again and again, for a request each time, and find it
+// where it was. Lesson 110.
+func (turn Turn) wait(ctx context.Context, c *cell, d time.Duration, came <-chan struct{}) {
+	if turn.Held == nil {
+		c.Wait(ctx, d, came)
+		return
+	}
+	before, _ := turn.Held(c.call)
+	for start := time.Now(); ; {
+		held, asking := turn.Held(c.call)
+		if asking != nil {
+			c.Wait(ctx, forever, either(asking, came))
+			if !closed(asking) || closed(came) || ctx.Err() != nil {
+				return
+			}
+			continue
+		}
+		left := d - (time.Since(start) - (held - before))
+		if left <= 0 {
+			return
+		}
+		began := time.Now()
+		c.Wait(ctx, left, came)
+		if time.Since(began) < left {
+			return // for something else than the time
+		}
+	}
+}
+
+const forever = 1 << 62 * time.Nanosecond
+
+// either is closed once a or b is; a will be.
+func either(a, b <-chan struct{}) <-chan struct{} {
+	if b == nil {
+		return a
+	}
+	c := make(chan struct{})
+	go func() {
+		defer close(c)
+		select {
+		case <-a:
+		case <-b:
+		}
+	}()
+	return c
 }
 
 // yields says whether the script of a call may run on when the call is

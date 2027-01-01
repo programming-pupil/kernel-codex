@@ -31,7 +31,7 @@ import (
 // (core/src/tools/handlers/view_image.rs), with one answer for all that
 // can be wrong with a file: "unable to process image: invalid or
 // unsupported image data". This one says what the file is instead.
-func ViewImage(root *os.Root) Tool { return Parallel(viewImage{root}) }
+func ViewImage(root *os.Root) Tool { return Parallel(Free(viewImage{root})) }
 
 type viewImage struct{ root *os.Root }
 

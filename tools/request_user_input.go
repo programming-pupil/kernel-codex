@@ -27,7 +27,7 @@ import (
 //
 // Give it to the model only where somebody can answer: with Turn.Ask nil a
 // call is an error. Codex's exec has the tool and refuses every call.
-func RequestUserInput() Tool { return FinishOnCancel(requestUserInput{}) }
+func RequestUserInput() Tool { return FinishOnCancel(Free(requestUserInput{})) }
 
 // requestUserInputSpec is Codex's schema, word for word
 // (core/src/tools/handlers/request_user_input_spec.rs). The description is

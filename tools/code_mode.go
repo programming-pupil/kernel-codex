@@ -38,7 +38,7 @@ const CodeModeName = manual.Exec
 //
 // With CodeModeWait beside it, it does not wait for longer than the script
 // asks for, ten seconds if it does not say: the script then runs on.
-func CodeMode() Tool { return FinishOnCancel(codeMode{}) }
+func CodeMode() Tool { return FinishOnCancel(Free(codeMode{})) }
 
 type codeMode struct{}
 
