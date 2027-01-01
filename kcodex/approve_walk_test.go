@@ -18,9 +18,11 @@ import (
 
 	"github.com/programming-pupil/kernel-codex/approval"
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/execpolicy"
 	"github.com/programming-pupil/kernel-codex/kcodex"
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
+	"github.com/programming-pupil/kernel-codex/remember"
 	"github.com/programming-pupil/kernel-codex/rollout"
 	"github.com/programming-pupil/kernel-codex/threadstore"
 	"github.com/programming-pupil/kernel-codex/tools"
@@ -40,6 +42,7 @@ type desk struct {
 	never    bool                // the policy of the turn
 	yes      map[string]string   // by call: what the user said yes to, sign
 	good     map[string]bool     // by sign: what they said yes to for the session
+	kept     execpolicy.Policy   // what they said yes to from now on, and it is written down: Lesson 116
 	no       map[string]bool     // by call
 	ran      map[string]bool     // by call: that somebody had to agree to
 	free     map[string]bool     // by call: that nobody had to
@@ -76,6 +79,27 @@ func (d *desk) sign(tool, text string) string {
 	return tool + ": " + text
 }
 
+// Rules and Keep are remember.Keeper: a file that cannot be written one time in four.
+func (d *desk) Rules() *execpolicy.Policy {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.kept.Clone()
+}
+
+func (d *desk) Keep(words [][]string, from remember.From) (string, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.r.IntN(4) == 0 {
+		d.saw("could not be kept")
+		return "", errors.New("the disk is full")
+	}
+	for _, w := range words {
+		d.noted("%s: kept %q", from.Call, w)
+		d.kept.Rules = append(d.kept.Rules, remember.Rule(w))
+	}
+	return "a drawer", nil
+}
+
 // approve is the user: they think for up to three minutes, and there are two. (Never
 // for two, to the second: which of the two comes first then is anybody's guess.)
 func (d *desk) approve(ctx context.Context, r kcodex.ApprovalRequest) (kcodex.ApprovalAnswer, error) {
@@ -101,6 +125,9 @@ func (d *desk) approve(ctx context.Context, r kcodex.ApprovalRequest) (kcodex.Ap
 	if d.good[d.sign(r.Tool, r.Text)] && !r.Once {
 		d.fail("asked again about %s", r.Text)
 	}
+	if !r.Once && d.kept.Allow(strings.Fields(r.Text)) != nil {
+		d.fail("asked about %s, and from now on is from now on", r.Text)
+	}
 	if d.question[r.CallID]++; d.question[r.CallID] > 1 {
 		d.saw("asked anew about the same call")
 	}
@@ -110,7 +137,7 @@ func (d *desk) approve(ctx context.Context, r kcodex.ApprovalRequest) (kcodex.Ap
 	if r.Script != "" {
 		d.saw("a script's call")
 	}
-	what, thinks := d.r.IntN(12), []time.Duration{0, 30 * time.Second, time.Minute, 3 * time.Minute}[d.r.IntN(4)]
+	what, thinks := d.r.IntN(13), []time.Duration{0, 30 * time.Second, time.Minute, 3 * time.Minute}[d.r.IntN(4)]
 	seen := d.sign(r.Tool, r.Text)
 	d.mu.Unlock()
 	if what == 0 {
@@ -148,9 +175,16 @@ func (d *desk) approve(ctx context.Context, r kcodex.ApprovalRequest) (kcodex.Ap
 		return kcodex.ApprovalAnswer{Decision: kcodex.ApprovedForSession}, nil
 	}
 	d.yes[r.CallID] = seen
+	if what == 12 && len(r.Keep) > 0 {
+		d.noted("yes to what begins as %s", r.CallID)
+		return kcodex.ApprovalAnswer{Decision: kcodex.ApprovedFromNowOn}, nil
+	}
 	d.noted("yes to %s", r.CallID)
 	return yes, nil
 }
+
+// minutes has a yes from now on be for whatever takes as long.
+var minutes, _ = remember.Parse("0 | | a |\n1 | | b |\n2 | | c |")
 
 // deskTool does nothing, for as many minutes as its first word says, and says so if
 // it was not to.
@@ -174,7 +208,16 @@ func (k deskTool) command(c tools.Call) string {
 func (k deskTool) Approval(_ context.Context, c tools.Call) approval.Request {
 	cmd := k.command(c)
 	runs, unclear := approval.Programs(filepath.Dir(k.d.script), strings.TrimLeft(cmd, "0123456789 "))
-	return approval.Request{Need: k.need, Kind: approval.Command, Text: cmd, Dir: filepath.Dir(k.d.script), Once: k.once, Runs: runs, Unclear: unclear}
+	var keep []remember.Offer // what begins with the same minutes, whatever it is
+	if words := strings.Fields(cmd); k.need == approval.Must && !k.once {
+		if h, ok := minutes.Allowed(k.d.Rules(), words, cmd); ok {
+			return approval.Request{Need: approval.Free, Kind: approval.Command, Text: cmd, Dir: filepath.Dir(k.d.script), Rules: []execpolicy.Hit{h}}
+		}
+		if cut, why := minutes.Cut(words); why == "" {
+			keep = []remember.Offer{{Words: cut.Words}}
+		}
+	}
+	return approval.Request{Keep: keep, Need: k.need, Kind: approval.Command, Text: cmd, Dir: filepath.Dir(k.d.script), Once: k.once, Runs: runs, Unclear: unclear}
 }
 
 func (k deskTool) Handle(ctx context.Context, c tools.Call) (string, error) {
@@ -193,6 +236,8 @@ func (k deskTool) Handle(ctx context.Context, c tools.Call) (string, error) {
 		d.saw("ran: yes")
 	case d.good[is] && !k.once:
 		d.saw("ran: yes from now on")
+	case d.kept.Allow(strings.Fields(cmd)) != nil && !k.once:
+		d.saw("ran: kept")
 	default:
 		d.fail("%s ran, %q, and nobody had said yes to it: %q", c.ID, is, d.yes[c.ID])
 	}
@@ -209,14 +254,16 @@ func (k deskTool) Handle(ctx context.Context, c tools.Call) (string, error) {
 
 // TestApprovalWalk goes through sessions at random. The model calls tools, one after
 // the other and side by side, and from scripts that run on when their turn is over; the
-// user says yes, yes from now on, no, no and stop, too late, or nothing; the window
+// user says yes, yes from now on, and to what begins so, which cannot be written down now and
+// then, no, no and stop, too late, or nothing; the window
 // they are asked in breaks, or says what is no answer; the file a command runs is written
 // anew before they are asked, while they think, and after; the turn is interrupted, or
 // suspended and gone on with; the policy changes; the conversation is made short; the
 // session is closed and resumed, forked, taken back a turn. Whatever happens:
 //
 //   - nothing runs that nobody said yes to, to that call, or to the same from now on in
-//     this very session, with the file as it was when they read it;
+//     this very session, with the file as it was when they read it, or to what begins so, in
+//     any session, if that was written down;
 //   - what they said no to never runs, and the model reads that it did not;
 //   - they are asked one thing at a time, nothing twice that they said yes to from now on,
 //     nothing under the policy never, and nothing once the turn is stopped;
@@ -239,7 +286,7 @@ func TestApprovalWalk(t *testing.T) {
 		}
 	})
 	t.Log(saw)
-	for _, what := range []string{"ran: yes", "ran: yes from now on", "did not run: denied by user", "did not run: abort by user", "did not run: denied by timeout", "did not run: denied by nobody",
+	for _, what := range []string{"ran: yes", "ran: yes from now on", "ran: kept", "could not be kept", "did not run: denied by user", "did not run: abort by user", "did not run: denied by timeout", "did not run: denied by nobody",
 		"did not run: denied by policy", "did not run: abort by stop", "stopped by the user's no", "too late: context canceled", "too late: context deadline exceeded", "asked anew about the same call",
 		"told that the file is another", "a script's call", "interrupted", "suspended", "gone on with", "resumed", "forked", "taken back", "made short"} {
 		if saw[what] < 5 {
@@ -312,7 +359,7 @@ func walkApprovals(t *testing.T, seed uint64, counted func(string)) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg := kcodex.Config{Model: m, ModelName: "fake", Store: st, ToolMode: kcodex.ToolModeCodeMode, Approve: d.approve, ApprovalTimeout: 2 * time.Minute,
+	cfg := kcodex.Config{Model: m, ModelName: "fake", Store: st, ToolMode: kcodex.ToolModeCodeMode, Approve: d.approve, ApprovalTimeout: 2 * time.Minute, Remember: d, Rememberable: minutes,
 		Tools: []kcodex.Tool{deskTool{"run", approval.Must, false, d}, kcodex.Parallel(deskTool{"side", approval.Must, false, d}), kcodex.Parallel(deskTool{"look", approval.Free, false, d}),
 			deskTool{"pay", approval.Must, true, d}, kcodex.CodeMode(), kcodex.CodeModeWait()}}
 	a, err := kcodex.New(cfg)
