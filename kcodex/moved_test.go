@@ -218,6 +218,9 @@ func TestMovedBackFromOllama(t *testing.T) {
 			t.Errorf("to %s: %+v, %+v", p.id, moved, not)
 		}
 	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
 	in := first.inputs(t)
 	if len(in) != 2 {
 		t.Fatalf("%d requests, want 2: one was refused", len(in))
@@ -255,6 +258,9 @@ func TestMovedToOllama(t *testing.T) {
 	moved, not := hears(t, s, kcodex.Input{kcodex.InputText("你搜的是什么词？")})
 	if len(moved) != 1 || moved[0].Rewritten.String() != "1 web search" || not != nil {
 		t.Errorf("moved: %+v, %+v", moved, not)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
 	}
 	got := strings.Join(local.api.Heard()[0], "\n")
 	for _, want := range []string{"回答只用一句话。", "call web_search: {", `"query":"退款 几天到账"`, "assistant: 三天。", "user: 你搜的是什么词？"} {
@@ -304,6 +310,9 @@ func TestMovedToNobodyKnowsWhom(t *testing.T) {
 	}
 	if moved, not := hears(t, s, kcodex.Input{kcodex.InputText("第四问")}); moved != nil || not != nil || len(next.api.Requests()) != 4 {
 		t.Errorf("the turn after: %+v, %+v, %d requests", moved, not, len(next.api.Requests()))
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
 	}
 	last := next.api.Requests()[3]
 	var body codexapi.ResponsesRequest
