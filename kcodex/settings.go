@@ -38,12 +38,15 @@ var ErrSettings = session.ErrSettings
 // Value returns a pointer to v: what a field of a SettingsUpdate holds.
 func Value[T any](v T) *T { return session.Value(v) }
 
-// allowed is the check of Config.AllowedModels: a model not in it is
-// refused. nil allows any.
-func allowed(models []string) func(Settings) error {
+// allowed is the check of Config.AllowedModels and AllowedApprovals: what is not
+// in them is refused. nil allows any.
+func allowed(models, approvals []string) func(Settings) error {
 	return func(st Settings) error {
 		if models != nil && !slices.Contains(models, st.Model) {
 			return fmt.Errorf("model %q is not allowed: %s are", st.Model, strings.Join(models, ", "))
+		}
+		if approvals != nil && !slices.Contains(approvals, st.Approval) { // Lesson 110
+			return fmt.Errorf("approval policy %q is not allowed: %s are", st.Approval, strings.Join(approvals, ", "))
 		}
 		return nil
 	}

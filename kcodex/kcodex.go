@@ -126,11 +126,42 @@ type Config struct {
 	AllowedModels []string
 	// Approval is the approval policy each session starts with:
 	// ApprovalUntrusted, ApprovalOnRequest, ApprovalNever. "": on-request,
-	// Codex's default. kcodex asks nobody yet: a session keeps it, for
-	// the lessons on approval. Lesson 23.
+	// Codex's default. Lesson 23. The first two ask about every command and
+	// patch, so far; never asks about none, and lets none run: package session
+	// says how they differ. Lesson 110.
 	Approval string
-	// BypassApprovals says that every call may run, and nobody is asked. So it is
-	// so far, whether one says so or not; who needs it says so. Lesson 110.
+	// AllowedApprovals, if not nil, are the policies a session may have, as
+	// AllowedModels are the models. An admin's allowed_approval_policies goes
+	// here. Lesson 110.
+	AllowedApprovals []string
+	// Approve, if set, is asked before a call runs that changes something: a
+	// command, a patch, what is typed at a program, a tool of the host's or of
+	// Tools that does not say it is free (FreeTool). The call waits, and keeps
+	// its place: those behind it wait too. nil: there is nobody to ask, and
+	// commands, patches and input do not run. The model reads that nobody was
+	// there, and hands over what it would have run. (Other tools run: Tools has
+	// them because the program wants them called.)
+	//
+	// One call is asked about at a time, in the order they came, in a goroutine
+	// of its own. (The one before may still be returning, if its question was
+	// closed.) What it returns: Approved, this once; ApprovedForSession, this and
+	// whatever is the same, to the letter, while the session is open; Denied, the
+	// turn goes on, and the model reads Note, the user's words; Abort, and the
+	// turn stops too. An error, and what is none of these, is taken for nobody's
+	// answer: the call does not run, and a Warning says so.
+	//
+	// ctx ends once the question is closed: by ApprovalTimeout, or by the turn
+	// being stopped. Approve must return then, and what it returns goes nowhere.
+	//
+	// It is no sandbox. The user agrees to a command, and what that does is up to
+	// the programs it starts. Lesson 110.
+	Approve func(ctx context.Context, r ApprovalRequest) (ApprovalAnswer, error)
+	// ApprovalTimeout is how long a call waits for Approve; past it, it does not
+	// run, and the turn goes on. 0: as long as it takes.
+	ApprovalTimeout time.Duration
+	// BypassApprovals has every call run, and nobody asked: kcodex exec's -yolo.
+	// Only where something else holds in what the model does: a container, a
+	// machine that has nothing on it. Lesson 110.
 	BypassApprovals bool
 	// Cwd is each session's working directory, an absolute path. "": the
 	// working directory of the process. The commands the user types run
@@ -333,7 +364,8 @@ type Config struct {
 	// event says so.
 	//
 	// What the tools do, they do with the rights of whoever runs them:
-	// kcodex cannot hold them to anything, no sandbox, no approval.
+	// kcodex cannot hold them to anything. Whether one is called at all, Approve
+	// is asked, if there is one (Lesson 110).
 	RunDynamicTool func(ctx context.Context, c DynamicToolCall) (ToolResult, error)
 	// DynamicToolTimeout is how long a call of RunDynamicTool may take,
 	// ctx's deadline. 0: as long as it takes, as with Codex. Lesson 66.
@@ -652,6 +684,8 @@ type Agent struct {
 	outputsDir string
 	// ask is Config.Ask: a Run calls it (Lesson 61).
 	ask func(context.Context, AskRequest) (Answers, error)
+	// approve is Config.Approve. Lesson 110.
+	approve func(context.Context, ApprovalRequest) (ApprovalAnswer, error)
 	// tools are the tools of every session, tool_search left out, and reg
 	// the registry of them: a session with DynamicTools has one of its own
 	// (Lesson 66). runDynamic is Config.RunDynamicTool: a Run calls it.
@@ -909,8 +943,24 @@ func New(cfg Config) (*Agent, error) {
 	if err := first.Check(); err != nil {
 		return nil, fmt.Errorf("kcodex: Config: %w", err)
 	}
-	if err := allowed(cfg.AllowedModels)(first); err != nil {
+	if err := allowed(cfg.AllowedModels, nil)(first); err != nil {
 		return nil, fmt.Errorf("kcodex: Config.ModelName: %w", err)
+	}
+	if err := allowed(nil, cfg.AllowedApprovals)(first); err != nil { // Lesson 110, as the next two
+		return nil, fmt.Errorf("kcodex: Config.Approval: %w", err)
+	}
+	if cfg.BypassApprovals && cfg.AllowedApprovals != nil {
+		return nil, errors.New("kcodex: Config.BypassApprovals and AllowedApprovals: with the one no policy holds, the other says which may")
+	}
+	if cfg.ApprovalTimeout < 0 {
+		return nil, fmt.Errorf("kcodex: Config.ApprovalTimeout is %s", cfg.ApprovalTimeout)
+	}
+	approvals := session.ApprovalsNobody
+	switch {
+	case cfg.BypassApprovals:
+		approvals = session.ApprovalsOff
+	case cfg.Approve != nil:
+		approvals = session.ApprovalsAsk
 	}
 	if err := cfg.CommandEnv.Policy.Check(); err != nil { // Lesson 53
 		return nil, fmt.Errorf("kcodex: Config.CommandEnv: %w", err)
@@ -949,7 +999,7 @@ func New(cfg Config) (*Agent, error) {
 			CommandEnv:     cfg.CommandEnv.Clone(),
 			Shell:          cfg.Shell,
 			NoLoginShell:   cfg.NoLoginShell,
-			Check:          allowed(slices.Clone(cfg.AllowedModels)),
+			Check:          allowed(slices.Clone(cfg.AllowedModels), slices.Clone(cfg.AllowedApprovals)),
 			Lookup:         look,
 			Verbosity:      cfg.Verbosity,
 			InstallationID: cfg.InstallationID,
@@ -961,7 +1011,11 @@ func New(cfg Config) (*Agent, error) {
 			OneTurn:        cfg.OneTurn, // Lesson 104
 			PrewarmWait:    cfg.PrewarmWait,
 			AskTimeout:     cfg.AskTimeout, // Lesson 61
-			Models:         cfg.Models,
+
+			Approvals:       approvals, // Lesson 110
+			ApprovalTimeout: cfg.ApprovalTimeout,
+
+			Models: cfg.Models,
 			Access: session.AccessPrograms{Program: cfg.AccessProgram, Daybreak: cfg.Daybreak,
 				Required: slices.Clone(cfg.RequiredAccessPrograms)},
 			WebSearch:      search,       // Lesson 63
@@ -996,6 +1050,7 @@ func New(cfg Config) (*Agent, error) {
 		ahead:            cmp.Or(cfg.AutoCompact.Ahead, compact.AheadPercent), // Lesson 104
 		idle:             cmp.Or(cfg.AutoCompact.Idle, compact.BeforeGone),    // Lesson 105
 		ask:              cfg.Ask,
+		approve:          cfg.Approve,
 		tools:            slices.Clone(cfg.Tools),
 		reg:              reg,
 		runDynamic:       cfg.RunDynamicTool,
@@ -1142,6 +1197,9 @@ type Session struct {
 	// hosted are the calls the program runs for the session. Lesson 72: they
 	// may outlive the turn, and the Run, they came in.
 	hosted hostCalls
+	// approving are the questions the program has whether a call may run, as
+	// hosted has the calls. Lesson 110.
+	approving hostCalls
 	// closing is set as Close begins: ResumeID lets the session close,
 	// then opens it anew (Lesson 41).
 	closing atomic.Bool

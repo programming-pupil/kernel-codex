@@ -407,8 +407,9 @@ func ListDir(root *os.Root) Tool { return tools.ListDir(root) }
 
 // ExecCommand is the exec_command tool (tools.ExecCommand): it runs shell
 // commands, in Config.Cwd, with the program's own rights: kcodex has no
-// sandbox and asks for no approval yet. Give it to a model only where
-// that is what you want. A command still running when its call is done
+// sandbox. Each command has to be agreed to (Config.Approve, Lesson 110), and
+// that is all that stands between the model and the machine. A command still
+// running when its call is done
 // runs on, in the session (Session.BackgroundTerminals). Lesson 50. With
 // tty, the command gets a terminal, on macOS and Linux. Lesson 51.
 func ExecCommand() Tool { return tools.ExecCommand() }
@@ -420,7 +421,8 @@ func WriteStdin() Tool { return tools.WriteStdin() }
 
 // ApplyPatch is the apply_patch tool (tools.ApplyPatch): it changes files
 // with a patch, relative paths taken from Config.Cwd. Like ExecCommand's
-// commands, it may change any file the program may. Lesson 55.
+// commands, it may change any file the program may, and has to be agreed to
+// each time (Config.Approve). Lesson 55.
 func ApplyPatch() Tool { return tools.ApplyPatch() }
 
 // UpdatePlan is the update_plan tool (tools.UpdatePlan): the model says

@@ -386,6 +386,10 @@ func describe(ev kcodex.Event) string {
 			how = "aborted"
 		}
 		return fmt.Sprintf("tool %s %s (%s): %s", madeBy(ev.Parent)+ev.Call.QualifiedName(), how, ev.Call.CallID, clip(ev.Output))
+	case kcodex.ApprovalResolved: // Lesson 110
+		return fmt.Sprintf("call %s: %s by %s", ev.CallID, ev.Decision, ev.By)
+	case kcodex.ToolRefused:
+		return fmt.Sprintf("tool %s did not run (%s): %s", madeBy(ev.Parent)+ev.Call.QualifiedName(), ev.Call.CallID, clip(ev.Output))
 	case kcodex.OutputCut: // Lesson 91
 		return fmt.Sprintf("call %s: the model gets %d of %d tokens", ev.CallID, ev.Read, ev.Of)
 	case kcodex.TurnDiff: // Lesson 57

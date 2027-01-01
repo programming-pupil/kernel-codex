@@ -150,6 +150,10 @@ func read(id string) codexapi.Item {
 	return modeltest.Call(id, "read_file", `{"path":"menu.txt"}`)
 }
 
+func run(id, command string) codexapi.Item {
+	return modeltest.Call(id, "exec_command", fmt.Sprintf(`{"cmd":%q}`, command))
+}
+
 // used is r, which says that the conversation has n tokens by now.
 func used(n int, r modeltest.Reply) modeltest.Reply {
 	return r.Completing(func(c *codexapi.Completed) {
@@ -192,6 +196,8 @@ func TestPrefix(t *testing.T) {
 
 	days, later := clock(1000), clock(1000)
 	days.step = 24 * time.Hour
+
+	asked := make(chan struct{}, 1) // the user is being asked, and does not answer
 
 	shop := t.TempDir() // a project with rules
 	write(t, filepath.Join(shop, "AGENTS.md"), "只收现金。")
@@ -1243,6 +1249,90 @@ func TestPrefix(t *testing.T) {
 				s.say("好。")
 			},
 			want: []string{"tool_choice", "tool_choice, input[5]", "prompt_cache_key, input[2]", "", "tool_choice", "tool_choice, input[1]"},
+		},
+		{
+			// Lesson 110. What a call that did not run reads as is a result like any other:
+			// no, with a word to it; nobody there; stopped while the user was asked. It is
+			// the same once the session is resumed, and if kcodex was killed while it asked,
+			// that the call did not run comes after all that was sent.
+			name: "asked before a command runs: yes, no, nobody, stopped; resumed; killed while it asked, and resumed; forked",
+			config: func(c *kcodex.Config) {
+				c.BypassApprovals, c.Tools = false, append(c.Tools, kcodex.ExecCommand())
+				c.Approve = func(ctx context.Context, r kcodex.ApprovalRequest) (kcodex.ApprovalAnswer, error) {
+					switch r.Text {
+					case "echo yes":
+						return kcodex.ApprovalAnswer{Decision: kcodex.Approved}, nil
+					case "echo no":
+						return kcodex.ApprovalAnswer{Decision: kcodex.Denied, Note: "先别跑"}, nil
+					case "echo nobody":
+						return kcodex.ApprovalAnswer{}, errors.New("nobody is there")
+					}
+					asked <- struct{}{}
+					<-ctx.Done()
+					return kcodex.ApprovalAnswer{}, ctx.Err()
+				}
+			},
+			replies: []modeltest.Reply{
+				modeltest.Calls(run("c1", "echo yes")), modeltest.Calls(run("c2", "echo no")), modeltest.Answer("好。"),
+				modeltest.Calls(run("c3", "echo nobody")), modeltest.Answer("好。"),
+				modeltest.Calls(run("c4", "echo wait")), modeltest.Answer("好。"),
+				modeltest.Calls(run("c5", "echo no")), modeltest.Answer("好。"),
+				modeltest.Calls(run("c6", "echo wait")), modeltest.Answer("好。"), modeltest.Answer("好。"),
+			},
+			do: func(s *scene) {
+				// waiting says something, and stops the turn while the user is asked. then is done first.
+				waiting := func(words string, then func()) {
+					ctx, cancel := context.WithCancel(s.t.Context())
+					defer cancel()
+					ended := make(chan error, 1)
+					go func() {
+						_, err := s.session.Run(ctx, words, nil)
+						ended <- err
+					}()
+					<-asked
+					then()
+					cancel()
+					if err := <-ended; err == nil {
+						s.t.Error("stopped, and no error")
+					}
+				}
+				s.say("一")
+				s.say("二")
+				waiting("三", func() {})
+				s.say("四")
+				s.reopen(func(*kcodex.Config) {})
+				s.say("五")
+				path := s.session.RolloutPath()
+				var killed []byte
+				waiting("六", func() {
+					var err error
+					if killed, err = os.ReadFile(path); err != nil {
+						s.t.Error(err)
+					}
+				})
+				if err := s.session.Close(); err != nil {
+					s.t.Fatal(err)
+				}
+				if err := os.WriteFile(path, killed, 0o600); err != nil {
+					s.t.Fatal(err)
+				}
+				s.reopen(func(*kcodex.Config) {})
+				s.say("七")
+				s.goOn(s.agent.Fork(s.t.Context(), s.session.ID(), kcodex.ForkParams{SameCache: true}))
+				s.say("八")
+				sent := s.api.Requests()
+				last := sent[len(sent)-1].Body
+				for words, want := range map[string]int{
+					"The user said no to this command. It did not run.": 2, "先别跑": 2, "nobody is here to give it": 1,
+					"aborted by user before anyone agreed to this command: it did not run": 1,
+					"kcodex ended before anyone agreed to this command: it did not run":    1,
+				} {
+					if n := bytes.Count(last, []byte(words)); n != want {
+						s.t.Errorf("the last request has %q %d times, want %d", words, n, want)
+					}
+				}
+			},
+			want: []string{"", "", "", "", "", "", "", "", "", "", ""},
 		},
 		{
 			// What was said is taken back. What is left was sent before, and

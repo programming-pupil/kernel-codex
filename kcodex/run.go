@@ -40,7 +40,8 @@ type Result struct {
 //
 // A script that runs on when its turn is over (CodeModeWait) makes its calls
 // while a later one runs: that Run hears of them too, ToolStarted and
-// ToolDone, their Parent a call of the turn before. Lesson 72.
+// ToolDone, their Parent a call of the turn before. Lesson 72. It is the one that
+// has Config.Approve asked about them (Lesson 110).
 //
 // If ctx ends before the turn is over, Run interrupts the turn and waits
 // for it to stop, which the session bounds (100ms for a task that does not
@@ -106,10 +107,11 @@ func (s *Session) run(ctx context.Context, startTurn func(context.Context) (sess
 	defer interruptWhenDone(ctx, s.s)()
 	open := &openCalls{ctx: ctx}
 	defer open.close()
-	questions := &asking{open, s, s.a.ask}                 // Lesson 61
-	hosted := &hosting{open, &s.hosted, s, s.a.runDynamic} // Lesson 66
-	over := s.hosted.endAll
-	defer func() { over() }()
+	questions := &asking{open, s, s.a.ask}                     // Lesson 61
+	hosted := &hosting{open, &s.hosted, s, s.a.runDynamic}     // Lesson 66
+	approvals := &approver{open, &s.approving, s, s.a.approve} // Lesson 110
+	over := func(k *hostCalls) { k.endAll() }
+	defer func() { over(&s.hosted); over(&s.approving) }()
 
 	res := Result{TurnID: start.TurnID}
 	for {
@@ -141,17 +143,22 @@ func (s *Session) run(ctx context.Context, startTurn func(context.Context) (sess
 			questions.put(ev.ID, m)
 		case session.DynamicToolCall: // Lesson 66
 			hosted.put(ev.ID, m)
+		case session.ApprovalRequested: // Lesson 110
+			approvals.put(ev.ID, m)
 		case session.TurnEvent:
-			if done, ok := m.Event.(ToolDone); ok {
-				open.closed(done.Call.CallID)
-				s.hosted.ended(hostKey(ev.ID, done.Call.CallID))
+			switch e := m.Event.(type) {
+			case ToolDone:
+				open.closed(e.Call.CallID)
+				s.hosted.ended(hostKey(ev.ID, e.Call.CallID))
+			case ApprovalResolved:
+				s.approving.ended(e.ID)
 			}
 			if on != nil {
 				on(m.Event)
 			}
 		case session.TurnComplete:
 			res.LastMessage, res.Requests = m.Result.LastMessage, m.Result.Requests
-			over = func() { s.hosted.turnOver(s.s.Done()) } // Lesson 72: a script may run on
+			over = func(k *hostCalls) { k.turnOver(s.s.Done()) } // Lesson 72: a script may run on
 			return res, m.Err
 		case session.TurnAborted:
 			if err := ctx.Err(); err != nil {
@@ -173,12 +180,18 @@ func ofScript(m session.Msg) bool {
 	switch m := m.(type) {
 	case session.DynamicToolCall:
 		return true
+	case session.ApprovalRequested: // Lesson 110
+		return true
 	case session.TurnEvent:
 		switch ev := m.Event.(type) {
 		case ToolStarted:
 			return ev.Parent != ""
 		case ToolDone:
 			return ev.Parent != ""
+		case ToolRefused:
+			return ev.Parent != ""
+		case ApprovalResolved:
+			return ev.Request.Script != ""
 		}
 	}
 	return false
