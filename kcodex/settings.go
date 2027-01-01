@@ -12,7 +12,7 @@ import (
 )
 
 // Lesson 23: a session's settings change while it runs: the model, the
-// effort, the approval policy, the working directory. Config sets what
+// effort, the approval policy, the permissions (Lesson 119), the working directory. Config sets what
 // each session starts with; UpdateSettings changes them for one session,
 // from its next turn on; RunWith changes them as its turn starts.
 

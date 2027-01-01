@@ -121,7 +121,8 @@ const debugUsage = `Usage:
   kcodex debug cache [-dry] [-yolo] [-m model] [-e effort] [-p profile] [-c key=value]... PROMPT|/SETTING...
       a session, a turn for each PROMPT: what the server reads of each
       request from its prompt cache, what the input is billed as, and where
-      a request stops being what the one before it was; -dry: nothing is sent
+      a request stops being what the one before it was; -dry: nothing is sent;
+      a SETTING is one of debug queue's, or "/permissions NAME"
   kcodex debug tokens [-dry] [-yolo] [-m model] [-e effort] [-p profile] [-c key=value]... PROMPT|/SETTING...
       a session, a turn for each PROMPT: how many tokens each request is said
       to have before it goes, and how many it had; -dry: nothing is sent

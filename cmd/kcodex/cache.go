@@ -136,7 +136,14 @@ func (w *watch) run(watched *model.Watched, turn func(), on func(kc.Event), stdo
 			continue
 		}
 		turn()
-		if _, err := s.Run(ctx, st.prompt, on); err != nil {
+		if _, err := s.Run(ctx, st.prompt, func(ev kc.Event) {
+			if ev, ok := ev.(kc.Warning); ok {
+				fmt.Fprintln(stderr, "kcodex: warning:", ev.Message)
+			}
+			if on != nil {
+				on(ev)
+			}
+		}); err != nil {
 			_ = s.Close()
 			return err
 		}

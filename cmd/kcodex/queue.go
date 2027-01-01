@@ -340,7 +340,7 @@ func flagSet(fs *flag.FlagSet, name string) bool {
 }
 
 // addSetting adds a "/key value" argument to u: /model, /effort,
-// /approval, /cwd, /summary, /tier. /model and /approval need a value;
+// /approval, /permissions, /cwd, /summary, /tier. /model, /approval and /permissions need a value;
 // the others with none clear it. The session checks the values.
 func addSetting(u *session.SettingsUpdate, arg string) error {
 	key, value, _ := strings.Cut(strings.TrimPrefix(arg, "/"), " ")
@@ -353,6 +353,8 @@ func addSetting(u *session.SettingsUpdate, arg string) error {
 		field = &u.Effort
 	case "approval":
 		field = &u.Approval
+	case "permissions": // Lesson 119
+		field = &u.Permissions
 	case "cwd":
 		field = &u.Cwd
 	case "summary":
@@ -360,9 +362,9 @@ func addSetting(u *session.SettingsUpdate, arg string) error {
 	case "tier":
 		field = &u.ServiceTier
 	default:
-		return fmt.Errorf("%q: no such setting: /model, /effort, /approval, /cwd, /summary, /tier", arg)
+		return fmt.Errorf("%q: no such setting: /model, /effort, /approval, /permissions, /cwd, /summary, /tier", arg)
 	}
-	if value == "" && (key == "model" || key == "approval") {
+	if value == "" && (key == "model" || key == "approval" || key == "permissions") {
 		return fmt.Errorf("%q: /%s needs a value", arg, key)
 	}
 	*field = session.Value(value)

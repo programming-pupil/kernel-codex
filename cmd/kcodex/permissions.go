@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 
 	"github.com/programming-pupil/kernel-codex/access"
 	"github.com/programming-pupil/kernel-codex/config"
@@ -38,6 +39,9 @@ type permissions struct {
 	all  *config.Profiles
 	cfg  config.Values
 	yolo bool
+
+	mu   sync.Mutex
+	made map[string]*door.Permissions // for of: the same each time
 }
 
 func permissionsIn(stack *config.Stack, cfg config.Values, yolo bool) (*permissions, error) {
@@ -45,7 +49,7 @@ func permissionsIn(stack *config.Stack, cfg config.Values, yolo bool) (*permissi
 	if err != nil {
 		return nil, err
 	}
-	return &permissions{all: all, cfg: cfg, yolo: yolo}, nil
+	return &permissions{all: all, cfg: cfg, yolo: yolo, made: map[string]*door.Permissions{}}, nil
 }
 
 // pick are those that hold. What the user is to know goes to w.
@@ -68,6 +72,28 @@ func (p *permissions) pick(w io.Writer) (*door.Permissions, error) {
 	return p.here(got), nil
 }
 
+// of is the profile name, for a session that is to go by it from its next turn on (kc.Config.PermissionsFor).
+func (p *permissions) of(name string) (*door.Permissions, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if made := p.made[name]; made != nil {
+		return made, nil
+	}
+	if p.yolo && name != access.FullAccess {
+		return nil, fmt.Errorf("permissions %s: with -yolo nobody is asked about a command, and nothing keeps one to them", name)
+	}
+	if err := p.all.Allowed(name); err != nil {
+		return nil, err
+	}
+	got, notes, err := p.all.Get(name)
+	if err != nil {
+		return nil, err
+	}
+	got.Warnings = notes
+	p.made[name] = p.here(got)
+	return p.made[name], nil
+}
+
 // here is got for whoever runs kcodex, here.
 func (p *permissions) here(got *door.Permissions) *door.Permissions {
 	home, _ := os.UserHomeDir() // without one, a line about ~ is an error
@@ -75,7 +101,7 @@ func (p *permissions) here(got *door.Permissions) *door.Permissions {
 	return got
 }
 
-// holdBack gives ac the permissions that hold.
+// holdBack gives ac the permissions that hold, and those it may come to go by.
 func holdBack(ac *kc.Config, stack *config.Stack, cfg config.Values, yolo bool, w io.Writer) error {
 	p, err := permissionsIn(stack, cfg, yolo)
 	if err != nil {
@@ -84,6 +110,7 @@ func holdBack(ac *kc.Config, stack *config.Stack, cfg config.Values, yolo bool, 
 	if ac.Permissions, err = p.pick(w); err != nil {
 		return err
 	}
+	ac.PermissionsFor = p.of
 	return nil
 }
 

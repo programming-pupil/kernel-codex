@@ -188,8 +188,8 @@ type Config struct {
 	// Permissions say which files the model may read and write: what a tool of kcodex's opens, it
 	// opens by them, and so does a patch. What they deny, nobody can let through: Approve is not
 	// asked. What they only do not let be written, Approve is asked about, and
-	// ApprovalRequest.Beyond says what and why; where nobody can be asked, and with
-	// BypassApprovals, it is not written. nil: nothing is held back.
+	// ApprovalRequest.Beyond says what and why; where nobody can be asked it is not written, and with
+	// BypassApprovals it is, as if they had said yes. nil: nothing is held back.
 	//
 	//	Permissions: &kcodex.Permissions{Profile: profile, Home: home, Tmp: os.Getenv("TMPDIR")}
 	//
@@ -197,11 +197,16 @@ type Config struct {
 	// denied. What any other command opens, nobody here sees: python x.py reads what its user may.
 	// The program's own Tools open what they like, and so does a server's. Lesson 118.
 	Permissions *Permissions
+	// PermissionsFor are those of another name, for a session to go by from its next turn on
+	// (SettingsUpdate.Permissions), or the error that says why it may not. For one name they are the same each time.
+	// It is asked too when a fork is to go by what the session it is of goes by. nil: there are no others, and a
+	// session keeps to Permissions. Lesson 119.
+	PermissionsFor func(name string) (*Permissions, error)
 	// ApprovalTimeout is how long a call waits for Approve; past it, it does not
 	// run, and the turn goes on. 0: as long as it takes.
 	ApprovalTimeout time.Duration
-	// BypassApprovals has every call run that no Rule stops, and no Permissions, and nobody asked: kcodex
-	// exec's -yolo.
+	// BypassApprovals has every call run that no Rule stops, and for which no Permissions shut a file, and
+	// nobody asked: kcodex exec's -yolo.
 	// Only where something else holds in what the model does: a container, a
 	// machine that has nothing on it. Lesson 110.
 	BypassApprovals bool
@@ -1075,6 +1080,7 @@ func New(cfg Config) (*Agent, error) {
 			Remember:        cfg.Remember,      // Lesson 116
 			Keeps:           cfg.Rememberable,
 			Permissions:     permissions,                    // Lesson 118
+			PermissionsFor:  cfg.PermissionsFor,             // Lesson 119
 			TellPermissions: !cfg.NoPermissionsInstructions, // Lesson 113
 
 			Models: cfg.Models,

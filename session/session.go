@@ -1,7 +1,6 @@
 package session
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"strconv"
@@ -226,7 +225,7 @@ type Config struct {
 	// Approvals says whether somebody is asked before a call runs that changes
 	// something, ApprovalTimeout how long it waits for them; past it the call
 	// does not run, the turn goes on, and the model reads why. 0: as long as it
-	// takes. The zero Approvals: nobody is, and every call runs. Lesson 110.
+	// takes. The zero Approvals: nobody is, and every call runs, as if they had agreed to it. Lesson 110.
 	Approvals       Approvals
 	ApprovalTimeout time.Duration
 	// ReadOnly are the commands that run without anybody being asked, for they only look;
@@ -247,6 +246,10 @@ type Config struct {
 	// there were any. What a command opens they do not hold back, as long as there is no
 	// sandbox. Lesson 118.
 	Permissions *door.Permissions
+	// PermissionsFor are those of another name, for a session that is to go by them from its next turn on
+	// (Settings.Permissions), or the error that says why it may not. They are the same each time it is asked for one
+	// name. nil: there are no others. Lesson 119.
+	PermissionsFor func(name string) (*door.Permissions, error)
 	// TellPermissions has the model told what runs at once, what the user is asked about,
 	// and what they agreed to already; and told anew once any of it is different. Not set,
 	// it finds out by trying, and what it was told before is taken back. Lesson 113.
@@ -411,7 +414,9 @@ type Session struct {
 	// Only the loop touches active, and only the task in it touches the
 	// history, through its permit. Once the loop has taken the permit
 	// back, it closes the turn's books in the history (abortTurn).
-	active  *activeTurn
+	active *activeTurn
+	// goesBy is the name of the permissions that the last turn went by. Only the loop touches it. Lesson 119.
+	goesBy  string
 	history history.History
 	// pin is the effort the requests send at the top level, while the
 	// effort changes through configuration_update items (Lesson 24). Only
@@ -740,9 +745,7 @@ func Start(ctx context.Context, cfg Config) *Session {
 		before = cfg.Restored.items
 	}
 	if cfg.AgentsMD != nil {
-		rules := *cfg.AgentsMD
-		rules.Permissions = cmp.Or(rules.Permissions, cfg.Permissions) // Lesson 118
-		s.rules = agentsmd.NewReader(rules)                            // Lesson 81
+		s.rules = agentsmd.NewReader(*cfg.AgentsMD) // Lesson 81; who may read them: Lessons 118 and 119
 	}
 	s.approvals = &consents{}
 	s.cells = tools.NewCells(0)
@@ -1162,6 +1165,7 @@ func (s *Session) startTaskWith(ctx context.Context, id string, t task, input ut
 	s.active = &activeTurn{id: id, task: t, cancel: cancel, permit: p, pending: pending, input: input}
 	s.materialize() // Lesson 38
 	s.deliver(Event{ID: id, Msg: TurnStarted{}})
+	s.notePermissions(id) // Lesson 119
 	if t.kind() == kindRegular {
 		s.resumeWarning(id) // Lesson 39
 		s.startWarnings(id) // Lesson 66
@@ -1301,6 +1305,7 @@ func (s *Session) turnContext(id string, p *permit) *turnContext {
 
 		startedHere: &s.startedHere, // Lesson 99
 	}
+	s.approvals.goBy(tc.cfg.Permissions.Called()) // Lesson 119
 	tc.diff = turndiff.New(tc.cfg.Cwd, func(d turndiff.Diff) { tc.emit(TurnEvent{engine.TurnDiff{Diff: d}}) })
 	tc.dropped = s.dropped
 	tc.replace = func(short compact.Short, ev engine.Compacted, settings rollout.Item) (done bool) { // Lesson 95

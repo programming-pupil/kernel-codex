@@ -15,7 +15,11 @@ func (tc *turnContext) agentsMD() worldstate.Section {
 	if tc.rules == nil {
 		return nil
 	}
-	rules, warnings := tc.rules.Read(tc.cfg.where())
+	p := tc.cfg.Permissions // those of the turn: Lesson 119
+	if a := tc.cfg.AgentsMD; a != nil && a.Permissions != nil {
+		p = a.Permissions
+	}
+	rules, warnings := tc.rules.ReadBy(tc.cfg.where(), p)
 	for _, w := range warnings {
 		tc.emit(TurnEvent{engine.Warning{Message: w}})
 	}

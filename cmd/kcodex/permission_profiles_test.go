@@ -1,11 +1,15 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/fragment"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
 	"github.com/programming-pupil/kernel-codex/whereis"
 )
@@ -47,6 +51,54 @@ func backroom(t *testing.T, user, project, req string) (home, dir string) {
 	}
 	t.Chdir(dir)
 	return home, dir
+}
+
+// TestPermissionProfilesYolo: who has every call run has said yes to what a project would have them asked about; not to
+// what it shuts. The model, and the header, say as much.
+func TestPermissionProfilesYolo(t *testing.T) {
+	bashed(t, nil)
+	backroom(t, "", "default_permissions = \"ours\"\n[permissions.ours]\nextends = \":read-only\"\n", "")
+	patch := func(id, file string) codexapi.Item {
+		b, err := json.Marshal(map[string]string{"cmd": "apply_patch <<'EOF'\n*** Begin Patch\n*** Add File: " + file + "\n+x\n*** End Patch\nEOF"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return modeltest.Call(id, "exec_command", string(b))
+	}
+	for _, tt := range []struct{ more, header, told string }{
+		{"", ":danger-full-access", ""},
+		{"[permissions.ours.filesystem.\":workspace_roots\"]\nkeys = \"deny\"\n", ":danger-full-access, less what .kcodex/config.toml does not let", "  everything: read and change\n  \"keys\": shut\n"},
+	} {
+		file := filepath.Join(".kcodex", "config.toml")
+		b, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, append(b, tt.more...), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		_ = os.Remove("src/b.txt")
+		m := modeltest.New(t, modeltest.Calls(patch("c1", "src/b.txt"), patch("c2", "keys/b.txt")), modeltest.Answer("好了。"))
+		useModel(t, m)
+		code, _, errs := runKcodex(t, "exec", "-yolo", "写两个文件")
+		if code != 0 {
+			t.Fatalf("exit %d: %s", code, errs)
+		}
+		_, line, _ := strings.Cut(errs, "\npermissions: ")
+		if line = firstLine(line); line != tt.header {
+			t.Errorf("the header says %q, want %q", line, tt.header)
+		}
+		for name, want := range map[string]bool{"src/b.txt": true, "keys/b.txt": tt.more == ""} {
+			if _, err := os.Stat(name); (err == nil) != want {
+				t.Errorf("%q: %s: %v", tt.more, name, err)
+			}
+		}
+		_ = os.Remove("keys/b.txt")
+		told := strings.Join(slices.Collect(fragment.Told(m.Prompts()[0].Input, fragment.Permissions)), "")
+		if !strings.Contains(told, tt.told) || tt.told == "" && told != "" {
+			t.Errorf("it is told\n%s", told)
+		}
+	}
 }
 
 // TestPermissionProfilesStop: what is not to be had is said before anything is sent.
@@ -107,5 +159,42 @@ func TestPermissionProfilesWho(t *testing.T) {
 	}
 	if _, out, _ := runKcodex(t, "debug", "config"); !strings.Contains(out, "it says what may be read and written here. That takes away from what you say, and gives nothing") || strings.Contains(out, "src = \"read\"") {
 		t.Errorf("debug config:\n%s", out)
+	}
+}
+
+// TestPermissionProfilesChange: a session comes to go by another of the profiles there are, or hears that there is none
+// of that name. What it was told before stays where it is: the server has read it, and need not again.
+func TestPermissionProfilesChange(t *testing.T) {
+	backroom(t, shopProfile, "", "")
+	got := debugCache(t, "-dry", "一", "/permissions :read-only", "二", "/permissions shop", "三")
+	if n := strings.Count(got, "the first "); n != 2 || strings.Contains(got, "BREAKS") || !strings.Contains(got, "\npermissions=:read-only\n") || !strings.Contains(got, "\npermissions=shop\n") {
+		t.Errorf("it prints\n%s", got)
+	}
+	// What the project has for shop is not for the others: whoever goes over to them hears of it.
+	if err := os.WriteFile(filepath.Join(".kcodex", "config.toml"), []byte("[permissions.shop.filesystem.\":workspace_roots\"]\nsrc = \"read\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if code, _, errs := runKcodex(t, "debug", "cache", "-dry", "一", "/permissions :workspace", "二"); code != 0 || strings.Count(errs, "describes the permission profile shop, and nothing there says that it holds") != 1 {
+		t.Errorf("exit %d, and it says\n%s", code, errs)
+	}
+	for _, tt := range []struct {
+		args []string
+		says string
+	}{
+		{[]string{"/permissions nope"}, `there is no permission profile "nope"`},
+		{[]string{"/permissions"}, "/permissions needs a value"},
+		{[]string{"-yolo", "/permissions :read-only"}, "with -yolo nobody is asked about a command"},
+	} {
+		if code, _, errs := runKcodex(t, append(append([]string{"debug", "cache", "-dry"}, tt.args...), "一")...); code == 0 || !strings.Contains(errs, tt.says) {
+			t.Errorf("%q: exit %d: %s", tt.args, code, errs)
+		}
+	}
+	// The office has its say in the middle of a session too.
+	backroom(t, shopProfile, "", "default_permissions = \":read-only\"\n[allowed_permission_profiles]\n\":read-only\" = true\n\":workspace\" = true\n")
+	if code, _, errs := runKcodex(t, "debug", "cache", "-dry", "一", "/permissions :workspace", "二"); code != 0 {
+		t.Errorf("one the office allows: exit %d: %s", code, errs)
+	}
+	if code, _, errs := runKcodex(t, "debug", "cache", "-dry", "一", "/permissions :danger-full-access", "二"); code == 0 || !strings.Contains(errs, "permissions :danger-full-access: the requirements allow :read-only, :workspace") {
+		t.Errorf("one it does not: exit %d: %s", code, errs)
 	}
 }

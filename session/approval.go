@@ -111,6 +111,8 @@ type consents struct {
 	n       int                    // the questions so far
 	asked   ApprovalRequested      // the one that is open, if ID is not ""
 	turn    string                 // whose it is
+	under   string                 // the permissions it is asked under
+	profile string                 // those of the turn that started last: Lesson 119
 	allowed map[string]bool        // the keys agreed to for the session
 	agreed  []approval.Request     // and what was: to tell the user what is not the same any more
 	held    map[string]*standstill // by the script's call
@@ -140,7 +142,10 @@ func (tc *turnContext) approve(_ context.Context, call codexapi.Item, r approval
 	r.Keep, r.NoKeep = nil, ""
 	never := tc.cfg.Settings().Approval == ApprovalNever
 	switch {
-	case r.Need == approval.Forbidden && len(r.Shut) > 0, tc.cfg.Approvals == ApprovalsOff && len(r.Shut)+len(r.Beyond) > 0: // Lesson 118
+	// Lesson 118. With ApprovalsOff whoever could be asked has said yes to everything beforehand: to what a patch
+	// writes beyond the permissions too (Lesson 119). Were that one turned away, the model would write the same file with
+	// a command, which nobody stops, and nobody would see the diff. What nobody can agree to stays shut.
+	case r.Need == approval.Forbidden && len(r.Shut) > 0, tc.cfg.Approvals == ApprovalsOff && len(r.Shut) > 0:
 		return decided(approval.Answer{Decision: approval.Denied, By: approval.ByPermissions})
 	case r.Need == approval.Forbidden: // Lesson 115
 		return decided(approval.Answer{Decision: approval.Denied, By: approval.ByRule})
@@ -218,11 +223,11 @@ func (tc *turnContext) askApproval(ctx context.Context, call codexapi.Item, r ap
 		func() {
 			told = true
 			q := ApprovalRequested{ID: id, CallID: call.CallID, Request: r, Within: within, Until: until}
-			p.shows(tc.id, q)
+			p.shows(tc.id, tc.cfg.Permissions.Called(), q)
 			tc.persist(rollout.ApprovalRequested(tc.id, id, call.CallID, r))
 			tc.emit(q)
 		})
-	p.shows("", ApprovalRequested{})
+	p.shows("", "", ApprovalRequested{})
 	switch {
 	case err == nil:
 	case !told: // it stood in line as the turn was stopped: nothing was asked, or decided
@@ -306,11 +311,23 @@ func (p *consents) number(callID string) string {
 	return fmt.Sprintf("%s#%d", callID, p.n)
 }
 
-// shows notes which question is open, and whose it is.
-func (p *consents) shows(turn string, q ApprovalRequested) {
+// shows notes which question is open, whose it is, and the permissions it is asked under.
+func (p *consents) shows(turn, under string, q ApprovalRequested) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.turn, p.asked = turn, q
+	p.turn, p.under, p.asked = turn, under, q
+}
+
+// goBy says under which permissions a turn starts. If those are others than before, what the user agreed to for
+// the session is over: they said so of a command while it could do what it could do then, and may have tightened
+// them because of it. What they said yes to from now on (Config.Remember) stands in a file of theirs, and holds, as
+// their Rules do: that is said of the command, and not of a session. Lesson 119.
+func (p *consents) goBy(permissions string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.profile != permissions {
+		p.profile, p.allowed, p.agreed = permissions, nil, nil
+	}
 }
 
 // holdUp notes that a script, if it is one, stands still from now on, for a call of
@@ -406,7 +423,7 @@ func (s *Session) takeApproval(op ApprovalAnswer) (turn string, err error) {
 		return "", err
 	}
 	turn, r := p.turn, p.asked.Request
-	if op.Decision != approval.ApprovedForSession {
+	if op.Decision != approval.ApprovedForSession || p.under != p.profile { // a script of a turn before asked
 		return turn, nil
 	}
 	if p.allowed == nil {

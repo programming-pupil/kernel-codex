@@ -100,7 +100,7 @@ func TestNoDoorNoTurn(t *testing.T) {
 }
 
 // TestPatchBeyond: a patch that writes where the permissions do not let it is asked about, with why, and a yes is
-// to that; where nobody is asked about anything it does not run, and what it may write it writes; and nobody is asked
+// to that; where nobody is asked about anything, for they have said yes to everything, it runs; and nobody is asked
 // about one that writes where nothing is to be written, whoever agrees.
 func TestPatchBeyond(t *testing.T) {
 	add := func(path string) codexapi.Item {
@@ -122,8 +122,7 @@ func TestPatchBeyond(t *testing.T) {
 		{"nobody is there", ApprovalsNobody, "", "a.txt: denied by nobody; docs/a.md: denied by nobody, beyond; docs/a.md: denied by nobody, beyond; .git/hooks/x: denied by nobody, beyond, once", nil,
 			`This patch needs a person's go-ahead, and nobody is here to give it, so it did not run. DIR/docs/a.md is not to be written: the permissions have ":workspace_roots/docs = read". Nobody said no`},
 		{"the policy is never", ApprovalsAsk, ApprovalNever, "a.txt: denied by policy; docs/a.md: denied by policy, beyond; docs/a.md: denied by policy, beyond; .git/hooks/x: denied by policy, beyond, once", nil, "This patch needs a person's go-ahead, and the approval policy is never to ask for one, so it did not run. DIR/docs/a.md is not to be written"},
-		{"nobody is asked about anything", ApprovalsOff, "", "docs/a.md: denied by permissions, beyond; docs/a.md: denied by permissions, beyond; .git/hooks/x: denied by permissions, beyond, once", []string{"a.txt"},
-			`This patch did not run. DIR/docs/a.md is not to be written: the permissions have ":workspace_roots/docs = read". Nobody is asked about anything here.`},
+		{"nobody is asked about anything", ApprovalsOff, "", "", []string{"a.txt", "docs/a.md", ".git/hooks/x"}, "Success. Updated the following files:"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			calls := []codexapi.Item{add("a.txt"), add("docs/a.md"), add("keys/new"), add("docs/a.md"), add(".git/hooks/x")}

@@ -28,7 +28,7 @@ func TestFilesHeld(t *testing.T) {
 		{"none", false, false, "fake\n", "a.txt docs/a.txt keys/new.txt", 3},
 		{"none, and every call runs", false, true, "fake\n", "a.txt docs/a.txt keys/new.txt", 0},
 		{"held", true, false, "error: ", "a.txt docs/a.txt", 2},
-		{"held, and every call runs", true, true, "error: ", "a.txt", 0},
+		{"held, and every call runs", true, true, "error: ", "a.txt docs/a.txt", 0}, // Lesson 119: docs is for who says yes, and they all did
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := t.TempDir()

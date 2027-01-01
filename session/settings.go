@@ -8,7 +8,10 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/programming-pupil/kernel-codex/access"
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/door"
+	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/models"
 )
 
@@ -75,6 +78,10 @@ type Settings struct {
 	// Approval is the approval policy: ApprovalUntrusted,
 	// ApprovalOnRequest, ApprovalNever.
 	Approval string
+	// Permissions is the name of the profile that says what the model may read and write
+	// (Config.PermissionsFor). "": the session has none. What is in it is not written down with a session: it is what the
+	// config says under that name when the session is gone on with, as if it began then. Lesson 119.
+	Permissions string
 	// Cwd is where commands run: an absolute path. "": the working
 	// directory of the process. A command the user types runs there
 	// (Lesson 10).
@@ -101,6 +108,7 @@ type SettingsUpdate struct {
 	Summary     *string // Lesson 24, as ServiceTier
 	ServiceTier *string
 	Approval    *string
+	Permissions *string // Lesson 119
 	Cwd         *string
 }
 
@@ -119,7 +127,7 @@ func (u SettingsUpdate) String() string {
 		key string
 		v   *string
 	}{{"model", u.Model}, {"effort", u.Effort}, {"summary", u.Summary}, {"tier", u.ServiceTier},
-		{"approval", u.Approval}, {"cwd", u.Cwd}} {
+		{"approval", u.Approval}, {"permissions", u.Permissions}, {"cwd", u.Cwd}} {
 		if f.v != nil {
 			if b.Len() > 0 {
 				b.WriteByte(' ')
@@ -155,6 +163,9 @@ func (s Settings) Apply(u SettingsUpdate) (Settings, error) {
 	}
 	if u.Approval != nil {
 		next.Approval = *u.Approval
+	}
+	if u.Permissions != nil {
+		next.Permissions = *u.Permissions
 	}
 	if u.Cwd != nil {
 		next.Cwd = *u.Cwd
@@ -195,10 +206,10 @@ func (s Settings) Check() error {
 }
 
 // Settings are the settings in c: Engine.ModelName, the effort and the
-// summary of Engine.Reasoning, Engine.ServiceTier, Approval, Cwd. An
+// summary of Engine.Reasoning, Engine.ServiceTier, Approval, the name of Permissions, Cwd. An
 // Approval of "" is ApprovalOnRequest.
 func (c *Config) Settings() Settings {
-	st := Settings{Model: c.Engine.ModelName, ServiceTier: c.Engine.ServiceTier, Approval: c.Approval, Cwd: c.Cwd}
+	st := Settings{Model: c.Engine.ModelName, ServiceTier: c.Engine.ServiceTier, Approval: c.Approval, Permissions: c.Permissions.Called(), Cwd: c.Cwd}
 	if c.Engine.Reasoning != nil {
 		st.Effort, st.Summary = c.Engine.Reasoning.Effort, c.Engine.Reasoning.Summary
 	}
@@ -226,7 +237,38 @@ func (c Config) withSettings(st Settings) Config {
 	c.Engine.Reasoning = r
 	c.Engine.ServiceTier = st.ServiceTier
 	c.Approval, c.Cwd = st.Approval, st.Cwd
+	if st.Permissions != c.Permissions.Called() { // Lesson 119
+		p, err := c.permissionsFor(st.Permissions)
+		if err != nil { // check has seen to it: then nothing may be touched, and not what could be before
+			p = &door.Permissions{Profile: access.Profile{Name: st.Permissions}}
+		}
+		c.Permissions = p
+	}
 	return c
+}
+
+// permissionsFor are the permissions called name, if the session may go by them where it works. Lesson 119.
+func (c *Config) permissionsFor(name string) (*door.Permissions, error) {
+	switch {
+	case name == c.Permissions.Called():
+		return c.Permissions, nil
+	case name == "":
+		return nil, errors.New("permissions is empty: a session that has some goes by them, or by others that have a name")
+	case c.PermissionsFor == nil:
+		return nil, fmt.Errorf("permissions %q: this session has no others", name)
+	}
+	p, err := c.PermissionsFor(name)
+	switch {
+	case err != nil:
+		return nil, err
+	case p == nil:
+		return nil, fmt.Errorf("permissions %q: there are none", name)
+	}
+	if p = p.Clone(); p.Called() != name {
+		p.Name = name
+	}
+	_, err = p.At(c.where())
+	return p, err
 }
 
 // check is the change u to the settings of c, checked by kcodex's rules
@@ -236,6 +278,11 @@ func (c *Config) check(u SettingsUpdate) (Settings, error) {
 	st, err := c.Settings().Apply(u)
 	if err == nil && c.Check != nil {
 		err = c.Check(st)
+	}
+	if err == nil { // Lesson 119
+		at := *c
+		at.Cwd = st.Cwd
+		_, err = at.permissionsFor(st.Permissions)
 	}
 	if err != nil {
 		return Settings{}, fmt.Errorf("%w: %w", ErrSettings, err)
@@ -299,6 +346,19 @@ func (s *Session) updateSettings(id string, u SettingsUpdate) (Settings, error) 
 func (s *Session) apply(id string, st Settings) {
 	s.publish(st)
 	s.deliver(Event{ID: id, Msg: SettingsApplied{Settings: st}})
+}
+
+// notePermissions says what there is to know of the permissions that turn id goes by, if the one before went by
+// others. Not as they are chosen: who does that between two turns listens to none. Lesson 119.
+func (s *Session) notePermissions(id string) {
+	p := s.cfg.Load().Permissions
+	if p.Called() == s.goesBy {
+		return
+	}
+	s.goesBy = p.Called()
+	for _, n := range p.Warnings {
+		s.deliver(Event{ID: id, Msg: TurnEvent{engine.Warning{Message: n}}})
+	}
 }
 
 // publish puts in force a copy of the config in force, with settings st.

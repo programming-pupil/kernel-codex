@@ -8,7 +8,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/programming-pupil/kernel-codex/access"
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/door"
 )
 
 // text is what it tells, "" if nothing.
@@ -142,6 +144,31 @@ func TestReader(t *testing.T) {
 	}
 	check("both gone", api, "项目的，又改了")
 	check("and elsewhere", top, "")
+}
+
+// TestReadBy: a session that comes to go by other permissions has the project's files read again, by those: one that is
+// shut now is in the rules no more, and is said to be; the user's own is theirs. Lesson 119.
+func TestReadBy(t *testing.T) {
+	top := tree(t, map[string]string{"home/AGENTS.md": "我的", "AGENTS.md": "项目的", "api/AGENTS.md": "接口的"})
+	api := filepath.Join(top, "api")
+	r := NewReader(Config{Home: filepath.Join(top, "home")})
+	open := &door.Permissions{Profile: access.Default()}
+	shut := &door.Permissions{Profile: access.Default()}
+	shut.Limits = []access.Profile{{Name: "x", Partial: true, Files: []access.Line{{At: api, Mode: access.Deny}}}}
+	all, less := strings.Replace("我的|项目的\n\n接口的", "|", divider, 1), strings.Replace("我的|项目的", "|", divider, 1)
+	for i, step := range []struct {
+		by   *door.Permissions
+		want string
+		warn int
+	}{{nil, all, 0}, {open, all, 0}, {shut, less, 1}, {shut, less, 0}, {open, all, 0}, {shut, less, 0}} { // it is said once
+		if got, warnings := r.ReadBy(api, step.by); got.Text != step.want || len(warnings) != step.warn {
+			t.Errorf("step %d: %q, %q", i, got.Text, warnings)
+		}
+	}
+	put(t, top, map[string]string{"AGENTS.md": "项目的，改了"})
+	if got, _ := r.ReadBy(api, shut); got.Text != less {
+		t.Errorf("by the same, it is read again: %q", got.Text)
+	}
 }
 
 // TestReaderWarns: what is wrong is said once, however often it is found; and

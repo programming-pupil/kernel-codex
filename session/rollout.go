@@ -165,6 +165,9 @@ type (
 		Summary     string `json:"reasoning_summary,omitempty"`
 		ServiceTier string `json:"service_tier,omitempty"`
 		Approval    string `json:"approval_policy,omitempty"`
+		// Permissions is the name alone; Codex writes the profile down here, and the name beside it
+		// (active_permission_profile). Lesson 119.
+		Permissions string `json:"permission_profile,omitempty"`
 		Cwd         string `json:"cwd,omitempty"`
 	}
 	tokenCount struct {
@@ -193,6 +196,7 @@ type (
 		TurnID        string `json:"turn_id"`
 		Cwd           string `json:"cwd,omitempty"`
 		Approval      string `json:"approval_policy,omitempty"`
+		Permissions   string `json:"permission_profile,omitempty"` // Lesson 119
 		Model         string `json:"model"`
 		Effort        string `json:"effort,omitempty"`
 		Summary       string `json:"summary,omitempty"`
@@ -251,7 +255,7 @@ func persisted(ev Event) (rollout.Item, bool) {
 func (tc *turnContext) contextLine(program string) rollout.Item {
 	st := tc.cfg.Settings()
 	return rollout.Item{Type: rollout.TurnContextLine, Payload: turnContextLine{
-		TurnID: tc.id, Cwd: st.Cwd, Approval: st.Approval, Model: st.Model,
+		TurnID: tc.id, Cwd: st.Cwd, Approval: st.Approval, Permissions: st.Permissions, Model: st.Model,
 		Effort: st.Effort, Summary: st.Summary, AccessProgram: program, CompHash: tc.cfg.model().CompHash,
 		ModelProvider: tc.cfg.provider(),
 	}}
