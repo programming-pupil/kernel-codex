@@ -79,24 +79,25 @@ func TestPrintEnv(t *testing.T) {
 		Policy: kc.EnvPolicy{DefaultExcludes: true, Set: map[string]string{"LANG": "made-up"}},
 		Base:   []string{"PATH=/usr/bin", "TERM=made-up", "DATABASE_URL=made-up", "DEMO_API_KEY=made-up"},
 	})
-	want := `a command the model runs sees: 14
-    COLORTERM            set by kcodex
-    DATABASE_URL         inherited
-    GH_PAGER             set by kcodex
-    GIT_PAGER            set by kcodex
-    KCODEX_CI            set by kcodex
-    KCODEX_THREAD_ID     who runs it
-    KCODEX_TOOL_CALL_ID  who runs it
-    LANG                 set by the policy
-    LC_ALL               set by kcodex
-    LC_CTYPE             set by kcodex
-    NO_COLOR             set by kcodex
-    PAGER                set by kcodex
-    PATH                 inherited
-    TERM                 set by kcodex
+	want := `a command the model runs sees: 15
+    COLORTERM                  set by kcodex
+    DATABASE_URL               inherited
+    GH_PAGER                   set by kcodex
+    GIT_PAGER                  set by kcodex
+    KCODEX_CI                  set by kcodex
+    KCODEX_PERMISSION_PROFILE  who runs it
+    KCODEX_THREAD_ID           who runs it
+    KCODEX_TOOL_CALL_ID        who runs it
+    LANG                       set by the policy
+    LC_ALL                     set by kcodex
+    LC_CTYPE                   set by kcodex
+    NO_COLOR                   set by kcodex
+    PAGER                      set by kcodex
+    PATH                       inherited
+    TERM                       set by kcodex
 it does not see: 1
-    DEMO_API_KEY         default excludes: *KEY*
-a command you run (!) sees the same, but for what kcodex sets and KCODEX_TOOL_CALL_ID
+    DEMO_API_KEY               default excludes: *KEY*
+a command you run (!) sees the same, but for what kcodex sets, KCODEX_PERMISSION_PROFILE and KCODEX_TOOL_CALL_ID
 `
 	if out.String() != want {
 		t.Errorf("got:\n%s\nwant:\n%s", out.String(), want)

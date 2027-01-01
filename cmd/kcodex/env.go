@@ -56,7 +56,7 @@ func runDebugEnv(args []string, stdout, stderr io.Writer) int {
 // name, and never a value.
 func printEnv(w io.Writer, env kc.CommandEnv) {
 	// The ids stand for those a session and a call have.
-	c := unifiedexec.Command{Env: env, ThreadID: "session", CallID: "call"}
+	c := unifiedexec.Command{Env: env, ThreadID: "session", CallID: "call", Permissions: "permissions"}
 	var seen, hidden []shellenv.Var
 	width := 0
 	for _, v := range c.Environment() {
@@ -76,5 +76,5 @@ func printEnv(w io.Writer, env kc.CommandEnv) {
 	}
 	list("a command the model runs sees", seen, func(v shellenv.Var) string { return v.From.String() })
 	list("it does not see", hidden, func(v shellenv.Var) string { return v.Dropped })
-	fmt.Fprintf(w, "a command you run (!) sees the same, but for what kcodex sets and %s\n", shellenv.ToolCallID)
+	fmt.Fprintf(w, "a command you run (!) sees the same, but for what kcodex sets, %s and %s\n", shellenv.PermissionProfile, shellenv.ToolCallID)
 }
