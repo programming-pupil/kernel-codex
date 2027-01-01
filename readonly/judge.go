@@ -1,0 +1,277 @@
+// Package readonly says of a command line whether all it does is look, so that
+// nobody has to be asked before it runs (Lesson 111).
+//
+// That has to be proved. A command is let through if shellsplit understood every
+// character of it, each program in it is on a list with every option it has, and
+// each file it reads is one the model may read without asking. Whatever is not
+// known is asked about: a list of what is bad would have to be complete, and none
+// ever was. sort only sorts; sort --compress-program runs a program.
+//
+// It saves questions. It is no wall: it reads the command, and not what the program
+// then does. Codex had such a list from July 2025 to August 2026
+// (shell-command/src/command_safety/is_safe_command.rs), mended it again and again,
+// and took it out once its sandbox could hold what a wrong guess lets through.
+package readonly
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strings"
+
+	"github.com/programming-pupil/kernel-codex/shellsplit"
+)
+
+// Place is what a command meets where it runs: what else decides what its words
+// will do.
+type Place struct {
+	// Dir is where it starts, absolute.
+	Dir string
+	// Roots are the directories that may be read without asking, with all there is
+	// in them.
+	Roots []string
+	// Env is its environment.
+	Env func(name string) string
+	// Aliases are what the shell puts in the place of a command's name; Anywhere are
+	// the words it puts something else for wherever they stand (zsh: alias -g).
+	// Functions are names of functions there. A shell looks at all of them before it
+	// looks for a program.
+	Aliases   map[string]string
+	Anywhere  []string
+	Functions map[string]bool
+	// Unknown, if not "", is why all this cannot be known: nothing is let through.
+	Unknown string
+}
+
+// Part is one command of a line, and why it has to be asked about.
+type Part struct {
+	Text string `json:"text"`
+	Why  string `json:"why,omitempty"` // "": it only looks
+}
+
+// NotListed is why a command is asked about whose name is not on the list, behind that
+// name: nothing more is known.
+const NotListed = " is not known to only look"
+
+// Judge takes line apart and says of each part whether it only looks, at place p. All
+// of them have to (Free), or the line is asked about. What comes after something that
+// was not understood is one part, the last. nil: there is no list to go by.
+func (l *List) Judge(line string, p Place) []Part {
+	if l == nil || len(l.programs) == 0 {
+		return nil
+	}
+	if p.Unknown != "" {
+		return []Part{{line, p.Unknown}}
+	}
+	s := shellsplit.Split(line)
+	j := judge{list: l, Place: p, dirs: []string{p.Dir}}
+	var parts []Part
+	for i, c := range s.Commands {
+		var next shellsplit.Op
+		if i+1 < len(s.Commands) {
+			next = s.Commands[i+1].After
+		}
+		parts = append(parts, Part{c.Text, j.command(c, next)})
+	}
+	if s.Rest != nil {
+		parts = append(parts, Part{s.Rest.Text, s.Rest.Why})
+	}
+	return parts
+}
+
+// Free says whether there is nothing in parts to ask about.
+func Free(parts []Part) bool {
+	return len(parts) > 0 && !slices.ContainsFunc(parts, func(p Part) bool { return p.Why != "" })
+}
+
+type judge struct {
+	Place
+	list *List
+	dirs []string // where the next command may run
+	from string   // where it runs if the cd before it failed; "": it does not run then
+}
+
+// builtin are the commands a shell has itself: no file is one.
+var builtin = []string{"cd", "pwd", "echo", "printf", "true", "false", "type", "command"}
+
+// command says why c has to be asked about; "": it only looks. next is what follows
+// it.
+func (j *judge) command(c shellsplit.Command, next shellsplit.Op) string {
+	if c.After != shellsplit.And && j.from != "" {
+		j.dirs, j.from = append(j.dirs, j.from), ""
+	}
+	args := c.Args
+	for _, a := range args {
+		if slices.Contains(j.Anywhere, a) {
+			return a + " stands for something else here (alias -g)"
+		}
+	}
+	name := args[0]
+	if strings.Contains(name, "/") {
+		return name + " is a program by its path"
+	}
+	if put, ok := j.Aliases[name]; ok {
+		if args = expand(args, put); args == nil {
+			return name + " is an alias here, for " + put
+		}
+	}
+	if j.Functions[name] {
+		return name + " is a function here"
+	}
+	if name == "cd" {
+		return j.cd(c, args, next)
+	}
+	prog, n := j.list.find(args)
+	if prog == nil {
+		return name + NotListed
+	}
+	if name == "grep" && j.Env("GREP_OPTIONS") != "" {
+		return "GREP_OPTIONS says what else grep does"
+	}
+	if !slices.Contains(builtin, name) {
+		if why := j.who(name); why != "" {
+			return why
+		}
+	}
+	args = args[n:]
+	if name == "rg" {
+		more, why := rgConfig(j.Env("RIPGREP_CONFIG_PATH"))
+		if why != "" {
+			return why
+		}
+		args = append(more, args...)
+	}
+	words, why := prog.read(args)
+	if why != "" {
+		return name + ": " + why
+	}
+	for _, dir := range j.dirs {
+		if real, err := filepath.EvalSymlinks(dir); err != nil || !j.inside(real) {
+			return "it runs in " + dir + ", outside the working directory"
+		}
+		for _, w := range words {
+			if why := j.word(dir, w); why != "" {
+				return why
+			}
+		}
+	}
+	return ""
+}
+
+// expand is args with put, which an alias stands for, in the place of the first of
+// them; nil: that is more than the same program with some options, as ls is for
+// "ls -G" nearly everywhere.
+func expand(args []string, put string) []string {
+	l := shellsplit.Split(put)
+	if l.Rest != nil || len(l.Commands) != 1 || l.Commands[0].Args[0] != args[0] || strings.TrimRight(put, " \t") != put { // a blank at the end: the next word may be one too
+		return nil
+	}
+	return append(slices.Clone(l.Commands[0].Args), args[1:]...)
+}
+
+// cd is the cd a line begins with: every other one leaves open where the commands
+// behind it run.
+func (j *judge) cd(c shellsplit.Command, args []string, next shellsplit.Op) string {
+	switch {
+	case c.After != "" || next != shellsplit.And:
+		return "cd, but not at the beginning, with && behind it"
+	case len(args) != 2 || args[1] == "" || strings.ContainsRune("-+", rune(args[1][0])):
+		return "cd to what is no directory's name"
+	case j.Env("CDPATH") != "":
+		return "cd, and CDPATH says where else to look"
+	case j.Functions["chpwd"]:
+		return "cd, and there is a chpwd for it to call"
+	}
+	to := in(j.Dir, args[1]) // what runs there says so itself, if it is outside
+	// The shell goes up from a link by its name; who opens a file, by where it is.
+	a, err := filepath.EvalSymlinks(to)
+	b, err2 := filepath.EvalSymlinks(filepath.Clean(to))
+	if err != nil || err2 != nil || a != b {
+		return "cd to a directory that is not there, or to two at once"
+	}
+	j.dirs, j.from = []string{a}, j.Dir
+	return ""
+}
+
+// rgConfig are the options in the file that RIPGREP_CONFIG_PATH names: one to a line.
+func rgConfig(path string) (args []string, why string) {
+	if path == "" {
+		return nil, ""
+	}
+	if !filepath.IsAbs(path) {
+		return nil, "RIPGREP_CONFIG_PATH is another file in each directory"
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, "" // rg says so, and goes on without
+	}
+	for line := range strings.Lines(string(b)) {
+		if line = strings.TrimSpace(line); line != "" && line[0] != '#' {
+			args = append(args, line)
+		}
+	}
+	return args, ""
+}
+
+// who says what is wrong with the file that is the program called name: one that is
+// where the model may write is not what its name says.
+func (j *judge) who(name string) string {
+	if j.Env("PATH") == "" { // bash looks in a few places then, . among them
+		return "there is no PATH"
+	}
+	for _, dir := range filepath.SplitList(j.Env("PATH")) {
+		if !filepath.IsAbs(dir) {
+			return "PATH has a directory that is another one everywhere"
+		}
+		path := filepath.Join(dir, name)
+		if fi, err := os.Stat(path); err != nil || fi.IsDir() || fi.Mode()&0o111 == 0 {
+			continue
+		}
+		real, err := filepath.EvalSymlinks(path)
+		if err != nil || j.inside(path) || j.inside(real) {
+			return name + " is " + path + ", a program of the project's"
+		}
+		return ""
+	}
+	if j.Functions["command_not_found_handle"] || j.Functions["command_not_found_handler"] {
+		return name + " is not there, and a function is called instead"
+	}
+	return "" // the shell says that there is none
+}
+
+var (
+	isCount  = regexp.MustCompile(`^[-+]?[0-9]+(\.[0-9]+)?[A-Za-z]{0,3}$`)
+	isLines  = regexp.MustCompile(`^([0-9]+|\$)(,([0-9]+|\$))?p(; ?([0-9]+|\$)(,([0-9]+|\$))?p)*;?$`)
+	isFormat = regexp.MustCompile(`^([^%]|%%|%-?[0-9]*(\.[0-9]+)?[sbc])*$`)
+)
+
+// word says why w, a word of a command that runs in dir, has to be asked about.
+func (j *judge) word(dir string, w word) string {
+	ok := true
+	switch w.kind {
+	case aText:
+	case aNumber:
+		ok = isCount.MatchString(w.text)
+	case aLines: // no command of sed's but p: w writes, e runs
+		ok = isLines.MatchString(w.text)
+	case aFormat: // zsh reckons for %d, and reckoning sets variables; %n sets one everywhere
+		ok = isFormat.MatchString(w.text)
+	case aDate: // anything else sets the clock
+		ok = strings.HasPrefix(w.text, "+")
+	case aGlob:
+		if s := secretGlob(w.text); s != "" {
+			return fmt.Sprintf("%s takes in %s", w.text, s)
+		}
+	default:
+		if w.text == "-" {
+			return "" // what comes in
+		}
+		return j.reach(dir, w.text, w.kind)
+	}
+	if !ok {
+		return fmt.Sprintf("%q is more than is known", w.text)
+	}
+	return ""
+}

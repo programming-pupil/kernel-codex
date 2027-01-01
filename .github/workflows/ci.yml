@@ -36,6 +36,12 @@ jobs:
         run: test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
       - name: vet
         run: go vet ./...
+      # Lesson 111: package readonly runs rg, to see that it reads out no key,
+      # and no runner brings one.
+      - name: ripgrep
+        run: |
+          if [ "$RUNNER_OS" = macOS ]; then brew install ripgrep
+          else sudo apt-get update -q && sudo apt-get install -y -q ripgrep; fi
       # Package session alone takes over eight minutes on macOS with -race,
       # and go test stops a package after ten if it is not told otherwise.
       - name: test
