@@ -94,6 +94,9 @@ type Layer struct {
 	// Disabled, if not "", says why the layer is left out of the merge.
 	// The layer is kept all the same, so that one can see it was there.
 	Disabled string
+	// raw is the text Values were read from: where a line stands in it is what a person who wants it changed asks
+	// first (Lesson 119). nil: there was none.
+	raw []byte
 }
 
 // Stack is the layers, lowest precedence first, disabled ones included.

@@ -191,7 +191,7 @@ func Load(o Options) (*Stack, error) {
 		s.Layers = append(s.Layers, layers...)
 	}
 	s.Layers = append(append(s.Layers, flags), top...)
-	return s, nil
+	return s, s.checkSandboxMode()
 }
 
 // ProfileSuffix ends the name of a profile's file: work.config.toml, in
@@ -257,6 +257,7 @@ func readLayer(kind Kind, file string, strict bool) (Layer, error) {
 	if l.Values, err = parseFile(file, b); err != nil {
 		return Layer{}, err
 	}
+	l.raw = b
 	if strict {
 		if err := checkStrict(file, b, l.Values); err != nil {
 			return Layer{}, err
@@ -459,6 +460,14 @@ type Values struct {
 	// -yolo, for one run at a time, and no file can say it, a project's least of
 	// all. Lesson 110.
 	ApprovalPolicy string `toml:"approval_policy" enum:"untrusted,on-request,never"`
+
+	// DefaultPermissions is the profile that says what the model may read and write: one of kcodex's own,
+	// :read-only, :workspace, :danger-full-access, or one of Permissions. Not set: :workspace. Who else has a
+	// say in it, Stack.Profiles puts together. Lesson 119.
+	DefaultPermissions string `toml:"default_permissions"`
+	// Permissions are the profiles, by name. A project may have some, and choose one: it takes away from the
+	// user's. Lesson 119.
+	Permissions map[string]PermissionProfile `toml:"permissions"`
 
 	// WebSearch is how far the model may search the web, with the tool the
 	// server runs (package websearch): "disabled", "cached", "indexed" or

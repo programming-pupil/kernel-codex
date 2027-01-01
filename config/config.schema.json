@@ -26,6 +26,9 @@
     "daybreak": {
       "type": "boolean"
     },
+    "default_permissions": {
+      "type": "string"
+    },
     "developer_instructions": {
       "type": "string"
     },
@@ -392,6 +395,65 @@
         "ollama"
       ],
       "type": "string"
+    },
+    "permissions": {
+      "additionalProperties": {
+        "additionalProperties": false,
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "extends": {
+            "type": "string"
+          },
+          "filesystem": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "deny",
+                    "read",
+                    "write"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "additionalProperties": {
+                    "enum": [
+                      "deny",
+                      "read",
+                      "write"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                {
+                  "type": "integer"
+                }
+              ]
+            },
+            "type": "object"
+          },
+          "network": {
+            "additionalProperties": false,
+            "properties": {
+              "enabled": {
+                "type": "boolean"
+              }
+            },
+            "type": "object"
+          },
+          "workspace_roots": {
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "type": "object"
+          }
+        },
+        "type": "object"
+      },
+      "type": "object"
     },
     "project_doc_fallback_filenames": {
       "items": {

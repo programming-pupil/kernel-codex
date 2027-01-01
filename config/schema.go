@@ -51,6 +51,11 @@ func schemaOf(typ reflect.Type, keys string) map[string]any {
 			}
 		}
 		return map[string]any{"type": "object", "properties": props, "additionalProperties": false}
+	case keys == "filesystem": // Lesson 119: a path, and what may be done; or a table of paths below it
+		mode := map[string]any{"type": "string", "enum": []string{"deny", "read", "write"}}
+		return map[string]any{"type": "object", "additionalProperties": map[string]any{
+			"anyOf": []any{mode, map[string]any{"type": "object", "additionalProperties": mode}, map[string]any{"type": "integer"}},
+		}}
 	case typ.Kind() == reflect.Struct:
 		props := map[string]any{}
 		for i := range typ.NumField() {

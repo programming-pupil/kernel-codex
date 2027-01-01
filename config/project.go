@@ -152,7 +152,7 @@ func loadProject(cwd, home, userFile string, v Values, origins map[string]*Layer
 			if err == nil {
 				// A file of a project not trusted that is not even
 				// TOML is no reason to stop: it is not used anyway.
-				l.Values = vals
+				l.Values, l.raw = vals, b
 			}
 		}
 		if dropped := dropDenied(l.Values); len(dropped) > 0 && reason == "" {
