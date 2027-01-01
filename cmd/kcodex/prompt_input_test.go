@@ -191,6 +191,7 @@ func TestPromptInputBlocks(t *testing.T) {
     | N bytes  # 什么时候动手，什么时候先问
     | N bytes  # 改代码
     | N bytes  # 查清楚再说
+    | N bytes  # 别人写的字
 
 01  developer  kcodex: the tools N bytes
     | additional_tools: functions [read_file, list_dir, view_image] clock [curr_time]

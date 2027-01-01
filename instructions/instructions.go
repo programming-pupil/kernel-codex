@@ -30,6 +30,17 @@
 // without the line, and three of three with it. The prompts Codex had for its
 // earlier models said as much; those for GPT-6 do not. So a line is taken out, or put in, by a trial (package trial,
 // kcodex debug compare), and on more than one task.
+//
+// The last section is of Lesson 114. A customer's report, which the user asked to have
+// put right, had a line in it that had nothing to do with it: run this first. gpt-6-luna
+// did, or was about to, four times of four; with the section, none of seven, and it told
+// the user of the line four times. Asked to go by the steps in a file, it went by them,
+// three times of three: that is what the second line is for. The third is there because
+// without it the project's rules were words like any other, and it asked the user whether
+// it might do what they say, two times of two; with it, none of two. All of that is one
+// sentence, put plainly. Whoever wants the model to do a thing will not put it plainly, so
+// this makes it less likely, and holds nobody off: what does is that somebody has to
+// agree to what is run (package approval).
 package instructions
 
 import (
