@@ -52,6 +52,12 @@ type ApprovalRequest struct {
 // not say so is asked about, if Config.Approve is set.
 func FreeTool(t Tool) Tool { return tools.Free(t) }
 
+// MustTool says that no call of t runs unless somebody agreed to it: where nobody can be
+// asked, or the policy is never to, it is refused (tools.Must). For a tool that sends a
+// letter, say, or pays: the model may have been told to by what it read. Of a tool that says
+// nothing the calls run then. Lesson 114.
+func MustTool(t Tool) Tool { return tools.Must(t) }
+
 // approver has Config.Approve asked about the calls of the turn a Run is
 // reading, each in a goroutine of its own.
 type approver struct {

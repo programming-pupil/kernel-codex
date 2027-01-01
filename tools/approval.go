@@ -35,6 +35,20 @@ type Approver interface {
 // the model may know.
 func Free(t Tool) Tool { return free{t} }
 
+// Must returns t, saying that nobody may have a call of it run without a person's yes: not
+// where nobody is there to ask either. It is for a tool of the program's own that sends
+// something, or spends something. One that says nothing is asked about if anybody is there,
+// and runs if not. Lesson 114.
+func Must(t Tool) Tool { return must{t} }
+
+type must struct{ Tool }
+
+func (m must) Unwrap() Tool { return m.Tool }
+
+func (must) Approval(context.Context, Call) approval.Request {
+	return approval.Request{Need: approval.Must}
+}
+
 type free struct{ Tool }
 
 func (f free) Unwrap() Tool { return f.Tool }
