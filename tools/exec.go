@@ -281,6 +281,11 @@ func isOwnExec(t codexapi.Tool) bool {
 // asked (Lesson 111), and all others with it, if asked, or not at all. exec_command says
 // so, and says which, for the model writes what the user has to read: told nothing, it
 // puts git status behind three looks, and the user is asked about all four.
+//
+// Who agrees to the others is not said here: that changes with the approval policy, and
+// the tools are what a request begins with (Lesson 113, package permissions). asked is
+// whether somebody is there who may be asked, as long as the session runs; the policy may
+// be never all the same.
 func OfferListed(t codexapi.Tool, noTTY bool, sh usershell.Commands, list *readonly.List, asked bool) codexapi.Tool {
 	own, names := isOwnExec(t), list.Names()
 	t = offer(t, noTTY, sh, asked)
@@ -292,14 +297,9 @@ func OfferListed(t codexapi.Tool, noTTY bool, sh usershell.Commands, list *reado
 		git = "git (git status too), "
 	}
 	names = together(names, "git")
-	looks := "A line runs at once if all it does is look: only " + strings.Join(names, ", ") + ", with plain words and quotes, joined with ; && || |."
-	if !asked {
-		looks = "Nobody is here to agree to a command that may change something. " + looks + " None of any other runs: with " + git + "a glob, $, a loop or a change in it, the looks in that line do not run either."
-	} else {
-		looks += " For any other the user is asked, and has to read all of it. So do not put " + git + "a glob, $, a loop, or what changes something in one line with looks: make it two calls."
-		t.Parameters = bytes.Replace(t.Parameters, []byte(whyAsked), []byte(whyListed), 1)
-	}
-	t.Description += " " + looks
+	t.Parameters = bytes.Replace(t.Parameters, []byte(whyAsked), []byte(whyListed), 1)
+	t.Description += " A line runs at once if all it does is look: only " + strings.Join(names, ", ") + ", with plain words and quotes, joined with ; && || |." +
+		" Any other needs the user's go-ahead, and they have to read all of it. So do not put " + git + "a glob, $, a loop, or what changes something in one line with looks: make it two calls."
 	return t
 }
 

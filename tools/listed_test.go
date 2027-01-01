@@ -25,10 +25,10 @@ func TestOfferListed(t *testing.T) {
 			t.Errorf("no %q in %s", s, asked.Description)
 		}
 	}
-	if strings.Contains(asked.Description, "git status too") || strings.Contains(nobody.Description, "git status too") {
+	if strings.Contains(asked.Description, "git status too") {
 		t.Errorf("git is on the list, and not to be kept apart: %s", asked.Description)
 	}
-	if !strings.Contains(nobody.Description, "Nobody is here to agree") || strings.Contains(nobody.Description, "the user is asked") || strings.Contains(string(nobody.Parameters), "justification") {
+	if nobody.Description != asked.Description || strings.Contains(string(nobody.Parameters), "justification") {
 		t.Errorf("%s\n%s", nobody.Description, nobody.Parameters)
 	}
 	if p := string(asked.Parameters); !json.Valid(asked.Parameters) || !strings.Contains(p, `"required":["cmd","justification"]`) || !strings.Contains(p, "If the user is asked about the line") || strings.Contains(p, "The user is asked before a command runs") {

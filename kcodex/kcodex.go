@@ -1265,13 +1265,8 @@ func (a *Agent) instruct(cfg *session.Config) *BaseInstructions {
 func modelInstructions(cfg *session.Config, m models.Info) string {
 	offers := cfg.Offers(m)
 	return instructions.For(m, func(name string) bool {
-		switch name {
-		case string(fragment.AgentsMD): // Lesson 81
+		if name == string(fragment.AgentsMD) { // Lesson 81
 			return cfg.TellsProject()
-		case "exec_command": // Lesson 111
-			return offers(name) && !cfg.OnlyLooks()
-		case "only_looks":
-			return offers("exec_command") && cfg.OnlyLooks()
 		}
 		return offers(name)
 	})

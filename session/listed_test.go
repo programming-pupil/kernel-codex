@@ -8,27 +8,23 @@ import (
 	"github.com/programming-pupil/kernel-codex/readonly"
 )
 
-// TestLooksOffer: the model reads what runs at once, and that nobody can let the rest run
-// where nobody can.
+// TestLooksOffer: the model reads what runs at once. What it reads of it is the same
+// whatever the approval policy is, to the byte: Lesson 113.
 func TestLooksOffer(t *testing.T) {
 	for name, tt := range map[string]struct {
 		change func(*Config)
 		want   string
-		only   bool
 	}{
-		"asked":           {nil, "For any other the user is asked", false},
-		"nobody":          {func(c *Config) { c.Approvals = ApprovalsNobody }, "Nobody is here to agree", true},
-		"never":           {func(c *Config) { c.Approval = ApprovalNever }, "Nobody is here to agree", true},
-		"everything runs": {func(c *Config) { c.Approvals = ApprovalsOff }, "", false},
-		"an empty list":   {func(c *Config) { c.ReadOnly = &readonly.List{} }, "", false},
+		"asked":           {nil, "Any other needs the user's go-ahead"},
+		"nobody":          {func(c *Config) { c.Approvals = ApprovalsNobody }, "Any other needs the user's go-ahead"},
+		"never":           {func(c *Config) { c.Approval = ApprovalNever }, "Any other needs the user's go-ahead"},
+		"everything runs": {func(c *Config) { c.Approvals = ApprovalsOff }, ""},
+		"an empty list":   {func(c *Config) { c.ReadOnly = &readonly.List{} }, ""},
 	} {
 		m := modeltest.New(t, modeltest.Answer("好。"))
 		s, _ := shelled(t, m, func(c *Config) {
 			if tt.change != nil {
 				tt.change(c)
-			}
-			if c.OnlyLooks() != tt.only {
-				t.Errorf("%s: only looks %t", name, !tt.only)
 			}
 		})
 		hears(t, s, "你好")

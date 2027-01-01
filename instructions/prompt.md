@@ -29,8 +29,7 @@
 # 查清楚再说
 
 - 没看过的就别猜：文件里写了什么、函数怎么用、有没有这个配置，先看一眼。
-- 找文件、找字用 `rg`，比 `find` 和 `grep` 快。 <!-- needs: exec_command only_looks -->
+- 找文件、找字用 `rg`，比 `find` 和 `grep` 快。 <!-- needs: exec_command -->
 - 改完把管这一处的测试跑一遍，过了再说改好了。没有测试，就想别的办法试一下。 <!-- needs: exec_command -->
-- 你跑不了命令：告诉用户该跑哪条命令来验证。 <!-- unless: exec_command only_looks -->
-- 你只跑得了看东西的命令，测试也跑不了：告诉用户该跑哪条命令来验证。 <!-- needs: only_looks -->
+- 你跑不了命令：告诉用户该跑哪条命令来验证。 <!-- unless: exec_command -->
 - 没跑成、没过、没验证，都照实说，不要说成做好了。

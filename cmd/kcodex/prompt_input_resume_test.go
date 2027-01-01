@@ -110,7 +110,7 @@ beside the input: reasoning.effort medium, reasoning.context all_turns, text.ver
 }
 
 // TestPromptInputSwitched: the session goes on with other instructions, for it
-// has other tools now: they are shown as those of a new session are, by their
+// runs no commands now, not even what only looks: they are shown as those of a new session are, by their
 // headings; or the user's own, and in which file those are. Lesson 84.
 func TestPromptInputSwitched(t *testing.T) {
 	home := configHome(t, "include_environment_context = false\n", "")
@@ -128,7 +128,7 @@ func TestPromptInputSwitched(t *testing.T) {
 	if got := blocks("-yolo", "接着来"); strings.Contains(got, "kcodex: model_instructions") {
 		t.Errorf("the same tools, and it is told\n%s", got)
 	}
-	got := blocks("接着来")
+	got := blocks("-disable", "read_only_commands", "接着来")
 	for _, want := range []string{"developer  kcodex: model_instructions ", "    | The following instructions replace the previous base instructions:\n", " bytes  # "} {
 		if !strings.Contains(got, want) {
 			t.Errorf("no %q in\n%s", want, got)

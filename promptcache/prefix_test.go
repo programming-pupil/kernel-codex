@@ -217,7 +217,7 @@ func TestPrefix(t *testing.T) {
 		do      func(s *scene)
 		want    []string // of each request from the second on
 	}
-	// Lesson 113.
+	// Lesson 113. Up to then the description of exec_command was another with each policy.
 	rules := func(name string) row {
 		return row{
 			name: "who is asked changes, and what they have agreed to; resumed; not to be told of it any more: " + name,
@@ -1428,6 +1428,7 @@ func TestPrefix(t *testing.T) {
 			want: []string{"", "", ""},
 		},
 		rules("gpt-6.2-sol"),
+		rules("gpt-5.5"), // whose tools are not in the conversation, but before all of it
 		{
 			// What was said is taken back. What is left was sent before, and
 			// the server has it: the Trail finds it there.
