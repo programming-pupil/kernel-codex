@@ -868,6 +868,7 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	ac.BypassApprovals, ac.AllowedApprovals = *yolo, rules.AllowedApprovalPolicies
 	ac.Rules = said.Policy                 // Lesson 115
 	remembers(&ac, said)                   // Lesson 116
+	holdBack(&ac, cfg, *yolo)              // Lesson 118
 	ac.AllowedModels = rules.AllowedModels // what a change of settings may pick (Lesson 23)
 	// How often to try again is the provider's (Lesson 26). Its 0 is no
 	// retries; the facade's 0 is its default, so 0 goes as NoRetries.

@@ -103,7 +103,7 @@ const debugUsage = `Usage:
       the variables a command the model runs sees, where each comes from,
       and those of this shell it does not see, and why: what
       shell_environment_policy comes to; names only, no value
-  kcodex debug asked [-p profile] [-c key=value]... [-resume SESSION] COMMAND...
+  kcodex debug asked [-f FILE] [-p profile] [-c key=value]... [-resume SESSION] COMMAND...
       whether you are asked before the model's COMMAND runs here, and what
       in it is not known to only look; with -resume, also what of it you never
       said in SESSION, and where the model read it; it does not run

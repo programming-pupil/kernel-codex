@@ -90,3 +90,43 @@ web/new.js
 		t.Errorf("no file: exit %d", code)
 	}
 }
+
+// TestDebugAskedShut: the same table, and what it comes to for a command.
+func TestDebugAskedShut(t *testing.T) {
+	bashed(t, nil)
+	configHome(t, "", "")
+	workDir(t)
+	top := t.TempDir()
+	profile := filepath.Join(top, "shop.toml")
+	for name, text := range map[string]string{profile: "[filesystem]\n\":root\" = \"read\"\n[filesystem.\":workspace_roots\"]\n\".\" = \"write\"\n\"keys\" = \"deny\"\n", "keys/k.txt": "fake\n", "open.txt": "x\n"} {
+		if err := os.MkdirAll(filepath.Dir(name), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(name, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tt := range []struct {
+		line string
+		with bool
+		code int
+		want string
+	}{
+		{"cat keys/k.txt", true, 4, "│ cat keys/k.txt\ndoes not run, and you are not asked\nkeys/k.txt is not to be read, by your permissions: :workspace_roots/keys = deny\n"},
+		{"cat keys/k.txt", false, 0, "│ cat keys/k.txt\nruns without asking\n"},
+		{"cat open.txt", true, 0, "│ cat open.txt\nruns without asking\n"},
+		{"cp keys/k.txt /dev/stdout", true, 3, "keys/k.txt is not to be read, by your permissions (:workspace_roots/keys = deny), and this has to do with it\n"},
+	} {
+		args := []string{"debug", "asked"}
+		if tt.with {
+			args = append(args, "-f", profile)
+		}
+		code, out, errs := runKcodex(t, append(args, tt.line)...)
+		if code != tt.code || !strings.Contains(out, tt.want) || errs != "" {
+			t.Errorf("%s, with %v: exit %d, %s\n%s", tt.line, tt.with, code, errs, out)
+		}
+	}
+	if code, _, errs := runKcodex(t, "debug", "asked", "-f", filepath.Join(top, "gone.toml"), "ls"); code != 1 || errs == "" {
+		t.Errorf("no such file: exit %d, %q", code, errs)
+	}
+}

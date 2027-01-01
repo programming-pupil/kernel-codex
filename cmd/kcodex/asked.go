@@ -9,10 +9,12 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/programming-pupil/kernel-codex/access"
 	"github.com/programming-pupil/kernel-codex/agentsmd"
 	"github.com/programming-pupil/kernel-codex/approval"
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/config"
+	"github.com/programming-pupil/kernel-codex/door"
 	"github.com/programming-pupil/kernel-codex/features"
 	"github.com/programming-pupil/kernel-codex/provenance"
 	"github.com/programming-pupil/kernel-codex/readonly"
@@ -28,7 +30,7 @@ import (
 // for what in them, before a model writes one. Codex has the like for its rules (codex
 // execpolicy check).
 
-const debugAskedUsage = `Usage: kcodex debug asked [-p profile] [-c key=value]... [-strict-config] [-resume SESSION] COMMAND...
+const debugAskedUsage = `Usage: kcodex debug asked [-f FILE] [-p profile] [-c key=value]... [-strict-config] [-resume SESSION] COMMAND...
 
 Whether the user is asked before the model's command COMMAND runs here, one
 argument each, and why: which of the commands it is made of is not known to
@@ -44,13 +46,14 @@ its own what it read.
 `
 
 // runDebugAsked judges the commands in args. It exits with 0 if none is asked about, with 3
-// if one is, and with 4 if one does not run, for a rule forbids it.
+// if one is, and with 4 if one does not run, for a rule forbids it, or the permissions.
 func runDebugAsked(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("debug asked", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.Usage = func() { fmt.Fprint(stderr, debugAskedUsage) }
 	var c configFlags
 	c.add(fs)
+	file := fs.String("f", "", "the file with the profile")
 	resume := fs.String("resume", "", "the session, by ID or name, that the command is as if written in")
 	if err := fs.Parse(args); err != nil {
 		return 2
@@ -66,6 +69,18 @@ func runDebugAsked(args []string, stdout, stderr io.Writer) int {
 	}
 	if err == nil {
 		home, err = config.Home(os.Getenv("KCODEX_HOME"))
+	}
+	held := access.Default() // Lesson 118
+	if err == nil && *file != "" {
+		var notes []string
+		held, notes, err = profileIn(*file)
+		for _, n := range notes {
+			fmt.Fprintln(stderr, "kcodex: warning:", n)
+		}
+	}
+	var d *door.Door
+	if err == nil {
+		d, err = permissionsOf(held, cfg).At(dir, filepath.Join(home, spill.SubDir))
 	}
 	var said []codexapi.Item // Lesson 114
 	if err == nil && *resume != "" {
@@ -84,7 +99,7 @@ func runDebugAsked(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	ac, on := agentConfig(cfg), features.All.Resolve(knownFeatures(cfg.Features))
-	turn := tools.Turn{Cwd: dir, Terminals: unifiedexec.NewManager(), Env: ac.CommandEnv, Shell: usershell.Commands{User: ac.Shell, NoLogin: ac.NoLoginShell}, Rules: rules.Policy, Home: home}
+	turn := tools.Turn{Cwd: dir, Terminals: unifiedexec.NewManager(), Env: ac.CommandEnv, Shell: usershell.Commands{User: ac.Shell, NoLogin: ac.NoLoginShell}, Rules: rules.Policy, Home: home, Door: d}
 	if on.Enabled(features.ReadOnlyCommands) {
 		turn.Looks = readonly.Known
 	}
@@ -121,6 +136,7 @@ func runDebugAsked(args []string, stdout, stderr io.Writer) int {
 			code = 4
 			fmt.Fprintln(stdout, "does not run, and you are not asked")
 			p.rulesSay(r, true)
+			p.shut(r)
 			continue
 		}
 		code = max(code, 3)
@@ -129,6 +145,7 @@ func runDebugAsked(args []string, stdout, stderr io.Writer) int {
 		r.Origins = provenance.Find(said, r, from)
 		p.origins(r, true)
 		p.parts(r, true)
+		p.shut(r)
 		p.owns(r)
 		if r.Need == approval.Must && len(r.Origins) == 0 {
 			p.keeps(r)

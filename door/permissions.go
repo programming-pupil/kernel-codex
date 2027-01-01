@@ -2,6 +2,7 @@ package door
 
 import (
 	"path/filepath"
+	"slices"
 
 	"github.com/programming-pupil/kernel-codex/access"
 	"github.com/programming-pupil/kernel-codex/internal/projectroot"
@@ -16,6 +17,16 @@ type Permissions struct {
 	// Home is what ~ stands for; "": nobody said, and a line about it is an error. Tmp is what :tmpdir stands
 	// for; "": nothing. Who runs kcodex says so: a library does not look at the environment.
 	Home, Tmp string
+}
+
+// Clone is p for who keeps it: nobody else changes that one.
+func (p *Permissions) Clone() *Permissions {
+	if p == nil {
+		return nil
+	}
+	c := *p
+	c.Profile.Files, c.RootMarkers = slices.Clone(p.Profile.Files), slices.Clone(p.RootMarkers)
+	return &c
 }
 
 // At is the door of a session that works in dir; nil if p is, or holds nothing back. also are the

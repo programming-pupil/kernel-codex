@@ -185,10 +185,23 @@ type Config struct {
 	// nil: remember.Known. remember.Parse makes another. Lesson 116.
 	Remember     remember.Keeper
 	Rememberable *remember.Table
+	// Permissions say which files the model may read and write: what a tool of kcodex's opens, it
+	// opens by them, and so does a patch. What they deny, nobody can let through: Approve is not
+	// asked. What they only do not let be written, Approve is asked about, and
+	// ApprovalRequest.Beyond says what and why; where nobody can be asked, and with
+	// BypassApprovals, it is not written. nil: nothing is held back.
+	//
+	//	Permissions: &kcodex.Permissions{Profile: profile, Home: home, Tmp: os.Getenv("TMPDIR")}
+	//
+	// Of commands they hold back those of ReadOnly, or of readonly.Known, that name a file that is
+	// denied. What any other command opens, nobody here sees: python x.py reads what its user may.
+	// The program's own Tools open what they like, and so does a server's. Lesson 118.
+	Permissions *Permissions
 	// ApprovalTimeout is how long a call waits for Approve; past it, it does not
 	// run, and the turn goes on. 0: as long as it takes.
 	ApprovalTimeout time.Duration
-	// BypassApprovals has every call run that no Rule stops, and nobody asked: kcodex exec's -yolo.
+	// BypassApprovals has every call run that no Rule stops, and no Permissions, and nobody asked: kcodex
+	// exec's -yolo.
 	// Only where something else holds in what the model does: a container, a
 	// machine that has nothing on it. Lesson 110.
 	BypassApprovals bool
@@ -995,6 +1008,10 @@ func New(cfg Config) (*Agent, error) {
 	if cfg.ApprovalTimeout < 0 {
 		return nil, fmt.Errorf("kcodex: Config.ApprovalTimeout is %s", cfg.ApprovalTimeout)
 	}
+	permissions, err := checked(cfg.Permissions, cfg.Cwd) // Lesson 118
+	if err != nil {
+		return nil, err
+	}
 	approvals := session.ApprovalsNobody
 	switch {
 	case cfg.BypassApprovals:
@@ -1057,6 +1074,7 @@ func New(cfg Config) (*Agent, error) {
 			Rules:           cfg.Rules.Clone(), // Lesson 115
 			Remember:        cfg.Remember,      // Lesson 116
 			Keeps:           cfg.Rememberable,
+			Permissions:     permissions,                    // Lesson 118
 			TellPermissions: !cfg.NoPermissionsInstructions, // Lesson 113
 
 			Models: cfg.Models,

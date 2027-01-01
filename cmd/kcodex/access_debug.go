@@ -15,6 +15,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/approval"
 	"github.com/programming-pupil/kernel-codex/config"
 	"github.com/programming-pupil/kernel-codex/door"
+	kc "github.com/programming-pupil/kernel-codex/kcodex"
 	"github.com/programming-pupil/kernel-codex/spill"
 	"github.com/programming-pupil/kernel-codex/whereis"
 )
@@ -89,6 +90,13 @@ func runDebugAccess(args []string, stdout, stderr io.Writer) int {
 func permissionsOf(p access.Profile, cfg config.Values) *door.Permissions {
 	home, _ := os.UserHomeDir() // without one, a line about ~ is an error
 	return &door.Permissions{Profile: p, RootMarkers: cfg.ProjectRootMarkers, Home: home, Tmp: os.Getenv("TMPDIR")}
+}
+
+// holdBack gives ac the profile that holds if nobody has chosen one, unless everything is let: -yolo.
+func holdBack(ac *kc.Config, cfg config.Values, yolo bool) {
+	if !yolo {
+		ac.Permissions = permissionsOf(access.Default(), cfg)
+	}
 }
 
 // profileIn is the profile in the file at path.
