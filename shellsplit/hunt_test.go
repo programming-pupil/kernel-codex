@@ -439,7 +439,7 @@ func TestHuntShells(t *testing.T) {
 			}
 			writeProgram(t, filepath.Join(bin, "cat"), "#!/bin/sh\nwhile IFS= read -r l; do printf '%s\\n' \"$l\"; done\n")
 			ran := 0
-			for i := range 120 {
+			for i := 0; i < 120 || ran < 100 && i < 400; i++ { // some lines run nothing at all
 				line := []string{"p a", "p 'a b' -x", `p "$z"`, "p *", "p a$z", "no a", "$w a", `p \a`, "$=w a", "$w:t a"}[rnd.IntN(10)]
 				for range 1 + rnd.IntN(3) {
 					quoted := "'" + strings.ReplaceAll(line, "'", `'\''`) + "'"
