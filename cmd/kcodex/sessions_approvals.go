@@ -112,7 +112,7 @@ func whatWasSaid(a rollout.Approval) string {
 	case approval.BySession:
 		return "yes: the user had agreed to it before"
 	case approval.ByReadOnly:
-		return "nobody was asked: it only looks"
+		return "nobody was asked: it only looks" + besides(a.Request.With)
 	case approval.ByPolicy:
 		return "no: the approval policy was never"
 	case approval.ByNobody:
@@ -129,4 +129,27 @@ func whatWasSaid(a rollout.Approval) string {
 		said += ": " + inLine(a.Note)
 	}
 	return said
+}
+
+// besides says what a command gets in its environment that is not in its words, and nobody was
+// shown: with is approval.Request.With. git's settings read as such. Lesson 112.
+func besides(with []string) string {
+	value := map[string]string{}
+	for _, v := range with {
+		name, v, _ := strings.Cut(v, "=")
+		value[name] = v
+	}
+	var all []string
+	for _, v := range with {
+		name, v, _ := strings.Cut(v, "=")
+		if n, ok := strings.CutPrefix(name, "GIT_CONFIG_KEY_"); ok {
+			all = append(all, v+"="+value["GIT_CONFIG_VALUE_"+n])
+		} else if !strings.HasPrefix(name, "GIT_CONFIG_") {
+			all = append(all, name+"="+v)
+		}
+	}
+	if len(all) == 0 {
+		return ""
+	}
+	return ", with " + inLine(strings.Join(all, " "))
 }

@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -15,6 +16,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/approval"
 	"github.com/programming-pupil/kernel-codex/config"
 	"github.com/programming-pupil/kernel-codex/features"
+	"github.com/programming-pupil/kernel-codex/gitrepo"
 	"github.com/programming-pupil/kernel-codex/internal/columns"
 	"github.com/programming-pupil/kernel-codex/internal/tty"
 	kc "github.com/programming-pupil/kernel-codex/kcodex"
@@ -264,7 +266,7 @@ func (p *execPrinter) approval(r kc.ApprovalRequest, width int, whole bool) mayA
 	if marked {
 		fmt.Fprintln(p.w, p.style("what stands between ‹ and › is there, and a terminal does not show it", yellow))
 	}
-	more := p.parts(r.Parts, whole)
+	more := p.parts(r.Parts, r.Dir, whole)
 	if r.Into != "" {
 		fmt.Fprintln(p.w, p.style("to: ", dim)+clip(inLine(r.Into), aboutChars))
 	}
@@ -320,35 +322,74 @@ const partsShown, partChars, whyChars = 6, 80, 120
 // parts says which of the commands of a line it is that the user is asked about, and why:
 // the one that deletes may be the eleventh of twelve. The others only look, as far as kcodex
 // can tell. more is how many it leaves out, unless whole. Lesson 111.
-func (p *execPrinter) parts(parts []readonly.Part, whole bool) (more int) {
+func (p *execPrinter) parts(parts []readonly.Part, dir string, whole bool) (more int) {
 	var asked []readonly.Part
 	for _, part := range parts {
 		if part.Why != "" {
 			asked = append(asked, part)
 		}
 	}
-	why := func(part readonly.Part) string { return p.style(clip(inLine(part.Why), whyChars), dim) }
+	why := func(part readonly.Part) string {
+		said := inLine(part.Why)
+		if cut := clip(said, whyChars); cut != said && !whole {
+			said = cut
+			more++ // the end of it is to be had too
+		}
+		return p.style(said, dim)
+	}
 	if len(parts) == 1 {
 		if !strings.HasSuffix(parts[0].Why, readonly.NotListed) { // the command says as much
 			fmt.Fprintln(p.w, p.style("you are asked because ", dim)+why(parts[0]))
+			more += p.found(parts[0].Found, dir, whole)
 		}
-		return 0
+		return more
 	}
 	before := "asked for "
 	for i, part := range asked {
 		if !whole && i == partsShown {
-			more = len(asked) - i
-			fmt.Fprintln(p.w, p.style(fmt.Sprintf("      and %d more", more), dim))
+			left := len(asked) - i
+			fmt.Fprintln(p.w, p.style(fmt.Sprintf("      and %d more", left), dim))
+			more += left
 			break
 		}
-		fmt.Fprintln(p.w, p.style(before, dim)+p.style(clip(inLine(part.Text), partChars), yellow)+p.style(": ", dim)+why(part))
+		same := i > 0 && len(part.Found) > 0 && slices.EqualFunc(part.Found, asked[i-1].Found, func(a, b gitrepo.Found) bool { return a == b }) // three git commands, one repository
+		because := "the same"
+		if !same {
+			because = why(part)
+		}
+		fmt.Fprintln(p.w, p.style(before, dim)+p.style(clip(inLine(part.Text), partChars), yellow)+p.style(": ", dim)+because)
 		before = "      and "
+		if !same {
+			more += p.found(part.Found, dir, whole)
+		}
 	}
 	if n := len(parts) - len(asked); n > 0 {
 		fmt.Fprintln(p.w, p.style(fmt.Sprintf("besides, %s", oneOrMore(n, "command that only looks", "commands that only look")), dim))
 	}
 	return more
 }
+
+// found says what else a repository has git start, behind the first, which is why. more is how
+// many it leaves out, unless whole. Lesson 112.
+func (p *execPrinter) found(found []gitrepo.Found, dir string, whole bool) (more int) {
+	for i, f := range found {
+		if i == 0 {
+			continue
+		}
+		if i > foundShown && !whole {
+			return more + len(found) - i
+		}
+		said := inLine(readonly.Says(f, dir))
+		if cut := clip(said, whyChars); cut != said && !whole {
+			said = cut
+			more++
+		}
+		fmt.Fprintln(p.w, p.style("      also: "+said, dim))
+	}
+	return more
+}
+
+const foundShown = 2
 
 func oneOrMore(n int, one, more string) string {
 	if n == 1 {

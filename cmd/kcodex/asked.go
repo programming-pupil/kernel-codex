@@ -79,12 +79,12 @@ func runDebugAsked(args []string, stdout, stderr io.Writer) int {
 		}
 		p.boxed(approval.Show(line), 0, false)
 		if r.Need == approval.Free {
-			fmt.Fprintln(stdout, "runs without asking")
+			fmt.Fprintln(stdout, "runs without asking"+besides(r.With))
 			continue
 		}
 		code = 3
 		fmt.Fprintln(stdout, "you are asked")
-		p.parts(r.Parts, true)
+		p.parts(r.Parts, r.Dir, true)
 	}
 	return code
 }
