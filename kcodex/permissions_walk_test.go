@@ -14,6 +14,7 @@ import (
 	"testing/synctest"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/execpolicy"
 	"github.com/programming-pupil/kernel-codex/fragment"
 	"github.com/programming-pupil/kernel-codex/kcodex"
 	"github.com/programming-pupil/kernel-codex/model"
@@ -22,7 +23,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/threadstore"
 )
 
-// Lesson 113.
+// Lesson 113; and 115, with rules for commands.
 
 // ruleReader makes of a conversation what the model would: what comes of a command, by the
 // last it was told. It knows the words, and nothing of how they come to be there.
@@ -31,6 +32,23 @@ type ruleReader struct {
 	asks   bool // the user is asked about what is not in the list
 	all    bool // everything runs
 	listed map[string]bool
+	// By what the rules say, as it was told: the words a command begins with.
+	free, each, never []string
+}
+
+// ruledBy are the words told behind before.
+func ruledBy(text, before string) (words []string) {
+	_, rest, ok := strings.Cut(text, before)
+	for ok {
+		var w string
+		d := json.NewDecoder(strings.NewReader(rest))
+		if d.Decode(&w) != nil {
+			break
+		}
+		words = append(words, w)
+		rest, ok = strings.CutPrefix(rest[d.InputOffset():], ", ")
+	}
+	return words
 }
 
 func readRules(input []codexapi.Item) (r ruleReader) {
@@ -45,6 +63,9 @@ func readRules(input []codexapi.Item) (r ruleReader) {
 			if strings.Contains(text, "may not hold any more") {
 				r.heard = false
 			}
+			r.all = r.all || strings.Contains(text, "Every call runs at once, and nobody is asked.")
+			r.free, r.never = ruledBy(text, "with nobody asked, runs "), ruledBy(text, "whoever asks for it, is ")
+			r.each = append(ruledBy(text, "The user is asked each time about "), ruledBy(text, "has to be asked each time about ")...)
 		}
 		for _, line := range strings.Split(text, "\n- ")[1:] {
 			var cmd string
@@ -57,7 +78,16 @@ func readRules(input []codexapi.Item) (r ruleReader) {
 
 // expects is what comes of cmd, by what was read.
 func (r ruleReader) expects(cmd string) string {
+	begins := func(with []string) bool {
+		return slices.ContainsFunc(with, func(w string) bool { return strings.HasPrefix(cmd+" ", w+" ") })
+	}
 	switch {
+	case begins(r.never), begins(r.each) && !r.asks:
+		return "refused"
+	case begins(r.each):
+		return "asked"
+	case begins(r.free):
+		return "runs"
 	case r.all, r.listed[cmd]:
 		return "runs"
 	case r.asks:
@@ -92,7 +122,8 @@ func TestPermissionsWalk(t *testing.T) {
 	})
 	t.Log(saw)
 	for _, what := range []string{"asked", "runs", "refused", "runs: in the list", "runs: in the list, where nobody is asked", "asked: agreed to before the session was opened again", "told only what is new", "told nothing", "told that it is not told",
-		"other instructions", "made short", "resumed", "forked", "taken back"} {
+		"other instructions", "made short", "resumed", "forked", "taken back",
+		"a rule: runs", "a rule: asked", "a rule: refused", "a rule, and every other call runs: refused"} {
 		if saw[what] < 10 {
 			t.Errorf("%s: %d times: the walks do not get there", what, saw[what])
 		}
@@ -112,7 +143,7 @@ func walkPermissions(t *testing.T, seed uint64, saw func(string)) {
 		t.Errorf("seed %d: "+format+"\n%s", append(append([]any{seed}, args...), strings.Join(log, "\n"))...)
 	}
 	left, calls := 0, 0
-	words := []string{"make test", "make lint", "sh 'a b.sh'\necho \"<好>\"", "make test | tail -5"}
+	words := []string{"make test", "make lint", "sh 'a b.sh'\necho \"<好>\"", "make test | tail -5", "git add a", "git push", "gh pr"} // the rules are for the last three
 	m := modeltest.NewFunc(t, func(n int, p model.Prompt) modeltest.Reply {
 		if last := p.Input[len(p.Input)-1]; last.Role == "developer" && len(last.Content) > 0 && strings.HasPrefix(last.Content[0].Text, "<compaction_prompt>") {
 			return modeltest.Answer(summary)
@@ -143,6 +174,12 @@ func walkPermissions(t *testing.T, seed uint64, saw func(string)) {
 				fail("nothing is to be told, and the last was %s", p.Input[at].Content[0].Text)
 			}
 			saw(map[bool]string{true: "told that it is not told", false: "told nothing"}[at >= 0])
+		}
+		if len(now.free)+len(now.each)+len(now.never) > 0 && slices.Contains(words[4:], cmd) && expect[id] != "?" {
+			saw("a rule: " + expect[id])
+			if now.all && expect[id] == "refused" {
+				saw("a rule, and every other call runs: refused")
+			}
 		}
 		if now.listed[cmd] && expect[id] == "runs" && !now.all {
 			saw("runs: in the list")
@@ -182,11 +219,24 @@ func walkPermissions(t *testing.T, seed uint64, saw func(string)) {
 		own := "你是 " + catalog.Models[i].Slug + "。"
 		catalog.Models[i].ModelMessages.InstructionsTemplate = &own
 	}
+	ruled := func(add, push, pr string) *execpolicy.Policy {
+		p, err := execpolicy.Read("shop.rules", fmt.Sprintf("prefix_rule([\"git\", \"add\"], %q)\nprefix_rule([\"git\", \"push\"], %q)\nprefix_rule([\"gh\"], %q)\n", add, push, pr))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
 	programs := map[string]func(*kcodex.Config){
 		"asks":    func(c *kcodex.Config) { c.Approve = approve },
 		"nobody":  func(*kcodex.Config) {},
 		"all run": func(c *kcodex.Config) { c.BypassApprovals = true },
 		"hushed":  func(c *kcodex.Config) { c.Approve, c.NoPermissionsInstructions = approve, true },
+
+		// Lesson 115: what a rule says in one program, it need not say in the next.
+		"asks, with rules":    func(c *kcodex.Config) { c.Approve, c.Rules = approve, ruled("allow", "forbidden", "prompt") },
+		"asks, with others":   func(c *kcodex.Config) { c.Approve, c.Rules = approve, ruled("forbidden", "prompt", "allow") },
+		"nobody, with rules":  func(c *kcodex.Config) { c.Rules = ruled("allow", "forbidden", "prompt") },
+		"all run, with rules": func(c *kcodex.Config) { c.BypassApprovals, c.Rules = true, ruled("allow", "forbidden", "prompt") },
 	}
 	agents := map[string]*kcodex.Agent{}
 	for name, change := range programs {
@@ -197,7 +247,7 @@ func walkPermissions(t *testing.T, seed uint64, saw func(string)) {
 		}
 	}
 	pick := func() *kcodex.Agent {
-		name := []string{"asks", "asks", "asks", "asks", "nobody", "all run", "hushed"}[r.IntN(7)]
+		name := []string{"asks", "asks", "asks", "asks", "nobody", "all run", "hushed", "asks, with rules", "asks, with others", "nobody, with rules", "all run, with rules"}[r.IntN(11)]
 		mu.Lock()
 		defer mu.Unlock()
 		log, hushed = append(log, "the program: "+name), name == "hushed"

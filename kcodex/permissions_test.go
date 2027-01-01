@@ -11,6 +11,7 @@ import (
 
 	"github.com/programming-pupil/kernel-codex/approval"
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/execpolicy"
 	"github.com/programming-pupil/kernel-codex/fragment"
 	"github.com/programming-pupil/kernel-codex/kcodex"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
@@ -28,8 +29,18 @@ func (shell) command(c tools.Call) string {
 	return args.Cmd
 }
 
+// Approval goes by the rules as the true one does (Lesson 115), for commands of plain words.
 func (k shell) Approval(_ context.Context, c tools.Call) approval.Request {
-	return approval.Request{Need: approval.Must, Kind: approval.Command, Text: k.command(c), Dir: "/work/shop"}
+	r := approval.Request{Need: approval.Must, Kind: approval.Command, Text: k.command(c), Dir: "/work/shop"}
+	r.Rules = c.Turn.Rules.Stops(r.Text)
+	if r.Once = len(r.Rules) > 0; r.Once {
+		if h := r.Rules[0]; h.Decision == execpolicy.Forbidden && h.Doubt == "" {
+			r.Need = approval.Forbidden
+		}
+	} else if h, ok := c.Turn.Rules.Allowed(strings.Fields(r.Text), r.Text); ok {
+		r.Need, r.Rules = approval.Free, []execpolicy.Hit{h}
+	}
+	return r
 }
 
 func (k shell) Handle(_ context.Context, c tools.Call) (string, error) {
@@ -162,6 +173,40 @@ func TestPermissionsMatter(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestRulesStay: an agent goes by the rules there were when it was made, as the model is told.
+// Who adds to them meanwhile changes those of the next one.
+func TestRulesStay(t *testing.T) {
+	read := func(text string) *execpolicy.Policy {
+		p, err := execpolicy.Read("shop.rules", text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	asks := modeltest.Calls(codexapi.Item{Type: "function_call", CallID: "c1", Name: "exec_command", Arguments: `{"cmd":"git push"}`})
+	m := modeltest.New(t, asks, modeltest.Answer("好了。"), asks, modeltest.Answer("好了。"))
+	rules, ran := read(`prefix_rule(["git"])`), 0
+	var agents []*kcodex.Agent
+	for range 2 {
+		a, err := kcodex.New(kcodex.Config{Model: m, ModelName: "fake", Tools: []kcodex.Tool{shell{func(string) { ran++ }}}, Rules: rules})
+		if err != nil {
+			t.Fatal(err)
+		}
+		agents = append(agents, a)
+		rules.Add(read(`prefix_rule(["git", "push"], "forbidden")`))
+	}
+	for i, a := range agents {
+		s := a.Start(t.Context())
+		t.Cleanup(func() { _ = s.Close() })
+		if _, err := s.Run(t.Context(), "推上去", nil); err != nil {
+			t.Fatal(err)
+		}
+		if ran != 1 {
+			t.Errorf("agent %d: git push ran, in all, %d times", i, ran)
+		}
 	}
 }
 
