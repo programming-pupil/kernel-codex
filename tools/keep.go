@@ -95,6 +95,10 @@ func led(c shellsplit.Command, dir string) string {
 // mostKept is how many rules one yes may keep. Each is a line to read.
 const mostKept = 5
 
+// notTheirShell is how the reason ends why a command for another shell than the user's is none to say
+// yes to from now on.
+const notTheirShell = ", and not for your shell"
+
 // keep is what a yes from now on to r, a command that is asked about, would keep; or why there is
 // none. "" and nothing: there is no place to keep it, or a rule has it asked about each time, and
 // r says so already. parts is what readonly says of its commands; nil: nothing.
@@ -103,7 +107,7 @@ func (t Turn) keep(r approval.Request, parts []readonly.Part) (keep []remember.O
 		return nil, ""
 	}
 	if r.Shell != t.Shell.User.Path {
-		return nil, "it is for " + filepath.Base(r.Shell) + ", and not for your shell"
+		return nil, "it is for " + filepath.Base(r.Shell) + notTheirShell
 	}
 	if t.away(r.Dir) {
 		return nil, "it runs outside of where you work"
