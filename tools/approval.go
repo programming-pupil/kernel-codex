@@ -104,7 +104,7 @@ func (execCommand) Approval(ctx context.Context, call Call) approval.Request {
 		return r
 	}
 	if text, cd, ok := patch.FromShell(args.Cmd); ok && isDir(within(dir, cd)) {
-		return patchApproval(within(dir, cd), text, args.Justification)
+		return t.patchApproval(within(dir, cd), text, args.Justification)
 	}
 	r := approval.Request{Need: approval.Must, Kind: approval.Command, Text: args.Cmd, Dir: dir, Shell: sh.Path, Login: login, TTY: args.TTY}
 	r.Rules, r.Once = stops, len(stops) > 0
@@ -127,7 +127,9 @@ func (execCommand) Approval(ctx context.Context, call Call) approval.Request {
 		}
 		r.Parts, r.Ruled = left, t.Rules.Has(execpolicy.Allow) || t.kept().Has(execpolicy.Allow)
 	}
-	r.Keep, r.NoKeep = t.keep(r, parts) // Lesson 116
+	r.Own = t.ownIn(args.Cmd, dir) // Lesson 116
+	r.Once = r.Once || len(r.Own) > 0
+	r.Keep, r.NoKeep = t.keep(r, parts)
 	r.Runs, r.Unclear = approval.Programs(dir, args.Cmd)
 	for _, part := range r.Parts {
 		for _, f := range part.Found {
@@ -172,7 +174,7 @@ func (applyPatch) Approval(_ context.Context, call Call) approval.Request {
 	if err != nil {
 		return approval.Request{Need: approval.Free}
 	}
-	return patchApproval(absolute(call.Turn.Cwd), text, "")
+	return call.Turn.patchApproval(absolute(call.Turn.Cwd), text, "")
 }
 
 // patchApproval is about the patch text, applied in dir: which files it writes,
@@ -180,7 +182,7 @@ func (applyPatch) Approval(_ context.Context, call Call) approval.Request {
 // are changes nothing, and nobody is asked about it. (Between now and then
 // another program may have put them right; whoever has one running that does,
 // needs no patch.)
-func patchApproval(dir, text, reason string) approval.Request {
+func (t Turn) patchApproval(dir, text, reason string) approval.Request {
 	p, err := patch.Parse(text)
 	if err != nil {
 		return approval.Request{Need: approval.Free}
@@ -189,7 +191,10 @@ func patchApproval(dir, text, reason string) approval.Request {
 	if err != nil {
 		return approval.Request{Need: approval.Free}
 	}
-	return approval.Request{Need: approval.Must, Kind: approval.Patch, Text: text, Dir: dir, Paths: pl.Paths(), Reason: reason}
+	r := approval.Request{Need: approval.Must, Kind: approval.Patch, Text: text, Dir: dir, Paths: pl.Paths(), Reason: reason}
+	r.Own = t.own(r.Paths) // Lesson 116
+	r.Once = len(r.Own) > 0
+	return r
 }
 
 // A picture costs money, and changes nothing: it is asked about if anybody is

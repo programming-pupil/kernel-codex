@@ -295,6 +295,7 @@ func (p *execPrinter) approval(r kc.ApprovalRequest, width int, whole bool) mayA
 		fmt.Fprintln(p.w, p.style(where, dim))
 	}
 	p.files("outside the directory you work in: %s", r.Outside(), yellow)
+	p.owns(r.Request)
 	var runs []string
 	for _, f := range r.Runs {
 		if !f.Named {

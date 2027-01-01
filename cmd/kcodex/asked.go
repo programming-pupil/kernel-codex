@@ -84,7 +84,7 @@ func runDebugAsked(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	ac, on := agentConfig(cfg), features.All.Resolve(knownFeatures(cfg.Features))
-	turn := tools.Turn{Cwd: dir, Terminals: unifiedexec.NewManager(), Env: ac.CommandEnv, Shell: usershell.Commands{User: ac.Shell, NoLogin: ac.NoLoginShell}, Rules: rules.Policy}
+	turn := tools.Turn{Cwd: dir, Terminals: unifiedexec.NewManager(), Env: ac.CommandEnv, Shell: usershell.Commands{User: ac.Shell, NoLogin: ac.NoLoginShell}, Rules: rules.Policy, Home: home}
 	if on.Enabled(features.ReadOnlyCommands) {
 		turn.Looks = readonly.Known
 	}
@@ -129,6 +129,7 @@ func runDebugAsked(args []string, stdout, stderr io.Writer) int {
 		r.Origins = provenance.Find(said, r, from)
 		p.origins(r, true)
 		p.parts(r, true)
+		p.owns(r)
 		if r.Need == approval.Must && len(r.Origins) == 0 {
 			p.keeps(r)
 		}

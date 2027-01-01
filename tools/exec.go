@@ -80,6 +80,8 @@ type Turn struct {
 	// keep them. Lesson 116.
 	Kept  func() *execpolicy.Policy
 	Keeps *remember.Table
+	// Home is the folder kcodex has its settings in, the user's; "": nobody said. Lesson 116.
+	Home string
 	// Diff adds up what the turn's patches change; nil: nobody does.
 	// Lesson 57.
 	Diff *turndiff.Tracker

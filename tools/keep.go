@@ -26,7 +26,7 @@ import (
 func (t Turn) keptRule(c shellsplit.Command, dirs ...string) (h execpolicy.Hit, ok bool) {
 	h, ok = t.Keeps.Allowed(t.kept(), c.Args, c.Text)
 	for _, dir := range dirs {
-		ok = ok && t.strays(c.Args, dir) == ""
+		ok = ok && t.strays(c.Args, dir) == "" && len(t.ownIn(c.Text, dir)) == 0
 	}
 	return h, ok
 }

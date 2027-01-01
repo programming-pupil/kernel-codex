@@ -42,6 +42,11 @@ func (p *execPrinter) keeps(r approval.Request) {
 	}
 }
 
+// owns says which of the files it changes kcodex itself goes by.
+func (p *execPrinter) owns(r approval.Request) {
+	p.files("%s says what kcodex may do, such as which commands run without a question: you are asked about it each time", r.Own, yellow)
+}
+
 // kept says where the rules are now that a yes from now on was about, and how to take them back.
 func (p *execPrinter) kept(ev kc.ApprovalResolved) {
 	fmt.Fprintln(p.w, p.style("kept in "+shortPath(ev.Kept, ev.Request.Home), dim))

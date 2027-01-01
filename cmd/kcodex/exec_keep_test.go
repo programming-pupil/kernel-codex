@@ -48,7 +48,9 @@ n no (n and a few words: the model reads them) · q no, and stop
 		typed, want string
 		said        approval.Decision
 	}{
-		"why not":                  {approval.Request{Kind: approval.Command, Text: "rm a", NoKeep: "rm\x1b is not on the list"}, "p\ny\n", "\nthere is no \"p\", yes from now on: rm‹esc› is not on the list\ny yes · a yes", kc.Approved},
+		"why not": {approval.Request{Kind: approval.Command, Text: "rm a", NoKeep: "rm\x1b is not on the list"}, "p\ny\n", "\nthere is no \"p\", yes from now on: rm‹esc› is not on the list\ny yes · a yes", kc.Approved},
+		"what kcodex goes by": {approval.Request{Kind: approval.Patch, Text: "*** Begin Patch\n*** Add File: .kcodex/rules/a.rules\n+prefix_rule([\"make\"])\n*** End Patch", Dir: "/w", Paths: []string{"/w/.kcodex/rules/a.rules"}, Own: []string{"/w/.kcodex/rules/a.rules"}, Once: true}, "a\np\ny\n",
+			"\nin /w\n/w/.kcodex/rules/a.rules says what kcodex may do, such as which commands run without a question: you are asked about it each time\ny yes · n no", kc.Approved},
 		"nothing":                  {approval.Request{Kind: approval.Command, Text: "rm a"}, "p\ny\n", "│ rm a\ny yes · a yes", kc.Approved},
 		"now all has been seen":    {long, "p\nv\np\n", "characters not shown …\n", kc.ApprovedFromNowOn},
 		"it has not all been seen": {long, "p\ny\n", "characters not shown …\n", kc.Approved},
@@ -60,6 +62,20 @@ n no (n and a few words: the model reads them) · q no, and stop
 				t.Errorf("%+v, %v\n%s", said, err, screen)
 			}
 		})
+	}
+}
+
+// TestDebugAskedOwn: the rules at home are kcodex's own too, and no yes is for good there.
+func TestDebugAskedOwn(t *testing.T) {
+	bashed(t, nil)
+	workDir(t)
+	home, err := filepath.EvalSymlinks(configHome(t, "", ""))
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(home, "rules", "a.rules")
+	if code, out, errs := runKcodex(t, "debug", "asked", "touch "+file); code != 3 || !strings.Contains(out, "\n"+file+" says what kcodex may do, ") || strings.Contains(out, "p is for") {
+		t.Errorf("exit %d\n%s%s", code, out, errs)
 	}
 }
 

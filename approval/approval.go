@@ -112,6 +112,9 @@ type Request struct {
 	// Else is what the model can do without asking, in the place of it, in words for the
 	// model: said where nobody is there to ask. Lesson 114.
 	Else string `json:"-"`
+	// Own are the files among those it changes, or names, that kcodex itself goes by: its
+	// settings, its rules for commands. Then it is Once, too. Lesson 116.
+	Own []string `json:"own,omitempty"`
 	// Once: "from now on" is not to be had.
 	Once bool `json:"once,omitempty"`
 	// Keep are the rules that a yes from now on, for good, would keep: with all of them the
