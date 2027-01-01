@@ -3,7 +3,6 @@ package engine
 import (
 	"context"
 	"sync"
-	"time"
 )
 
 // Lesson 72: a script may go on after the call that started it is over, and
@@ -198,11 +197,15 @@ func (r *round) start(c *call) bool {
 	return true
 }
 
-// begin runs c.
+// begin runs c, or asks whether it may (Lesson 110).
 func (r *round) begin(c *call) {
-	c.started = time.Now()
-	r.cfg.notify(ToolStarted{Call: c.item})
-	go r.run(c)
+	ctx := context.WithValue(r.ctx, callerKey{}, &caller{r, c})
+	if ask := r.mayRun(ctx, c); ask != nil {
+		c.asking = true
+		go r.ask(ctx, c, ask)
+		return
+	}
+	r.run1(c)
 }
 
 // vacate has the round's calls off the floor: those left behind too, which

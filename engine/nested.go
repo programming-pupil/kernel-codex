@@ -120,12 +120,14 @@ func (f finished) ok() bool {
 
 // beginNested runs c. The floor's mu is held.
 func (r *round) beginNested(c *call) {
+	ctx := context.WithValue(c.ctx, callerKey{}, &caller{r, c})
+	if ask := r.mayRun(ctx, c); ask != nil { // Lesson 110
+		go r.askNested(ctx, c, ask)
+		return
+	}
 	c.started = time.Now()
 	r.tell(ToolStarted{Call: c.item, Parent: c.parent.item.CallID})
-	go func() {
-		d := r.untilStopped(context.WithValue(c.ctx, callerKey{}, &caller{r, c}), c)
-		r.finishNested(d)
-	}()
+	go func() { r.finishNested(r.untilStopped(ctx, c)) }()
 }
 
 // finishNested gives c's result to the call that made it, and lets the next
@@ -135,8 +137,12 @@ func (r *round) finishNested(d finished) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.leaves(c.place)
-	r.tell(ToolDone{Call: c.item, Parent: c.parent.item.CallID, Output: d.output.String(), Parts: d.output.Parts,
-		Aborted: d.aborted, Success: d.success})
+	if d.refused {
+		r.tell(ToolRefused{Call: c.item, Parent: c.parent.item.CallID, Output: d.output.Text, Stopped: d.aborted})
+	} else {
+		r.tell(ToolDone{Call: c.item, Parent: c.parent.item.CallID, Output: d.output.String(), Parts: d.output.Parts,
+			Aborted: d.aborted, Success: d.success})
+	}
 	c.replied <- d
 	r.leftOne(c)
 	f.admit()

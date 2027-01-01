@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/programming-pupil/kernel-codex/approval"
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/compact"
 	"github.com/programming-pupil/kernel-codex/fragment"
@@ -120,6 +121,23 @@ type Config struct {
 	// of its own. A session whose scripts outlive a turn (Outlive) gives the
 	// same one to all its turns. Lesson 72.
 	Floor *Floor
+
+	// Approval, if set, says of a call what somebody would have to agree to
+	// before it runs, or that nobody need be asked (approval.Free). It is
+	// called as the call is to start, and once more when somebody agreed to it,
+	// by any goroutine, and must return at once. Not set: each call has to be
+	// agreed to, by its name and its arguments. Lesson 110.
+	Approval func(ctx context.Context, call codexapi.Item) approval.Request
+	// Approve, if set, is given each call that is not free, before it runs,
+	// and returns what asks about it; nil: this one may run at once. It is
+	// called in the order the calls would start in, and returns at once; ask is
+	// called next, always, in a goroutine of its own, and takes as long as it
+	// takes, but returns soon once ctx ends. A call that is another by the time
+	// it is agreed to, for a file it runs was written anew, is given to Approve
+	// again. If ok, the call runs; if not, it never does, and refuse is what the
+	// model reads in the place of its result. Not set: every call runs, and
+	// nobody is asked. Lesson 110.
+	Approve func(ctx context.Context, call codexapi.Item, r approval.Request) (ask func(ctx context.Context) (ok bool, refuse string))
 
 	// Watch, if set, follows the calls of custom tools while the model
 	// writes them: for a call to the tool named it returns a function
@@ -308,7 +326,9 @@ type ToolWriting struct {
 	News string
 }
 
-// ToolStarted: a call is about to run; ToolDone follows once it has.
+// ToolStarted: a call runs now; ToolDone follows once it has. One that has to
+// be agreed to first starts only then, and if it is not, it has neither, but a
+// ToolRefused (Lesson 110).
 // Lesson 8 adds it for the people watching: a tool may take a while (a
 // build, a test suite), and without it a caller can say what ran only
 // after it ran. Codex reports both ends too: item/started when a command
@@ -640,7 +660,7 @@ func sample(ctx context.Context, cfg Config, h History, n int, input []codexapi.
 		return nil, false, err
 	}
 	r := &round{ctx: ctx, cfg: cfg, h: h, n: n, account: opened(cfg, n), finished: make(chan finished), stop: make(chan struct{}),
-		entered: make(chan *call), nestedDone: make(chan struct{}, 1)}
+		entered: make(chan *call), asked: make(chan asked), nestedDone: make(chan struct{}, 1)}
 	defer r.vacate()
 	defer close(r.stop)
 	events := model.Feed(s, r.stop)
@@ -672,6 +692,8 @@ func sample(ctx context.Context, cfg Config, h History, n int, input []codexapi.
 			r.preempt(stopReading, events)
 		case c := <-r.entered: // Lesson 72
 			r.begin(c)
+		case a := <-r.asked: // Lesson 110
+			r.decided(ctx, a)
 		case <-r.nestedDone: // Lesson 70
 		case f := <-r.finished:
 			r.finish(f)
@@ -731,6 +753,7 @@ type round struct {
 
 	finished chan finished // a call's goroutine hands in its result here
 	entered  chan *call    // a call that had to wait may start (Lesson 72)
+	asked    chan asked    // somebody said whether a call may run (Lesson 110)
 	stop     chan struct{} // closed when the round is over
 
 	// left is how many of the calls that calls made (Lesson 70) the turn
@@ -743,6 +766,7 @@ type call struct {
 	item     codexapi.Item
 	parallel bool
 	started  time.Time // zero until it starts
+	asking   bool      // it is its turn, and somebody has to agree first (Lesson 110)
 	done     bool
 	output   codexapi.Result // Lesson 59: a string up to then
 	place    *place          // on the floor; nil: it needs none (Lesson 72)
@@ -760,6 +784,7 @@ type finished struct {
 	output  codexapi.Result
 	success *bool // nil: RunTool, which does not say (Lesson 49)
 	aborted bool  // a nested call that was stopped
+	refused bool  // one that was not agreed to, and never ran (Lesson 110)
 }
 
 // take takes up one event of the reply.
@@ -933,7 +958,8 @@ func abortedAfter(d time.Duration) string {
 
 // abort gives every call that has no result yet one: what it returned if
 // it is done, "aborted by user after N.Ns" (0.1s at least, as Codex says
-// it) if it is running, abortedBeforeDispatch if it never started. The
+// it) if it is running, abortedBeforeDispatch if it never started, what
+// whoever asked says of it if it was being asked about (Lesson 110). The
 // goroutines still running are left behind; that is safe, since all they
 // can do is hand in a result that nobody takes.
 func (r *round) abort() {
@@ -961,13 +987,17 @@ func (r *round) abort() {
 // (a call is waited for only if its tool finishes on cancellation or it
 // is already done). Lesson 49.
 //
+// A call that is being asked about is waited for too: only who asks knows
+// whether the user said no to it and stopped the turn so. It did not run, and
+// does not now, though somebody had just agreed. Lesson 110.
+//
 // The calls that calls made it waits for too, all of them: they hand in
 // their results soon (untilStopped), and one of those waited for may be
 // waiting for them. Lesson 70.
 func (r *round) awaitFinishers() {
 	waiting := map[*call]bool{}
 	for _, c := range r.calls[r.recorded:] {
-		if fin := r.cfg.FinishesOnCancel; fin != nil && !c.started.IsZero() && !c.done && fin(c.item.QualifiedName()) {
+		if fin := r.cfg.FinishesOnCancel; fin != nil && !c.started.IsZero() && !c.done && fin(c.item.QualifiedName()) || c.asking {
 			waiting[c] = true
 		}
 	}
@@ -976,6 +1006,10 @@ func (r *round) awaitFinishers() {
 		select {
 		case f = <-r.finished:
 		case <-r.nestedDone:
+			continue
+		case a := <-r.asked:
+			delete(waiting, a.c)
+			r.stopped(a)
 			continue
 		}
 		if !waiting[f.c] {

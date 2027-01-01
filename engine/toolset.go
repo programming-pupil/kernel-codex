@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 
+	"github.com/programming-pupil/kernel-codex/approval"
 	"github.com/programming-pupil/kernel-codex/codexapi"
 )
 
@@ -24,6 +25,7 @@ type Toolset struct {
 	FinishesOnCancel func(tool string) bool
 	MakesCalls       func(tool string) bool // Lesson 72
 	Watch            func(tool string) func(piece string) string
+	Approval         func(ctx context.Context, call codexapi.Item) approval.Request // Lesson 110
 }
 
 // Toolset is the tools cfg has.
@@ -37,6 +39,7 @@ func (cfg *Config) Toolset() Toolset {
 		FinishesOnCancel: cfg.FinishesOnCancel,
 		MakesCalls:       cfg.MakesCalls,
 		Watch:            cfg.Watch,
+		Approval:         cfg.Approval,
 	}
 }
 
@@ -50,6 +53,7 @@ func (cfg *Config) SetToolset(ts Toolset) {
 	cfg.FinishesOnCancel = ts.FinishesOnCancel
 	cfg.MakesCalls = ts.MakesCalls
 	cfg.Watch = ts.Watch
+	cfg.Approval = ts.Approval
 }
 
 // retool takes the tools of the next request, if there are others now

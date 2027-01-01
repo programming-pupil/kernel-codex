@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/programming-pupil/kernel-codex/approval"
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
@@ -153,6 +154,7 @@ func TestToolsetWhole(t *testing.T) {
 		FinishesOnCancel: func(string) bool { return false },
 		MakesCalls:       func(string) bool { return false },
 		Watch:            func(string) func(string) string { return nil },
+		Approval:         func(context.Context, codexapi.Item) approval.Request { return approval.Request{} },
 	}
 	ts := some.Toolset()
 	none.SetToolset(ts)
