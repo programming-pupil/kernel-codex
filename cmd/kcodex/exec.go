@@ -635,7 +635,12 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 			return 1
 		}
 	}
-	may := handsFor(*yolo, cfg, stderr) // Lesson 110
+	said, err := commandRules(stack, stderr) // Lesson 115
+	if err != nil {
+		fmt.Fprintln(stderr, "kcodex:", err)
+		return 1
+	}
+	may := handsFor(*yolo, cfg, said.Policy, stderr) // Lesson 110
 	if ossID != "" && cfg.Daybreak && features.All.Resolve(knownFeatures(cfg.Features)).Enabled(features.CliDaybreak) {
 		// Daybreak is OpenAI's: a model server on this machine has none.
 		// Codex stops here, in its words (Lesson 37).
@@ -841,6 +846,7 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	ac.BypassApprovals, ac.AllowedApprovals = *yolo, rules.AllowedApprovalPolicies
+	ac.Rules = said.Policy                 // Lesson 115
 	ac.AllowedModels = rules.AllowedModels // what a change of settings may pick (Lesson 23)
 	// How often to try again is the provider's (Lesson 26). Its 0 is no
 	// retries; the facade's 0 is its default, so 0 goes as NoRetries.
@@ -871,7 +877,7 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	}
 	ac.Searcher = searcher(m, prov) // Lesson 64
 
-	if may.shell || may.looks { // the model runs commands: run the startup files once (Lesson 54)
+	if may.shell || may.looks || may.ruled { // the model runs commands: run the startup files once (Lesson 54)
 		home, err := config.Home(os.Getenv("KCODEX_HOME"))
 		if err != nil {
 			fmt.Fprintln(stderr, "kcodex:", err)
@@ -992,6 +998,7 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		hideReasoning: cfg.HideAgentReasoning, session: sess.ID(), used: sess.SpentHere, search: ac.WebSearch, imageGen: ac.ImageGen}
 	p.approvals, p.yolo = may.words(), *yolo // Lesson 110
 	p.rules = projectRules(ac.AgentsMD, cwd) // Lesson 114
+	p.commandRules = rulesHeader(said, cwd)  // Lesson 115
 	if saved != nil {
 		p.workdir = cwd
 	}

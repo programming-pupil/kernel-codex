@@ -119,6 +119,16 @@ func (p *Policy) Add(more *Policy) {
 	p.Ignored = append(p.Ignored, more.Ignored...)
 }
 
+// Clone is p for somebody else to keep: what is added to one is not in the other.
+func (p *Policy) Clone() *Policy {
+	if p == nil {
+		return nil
+	}
+	c := &Policy{}
+	c.Add(p)
+	return c
+}
+
 // Has says whether there is a rule with one of ds.
 func (p *Policy) Has(ds ...Decision) bool {
 	return p != nil && slices.ContainsFunc(p.Rules, func(r *Rule) bool { return slices.Contains(ds, r.Decision) })

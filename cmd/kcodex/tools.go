@@ -60,7 +60,7 @@ func execToolList(root *os.Root, shell bool, cfg config.ToolsConfig) []tools.Too
 // in every request.
 func execTools(root *os.Root, h hands, cfg config.ToolsConfig, table map[string]bool) []tools.Tool {
 	ts := execToolList(root, h.shell, cfg)
-	if h.looks && !h.shell { // Lesson 111: no patch of its would be let through
+	if (h.looks || h.ruled) && !h.shell { // Lesson 111: no patch of its would be let through
 		ts = append(ts, tools.ExecCommand(), tools.WriteStdin())
 	}
 	ts = append(ts, tools.CurrTime())

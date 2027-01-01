@@ -105,6 +105,10 @@ func lookAtExec(c configFlags, l lookAt, stderr io.Writer) (*kc.Agent, config.Va
 	if err != nil {
 		return nil, cfg, err
 	}
+	said, err := commandRules(stack, stderr) // Lesson 115
+	if err != nil {
+		return nil, cfg, err
+	}
 	cfg.Model = cmp.Or(l.name, cfg.Model)
 	id, prov, err := selectProvider(cfg, false, io.Discard)
 	if err != nil {
@@ -145,9 +149,10 @@ func lookAtExec(c configFlags, l lookAt, stderr io.Writer) (*kc.Agent, config.Va
 				return nil, cfg, err
 			}
 		}
-		h = handsFor(l.shell, cfg, stderr)
+		h = handsFor(l.shell, cfg, said.Policy, stderr)
 	}
 	ac.BypassApprovals, ac.AllowedApprovals = l.shell, rules.AllowedApprovalPolicies
+	ac.Rules = said.Policy
 	asker := &execAsker{term: newTerminal(stdin), p: &execPrinter{w: stderr}}
 	if h.asks {
 		ac.Approve, ac.ApprovalTimeout = asker.approve, askWait

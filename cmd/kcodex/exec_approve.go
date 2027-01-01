@@ -15,6 +15,7 @@ import (
 
 	"github.com/programming-pupil/kernel-codex/approval"
 	"github.com/programming-pupil/kernel-codex/config"
+	"github.com/programming-pupil/kernel-codex/execpolicy"
 	"github.com/programming-pupil/kernel-codex/features"
 	"github.com/programming-pupil/kernel-codex/gitrepo"
 	"github.com/programming-pupil/kernel-codex/internal/columns"
@@ -40,18 +41,21 @@ type hands struct {
 	// looks: a command that only looks runs, and nobody is asked. So it has exec_command
 	// and write_stdin with no shell too. Lesson 111.
 	looks bool
+	// ruled: so does one that a rule allows. Lesson 115.
+	ruled bool
 }
 
 // handsFor says what exec gives the model: with -yolo everything, and nobody is
 // asked; else, if the policy lets it ask and there is somebody at the terminal,
-// the same, asked about; else a shell for what needs no asking.
-func handsFor(yolo bool, cfg config.Values, stderr io.Writer) hands {
+// the same, asked about; else a shell for what needs no asking. rules are those for
+// commands.
+func handsFor(yolo bool, cfg config.Values, rules *execpolicy.Policy, stderr io.Writer) hands {
 	if yolo {
 		return hands{shell: true}
 	}
 	ask := cfg.ApprovalPolicy != kc.ApprovalNever && isTerminal(stdin) && isTerminal(stderr)
 	looks := features.All.Resolve(knownFeatures(cfg.Features)).Enabled(features.ReadOnlyCommands)
-	return hands{shell: ask, asks: ask, looks: looks}
+	return hands{shell: ask, asks: ask, looks: looks, ruled: rules.Has(execpolicy.Allow)}
 }
 
 // words are what the header says of it.
@@ -64,8 +68,12 @@ func (h hands) words() string {
 		return "you are asked before a command runs, a file is changed, or something is typed at a program"
 	case h.shell:
 		return "nobody is asked (-yolo)"
+	case h.looks && h.ruled:
+		return "nobody is asked: a command runs if all it does is look, or a rule allows it, and no other"
 	case h.looks:
 		return "nobody is asked: a command runs if all it does is look, and no other"
+	case h.ruled:
+		return "nobody is asked: a command runs if a rule allows it, and no other"
 	}
 	return ""
 }

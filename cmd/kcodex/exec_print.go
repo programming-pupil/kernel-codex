@@ -108,7 +108,9 @@ type execPrinter struct {
 	approvals string // for the header: who is asked before something runs
 	yolo      bool   // nobody is
 	rules     string // for the header: the project's files whose rules the model is told
-	asked     string // the call the user was asked about last: it is on the screen
+	// commandRules is for the header too: where the rules for commands are from. Lesson 115.
+	commandRules string
+	asked        string // the call the user was asked about last: it is on the screen
 	// unasked are the calls that do not run, and that nobody was asked about. Lesson 114.
 	unasked map[string]approval.Request
 }
@@ -165,6 +167,9 @@ func (p *execPrinter) header(model, effort string, tools []codexapi.Tool, prompt
 	}
 	if p.rules != "" { // Lesson 114
 		lines = append(lines, [2]string{"project rules", p.rules})
+	}
+	if p.commandRules != "" { // Lesson 115
+		lines = append(lines, [2]string{"command rules", p.commandRules})
 	}
 	if s := searchHeader(tools, p.search); s != "" { // Lessons 63 and 64
 		lines = append(lines, [2]string{"web search", s})

@@ -35,6 +35,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/compact"
 	"github.com/programming-pupil/kernel-codex/engine"
+	"github.com/programming-pupil/kernel-codex/execpolicy"
 	"github.com/programming-pupil/kernel-codex/features"
 	"github.com/programming-pupil/kernel-codex/fragment"
 	"github.com/programming-pupil/kernel-codex/ids"
@@ -164,10 +165,16 @@ type Config struct {
 	//
 	// It saves questions, and keeps nothing out: a command is read, not watched.
 	ReadOnly *readonly.List
+	// Rules are for commands: what one allows runs, and Approve is not asked; what one
+	// forbids does not, whatever Approve would say, and with BypassApprovals too; what one
+	// wants asked about is, each time, and where nobody is, it does not run. nil: there are
+	// none. execpolicy.Read reads them from a text; kcodex exec finds them in the folders
+	// that config.Stack.CommandRules names. Lesson 115.
+	Rules *execpolicy.Policy
 	// ApprovalTimeout is how long a call waits for Approve; past it, it does not
 	// run, and the turn goes on. 0: as long as it takes.
 	ApprovalTimeout time.Duration
-	// BypassApprovals has every call run, and nobody asked: kcodex exec's -yolo.
+	// BypassApprovals has every call run that no Rule stops, and nobody asked: kcodex exec's -yolo.
 	// Only where something else holds in what the model does: a container, a
 	// machine that has nothing on it. Lesson 110.
 	BypassApprovals bool
@@ -1033,6 +1040,7 @@ func New(cfg Config) (*Agent, error) {
 
 			Approvals:       approvals, // Lesson 110
 			ApprovalTimeout: cfg.ApprovalTimeout,
+			Rules:           cfg.Rules.Clone(),              // Lesson 115
 			TellPermissions: !cfg.NoPermissionsInstructions, // Lesson 113
 
 			Models: cfg.Models,

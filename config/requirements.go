@@ -15,7 +15,8 @@ package config
 //     replaces the one set;
 //   - a definition: [model_providers.<id>] (Lesson 26). It replaces the
 //     user's provider of that id, whole;
-//   - a pin: [features], each feature named on or off.
+//   - a pin: [features], each feature named on or off;
+//   - a rule more: [rules] (Lesson 115). Those of the user's stay, and the stricter counts.
 //
 // One is held in no way, and is a word to the model:
 // additional_developer_instructions (Lesson 82).
@@ -94,6 +95,9 @@ type Rules struct {
 	// takes back what a lower one says. Too long, and kcodex does not start
 	// (fragment.CheckManaged). Lesson 82.
 	AdditionalDeveloperInstructions string `toml:"additional_developer_instructions"`
+	// CommandRules forbid commands, or have the user asked about them. Those of a higher
+	// layer are added to those of a lower one: see Stack.CommandRules. Lesson 115.
+	CommandRules RequiredRules `toml:"rules"`
 	// ConfigServer is where the rest of the admin's config comes from
 	// (cloud.go).
 	ConfigServer ConfigServer `toml:"config_server"`

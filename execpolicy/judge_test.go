@@ -269,6 +269,19 @@ func TestAdd(t *testing.T) {
 	}
 }
 
+// TestClone: a session keeps its rules, whatever becomes of those it was given.
+func TestClone(t *testing.T) {
+	p := policy(t, `prefix_rule(["make"]); host_executable("git", ["/a/git"])`)
+	c := p.Clone()
+	p.Add(policy(t, `prefix_rule(["git", "push"], "forbidden"); host_executable("git", ["/b/git"]); network_rule("a.test", "https", "allow")`))
+	if len(c.Rules) != 1 || c.Paths["git"][0] != "/a/git" || len(c.Ignored) != 0 || len(c.Stops("git push")) != 0 {
+		t.Errorf("%v %v %q", shownRules(c), c.Paths, c.Ignored)
+	}
+	if none := (*Policy)(nil); none.Clone() != nil {
+		t.Error("nothing, twice, is something")
+	}
+}
+
 // TestBothWays: what a rule is surely about when it forbids, it allows if it said allow; but
 // not the other way round, and a line that is not known to the letter is never allowed.
 func TestBothWays(t *testing.T) {

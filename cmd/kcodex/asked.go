@@ -75,8 +75,13 @@ func runDebugAsked(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "kcodex:", err)
 		return 1
 	}
+	rules, err := commandRules(stack, stderr) // Lesson 115
+	if err != nil {
+		fmt.Fprintln(stderr, "kcodex:", err)
+		return 1
+	}
 	ac, on := agentConfig(cfg), features.All.Resolve(knownFeatures(cfg.Features))
-	turn := tools.Turn{Cwd: dir, Terminals: unifiedexec.NewManager(), Env: ac.CommandEnv, Shell: usershell.Commands{User: ac.Shell, NoLogin: ac.NoLoginShell}}
+	turn := tools.Turn{Cwd: dir, Terminals: unifiedexec.NewManager(), Env: ac.CommandEnv, Shell: usershell.Commands{User: ac.Shell, NoLogin: ac.NoLoginShell}, Rules: rules.Policy}
 	if on.Enabled(features.ReadOnlyCommands) {
 		turn.Looks = readonly.Known
 	}
