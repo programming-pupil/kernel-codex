@@ -103,9 +103,15 @@ func (l *List) Judge(line string, p Place) []Part {
 // what comes in. It names no file, and is none of those that look around where they are then,
 // as ls does, and rg. So whatever came before it in the line, it only looks still: Judge saw
 // the files as they were before. Lesson 115.
-func (l *List) Given(args []string) bool {
+//
+// piped says whether what comes in is a pipe: behind one, rg reads that, if it is told no place to
+// look, and not what is there. Lesson 116.
+func (l *List) Given(args []string, piped bool) bool {
 	p, n := l.find(args)
-	if p == nil || args[0] == "git" || slices.ContainsFunc(p.operands, kind.around) {
+	if p == nil || args[0] == "git" {
+		return false
+	}
+	if stdin := piped && n == 1 && args[0] == "rg"; !stdin && slices.ContainsFunc(p.operands, kind.around) { // rg --files has n = 2
 		return false
 	}
 	words, why := p.read(args[n:])

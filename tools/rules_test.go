@@ -79,7 +79,9 @@ func TestRulesDecide(t *testing.T) {
 		{"cd web && make test", "runs, make test", nil},
 		{"cd " + away + " && make test", "asked", nil},
 		{"make test | sort | uniq -c", "runs, make test", nil},
-		{"make test | rg ok", "asked", nil}, // told nothing, rg reads what is there
+		{"make test 2>&1 | rg -n ok", "runs, make test", nil},
+		{"make test | rg ok .", "asked", nil},
+		{"make test && rg ok", "asked", nil},
 		{"make test | head -n 3 -", "runs, make test", nil},
 		{"make test", "asked", map[string]any{"shell": "sh"}},
 		{"cat a.txt", "runs", map[string]any{"shell": "sh"}}, // that is readonly's to say

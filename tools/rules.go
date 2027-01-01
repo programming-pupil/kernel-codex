@@ -61,7 +61,7 @@ func (t Turn) allowed(line, dir string, parts []readonly.Part) (hits []execpolic
 			}
 			continue
 		}
-		if looks && (hits == nil || t.Looks.Given(c.Args)) {
+		if looks && (hits == nil || t.Looks.Given(c.Args, c.After == shellsplit.Pipe)) {
 			if c.Args[0] == "cd" && t.away(within(dir, c.Args[1])) { // it is the first, and has one word: readonly says so
 				return nil, parts
 			}
