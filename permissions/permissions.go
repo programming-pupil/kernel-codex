@@ -28,6 +28,7 @@ import (
 	"strings"
 
 	"github.com/programming-pupil/kernel-codex/approval"
+	"github.com/programming-pupil/kernel-codex/execpolicy"
 	"github.com/programming-pupil/kernel-codex/fragment"
 	"github.com/programming-pupil/kernel-codex/worldstate"
 )
@@ -56,6 +57,9 @@ type State struct {
 	// Agreed is what the user agreed to for as long as the session goes on, oldest first.
 	// It runs whatever Who is.
 	Agreed []approval.Request
+	// Rules are the user's for commands, and those of whoever else has a say. They are the
+	// same as long as the session is open. Lesson 115.
+	Rules *execpolicy.Policy
 	// Shell and Login are how a command is started that does not say.
 	Shell string
 	Login bool
@@ -75,10 +79,15 @@ const (
 // for of two developer messages that disagree the model goes by the later (Lesson 84), and
 // new instructions may say to run the tests where none can run.
 func (s State) Section() worldstate.Section {
-	if s.Who == Untold || s.Who == Unasked {
+	if s.Who == Untold || s.Who == Unasked && !s.held() {
 		return section{s}
 	}
 	return worldstate.After(fragment.ModelInstructions, section{s}, s.whole(true))
+}
+
+// held says whether rules stop some calls though every other one runs, and nobody is asked.
+func (s State) held() bool {
+	return s.Who == Unasked && s.Rules.Has(execpolicy.Prompt, execpolicy.Forbidden)
 }
 
 type section struct{ State }
@@ -92,11 +101,11 @@ func (section) Kind() fragment.Kind { return fragment.Permissions }
 func (s section) Say(told []string) string {
 	last, listed := s.standing(told)
 	switch {
-	case s.Who == Untold && (last == "" || last == goneUntold), s.Who == Unasked && (last == "" || last == goneUnasked):
+	case s.Who == Untold && (last == "" || last == goneUntold), s.Who == Unasked && !s.held() && (last == "" || last == goneUnasked):
 		return ""
 	case s.Who == Untold:
 		return goneUntold + "\n"
-	case s.Who == Unasked:
+	case s.Who == Unasked && !s.held():
 		return goneUnasked + "\n"
 	case last == "":
 		return s.whole(false)
@@ -181,6 +190,9 @@ func (s State) lines() (lines []string) {
 		if line = fragment.Theirs(fragment.Permissions, line); len(line) <= maxOne && !slices.Contains(lines, line) {
 			lines = append(lines, line)
 		}
+	}
+	if s.Who == Unasked {
+		return nil // all of it runs
 	}
 	for _, r := range s.Agreed {
 		switch {

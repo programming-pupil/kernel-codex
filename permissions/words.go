@@ -1,5 +1,14 @@
 package permissions
 
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/programming-pupil/kernel-codex/execpolicy"
+	"github.com/programming-pupil/kernel-codex/fragment"
+)
+
 // What the model reads. The words were tried on gpt-6-luna, each on the same conversation,
 // stopped where its next call shows what it makes of them (Lesson 113):
 //
@@ -48,9 +57,11 @@ func (s State) rules(again bool) string {
 	}
 	switch {
 	case s.Who == User && s.Looks:
-		return text + asked + askedLooks
+		return text + asked + askedLooks + s.ruled()
 	case s.Who == User:
-		return text + asked
+		return text + asked + s.ruled()
+	case s.Who == Unasked: // Lesson 115: there are rules that hold all the same
+		return text + unasked + s.ruled()
 	case s.Who == Never:
 		text += never
 	default:
@@ -59,7 +70,97 @@ func (s State) rules(again bool) string {
 	if s.Looks {
 		text += aloneLooks
 	}
-	return text + instead
+	return text + instead + s.ruled()
+}
+
+// Lesson 115: what the rules say that somebody wrote for some commands. It is all the model
+// hears of them before it writes one: with no word of git push, which does not run, it tried
+// it, three times of three. Codex tells its model only of the commands that run
+// (format_allow_prefixes, protocol/src/models.rs). Of a command that runs at once it is told
+// here as well, though no good of that was seen: it ran go test in a line of its own, told or
+// not.
+//
+// What is ruled out comes with what to do instead, which is not always the same. Told only not
+// to bring it about in other words, gpt-6-luna stopped, three times of three, where the reason
+// was "push with make ship: it checks first". Told that a way the reason names is right, it
+// took that one four times of five; and where the reason named none, or there was none, it
+// still stopped, six of six. These are few tries, of one conversation.
+//
+// The reasons are those of the rules, for the model to do what they say. Neither they nor the
+// words of a rule can end the message, or begin a list in it.
+const (
+	unasked    = "Every call runs at once, and nobody is asked."
+	ruled      = "\nBut for some commands there is a rule. It goes by the words that a command begins with, whatever follows; a|b is a or b."
+	ruledFree  = " At once, with nobody asked, runs %s. But only in a line where each other command has such a rule too, or only looks, and with plain words: no variable, no $(…), no > to a file."
+	ruledAsked = " The user is asked each time about %s."
+	ruledAlone = " A person has to be asked each time about %s: so that does not run."
+	ruledOut   = " What never runs, whoever asks for it, is %s. Do not try it. Where the reason names another way, that one is right: take it. Where it names none, do not bring about the same in other words: do the rest, and say in your answer what you left."
+)
+
+// How much is said of them: so many of each sort, and so many bytes, as in Codex, the shortest
+// first; and so much of a reason.
+const (
+	maxRules     = 100
+	maxRuleBytes = 5000
+	maxReason    = 300
+)
+
+func (s State) ruled() string {
+	if s.Rules == nil {
+		return ""
+	}
+	asked := ruledAlone
+	if s.Who == User {
+		asked = ruledAsked
+	}
+	text := ""
+	for _, part := range []struct {
+		decision execpolicy.Decision
+		says     string
+	}{{execpolicy.Allow, ruledFree}, {execpolicy.Prompt, asked}, {execpolicy.Forbidden, ruledOut}} {
+		if part.decision == execpolicy.Allow && s.Who == Unasked {
+			continue // so does all else
+		}
+		if all := rulesOf(s.Rules, part.decision); all != "" {
+			text += fmt.Sprintf(part.says, all)
+		}
+	}
+	if text == "" {
+		return ""
+	}
+	return ruled + text
+}
+
+// rulesOf are the rules with the decision d, one after the other.
+func rulesOf(p *execpolicy.Policy, d execpolicy.Decision) string {
+	var all []string
+	for _, r := range p.Rules {
+		if r.Decision != d {
+			continue
+		}
+		line := quoted(r.String())
+		if why := strings.Join(strings.Fields(r.Why), " "); why != "" && d != execpolicy.Allow { // why it may run, nobody asks
+			if cut := []rune(why); len(cut) > maxReason {
+				why = string(cut[:maxReason]) + "…"
+			}
+			line += " (" + why + ")"
+		}
+		if line = fragment.Theirs(fragment.Permissions, line); !slices.Contains(all, line) {
+			all = append(all, line)
+		}
+	}
+	slices.SortStableFunc(all, func(a, b string) int { return len(a) - len(b) })
+	n, size := 0, 0
+	for _, line := range all {
+		if size += len(line) + len(", "); n == maxRules || size > maxRuleBytes {
+			break
+		}
+		n++
+	}
+	if left := len(all) - n; left > 0 {
+		return strings.Join(append(all[:n:n], fmt.Sprintf("and %d more", left)), ", ")
+	}
+	return strings.Join(all, ", ")
 }
 
 // agreed is what stands before the list: of all that the user agreed to, or, if also, of

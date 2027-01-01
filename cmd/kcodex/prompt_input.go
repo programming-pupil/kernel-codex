@@ -182,7 +182,11 @@ func nextRequest(c configFlags, in kc.Input, resume string, shell bool, stderr i
 		if store != nil {
 			ac.Store = store
 		}
-		next.from = keysOf(stack, cfg)
+		rules, err := ruleFilesOf(stack) // Lesson 115
+		if err != nil {
+			return err
+		}
+		next.from = append(keysOf(stack, cfg), rules...)
 		return sayAsExec(ac, stack, cfg)
 	}}, stderr)
 	if err != nil {
@@ -300,6 +304,19 @@ func keysOf(stack *config.Stack, cfg config.Values) []origin {
 	const added = "additional_developer_instructions"
 	set(fragment.ManagedInstructions, added, stack.Requirements.Source(added))
 	return out
+}
+
+// ruleFilesOf are the files the rules for commands are from, which the model is told with what
+// runs. Lesson 115.
+func ruleFilesOf(stack *config.Stack) ([]origin, error) {
+	said, err := stack.CommandRules()
+	var out []origin
+	for _, f := range said.From {
+		if f.Disabled == "" {
+			out = append(out, origin{fragment.Permissions, fmt.Sprintf("%s, %s", plural(f.Rules, "rule"), f.Path)})
+		}
+	}
+	return out, err
 }
 
 // filesOf are the files the rules of AGENTS.md are from, and how much of each.

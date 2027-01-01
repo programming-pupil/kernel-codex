@@ -11,6 +11,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/execpolicy"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
 	"github.com/programming-pupil/kernel-codex/rollout"
+	"github.com/programming-pupil/kernel-codex/tools"
 )
 
 // Lesson 115: what a rule is about is settled before anybody is asked, and where nobody ever
@@ -48,7 +49,7 @@ func TestRulesAtTheGate(t *testing.T) {
 			m := modeltest.New(t, modeltest.Calls(execCall(t, "c1", "touch ok.txt"), execCall(t, "c2", "touch no.txt"), execCall(t, "c3", "touch ask.txt"),
 				execCall(t, "c4", "touch $w.txt"), execCall(t, "c5", "touch free.txt")), modeltest.Answer("好了。"))
 			s, dir := shelled(t, m, func(c *Config) {
-				c.Rules = rules
+				c.Rules, c.TellPermissions = rules, true
 				if tt.change != nil {
 					tt.change(c)
 				}
@@ -72,6 +73,17 @@ func TestRulesAtTheGate(t *testing.T) {
 			}
 			if got := strings.TrimPrefix(strings.Join(at, " "), ".txt "); got != "a.txt "+tt.files { // .txt: $w is nothing
 				t.Errorf("there is %s", got)
+			}
+			told := ""
+			for _, it := range m.Prompts()[0].Input {
+				if it.Role == "developer" {
+					told += it.Content[0].Text
+				}
+			}
+			for _, says := range []string{`nobody asked, runs "touch ok.txt".`, `is "touch no.txt" (the shop has one already). Do not`, `each time about "touch ask.txt"`} {
+				if got := strings.Contains(told, says); got != (tt.name != "everything runs" || !strings.Contains(says, "ok.txt")) { // what runs anyway, it need not be told
+					t.Errorf("the model is told %q: %v\n%s", says, got, told)
+				}
 			}
 			p := m.Prompts()[1]
 			if got := outputOf(p, "c2"); !strings.HasPrefix(got, outcome) {
@@ -100,6 +112,31 @@ func TestRulesOffAlone(t *testing.T) {
 	restOf(t, s)
 	if _, err := os.Stat(filepath.Join(dir, "b.txt")); err != nil {
 		t.Error(err)
+	}
+}
+
+// TestRulesWithoutAShell: a model that has no commands to run is not told of rules for them.
+func TestRulesWithoutAShell(t *testing.T) {
+	rules, err := execpolicy.Read("shop.rules", fileRules)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, has := range []tools.Tool{tools.ExecCommand(), tools.ApplyPatch()} {
+		m := modeltest.New(t, modeltest.Answer("好。"))
+		s, _ := shelled(t, m, func(c *Config) {
+			c.Engine.Tools, c.Rules, c.TellPermissions = tools.MustRegistry(has).Specs(), rules, true
+		})
+		begin(t, s, "你好")
+		restOf(t, s)
+		told := ""
+		for _, it := range m.Prompts()[0].Input {
+			if it.Role == "developer" {
+				told += it.Content[0].Text
+			}
+		}
+		if got := strings.Contains(told, "touch ok.txt"); got != (has.Spec().Name == "exec_command") || told == "" {
+			t.Errorf("with %s and no other tool: %v\n%s", has.Spec().Name, got, told)
+		}
 	}
 }
 

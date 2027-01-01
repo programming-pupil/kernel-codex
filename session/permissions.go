@@ -5,6 +5,7 @@ import (
 
 	"github.com/programming-pupil/kernel-codex/approval"
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/execpolicy"
 	"github.com/programming-pupil/kernel-codex/fragment"
 	"github.com/programming-pupil/kernel-codex/permissions"
 	"github.com/programming-pupil/kernel-codex/worldstate"
@@ -27,11 +28,16 @@ func (tc *turnContext) permissions(items []codexapi.Item) worldstate.Section {
 	if (who == permissions.Never || who == permissions.Nobody) && fragment.Last(items, fragment.Permissions) < 0 && !c.changes() {
 		return nil
 	}
+	var rules *execpolicy.Policy // they are for commands: Lesson 115
+	if c.Offers(c.model())("exec_command") {
+		rules = c.Rules
+	}
 	sh, login, _ := c.commands(nil).ForCall("", nil) // a call that names no shell: no error
 	return permissions.State{
 		Who:    who,
 		Looks:  len(c.ReadOnly.Names()) > 0,
 		Agreed: tc.approvals.sofar(),
+		Rules:  rules,
 		Shell:  sh.Path, Login: login,
 	}.Section()
 }

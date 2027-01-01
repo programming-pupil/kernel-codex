@@ -149,6 +149,26 @@ func TestExecRulesWrong(t *testing.T) {
 	}
 }
 
+// TestRulesTold: the model is told the rules, and debug prompt-input shows which, and from where.
+func TestRulesTold(t *testing.T) {
+	workDir(t)
+	home := ruledHome(t, "approval_policy = \"never\"\n")
+	ruleFile(t, home, "default.rules", `prefix_rule(["git", "push"], "forbidden", justification = "the user pushes")`)
+	ruleFile(t, ".kcodex", "shop.rules", `prefix_rule(["touch"])`)
+	code, out, errs := runKcodex(t, "debug", "prompt-input", "-blocks", "在吗")
+	if code != 0 {
+		t.Fatal(errs)
+	}
+	for _, want := range []string{` is "git push" (the user pushes). Do not`, "    | 1 rule, ", "/rules/default.rules\n"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("no %q in\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, "shop.rules") || strings.Contains(out, `"touch"`) {
+		t.Errorf("the project is not trusted:\n%s", out)
+	}
+}
+
 // TestRuledHands: where nobody can be asked, a rule that allows something gives the model a
 // shell for it, also if the commands that only look have none.
 func TestRuledHands(t *testing.T) {
