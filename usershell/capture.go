@@ -169,23 +169,10 @@ func (st state) script(k Kind, given []string, policy shellenv.Policy) string {
 	}
 	b.WriteString(strings.TrimRight(st.functions, "\n") + "\n")
 
-	had := variables(given)
-	var changed []shellenv.Var
-	for _, v := range policy.Explain(st.exports, shellenv.Command{}) {
-		if v.Dropped != "" || v.From != shellenv.Inherited || !isName.MatchString(v.Name) || slices.Contains(shellsOwn, v.Name) {
-			continue
-		}
-		if was, ok := had[v.Name]; !ok || was != v.Value {
-			changed = append(changed, v)
-		}
+	changed, unset := st.changes(given, policy)
+	for _, name := range unset {
+		b.WriteString("\\builtin unset " + name + "\n")
 	}
-	has := variables(st.exports)
-	for _, name := range slices.Sorted(maps.Keys(had)) {
-		if _, ok := has[name]; !ok && isName.MatchString(name) && !slices.Contains(shellsOwn, name) {
-			b.WriteString("\\builtin unset " + name + "\n")
-		}
-	}
-	slices.SortFunc(changed, func(a, b shellenv.Var) int { return cmp.Compare(a.Name, b.Name) })
 	for _, v := range changed {
 		if k == Bash && slices.Contains(bashReadonly, v.Name) {
 			b.WriteString("\\builtin export " + v.Name + "\n")
@@ -195,6 +182,28 @@ func (st state) script(k Kind, given []string, policy shellenv.Policy) string {
 	}
 	b.WriteString(strings.TrimRight(st.aliases, "\n") + "\n")
 	return b.String()
+}
+
+// changes are the variables the files set, by name, and the names of those they unset:
+// what script writes down of them.
+func (st state) changes(given []string, policy shellenv.Policy) (changed []shellenv.Var, unset []string) {
+	had := variables(given)
+	for _, v := range policy.Explain(st.exports, shellenv.Command{}) {
+		if v.Dropped != "" || v.From != shellenv.Inherited || !isName.MatchString(v.Name) || slices.Contains(shellsOwn, v.Name) {
+			continue
+		}
+		if was, ok := had[v.Name]; !ok || was != v.Value {
+			changed = append(changed, v)
+		}
+	}
+	slices.SortFunc(changed, func(a, b shellenv.Var) int { return cmp.Compare(a.Name, b.Name) })
+	has := variables(st.exports)
+	for _, name := range slices.Sorted(maps.Keys(had)) {
+		if _, ok := has[name]; !ok && isName.MatchString(name) && !slices.Contains(shellsOwn, name) {
+			unset = append(unset, name)
+		}
+	}
+	return changed, unset
 }
 
 // shellsOwn are the variables a shell keeps itself: where it is, how deep,

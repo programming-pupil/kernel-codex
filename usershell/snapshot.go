@@ -35,6 +35,7 @@ const snapshotRetention = 3 * 24 * time.Hour
 type Snapshot struct {
 	shell Shell
 	path  string
+	names *Names // what it sets up, by name. Lesson 111
 }
 
 // Args is the command that runs line in s, as Shell.Args does for a login
@@ -111,6 +112,9 @@ type Snapshots struct {
 	mu     sync.Mutex
 	closed bool
 	byDir  map[string]*Snapshot // nil while it is being taken, and if it could not be
+	last   *Snapshot            // the last one taken. Lesson 111
+	first  chan struct{}        // closed once the first was taken, or could not be
+	once   sync.Once
 }
 
 // NewSnapshots makes the snapshots of a session, none taken yet; nil if
@@ -123,7 +127,7 @@ func NewSnapshots(o SnapshotOptions) *Snapshots {
 	if o.timeout == 0 {
 		o.timeout = SnapshotTimeout
 	}
-	s := &Snapshots{o: o, byDir: map[string]*Snapshot{}}
+	s := &Snapshots{o: o, byDir: map[string]*Snapshot{}, first: make(chan struct{})}
 	s.ctx, s.cancel = context.WithCancel(context.Background())
 	return s
 }
@@ -154,6 +158,7 @@ func (s *Snapshots) Prepare(dir string) {
 	}
 	s.byDir[dir] = nil
 	s.wg.Go(func() {
+		defer s.once.Do(func() { close(s.first) })
 		if err := s.take(dir); err != nil && s.o.Report != nil && s.ctx.Err() == nil {
 			s.o.Report(err)
 		}
@@ -241,7 +246,8 @@ func (s *Snapshots) take(dir string) error {
 	if err == nil {
 		s.mu.Lock()
 		if err = os.Rename(f.Name(), path); err == nil {
-			s.byDir[dir] = &Snapshot{shell: sh, path: path}
+			s.last = &Snapshot{shell: sh, path: path, names: st.names(env, s.o.Env.Policy)}
+			s.byDir[dir] = s.last
 		}
 		s.mu.Unlock()
 	}
