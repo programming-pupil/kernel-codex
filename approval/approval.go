@@ -20,6 +20,7 @@ package approval
 
 import (
 	"cmp"
+	"context"
 	"encoding/json"
 	"path/filepath"
 	"slices"
@@ -82,6 +83,9 @@ type Request struct {
 	// Parts are the commands Text is made of, and why each has to be asked about, or
 	// that it only looks (package readonly). nil: nobody took it apart. Lesson 111.
 	Parts []readonly.Part `json:"parts,omitempty"`
+	// With is what a command that only looks gets in its environment besides, each
+	// NAME=value: nobody is asked about it, and it is not in Text (gitrepo.Calm, Lesson 112).
+	With []string `json:"with,omitempty"`
 	// Reason is why, in the model's words. Nobody has checked them: whoever
 	// shows them says whose they are.
 	Reason string `json:"reason,omitempty"`
@@ -251,3 +255,15 @@ type Answer struct {
 	// After is how long the call waited for it.
 	After time.Duration `json:"-"`
 }
+
+// Let is ctx for the call that r is about, which runs now: the tool that runs it sees what
+// was decided about, as it was then (Lesson 112).
+func Let(ctx context.Context, r Request) context.Context { return context.WithValue(ctx, letKey{}, r) }
+
+// Of is what Let put in ctx; the zero Request: nobody decided anything.
+func Of(ctx context.Context) Request {
+	r, _ := ctx.Value(letKey{}).(Request)
+	return r
+}
+
+type letKey struct{}

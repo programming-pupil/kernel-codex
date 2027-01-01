@@ -21,6 +21,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/codexapi/apitest"
 	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/fragment"
+	"github.com/programming-pupil/kernel-codex/internal/gittest"
 	"github.com/programming-pupil/kernel-codex/kcodex"
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
@@ -1366,6 +1367,29 @@ func TestPrefix(t *testing.T) {
 				}
 			},
 			want: []string{"", "", "", "", ""},
+		},
+		{
+			// Lesson 112. What git has in its environment besides, the model is not told.
+			name: "git runs unasked, until the repository has it start something",
+			config: func(c *kcodex.Config) {
+				c.BypassApprovals, c.Tools = false, append(c.Tools, kcodex.ExecCommand())
+				c.Shell, c.NoLoginShell = usershell.Shell{}.Named("bash"), true
+				c.CommandEnv = shellenv.Env{Base: shelltest.Env(t, shelltest.Home(t, nil))}
+				c.Cwd = t.TempDir()
+				gittest.Commit(t, c.Cwd)
+			},
+			replies: []modeltest.Reply{modeltest.Calls(run("c1", "git status --short")), modeltest.Answer("好。"), modeltest.Calls(run("c2", "git status --short")), modeltest.Answer("好。")},
+			do: func(s *scene) {
+				s.say("一")
+				if err := os.WriteFile(filepath.Join(s.cfg.Cwd, ".git", "hooks", "post-index-change"), nil, 0o755); err != nil {
+					s.t.Fatal(err)
+				}
+				s.say("二")
+				if b := s.api.Requests()[3].Body; bytes.Contains(b, []byte("GIT_OPTIONAL_LOCKS")) || bytes.Count(b, []byte("did not run")) != 1 {
+					s.t.Errorf("the model reads %s", b)
+				}
+			},
+			want: []string{"", "", ""},
 		},
 		{
 			// What was said is taken back. What is left was sent before, and

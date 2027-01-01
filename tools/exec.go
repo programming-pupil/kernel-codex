@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/programming-pupil/kernel-codex/approval"
 	"github.com/programming-pupil/kernel-codex/ask"
 	"github.com/programming-pupil/kernel-codex/clock"
 	"github.com/programming-pupil/kernel-codex/codexapi"
@@ -401,6 +402,7 @@ func (execCommand) HandleParts(ctx context.Context, call Call) (codexapi.Result,
 	}
 	c := unifiedexec.Command{Line: args.Cmd, Dir: dir, TTY: args.TTY,
 		Env: call.Turn.Env, ThreadID: call.Turn.ThreadID, CallID: call.ID, // Lesson 53
+		With:  approval.Of(ctx).With, // Lesson 112
 		Shell: sh, Login: login, Wash: call.Turn.Wash, Screen: call.Turn.Screens}
 	if login {
 		c.Snapshot = call.Turn.Shell.Snapshots.Ready(dir)

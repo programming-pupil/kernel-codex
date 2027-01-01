@@ -67,6 +67,7 @@ func (r *round) mayRun(ctx context.Context, c *call) question {
 		return nil
 	}
 	req := r.request(ctx, c)
+	c.let = req
 	ask := r.asks(ctx, c, req)
 	if ask == nil {
 		return nil
@@ -77,6 +78,7 @@ func (r *round) mayRun(ctx context.Context, c *call) question {
 				return false, refuse
 			}
 			now := r.request(ctx, c)
+			c.let = now
 			if now.Is(req) {
 				return true, ""
 			}

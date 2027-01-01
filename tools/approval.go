@@ -5,6 +5,7 @@ import (
 
 	"github.com/programming-pupil/kernel-codex/approval"
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/gitrepo"
 	"github.com/programming-pupil/kernel-codex/patch"
 	"github.com/programming-pupil/kernel-codex/readonly"
 )
@@ -87,12 +88,23 @@ func (execCommand) Approval(ctx context.Context, call Call) approval.Request {
 	}
 	r := approval.Request{Need: approval.Must, Kind: approval.Command, Text: args.Cmd, Dir: dir, Shell: sh.Path, Login: login, TTY: args.TTY}
 	if t.Looks != nil { // Lesson 111
-		if r.Parts = t.Looks.Judge(args.Cmd, t.place(ctx, sh, login, dir)); readonly.Free(r.Parts) {
+		p := t.place(ctx, sh, login, dir)
+		if r.Parts = t.Looks.Judge(args.Cmd, p); readonly.Free(r.Parts) {
+			if readonly.Git(r.Parts) { // Lesson 112
+				r.With = gitrepo.Calm(p.Env)
+			}
 			r.Need, r.Parts = approval.Free, nil
 			return r
 		}
 	}
 	r.Runs, r.Unclear = approval.Programs(dir, args.Cmd)
+	for _, part := range r.Parts {
+		for _, f := range part.Found {
+			var unclear bool
+			r.Runs, unclear = approval.AddFound(r.Runs, f)
+			r.Unclear = r.Unclear || unclear
+		}
+	}
 	r.Reason = args.Justification
 	return r
 }

@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -218,6 +219,9 @@ type Command struct {
 	Env              shellenv.Env
 	ThreadID, CallID string
 
+	// With is put over all of that, each NAME=value: the policy's too. Lesson 112.
+	With []string
+
 	// Shell is the shell that runs Line, /bin/sh if zero; Login, as a
 	// login shell. Snapshot, if not nil, is what its startup files set up,
 	// for it to source instead of reading them. Lesson 54.
@@ -313,6 +317,9 @@ func (c Command) cmd() *exec.Cmd {
 	cmd := exec.Command(args[0], args[1:]...)
 	cmd.Dir = c.Dir
 	c.Env.Set(cmd, c.labels())
+	if len(c.With) > 0 {
+		cmd.Env = append(cmd.Environ(), c.With...) // of two, the last one counts
+	}
 	return cmd
 }
 
@@ -326,6 +333,10 @@ func (c Command) again() [][2]string {
 		if _, set := c.Env.Policy.Set[v[0]]; !set {
 			again = append(again, v)
 		}
+	}
+	for _, v := range c.With {
+		name, value, _ := strings.Cut(v, "=")
+		again = append(again, [2]string{name, value})
 	}
 	return again
 }

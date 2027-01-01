@@ -10,6 +10,8 @@ import (
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/programming-pupil/kernel-codex/gitrepo"
 )
 
 // File is a program that a command names, as it was when the user was asked.
@@ -616,6 +618,23 @@ func isFile(path string) bool {
 func isProgram(path string) bool {
 	st, err := os.Stat(path)
 	return err == nil && st.Mode().IsRegular() && st.Mode()&0o111 != 0
+}
+
+// AddFound is fs, and what a repository has git start: the file where that is written, and
+// the program, if it is a file by its path. Whoever agrees to git status there agrees to
+// these, as they are: one letter more in .git/config, and they are asked again. git hands what
+// it starts to a shell, so it is read as a command is: sh ./x.sh runs x.sh, and of sh $X nobody
+// can say what it runs. Lesson 112.
+func AddFound(fs []File, f gitrepo.Found) (all []File, unclear bool) {
+	in := found{files: fs}
+	in.add(f.File, f.Key == gitrepo.Hook)
+	if len(f.Starts) > longest {
+		return in.files, true
+	}
+	if f.Starts != "" {
+		in.read(f.Starts, f.Dir, 0)
+	}
+	return in.files, in.unclear
 }
 
 func read(path string) (File, bool) {

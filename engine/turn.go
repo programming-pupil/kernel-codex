@@ -765,8 +765,9 @@ type round struct {
 type call struct {
 	item     codexapi.Item
 	parallel bool
-	started  time.Time // zero until it starts
-	asking   bool      // it is its turn, and somebody has to agree first (Lesson 110)
+	started  time.Time        // zero until it starts
+	asking   bool             // it is its turn, and somebody has to agree first (Lesson 110)
+	let      approval.Request // what was decided about, as it starts (Lesson 112)
 	done     bool
 	output   codexapi.Result // Lesson 59: a string up to then
 	place    *place          // on the floor; nil: it needs none (Lesson 72)
@@ -887,6 +888,7 @@ func (r *round) run(c *call) {
 
 // result has c's tool run, and waits for it.
 func (r *round) result(ctx context.Context, c *call) finished {
+	ctx = approval.Let(ctx, c.let)
 	f := finished{c: c}
 	if c.item.Status == "incomplete" { // Lesson 56
 		no := false
