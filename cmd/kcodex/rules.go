@@ -108,6 +108,7 @@ func (p *execPrinter) rulesSay(r approval.Request, whole bool) (more int) {
 const rulesShown = 3
 
 const execPolicyUsage = `Usage: kcodex execpolicy list
+       kcodex execpolicy review
        kcodex execpolicy remove WORDS...
        kcodex execpolicy check -rules FILE [-rules FILE]... [-pretty] [-resolve-host-executables] -- COMMAND [ARGUMENT]...
 
@@ -116,6 +117,10 @@ and the rules for commands that somebody wrote, and where.
 
 remove: takes one of the first back, by the words that it begins with, as list has
 them: kcodex execpolicy remove make test.
+
+review: goes through the rules that let commands run, with what became of the commands
+in the sessions that are left: which rules nobody needs, which let more run than they are
+used for, and what you say yes to again and again. It changes nothing.
 
 check: what the rules in FILE say of a command, as JSON: each rule that is about it, and
 what comes of them. It is for whoever writes rules; COMMAND does not run. It takes
@@ -134,6 +139,8 @@ func runExecPolicy(args []string, stdout, stderr io.Writer) int {
 		return runExecPolicyList(args[1:], stdout, stderr)
 	case len(args) > 0 && args[0] == "remove":
 		return runExecPolicyRemove(args[1:], stdout, stderr)
+	case len(args) > 0 && args[0] == "review": // Lesson 117
+		return runExecPolicyReview(args[1:], stdout, stderr)
 	case len(args) == 0 || args[0] != "check":
 		fmt.Fprint(stderr, execPolicyUsage)
 		return 2

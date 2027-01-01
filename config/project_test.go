@@ -255,3 +255,41 @@ func TestProjectTrustBySubfolder(t *testing.T) {
 		t.Errorf("project layers: %+v", layers)
 	}
 }
+
+// Lesson 117: whether a folder is in the project, for a session that worked there, and that may be long ago: a
+// repository in it is another one, and what is gone is where it was.
+func TestProjectHas(t *testing.T) {
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range []string{"shop/.git", "shop/web/src", "shop/vendor/lib/.git", "shop/vendor/lib/a", "blog/.git", "notes/old", "gone/.git"} {
+		if err := os.MkdirAll(filepath.Join(dir, d), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if filepath.Base(d) == ".git" {
+			if err := os.WriteFile(filepath.Join(dir, d, "HEAD"), []byte("ref: refs/heads/main\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := os.Symlink(filepath.Join(dir, "shop"), filepath.Join(dir, "link")); err != nil {
+		t.Fatal(err)
+	}
+	has := func(p ProjectInfo, want map[string]bool) {
+		t.Helper()
+		for d, in := range want {
+			if got := p.Has(filepath.Join(dir, d)); got != in {
+				t.Errorf("%s has %s: %v", p.Root, d, got)
+			}
+		}
+	}
+	shop := map[string]bool{"shop": true, "shop/web/src": true, "link/web": true, "shop/web/gone/for/good": true, "shop/vendor/lib/a": false, "shop/vendor/lib/none": false, "shop/vendor": true, "blog": false, "blog/none": false, "": false, "none": false, "shopping": false}
+	has(ProjectInfo{Root: filepath.Join(dir, "shop"), markers: []string{".git"}}, shop)
+	has(ProjectInfo{Root: filepath.Join(dir, "link"), markers: []string{".git"}}, shop)
+	// Where nothing says where a project begins, each folder is one.
+	has(ProjectInfo{Root: filepath.Join(dir, "notes"), markers: []string{".git"}}, map[string]bool{"notes": true, "notes/old": false, "notes/none": false})
+	if (ProjectInfo{}).Has(dir) || (ProjectInfo{Root: dir}).Has("") {
+		t.Error("no project has a folder")
+	}
+}

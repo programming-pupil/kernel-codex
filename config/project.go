@@ -34,6 +34,32 @@ type ProjectInfo struct {
 	projects map[string]ProjectConfig
 }
 
+// Has says whether dir is in the project, and not in one of its own inside of it. dir may be gone: then
+// it is where the nearest folder above it is that is there. Lesson 117.
+func (p ProjectInfo) Has(dir string) bool {
+	if p.Root == "" || dir == "" {
+		return false
+	}
+	at := filepath.Clean(dir)
+	for {
+		if real, err := filepath.EvalSymlinks(at); err == nil {
+			at = real
+			break
+		}
+		up := filepath.Dir(at)
+		if up == at {
+			return false
+		}
+		at = up
+	}
+	if root, _ := projectroot.Find(at, p.markers); root != "" {
+		at = root
+	} else if at != realOr(dir) { // there was nothing to say where a project began: each folder is one
+		return false
+	}
+	return at == realOr(p.Root)
+}
+
 // Trust is what the user's config says of a folder.
 type Trust struct {
 	// Level is "trusted", "untrusted", or "" if the config says nothing.
