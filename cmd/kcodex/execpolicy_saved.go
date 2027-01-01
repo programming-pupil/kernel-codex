@@ -54,6 +54,7 @@ func runExecPolicyList(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "kcodex:", err)
 		return 1
 	}
+	hint := ""
 	if len(kept) == 0 {
 		fmt.Fprintln(stdout, "you said yes from now on to nothing in this project")
 	} else {
@@ -63,7 +64,9 @@ func runExecPolicyList(args []string, stdout, stderr io.Writer) int {
 			note := strings.TrimPrefix(k.Note, "yes from now on: ")
 			if note == "" {
 				note = "by hand"
-				if !remember.Known.Whole(k.Rule) {
+				if k.Decision != execpolicy.Allow { // Lesson 117
+					note += ": " + noSay(k.Decision)
+				} else if !remember.Known.Whole(k.Rule) {
 					note += ", and does not let all of that run: put it in default.rules, in the folder above"
 				}
 			}
@@ -71,6 +74,10 @@ func runExecPolicyList(args []string, stdout, stderr io.Writer) int {
 		}
 		printRows(stdout, rows)
 		fmt.Fprintln(stdout, "in", shortPath(said.Saved.Path(), cwd))
+		hint = reviewHint(kept, reviewNow()) // Lesson 117
+	}
+	if hint != "" {
+		defer fmt.Fprintln(stdout, "\n"+hint)
 	}
 	if len(said.Policy.Rules) == 0 {
 		return 0

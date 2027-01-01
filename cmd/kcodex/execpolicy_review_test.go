@@ -12,6 +12,7 @@ import (
 
 	"github.com/programming-pupil/kernel-codex/codexapi/apitest"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
+	"github.com/programming-pupil/kernel-codex/remember"
 	"github.com/programming-pupil/kernel-codex/rollout"
 	"github.com/programming-pupil/kernel-codex/rulereview/reviewtest"
 )
@@ -271,5 +272,41 @@ func TestReviewElsewhere(t *testing.T) {
 	must(os.WriteFile(filepath.Join(w.Home, "config.toml"), []byte("[projects.\""+real+"\"]\ntrust_level = \"untrusted\"\n"), 0o600))
 	if code, out, errs := runKcodex(t, "execpolicy", "review"); code != 1 || out != "" || !strings.Contains(errs, "this project is untrusted") {
 		t.Errorf("exit %d\n%s%s", code, out, errs)
+	}
+}
+
+// TestReviewHint: below the list stands that one can go through it, once the oldest yes is a month old; not before.
+func TestReviewHint(t *testing.T) {
+	w := quarter(t)
+	const hint = "\nThe oldest of them is of 2026-10-08. What they let run since, and which could go: kcodex execpolicy review\n"
+	if _, out, _ := runKcodex(t, "execpolicy", "list"); !strings.HasSuffix(out, hint) {
+		t.Error(out)
+	}
+	w.Now = time.Date(2026, 11, 6, 9, 0, 0, 0, time.Local)
+	if _, out, _ := runKcodex(t, "execpolicy", "list"); strings.Contains(out, "The oldest") {
+		t.Error(out)
+	}
+	// What a hand wrote has no day.
+	w.Write(w.SavedPath(), remember.Text([]string{"make", "test"})+"\n")
+	w.Now = time.Date(2027, 11, 6, 9, 0, 0, 0, time.Local)
+	if _, out, _ := runKcodex(t, "execpolicy", "list"); strings.Contains(out, "The oldest") {
+		t.Error(out)
+	}
+}
+
+// TestListNoSay: who wrote into the file that is kcodex's that something must not run is told that it is not in force, by
+// the list as by the sheet.
+func TestListNoSay(t *testing.T) {
+	w := quarter(t)
+	w.Write(w.SavedPath(), readFile(t, w.SavedPath())+reviewtest.RulesText("forbidden make ship", "prompt make test deploy", "allow make lint"))
+	_, out, _ := runKcodex(t, "execpolicy", "list")
+	for _, want := range []string{
+		"\n  make ship          by hand: it says forbidden, and nothing in this file is: put it in default.rules, in the folder above\n",
+		"\n  make test deploy   by hand: it says prompt, and nothing in this file is: put it in default.rules, in the folder above\n",
+		"\n  make lint          by hand\n",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("there is no %q in\n%s", want, out)
+		}
 	}
 }

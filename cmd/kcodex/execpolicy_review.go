@@ -414,3 +414,19 @@ func (r *ruleReview) not(w io.Writer, n *rulereview.Not) {
 func noSay(d execpolicy.Decision) string {
 	return fmt.Sprintf("it says %s, and nothing in this file is: put it in default.rules, in the folder above", d)
 }
+
+// reviewHint is the line below the rules that says that one can go through them; "": they are few, and new.
+// That is all there is of a reminder: who looks at the list has rules on their mind, and nobody else is
+// bothered.
+func reviewHint(kept []remember.Kept, now time.Time) string {
+	var oldest time.Time
+	for _, k := range kept {
+		if day, ok := k.Since(); ok && (oldest.IsZero() || day.Before(oldest)) {
+			oldest = day
+		}
+	}
+	if oldest.IsZero() || now.Sub(oldest) < 30*24*time.Hour {
+		return ""
+	}
+	return fmt.Sprintf("The oldest of them is of %s. What they let run since, and which could go: kcodex execpolicy review", oldest.Format(time.DateOnly))
+}
