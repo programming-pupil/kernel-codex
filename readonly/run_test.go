@@ -123,7 +123,7 @@ func TestNothingHappensBehindDashes(t *testing.T) {
 	usual := map[kind]string{aText: "x", aNumber: "0", aLines: "1p", aFormat: "'%s'", aDate: "+%Y", aName: ".", aFile: "a.txt", aTree: "."}
 	free := 0
 	for i, name := range slices.Sorted(maps.Keys(Known.programs)) {
-		if strings.HasPrefix(name, "rg") && !b.rg {
+		if strings.HasPrefix(name, "rg") && !b.rg || isGit(name) { // git: TestGitNothingHappens
 			continue
 		}
 		var given []string
@@ -241,7 +241,15 @@ var someWords = []string{"a.txt", "a.txt", "a.txt", "b.txt", "d", "d/c.txt", "-"
 // someCommand is a program on the list, a few of its options, and a few of words; what an option
 // takes is one of values.
 func someCommand(rnd *rand.Rand, words, values []string) string {
-	names := slices.Sorted(maps.Keys(Known.programs))
+	return someCommandOf(rnd, func(name string) bool { return !isGit(name) }, words, values)
+}
+
+// isGit says whether the line called name is one of git's: those need a repository.
+func isGit(name string) bool { return strings.HasPrefix(name, "git ") }
+
+// someCommandOf is someCommand, of the programs that are wanted.
+func someCommandOf(rnd *rand.Rand, want func(name string) bool, words, values []string) string {
+	names := slices.DeleteFunc(slices.Sorted(maps.Keys(Known.programs)), func(name string) bool { return !want(name) })
 	name := names[rnd.IntN(len(names))]
 	p, line := Known.programs[name], []string{name}
 	options := slices.Sorted(maps.Keys(p.options))
@@ -265,7 +273,8 @@ func someCommand(rnd *rand.Rand, words, values []string) string {
 }
 
 // FuzzJudge: whatever a line is, Judge ends, and lets nothing through that has one of
-// the characters outside quotes that it takes for more than a word.
+// the characters outside quotes that it takes for more than a word. (HEAD~1 and HEAD^
+// are words, to git: shellsplit.Command.Pattern.)
 func FuzzJudge(f *testing.F) {
 	for _, s := range []string{"ls -la; cat a.txt | head -5", "rg -n 'a b' d 2>/dev/null", "cd d && cat c.txt", "printf '%s' a", "sed -n '1,2p' a.txt", "sort -ob.txt", "find . -name 'x'"} {
 		f.Add(s)
@@ -277,7 +286,7 @@ func FuzzJudge(f *testing.F) {
 		if len(parts) == 0 {
 			t.Fatalf("%q: nothing at all", line)
 		}
-		if Free(parts) && strings.ContainsAny(unquoted(line), "$`\\*?[]{}()~#!^<\r\x00") {
+		if Free(parts) && strings.ContainsAny(unquoted(line), "$`\\*?[]{}()#!<\r\x00") {
 			t.Fatalf("%q is let through", line)
 		}
 	})

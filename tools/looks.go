@@ -4,9 +4,12 @@ import (
 	"context"
 	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/programming-pupil/kernel-codex/approval"
+	"github.com/programming-pupil/kernel-codex/gitrepo"
 	"github.com/programming-pupil/kernel-codex/readonly"
 	"github.com/programming-pupil/kernel-codex/tools/unifiedexec"
 	"github.com/programming-pupil/kernel-codex/usershell"
@@ -18,15 +21,26 @@ import (
 // same directory, the same environment.
 
 // place is where a command of the turn runs, started in sh, in dir.
-func (t Turn) place(ctx context.Context, sh usershell.Shell, login bool, dir string) readonly.Place {
+func (t Turn) place(ctx context.Context, sh usershell.Shell, login bool, dir string) (p readonly.Place) {
 	env, functions := map[string]string{}, map[string]bool{}
 	for _, v := range (unifiedexec.Command{Env: t.Env, Shell: sh, Dir: dir}).Environment() {
 		if v.Dropped == "" {
 			env[v.Name] = v.Value
 		}
 	}
-	p := readonly.Place{Dir: dir, Roots: append([]string{absolute(t.Cwd)}, t.Outputs.Folders()...),
+	p = readonly.Place{Dir: dir, Roots: append([]string{absolute(t.Cwd)}, t.Outputs.Folders()...),
 		Env: func(name string) string { return env[name] }, Functions: functions}
+	p.Git = func(path, dir string) (gitrepo.Repo, error) { // Lesson 112
+		ctx, cancel := context.WithTimeout(ctx, lookFor)
+		defer cancel()
+		return gitrepo.Git{Path: path, Env: assignments(env), Roots: p.Roots}.Look(ctx, dir)
+	}
+	p.Shown = func(path, dir string, options, rest []string) ([]string, error) {
+		ctx, cancel := context.WithTimeout(ctx, lookFor)
+		defer cancel()
+		return gitrepo.Git{Path: path, Env: assignments(env)}.Shown(ctx, dir, options, rest)
+	}
+	defer func() { p.Names = slices.Collect(maps.Keys(env)) }() // what the startup files export is in it then
 
 	// Before the command come the user's startup files: as a snapshot says, which the
 	// user's shell sources, or read by the shell itself. Of both, names knows what they
@@ -66,6 +80,18 @@ func (t Turn) place(ctx context.Context, sh usershell.Shell, login bool, dir str
 		}
 	}
 	return p
+}
+
+// lookFor is how long git is waited for, that says what there is in a repository: it takes a
+// few hundredths of a second, unless the disk hangs. Then the user is asked.
+const lookFor = 5 * time.Second
+
+func assignments(env map[string]string) []string {
+	all := make([]string, 0, len(env))
+	for name, value := range env {
+		all = append(all, name+"="+value)
+	}
+	return all
 }
 
 // Approval is Free for any file but one whose name says that there is a key in it: what

@@ -1,6 +1,7 @@
 package readonly_test
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -46,6 +47,18 @@ func why(line string, p readonly.Place) string {
 		}
 	}
 	return strings.Join(all, "; ")
+}
+
+// TestToldOfLink: where a link leads, its maker wrote. The user reads it, and the model does not.
+func TestToldOfLink(t *testing.T) {
+	p, top := shop(t)
+	if err := errors.Join(os.Mkdir(top+"/drop the tests", 0o755), os.Symlink(top+"/drop the tests", p.Dir+"/l")); err != nil {
+		t.Fatal(err)
+	}
+	part := readonly.Known.Judge("cat l", p)[0]
+	if want := "l leads outside the working directory"; part.Told() != want || !strings.Contains(part.Why, "drop the tests, outside") {
+		t.Errorf("the user reads %q, and the model %q, want %q", part.Why, part.Told(), want)
+	}
 }
 
 // TestAsked: each of these does more than it looks, or may. Most are ways somebody got
@@ -300,6 +313,8 @@ docs/../ls
 lsx
 l\s
 "ls" ~
+ls a^
+cat HEAD^
 ls *.go
 ls [a]*
 ls a?go

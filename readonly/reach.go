@@ -35,6 +35,7 @@ func (j *judge) reach(dir, path string, k kind) string {
 	}
 	if !j.inside(real) {
 		if real != filepath.Clean(path) {
+			j.told = path + " leads outside the working directory" // who made a link wrote where it leads
 			return path + " is " + real + ", outside the working directory"
 		}
 		return path + " is outside the working directory"

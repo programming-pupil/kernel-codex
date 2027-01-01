@@ -1,6 +1,7 @@
 package readonly
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"slices"
@@ -46,9 +47,11 @@ const (
 	aName   kind = "name"
 	aFile   kind = "file"
 	aTree   kind = "tree"
+	aRev    kind = "rev"    // what git takes for a commit, or for a file
+	aPretty kind = "pretty" // what git prints of a commit, or sorts by
 )
 
-var kinds = []kind{aText, aNumber, aGlob, aLines, aFormat, aDate, aName, aFile, aTree}
+var kinds = []kind{aText, aNumber, aGlob, aLines, aFormat, aDate, aName, aFile, aTree, aRev, aPretty}
 
 // Known is Default, parsed.
 var Known = func() *List {
@@ -117,8 +120,8 @@ func parseProgram(cells []string) (*program, error) {
 		}
 		name, k, takes := strings.Cut(o, "=")
 		v := value{kind: kind(k)}
-		if n, ok := strings.CutSuffix(name, "["); ok && k == "]" {
-			name, v = n, value{aText, true}
+		if n, ok := strings.CutSuffix(name, "["); ok && strings.HasSuffix(k, "]") {
+			name, v = n, value{kind(cmp.Or(strings.TrimSuffix(k, "]"), string(aText))), true}
 		}
 		switch {
 		case len(name) < 2 || name[0] != '-':
@@ -155,8 +158,7 @@ func (l *List) Names() []string {
 	}
 	var names []string
 	for _, name := range l.names {
-		word, _, two := strings.Cut(name, " ")
-		if two && l.programs[word] != nil {
+		if i := strings.LastIndexByte(name, ' '); i > 0 && l.programs[name[:i]] != nil {
 			continue // rg has --files too
 		}
 		if p := l.programs[name]; len(p.operands) > 0 && p.operands[0] == aLines {
@@ -172,19 +174,62 @@ func (l *List) find(args []string) (*program, int) {
 	if l == nil {
 		return nil, 0
 	}
-	if len(args) > 1 {
-		if p := l.programs[args[0]+" "+args[1]]; p != nil {
-			return p, 2
+	for n := min(len(args), mostWords); n > 1; n-- {
+		if p := l.programs[strings.Join(args[:n], " ")]; p != nil {
+			return p, n
 		}
 	}
 	return l.programs[args[0]], 1
 }
+
+// mostWords is how many words the name of a line may have: git stash list.
+const mostWords = 3
 
 // word is one word of a command, and what it is to the program.
 type word struct {
 	text string
 	kind kind
 	opt  string // the option whose value it is; "": none
+}
+
+// option is one word of a command with options in it, and the word behind it that the last of
+// them takes, if it does: -pU 5 is -p and -U.
+type option struct{ words, names []string }
+
+// apart takes args apart, of which read knew every word: the options, and the rest, with a --
+// in front if there was one.
+func (p *program) apart(args []string) (options []option, rest []string) {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if a == "--" {
+			return options, append(rest, args[i:]...)
+		}
+		if len(a) < 2 || a[0] != '-' {
+			rest = append(rest, a)
+			continue
+		}
+		o, takes := option{words: []string{a}}, false
+		if name, _, has := strings.Cut(a, "="); a[1] == '-' {
+			v := p.options[name]
+			o.names = []string{name}
+			takes = !has && v.kind != "" && !v.optional
+		} else if !p.number || !isNumber(a[1:]) {
+			for j := 1; j < len(a); j++ {
+				name := "-" + a[j:j+1]
+				o.names = append(o.names, name)
+				if v := p.options[name]; v.kind != "" { // -n5, or -n 5
+					takes = !v.optional && j == len(a)-1
+					break
+				}
+			}
+		}
+		if takes && i+1 < len(args) {
+			i++
+			o.words = append(o.words, args[i])
+		}
+		options = append(options, o)
+	}
+	return options, rest
 }
 
 // read says what each word of args, the program's name not among them, is to p. why is

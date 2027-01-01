@@ -67,7 +67,7 @@ func (r Request) handOver() string {
 	var for_ []string
 	for _, p := range r.Parts {
 		if p.Why != "" && len(for_) <= partsTold {
-			for_ = append(for_, fmt.Sprintf("%q (%s)", p.Text, p.Why))
+			for_ = append(for_, fmt.Sprintf("%q (%s)", p.Text, p.Told()))
 		}
 	}
 	if len(for_) == 0 {

@@ -21,6 +21,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/programming-pupil/kernel-codex/gitrepo"
 	"github.com/programming-pupil/kernel-codex/shellsplit"
 )
 
@@ -41,6 +42,13 @@ type Place struct {
 	Aliases   map[string]string
 	Anywhere  []string
 	Functions map[string]bool
+	// Names are those of all there is in Env, and Git asks git, the program at path, what it
+	// would meet in dir, with that environment: gitrepo.Git's Look. Without it, every git
+	// command is asked about. Who lets one run gives it gitrepo.Calm too (Lesson 112).
+	Names []string
+	Git   func(path, dir string) (gitrepo.Repo, error)
+	// Shown asks it which files a command shows the contents of: gitrepo.Git's Shown.
+	Shown func(path, dir string, options, rest []string) ([]string, error)
 	// Unknown, if not "", is why all this cannot be known: nothing is let through.
 	Unknown string
 }
@@ -49,6 +57,11 @@ type Place struct {
 type Part struct {
 	Text string `json:"text"`
 	Why  string `json:"why,omitempty"` // "": it only looks
+	// Found is what the repository has git start, if that is why: Lesson 112.
+	Found []gitrepo.Found `json:"found,omitempty"`
+
+	git  bool
+	told string // Why, for the model, if there is more in it than the model wrote
 }
 
 // NotListed is why a command is asked about whose name is not on the list, behind that
@@ -63,7 +76,7 @@ func (l *List) Judge(line string, p Place) []Part {
 		return nil
 	}
 	if p.Unknown != "" {
-		return []Part{{line, p.Unknown}}
+		return []Part{{Text: line, Why: p.Unknown}}
 	}
 	s := shellsplit.Split(line)
 	j := judge{list: l, Place: p, dirs: []string{p.Dir}}
@@ -73,12 +86,20 @@ func (l *List) Judge(line string, p Place) []Part {
 		if i+1 < len(s.Commands) {
 			next = s.Commands[i+1].After
 		}
-		parts = append(parts, Part{c.Text, j.command(c, next)})
+		j.found, j.told = nil, ""
+		why := j.command(c, next)
+		parts = append(parts, Part{c.Text, why, j.found, c.Args[0] == "git", j.told})
 	}
 	if s.Rest != nil {
-		parts = append(parts, Part{s.Rest.Text, s.Rest.Why})
+		parts = append(parts, Part{Text: s.Rest.Text, Why: s.Rest.Why})
 	}
 	return parts
+}
+
+// Git says whether one of parts is a git command: then gitrepo.Calm belongs in the
+// environment of the line.
+func Git(parts []Part) bool {
+	return slices.ContainsFunc(parts, func(p Part) bool { return p.git })
 }
 
 // Free says whether there is nothing in parts to ask about.
@@ -91,6 +112,10 @@ type judge struct {
 	list *List
 	dirs []string // where the next command may run
 	from string   // where it runs if the cd before it failed; "": it does not run then
+
+	found []gitrepo.Found         // why the command in hand is asked about, if that is it
+	told  string                  // Part.told of it
+	repos map[string]gitrepo.Repo // by the directory they were looked for from
 }
 
 // builtin are the commands a shell has itself: no file is one.
@@ -103,7 +128,7 @@ func (j *judge) command(c shellsplit.Command, next shellsplit.Op) string {
 		j.dirs, j.from = append(j.dirs, j.from), ""
 	}
 	args := c.Args
-	if c.Pattern != "" {
+	if c.Pattern != "" && args[0] != "git" {
 		return c.Pattern
 	}
 	for _, a := range args {
@@ -125,6 +150,9 @@ func (j *judge) command(c shellsplit.Command, next shellsplit.Op) string {
 	}
 	if name == "cd" {
 		return j.cd(c, args, next)
+	}
+	if name == "git" {
+		return j.git(args)
 	}
 	prog, n := j.list.find(args)
 	if prog == nil {
@@ -221,12 +249,18 @@ func rgConfig(path string) (args []string, why string) {
 // who says what is wrong with the file that is the program called name: one that is
 // where the model may write is not what its name says.
 func (j *judge) who(name string) string {
+	_, why := j.where(name)
+	return why
+}
+
+// where is that file, if nothing is wrong with it; "": there is none.
+func (j *judge) where(name string) (path, why string) {
 	if j.Env("PATH") == "" { // bash looks in a few places then, . among them
-		return "there is no PATH"
+		return "", "there is no PATH"
 	}
 	for _, dir := range filepath.SplitList(j.Env("PATH")) {
 		if !filepath.IsAbs(dir) {
-			return "PATH has a directory that is another one everywhere"
+			return "", "PATH has a directory that is another one everywhere"
 		}
 		path := filepath.Join(dir, name)
 		if fi, err := os.Stat(path); err != nil || fi.IsDir() || fi.Mode()&0o111 == 0 {
@@ -234,14 +268,14 @@ func (j *judge) who(name string) string {
 		}
 		real, err := filepath.EvalSymlinks(path)
 		if err != nil || j.inside(path) || j.inside(real) {
-			return name + " is " + path + ", a program of the project's"
+			return "", name + " is " + path + ", a program of the project's"
 		}
-		return ""
+		return path, ""
 	}
 	if j.Functions["command_not_found_handle"] || j.Functions["command_not_found_handler"] {
-		return name + " is not there, and a function is called instead"
+		return "", name + " is not there, and a function is called instead"
 	}
-	return "" // the shell says that there is none
+	return "", "" // the shell says that there is none
 }
 
 var (

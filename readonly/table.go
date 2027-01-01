@@ -4,8 +4,7 @@ package readonly
 // what else may follow, and, if the first of that is left out with some of the
 // options, those.
 //
-// Not on it: what runs other programs (env, xargs, awk, and git, whose
-// configuration names some: Lesson 112), what writes somewhere (tee; sort with -o), and what
+// Not on it: what runs other programs (env, xargs, awk), what writes somewhere (tee; sort with -o), and what
 // prints that nobody should send anywhere (env, ps with e). An option is left out
 // if it does one of these, if it means one thing on macOS and another on Linux, or
 // if nobody looked it up: a command that has it is asked about.
@@ -28,6 +27,14 @@ package readonly
 // What follows: file is read, and is no directory; tree is read with all there is
 // below; of a name no more is told than ls does; format is what printf takes; date
 // is +%Y. … is any number of those, or none. Less may follow than is written here.
+//
+// git runs programs for whoever wrote the settings of the repository, so these lines are
+// not all there is to it: git.go looks at that too (Lesson 112). rev is what git takes for a
+// commit, a file in one (HEAD:a.md) or a file here: it is not told here which. pretty is
+// what a commit is printed as; git log --format takes it behind a = only, and a next word
+// for a commit or a file. What git fetch and git push do is not to look, and git
+// branch x makes one: only what shows them has a line. Nor has git grep: it reads what rg
+// leaves alone, the .env that is in the repository, and goes where links lead.
 const Default = `
 pwd        | -L -P |
 ls         | -1 -A -C -F -G -H -R -S -a -c -d -g -h -i -k -l -m -n -o -p -q -r -s -t -u -x --color[=] | name…
@@ -79,4 +86,47 @@ false      | |
 sleep      | | N
 date       | -u -R | date
 uname      | -a -m -p -r -s -v |
+
+git status        | -s -b -z -u[=] --short --branch --long --porcelain[=] --show-stash --untracked-files[=] --ignored[=] --ahead-behind
+                  | --no-ahead-behind --renames --no-renames --ignore-submodules[=] | rev…
+git diff          | -p -u -w -b -z -R -a -s -M -U[=N] -S=text -G=text --patch --no-patch --cached --staged --merge-base --stat[=] --numstat --shortstat
+                  | --summary --compact-summary --name-only --name-status --raw --check --unified[=N] --word-diff[=] --color-words --color[=]
+                  | --no-color --diff-filter=text --diff-algorithm=text --minimal --patience --histogram --ignore-all-space
+                  | --ignore-space-change --ignore-space-at-eol --ignore-blank-lines --function-context --no-renames --find-renames[=]
+                  | --full-index --no-prefix --no-ext-diff --no-textconv --exit-code --quiet --pickaxe-regex --ignore-submodules[=] | rev…
+git log           | -p -u -w -b -z -s -i -E -F -M -m -c -# -n=N -U[=N] -S=text -G=text --patch --no-patch --oneline --graph --all --stat[=] --numstat
+                  | --shortstat --summary --compact-summary --name-only --name-status --unified[=N] --max-count=N --skip=N --decorate[=]
+                  | --no-decorate --format[=pretty] --pretty[=pretty] --abbrev-commit --no-abbrev-commit --date=text --since=text --after=text
+                  | --until=text --before=text --author=text --committer=text --grep=text --invert-grep --follow --reverse --first-parent
+                  | --merges --no-merges --left-right --cherry --cherry-pick --topo-order --date-order --branches[=] --tags[=] --remotes[=]
+                  | --color[=] --no-color --diff-filter=text --word-diff[=] --no-renames --no-ext-diff --no-textconv --not --boundary | rev…
+git show          | -p -u -w -b -z -s -M -U[=N] --patch --no-patch --oneline --stat[=] --numstat --shortstat --summary --compact-summary --name-only
+                  | --name-status --unified[=N] --decorate[=] --no-decorate --format[=pretty] --pretty[=pretty] --abbrev-commit --date=text
+                  | --color[=] --no-color --diff-filter=text --word-diff[=] --no-renames --no-ext-diff --no-textconv | rev…
+git blame         | -w -l -s -e -b -L=text --date=text --show-email --porcelain --line-porcelain | rev…
+git branch        | -a -r -v --all --remotes --verbose --show-current --list --no-color --color[=] --column[=] --no-column --sort=pretty
+                  | --format=pretty --merged=text --no-merged=text --contains=text --no-contains=text --points-at=text |
+git branch --list | -a -r -v --all --remotes --verbose --no-color --sort=pretty --format=pretty | text…
+git remote        | -v --verbose |
+git remote get-url | --all --push | text
+git rev-parse     | --show-toplevel --show-prefix --show-cdup --git-dir --git-common-dir --absolute-git-dir --is-inside-work-tree --is-bare-repository
+                  | --is-shallow-repository --abbrev-ref[=] --symbolic-full-name --short[=] --verify --quiet -q --all --branches --tags --remotes | rev…
+git rev-list      | -# -n=N --count --all --max-count=N --no-merges --merges --left-right --first-parent --reverse --since=text --until=text | rev…
+git merge-base    | -a --all --is-ancestor --octopus --independent | rev…
+git describe      | --always --tags --all --long --dirty[=] --abbrev=N --exact-match --match=text --first-parent | rev…
+git ls-files      | -c -d -m -o -s -t -u -z --cached --deleted --modified --others --stage --unmerged --exclude-standard --full-name --error-unmatch | rev…
+git cat-file      | -p -t -s -e | rev…
+git ls-tree       | -r -d -t -l -z --name-only --name-status --full-tree | rev…
+git for-each-ref  | --format=pretty --sort=pretty --count=N | text…
+git check-ignore  | -v -q -n --verbose | rev…
+git --version     | |
+git branch --merged    | -a -r -v --all --remotes --no-color --sort=pretty --format=pretty | text…
+git branch --no-merged | -a -r -v --all --remotes --no-color --sort=pretty --format=pretty | text…
+git tag           | --list --sort=pretty |
+git tag -l        | --sort=pretty | text…
+git tag --list    | --sort=pretty | text…
+git stash list    | -# -n=N --oneline --date=text |
+git worktree list | -v -z --porcelain --verbose |
+git shortlog      | -s -n -e -c --summary --numbered --email --no-merges --all --since=text --until=text | rev…
+git reflog        | -# -n=N --oneline --date=text --all |
 `

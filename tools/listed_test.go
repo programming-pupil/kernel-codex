@@ -20,10 +20,13 @@ func TestOfferListed(t *testing.T) {
 		return tools.OfferListed(spec, false, sh, list, asked)
 	}
 	asked, nobody := with(readonly.Known, true), with(readonly.Known, false)
-	for _, s := range []string{"cat, head, tail, ", "sed -n, ", "rg", "git (git status too)", "make it two calls"} {
+	for _, s := range []string{"cat, head, tail, ", "sed -n, ", "rg", "git (status, diff, log, ", "make it two calls"} {
 		if !strings.Contains(asked.Description, s) {
 			t.Errorf("no %q in %s", s, asked.Description)
 		}
+	}
+	if strings.Contains(asked.Description, "git status too") || strings.Contains(nobody.Description, "git status too") {
+		t.Errorf("git is on the list, and not to be kept apart: %s", asked.Description)
 	}
 	if !strings.Contains(nobody.Description, "Nobody is here to agree") || strings.Contains(nobody.Description, "the user is asked") || strings.Contains(string(nobody.Parameters), "justification") {
 		t.Errorf("%s\n%s", nobody.Description, nobody.Parameters)
@@ -39,6 +42,13 @@ func TestOfferListed(t *testing.T) {
 		t.Fatal(err)
 	}
 	if d := with(own, true).Description; !strings.Contains(d, "only git, shopctl, with") || strings.Contains(d, "git status") {
+		t.Error(d)
+	}
+	old, err := readonly.Parse("cat | | file…")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := with(old, true).Description; !strings.Contains(d, "do not put git (git status too), a glob") {
 		t.Error(d)
 	}
 	if other := (codexapi.Tool{Type: "function", Name: "deploy"}); tools.OfferListed(other, false, sh, readonly.Known, true).Description != "" {

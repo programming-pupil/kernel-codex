@@ -286,10 +286,11 @@ func OfferListed(t codexapi.Tool, noTTY bool, sh usershell.Commands, list *reado
 	if !own || len(names) == 0 {
 		return t
 	}
-	git := "git (git status too), "
-	if slices.Contains(names, "git") { // a program's own list
-		git = ""
+	git := ""
+	if !slices.ContainsFunc(names, func(name string) bool { return name == "git" || strings.HasPrefix(name, "git ") }) { // a program's own list
+		git = "git (git status too), "
 	}
+	names = together(names, "git")
 	looks := "A line runs at once if all it does is look: only " + strings.Join(names, ", ") + ", with plain words and quotes, joined with ; && || |."
 	if !asked {
 		looks = "Nobody is here to agree to a command that may change something. " + looks + " None of any other runs: with " + git + "a glob, $, a loop or a change in it, the looks in that line do not run either."
@@ -299,6 +300,24 @@ func OfferListed(t codexapi.Tool, noTTY bool, sh usershell.Commands, list *reado
 	}
 	t.Description += " " + looks
 	return t
+}
+
+// together is names with those of program's that are two words as one: git (status, diff). Lesson
+// 112.
+func together(names []string, program string) []string {
+	var all, second []string
+	at := 0
+	for _, name := range names {
+		if word, ok := strings.CutPrefix(name, program+" "); !ok {
+			all = append(all, name)
+		} else if second = append(second, word); len(second) == 1 {
+			at = len(all)
+		}
+	}
+	if len(second) == 0 {
+		return names
+	}
+	return slices.Insert(all, at, program+" ("+strings.Join(second, ", ")+")")
 }
 
 // What the model reads of justification. It is to give one each time, with a list too:

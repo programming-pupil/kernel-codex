@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -134,7 +135,7 @@ func TestLooksWrittenDown(t *testing.T) {
 		t.Fatalf("%+v", got)
 	}
 	want := []readonly.Part{{Text: "cat a.txt"}, {Text: "touch b.txt", Why: "touch is not known to only look"}}
-	if got[1].By != approval.ByUser || !slices.Equal(got[1].Request.Parts, want) {
+	if got[1].By != approval.ByUser || !reflect.DeepEqual(got[1].Request.Parts, want) {
 		t.Errorf("%+v", got[1])
 	}
 }
