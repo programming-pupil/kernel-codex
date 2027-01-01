@@ -31,7 +31,7 @@ var pieces = []string{
 	"a", "ab", "-x", "--y=z", "2", "1", "b=c", "=", "==", ":=", ":", "%1", "%", ",", "@", "+", "-", "全", "é", "e\u0301", "\u3000", "\u00a0", "\u0085",
 	"'", "'", `"`, `"`, "'a b'", "'$x `p` \\'", "'\n'", "''", `""`, `"c  d"`, `"\(\n\ "`, `"\\"`, `"\""`, `"$x"`, `"a!b"`, `"#"`, "'*'",
 	" 2>/dev/null", " 2>/dev/null ", ">/dev/null", " >/dev/null ", " > /dev/null ", " 2>&1 ", "2>&1", " >&2 ", " </dev/null ", ">", "<",
-	"*", "?", "[ab]", "{a,b}", "~", "#", " #", "!", "^", "\\", "\\ ", "\\\n", "\r", "$x", "$(p)", "`p`", "=p", " =p ", ` ""=p `, "(", ")", "if ", "then ", "fi", "time ", "{ ", " }",
+	"a~1", "a~b", "b^", "a^b", "ab~1:a", "*", "?", "[ab]", "{a,b}", "~", "#", " #", "!", "^", "\\", "\\ ", "\\\n", "\r", "$x", "$(p)", "`p`", "=p", " =p ", ` ""=p `, "(", ")", "if ", "then ", "fi", "time ", "{ ", " }",
 }
 
 // options are what a startup file may have set up, that changes how a shell reads
@@ -55,17 +55,18 @@ func TestShells(t *testing.T) {
 			t.Parallel()
 			seed := uint64(time.Now().UnixNano())
 			rnd := rand.New(rand.NewPCG(seed, 0))
-			var lines []string
-			tried := 0
-			for ; len(lines) < 150; tried++ {
-				if line := someLine(rnd); harmless(line) {
-					lines = append(lines, line)
-				}
-			}
 			var set []string
 			for _, o := range options[filepath.Base(path)] {
 				if rnd.IntN(3) == 0 {
 					set = append(set, o)
+				}
+			}
+			patterns := slices.Contains(set, "extendedglob")
+			var lines []string
+			tried := 0
+			for ; len(lines) < 150; tried++ {
+				if line := someLine(rnd); harmless(line) && (!patterns || !hasPattern(line)) {
+					lines = append(lines, line)
 				}
 			}
 			t.Logf("seed %d: %d lines, %d of them understood, with %q", seed, tried, len(lines), set)
@@ -92,6 +93,26 @@ func someLine(rnd *rand.Rand) string {
 func harmless(line string) bool {
 	l := shellsplit.Split(line)
 	return l.Rest == nil && !slices.ContainsFunc(l.Commands, func(c shellsplit.Command) bool { return !slices.Contains(programs, c.Args[0]) })
+}
+
+// hasPattern says whether a word in line is another to zsh with extendedglob: TestPatterns.
+func hasPattern(line string) bool {
+	return slices.ContainsFunc(shellsplit.Split(line).Commands, func(c shellsplit.Command) bool { return c.Pattern != "" })
+}
+
+// TestPatterns: what Command.Pattern says of zsh with extendedglob is so: HEAD^ is
+// all files whose names begin so, and HEAD~1 is HEAD~1.
+func TestPatterns(t *testing.T) {
+	const zsh = "/bin/zsh"
+	if _, err := os.Stat(zsh); err != nil {
+		t.Skip("no zsh here")
+	}
+	ran := run(t, zsh, []string{"extendedglob"}, []string{"p a~1", "p a~1..b~2", "p a~b:x/y", "p a^", "p a^b", "p a~1^"})
+	for i, want := range []string{"p\x00a~1", "p\x00a~1..b~2", "p\x00a~b:x/y", "p\x00ab", "p\x00a", "p\x00a"} {
+		if got := strings.Join(ran[i], "; "); got != want {
+			t.Errorf("line %d: zsh ran %q, not %q", i, got, want)
+		}
+	}
 }
 
 // calls are the programs that l runs, sorted: those of a pipe run at once.

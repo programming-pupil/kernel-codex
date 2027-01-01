@@ -45,7 +45,7 @@ func TestSplit(t *testing.T) {
 		{line: "echo =ls", rest: "echo =ls", why: "zsh"}, {line: "echo a==ls", rest: "echo a==ls", why: "zsh"}, {line: "echo --a=:=ls", rest: "echo --a=:=ls", why: "zsh"},
 		{line: `echo ""=ls`, rest: `echo ""=ls`, why: "zsh"}, {line: "echo ''=ls", rest: "echo ''=ls", why: "zsh"}, {line: `echo a=""=ls`, rest: `echo a=""=ls`, why: "zsh"},
 		{line: "A=1 ls", rest: "A=1 ls", why: "variable"}, {line: "rg A=1", rest: "rg A=1", why: "variable"},
-		{line: "! ls", rest: "! ls", why: "!"}, {line: "ls a^b", rest: "ls a^b", why: "^"},
+		{line: "! ls", rest: "! ls", why: "!"}, {line: "ls ^b", rest: "ls ^b", why: "^"},
 		{line: "(ls)", rest: "(ls)", why: "( )"}, {line: "{ ls; }", rest: "{ ls; }", why: "{"},
 		{line: "ls > out", rest: "ls > out", why: "> writes"}, {line: "ls >/dev/nullx", rest: "ls >/dev/nullx", why: "> writes"},
 		{line: "echo a2>/dev/null", rest: "echo a2>/dev/null", why: "> writes"}, {line: "ls 2>&1x", rest: "ls 2>&1x", why: "> writes"},
@@ -113,4 +113,24 @@ func FuzzSplit(f *testing.F) {
 			}
 		}
 	})
+}
+
+// TestPattern: HEAD~1 is a word to every shell. So is HEAD^, but to one of them, with an
+// option, a pattern too: that is said. Where it is not known what of, nothing is understood.
+func TestPattern(t *testing.T) {
+	for line, want := range map[string]string{
+		"git diff HEAD~1": "", "git diff HEAD~3..HEAD~1 a": "", "git diff HEAD~1^": "^", "git show HEAD^": "^", "git show HEAD^^2": "^", "git show HEAD~1:a/b.go": "", "git show HEAD a": "", "git show 'HEAD~1'": "",
+	} {
+		l := shellsplit.Split("pwd; " + line + "; pwd")
+		if l.Rest != nil || len(l.Commands) != 3 || l.Commands[0].Pattern != "" || l.Commands[2].Pattern != "" {
+			t.Errorf("%s: %+v", line, l)
+		} else if got := l.Commands[1].Pattern; !strings.HasPrefix(got, want) || want == "" && got != "" {
+			t.Errorf("%s: %q", line, got)
+		}
+	}
+	for _, line := range []string{"ls ~", "ls ~/a", "ls -a~b", "ls .e^v", "ls HEAD^:a/b", "ls HEAD~1^:a/b", "ls a/^/b", "ls 'a'~b", "ls a'b'^", "ls a=~", "ls HEAD^{tree}", "ls a~'b'", "ls @~1"} {
+		if l := shellsplit.Split(line); l.Rest == nil {
+			t.Errorf("%s is understood: %q", line, l.Commands[0].Args)
+		}
+	}
 }

@@ -103,6 +103,9 @@ func (j *judge) command(c shellsplit.Command, next shellsplit.Op) string {
 		j.dirs, j.from = append(j.dirs, j.from), ""
 	}
 	args := c.Args
+	if c.Pattern != "" {
+		return c.Pattern
+	}
 	for _, a := range args {
 		if slices.Contains(j.Anywhere, a) {
 			return a + " stands for something else here (alias -g)"

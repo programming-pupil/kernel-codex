@@ -41,6 +41,11 @@ type Command struct {
 	Args  []string // as it gets them: no quotes any more
 	Text  string   // as they are written, with what is thrown away
 	After Op       // what stands before it; "": it is the first
+	// Pattern, if not "", says that there is a word in it like HEAD^, without quotes. All
+	// shells leave that alone but zsh with the option extendedglob: there it is a pattern,
+	// and stands for the files whose names begin with HEAD. Who lets such a command run has
+	// to see to it that these may stand there too. Lesson 112.
+	Pattern string
 }
 
 // Unread is where Split stopped.
@@ -68,7 +73,9 @@ func Split(line string) Line {
 			}
 			return l
 		}
+		s.pattern = ""
 		c := Command{After: after, Args: s.command()}
+		c.Pattern = s.pattern
 		if s.why != "" {
 			l.Rest = &Unread{Text: line[start:], Why: s.why}
 			return l
@@ -87,6 +94,8 @@ type scanner struct {
 	line string
 	at   int
 	why  string
+	// pattern is Command.Pattern; mark is what a ~ or ^ in the word in hand does, if it is no isRev.
+	pattern, mark string
 }
 
 func (s *scanner) end() bool             { return s.at == len(s.line) }
@@ -166,6 +175,12 @@ func (s *scanner) command() (args []string) {
 		if len(args) == 0 && language[raw] {
 			s.fail(raw + " is the shell's own language, not a command")
 		}
+		if s.mark != "" && !isRev.MatchString(raw) {
+			s.fail(s.mark)
+		}
+		if strings.Contains(raw, "^") && s.mark != "" {
+			s.pattern = whys['^']
+		}
 		if setsVariable.MatchString(raw) { // behind the command too, with set -k
 			s.fail("name=… sets a variable")
 		}
@@ -173,6 +188,11 @@ func (s *scanner) command() (args []string) {
 	}
 	return nil
 }
+
+// isRev is a word with a ~ or a ^ in it of which it is known what a shell makes of it. HEAD~1
+// is no more than that to any. For HEAD^ see Pattern: what is before is a plain name, and
+// behind it comes no /, for that would be a pattern for directories.
+var isRev = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9_./-]*(~[A-Za-z0-9_./:~-]*|[~^][A-Za-z0-9_.:~^-]*)$`)
 
 var setsVariable = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*\+?=`)
 
@@ -200,6 +220,7 @@ func (s *scanner) thrownAway() bool {
 func (s *scanner) word() string {
 	var b strings.Builder
 	start := s.at
+	s.mark = ""
 	for s.why == "" && !s.done() {
 		switch s.line[s.at] {
 		case '\'':
@@ -239,6 +260,8 @@ func (s *scanner) bare(start int) string {
 			return ""
 		}
 	case strings.ContainsRune("_-./,:@%+", r), unicode.IsLetter(r), unicode.IsDigit(r):
+	case (r == '~' || r == '^') && s.at > start:
+		s.mark = whys[r]
 	case s.next("<<"):
 		s.fail("<< hands it the lines below")
 		return ""
