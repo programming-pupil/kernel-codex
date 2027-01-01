@@ -110,9 +110,22 @@ func (execCommand) Approval(ctx context.Context, call Call) approval.Request {
 	}
 	r := approval.Request{Need: approval.Must, Kind: approval.Command, Text: args.Cmd, Dir: dir, Shell: sh.Path, Login: login, TTY: args.TTY}
 	r.Rules, r.Once = stops, len(stops) > 0
-	if t.Looks != nil { // Lesson 111
-		p := t.place(ctx, sh, login, dir)
-		if r.Parts = t.Looks.Judge(args.Cmd, p); readonly.Free(r.Parts) && len(stops) == 0 {
+	if t.Looks != nil || t.Door != nil { // Lesson 111
+		p, looks := t.place(ctx, sh, login, dir), t.Looks
+		if looks == nil {
+			looks = readonly.Known // for what it reads, and not for whether it runs by itself
+		}
+		parts := looks.Judge(args.Cmd, p)
+		if r.Shut = readonly.IsShut(parts); len(r.Shut) > 0 { // Lesson 118
+			if r.Once = true; r.Shut[0].Sure {
+				r.Need, r.Rules = approval.Forbidden, nil
+				return r
+			}
+		}
+		if t.Looks == nil {
+			parts = nil
+		}
+		if r.Parts = parts; readonly.Free(r.Parts) && len(stops) == 0 {
 			if readonly.Git(r.Parts) { // Lesson 112
 				r.With = gitrepo.Calm(p.Env)
 			}
@@ -123,9 +136,14 @@ func (execCommand) Approval(ctx context.Context, call Call) approval.Request {
 	parts := r.Parts
 	if sh.Path == t.Shell.User.Path {
 		hits, left := t.allowed(args.Cmd, dir, r.Parts)
-		if hits != nil && len(stops) == 0 {
+		if hits != nil && len(stops) == 0 && len(r.Shut) == 0 {
 			r.Need, r.Parts, r.Rules = approval.Free, nil, hits
 			return r
+		}
+		for i := range left {
+			if len(parts[i].Shut) > 0 { // no rule lets that
+				left[i] = parts[i]
+			}
 		}
 		r.Parts, r.Ruled = left, t.Rules.Has(execpolicy.Allow) || t.kept().Has(execpolicy.Allow)
 	}
@@ -166,6 +184,9 @@ func (writeStdin) Approval(_ context.Context, call Call) approval.Request {
 		} else {
 			r.Rules = stops
 		}
+	}
+	if r.Need == approval.Must { // Lesson 118: python reads a file as well as a shell does
+		r.Shut = readonly.Named(args.Chars, readonly.Place{Dir: absolute(call.Turn.Terminals.Dir(args.SessionID)), Door: call.Turn.Door})
 	}
 	r.Kind, r.Text, r.Into, r.Dir, r.TTY, r.Once = approval.Keys, args.Chars, into, absolute(call.Turn.Terminals.Dir(args.SessionID)), true, true
 	return r

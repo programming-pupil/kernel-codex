@@ -188,14 +188,21 @@ func Opens(table []Entry) (pairs [][2]Line) {
 		if d.Mode != Deny || d.Glob != nil {
 			continue
 		}
-		for _, e := range table {
-			if e.Mode == Deny || e.Kept != "" || !e.Place.In(d.Place) || d.Place.In(e.Place) {
-				continue
-			}
-			pairs = append(pairs, [2]Line{d.Line, e.Line})
+		for _, l := range opens(table, d.Place) {
+			pairs = append(pairs, [2]Line{d.Line, l})
 		}
 	}
 	return pairs
+}
+
+// opens are the lines of table that let something be done inside at.
+func opens(table []Entry, at Place) (lines []Line) {
+	for _, e := range table {
+		if e.Mode != Deny && e.Kept == "" && e.Place.In(at) && !at.In(e.Place) {
+			lines = append(lines, e.Line)
+		}
+	}
+	return lines
 }
 
 // ReadProfile reads one profile, which is what stands below permissions.<name> in a config file. Where it

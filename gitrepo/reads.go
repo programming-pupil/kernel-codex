@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -125,6 +126,30 @@ func (g Git) Shown(ctx context.Context, dir string, options, rest []string) (nam
 		return nil, err
 	}
 	return strings.FieldsFunc(string(out), func(r rune) bool { return r == 0 || r == '\n' }), nil
+}
+
+// Object says what word is for git, in the repository that dir is in: a commit, a tree, which is a folder, or a
+// blob, which is a file; of a tag, what it is on. "": no one thing that is in there. "?": git does not say.
+// Lesson 118.
+func (g Git) Object(ctx context.Context, dir, word string) string {
+	for range deepest {
+		id, err := g.run(ctx, dir, Calm(g.env), "rev-parse", "--verify", "--quiet", "--end-of-options", word)
+		if exit := (&exec.ExitError{}); errors.As(err, &exit) && exit.ExitCode() == 1 {
+			return ""
+		} else if err != nil {
+			return "?"
+		}
+		word = strings.TrimSpace(string(id))
+		kind, err := g.run(ctx, dir, Calm(g.env), "cat-file", "-t", strings.TrimPrefix(word, "^"))
+		if err != nil {
+			return "?"
+		}
+		if k := strings.TrimSpace(string(kind)); k != "tag" {
+			return k
+		}
+		word += "^{}"
+	}
+	return "?"
 }
 
 var isNothing = regexp.MustCompile(`(?m)^(fatal|error): (ambiguous argument|bad revision|bad object|your current branch '.*' does not have any commits yet|Invalid revision range|.*: no such path in the working tree)`)

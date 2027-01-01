@@ -104,6 +104,7 @@ func printApproval(w io.Writer, a rollout.Approval, full bool) {
 	var b strings.Builder                   // Lesson 114
 	(&execPrinter{w: &b}).rulesSay(r, full) // Lesson 115
 	(&execPrinter{w: &b}).origins(r, full)
+	(&execPrinter{w: &b}).shut(r)
 	for l := range strings.Lines(b.String()) {
 		fmt.Fprint(w, "  ", l)
 	}
@@ -129,6 +130,8 @@ func whatWasSaid(a rollout.Approval) string {
 			return "nobody was asked: a rule allows it" + besides(a.Request.With)
 		}
 		return "no: a rule forbids it"
+	case approval.ByPermissions: // Lesson 118
+		return "no: the permissions do not let it"
 	case approval.ByPolicy:
 		return "no: the approval policy was never"
 	case approval.ByNobody:

@@ -51,7 +51,7 @@ const (
 	// Free: it changes nothing outside the conversation, or a rule lets it run. If it has a
 	// Kind, that it ran without anybody being asked is written down.
 	Free
-	// Forbidden: a rule says that it does not run, and nobody can say otherwise: not the
+	// Forbidden: a rule, or the permissions (Request.Shut), say that it does not run, and nobody can say otherwise: not the
 	// user as they are asked, for they are not; not -yolo. Who wrote the rule can, in its
 	// file, and then it is there for all to read. Lesson 115.
 	Forbidden
@@ -119,6 +119,10 @@ type Request struct {
 	// Beyond are those of Paths that the permissions do not let be written, unless somebody agrees,
 	// and why: that is what they agree to, and no more. Lesson 118.
 	Beyond []access.Verdict `json:"beyond,omitempty"`
+	// Shut are files that a command reads, or names, or comes by, and that are not to be read, whoever agrees: if
+	// it surely reads one, it is Forbidden, by the permissions and not by a rule; else whoever is asked is told,
+	// for what it does with it is not in its words. Lesson 118.
+	Shut []readonly.Shut `json:"shut,omitempty"`
 	// Once: "from now on" is not to be had.
 	Once bool `json:"once,omitempty"`
 	// Keep are the rules that a yes from now on, for good, would keep: with all of them the
@@ -293,7 +297,8 @@ const (
 	// ByRule: a rule of the user's did, before, or of whoever looks after the machine
 	// (Lesson 115).
 	ByRule By = "rule"
-	// ByPermissions: nobody is asked about anything, and the permissions do not let it (Lesson 118).
+	// ByPermissions: the permissions do not let it, and nobody is asked: they could not say otherwise, or nobody is
+	// asked about anything (Lesson 118).
 	ByPermissions By = "permissions"
 )
 

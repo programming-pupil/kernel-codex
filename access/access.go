@@ -205,6 +205,9 @@ type Verdict struct {
 	// Line is the line that says so. If Nothing, there is none.
 	Line    Line `json:"line"`
 	Nothing bool `json:"nothing,omitempty"`
+	// But are the lines that let something be had in what Line denies. Who reads only that config is denied takes
+	// config/app.yaml to be denied too, and never asks.
+	But []Line `json:"but,omitempty"`
 	// Kept is the kept folder that is why it is not to be written, though Line lets it.
 	Kept string `json:"kept,omitempty"`
 	// Names, if more than one, is how many names the file has: what is written to it is written under
@@ -232,7 +235,7 @@ func (v Verdict) Final() bool {
 // is about the file it leads to, and with the link gone it would be about nothing.
 func Judge(table []Entry, p Place, what Mode) Verdict {
 	v := Verdict{What: what, Path: p.Path, Nothing: true}
-	at := -1
+	at, by := -1, Place{}
 	for _, e := range table {
 		leads := what == Write && !e.Mode.Allows(Write) && p.by(e.Place)
 		switch {
@@ -248,11 +251,14 @@ func Judge(table []Entry, p Place, what Mode) Verdict {
 				i = len(p.Steps) - 1
 			}
 			if i > at || i >= 0 && i == at && e.Mode.over() > v.Line.Mode.over() {
-				at, v.Line, v.Nothing = i, e.Line, false
+				at, by, v.Line, v.Nothing = i, e.Place, e.Line, false
 			}
 		}
 	}
 	v.OK = at >= 0 && v.Line.Mode.Allows(what)
+	if at >= 0 && v.Line.Mode == Deny {
+		v.But = opens(table, by)
+	}
 	if !v.OK || what != Write {
 		return v
 	}

@@ -71,6 +71,19 @@ func (j *judge) git(args []string) string {
 			return "it runs in " + dir + ", outside the working directory"
 		}
 		repo, err := j.repo(path, real)
+		if j.Door != nil {
+			j.gitShuts(real, cmp.Or(repo.Top, real), rest)
+			j.read = true
+			if repo.Dir == "" && words[1] == "diff" { // then it is a diff of two files, or folders
+				if why := j.trees("", real, nil, operands(rest)); why != "" {
+					return why
+				}
+			}
+			if j.outside(repo) != "" || err != nil || j.repository(repo) != "" { // it is asked about, and whoever is, is told
+				j.mayShow(path, real, repo, err, prog, words[1:n], words[n:], rest)
+			}
+			j.told, j.found = "", nil
+		}
 		if why := j.outside(repo); why != "" {
 			return why
 		}
@@ -91,12 +104,40 @@ func (j *judge) git(args []string) string {
 			}
 		}
 		if repo.Dir != "" {
-			if why := j.shows(path, real, prog, words[1:n], words[n:]); why != "" {
+			if why := j.shows(path, real, cmp.Or(repo.Top, real), prog, words[1:n], words[n:]); why != "" {
+				return why
+			}
+			if why := j.byNumber(path, real, cmp.Or(repo.Top, real), words[1], rest); j.Door != nil && why != "" {
 				return why
 			}
 		}
 	}
 	return ""
+}
+
+// mayShow notes what a git command that is asked about for another reason would show and is not to: git is asked,
+// if it is safe to, and if not all there is counts.
+func (j *judge) mayShow(git, dir string, repo gitrepo.Repo, err error, prog *program, sub, args []string, rest []word) {
+	top := cmp.Or(repo.Top, dir)
+	if err == nil && j.repository(repo) == "" {
+		if j.shows(git, dir, top, prog, sub, args) == "" {
+			j.byNumber(git, dir, top, sub[0], rest)
+		}
+		return
+	}
+	if h := j.Door.Inside(top); h != nil && slices.Contains(prints, sub[0]) {
+		j.comesBy(Shut{Verdict: within(h, top)})
+	}
+}
+
+// operands are what words are about.
+func operands(words []word) (all []string) {
+	for _, w := range words {
+		if w.names() {
+			all = append(all, w.text)
+		}
+	}
+	return all
 }
 
 // repo is what gitrepo finds from dir, looked for once in a line.
@@ -133,15 +174,15 @@ func (j *judge) repository(r gitrepo.Repo) string {
 // shows says why what a git diff, log or show prints has to be asked about: there is a file in
 // it whose name is one for secrets. In the words there is none: git diff is all that has
 // changed, and git show HEAD~3 may be the commit that had an .env in it. So git is asked.
-func (j *judge) shows(git, dir string, prog *program, sub, args []string) string {
+func (j *judge) shows(git, dir, top string, prog *program, sub, args []string) string {
 	options, rest := prog.apart(args)
-	prints := sub[0] == "diff" || sub[0] == "show"
+	always := sub[0] == "diff" || sub[0] == "show"
 	has := func(names []string) bool {
 		return slices.ContainsFunc(options, func(o option) bool {
 			return slices.ContainsFunc(o.names, func(n string) bool { return slices.Contains(names, n) })
 		})
 	}
-	if !slices.Contains([]string{"diff", "log", "show"}, sub[0]) || !has(patches) && (!prints || has(instead)) {
+	if !slices.Contains([]string{"diff", "log", "show"}, sub[0]) || !has(patches) && (!always || has(instead)) {
 		return ""
 	}
 	if sub[0] == "show" && len(rest) > 0 && !slices.ContainsFunc(rest, func(w string) bool { return !inCommit(dir, w) }) {
@@ -160,6 +201,9 @@ func (j *judge) shows(git, dir string, prog *program, sub, args []string) string
 	if err != nil {
 		j.told = "what it shows is not to be found out"
 		return j.told + ": " + err.Error()
+	}
+	if why := j.reads(top, names, j.Door.AskName); why != "" { // Lesson 118: of a link git shows where it leads
+		return why
 	}
 	for _, name := range names {
 		if s := Secret(name); s != "" {

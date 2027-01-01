@@ -287,11 +287,45 @@ func TestInside(t *testing.T) {
 	if h := d.Inside(dir + "/src"); h == nil {
 		t.Error("a second name is passed over")
 	}
+	// Nor is one of a file that only a pattern shuts, or a line about its folder.
+	lay(t, dir, "safe/deep/key", "open/a/one => deep/a/b/prod.ENV", "open2/a/two => safe/deep/key", "open3/three", "open3/four => open3/three")
+	for _, lines := range [][]string{{". = write", "**/*.env = deny", "safe = deny"}, {". = write", "safe = deny"}} {
+		d := open(t, at, lines...)
+		for _, d := range []*door.Door{d, d.Now()} {
+			for path, want := range map[string]string{"open": "one", "open/a": "one", "open2": "two", "open3": "", "src/a": ""} {
+				if want == "one" && len(lines) == 2 {
+					want = ""
+				}
+				if h := d.Inside(dir + "/" + path); (h == nil) != (want == "") || h != nil && filepath.Base(h.Path) != want {
+					t.Errorf("%q, %s: %+v, want %q", lines, path, h, want)
+				}
+			}
+		}
+	}
+}
+
+// TestTwins: what is not to be read is not read by another name either, wherever that is, though no line is about it,
+// and no pattern fits it; and a file with two names of which neither is shut is as any other.
+func TestTwins(t *testing.T) {
+	dir := t.TempDir()
+	lay(t, dir, "safe/deep/key", "web/prod.token", "web/open.txt")
+	d := open(t, door.Setting{Roots: []string{dir}}, ":root = read", ". = write", "safe = deny", "**/*.token = deny")
+	for name, of := range map[string]string{"a": "safe/deep/key", "web/b": "web/prod.token", "c": "web/open.txt"} {
+		must(t, os.Link(filepath.Join(dir, of), filepath.Join(dir, name)))
+		for _, d := range []*door.Door{d, d.Now()} {
+			v := d.Ask(filepath.Join(dir, name), access.Read)
+			if v.OK != (name == "c") || !v.OK && (v.Line.Mode != access.Deny || !v.Final()) {
+				t.Errorf("%s, which is %s: %+v", name, of, v)
+			}
+			if v := d.Ask(filepath.Join(dir, name), access.Write); v.OK || v.Final() == (name == "c") {
+				t.Errorf("%s, to write: %+v", name, v)
+			}
+		}
+	}
 }
 
 // TestSameFileWalk makes folders, links and tables at random, and asks about files in ways at random: where
-// os.SameFile says that two ways come to one file, the answer is one. A file with two names is the one
-// exception, and it is counted: what is said of a folder is not said of a name outside it.
+// os.SameFile says that two ways come to one file, the answer is one, by a second name of it too.
 func TestSameFileWalk(t *testing.T) {
 	var mu sync.Mutex
 	met := map[string]int{}
@@ -378,11 +412,10 @@ func TestSameFileWalk(t *testing.T) {
 			count("one file, two ways")
 			ma, mb := mode(d, a), mode(d, b)
 			count(string(ma))
-			if ma == mb {
-				continue
-			}
 			if whereis.Names(ia) > 1 {
-				count("two names, two answers")
+				count("of them with two names")
+			}
+			if ma == mb {
 				continue
 			}
 			t.Fatalf("one file\n%s: %s\n%s: %s\nlines %q", a, ma, b, mb, lines)

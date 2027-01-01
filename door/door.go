@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/programming-pupil/kernel-codex/access"
@@ -45,6 +46,9 @@ type Setting struct {
 type Door struct {
 	profile access.Profile
 	at      Setting
+	// Now's; nil: they are made up each time.
+	table []access.Entry
+	twins func() map[access.ID]access.Line
 }
 
 // New is a door that keeps to p. An error says what in p is no line.
@@ -60,7 +64,7 @@ func New(p access.Profile, at Setting) (*Door, error) {
 			return nil, fmt.Errorf("permissions %s: %s: nobody said where ~ is", p.Name, l.Where())
 		}
 	}
-	return &Door{p, at}, nil
+	return &Door{profile: p, at: at}, nil
 }
 
 // Profile is what the door keeps to.
@@ -71,6 +75,21 @@ func (d *Door) Profile() access.Profile {
 	return d.profile
 }
 
+// Now is the door as it is now, for who has a hundred questions at once: what its lines are about is looked at
+// once, and not each time.
+func (d *Door) Now() *Door {
+	if d == nil {
+		return nil
+	}
+	table := d.Table()
+	return &Door{d.profile, d.at, table, sync.OnceValue(func() map[access.ID]access.Line { return shutTwins(table) })}
+}
+
+// Denies says whether there is a line that denies something.
+func (d *Door) Denies() bool {
+	return d != nil && slices.ContainsFunc(d.profile.Files, func(l access.Line) bool { return l.Mode == access.Deny })
+}
+
 // Table is the lines with their places, as they are now: a folder that was not there when the session
 // began may be by now, and a link may lead somewhere else. It takes some hundred looks at the disk, each a
 // thousandth of a millisecond or two.
@@ -78,8 +97,8 @@ func (d *Door) Profile() access.Profile {
 // A line about a place nobody can get to, for its links go round or a folder on the way is shut, is about
 // nothing now; it is looked at again the next time.
 func (d *Door) Table() []access.Entry {
-	if d == nil {
-		return nil
+	if d == nil || d.table != nil {
+		return d.made()
 	}
 	var table []access.Entry
 	for _, l := range d.profile.Files {
@@ -94,6 +113,13 @@ func (d *Door) Table() []access.Entry {
 		}
 	}
 	return append(table, kept(table)...)
+}
+
+func (d *Door) made() []access.Entry {
+	if d == nil {
+		return nil
+	}
+	return d.table
 }
 
 // bases are the folders l.At stands for.
@@ -257,7 +283,7 @@ func (d *Door) judge(p access.Place, err error, path string, what access.Mode) a
 	table := d.Table()
 	v := access.Judge(table, p, what)
 	if v.OK {
-		if l := twin(table, p); l != nil {
+		if l := d.twin(table, p); l != nil {
 			v.OK, v.Line, v.Kept = false, *l, ""
 		}
 	}
@@ -271,53 +297,91 @@ func (d *Door) judge(p access.Place, err error, path string, what access.Mode) a
 	return v
 }
 
-// twin is the line that denies a folder in which the file p has another name; nil: there is none. Of a file
-// with a line of its own nobody has to look for it: it is the same file, whatever it is called. Of a folder
-// the line says nothing about a name outside it; so, if the file has more names than this, they are looked for
-// there.
+// twin is the line that denies the file p under another name it has; nil: none does. Of a file with a line of
+// its own nobody has to look for it: it is the same file, whatever it is called. Of a folder the line says nothing
+// about a name outside it, nor does a pattern about a name that does not fit; so, if the file has more names than
+// this, they are looked for where the line is about.
 //
-// It does not look forever, and not for what a pattern denies, which may be anywhere: somebody who can give a
-// file a second name can keep it from being found. In a package manager's folder each file has several names, and
-// to let none of them be read for that would be no help to anybody.
-func twin(table []access.Entry, p access.Place) *access.Line {
+// It does not look forever: in a package manager's folder each file has several names, and to let none of them be
+// read for that would be no help to anybody. Somebody who can give a file a second name can keep it from being
+// found, in a big enough heap of others.
+func (d *Door) twin(table []access.Entry, p access.Place) *access.Line {
 	info, err := os.Lstat(p.Path)
 	if err != nil || whereis.Names(info) < 2 {
 		return nil
 	}
-	id, left := whereis.ID(info, p.Path), mostTwins
-	var in func(dir string) bool
-	in = func(dir string) bool {
-		all, _ := os.ReadDir(dir)
-		for _, e := range all {
-			if left--; left < 0 {
-				return false
-			}
-			path := filepath.Join(dir, e.Name())
-			if e.IsDir() {
-				if in(path) {
-					return true
-				}
-			} else if info, err := e.Info(); err == nil && whereis.ID(info, path) == id {
-				return access.Judge(table, mustPlace(path), access.Read).Line.Mode == access.Deny
-			}
-		}
-		return false
-	}
-	for _, e := range table {
-		if e.Mode == access.Deny && e.Glob == nil && e.There() && in(e.Place.Path) {
-			return &e.Line
-		}
+	if l, ok := d.shutTwins(table)[whereis.ID(info, p.Path)]; ok {
+		return &l
 	}
 	return nil
 }
 
-// mostTwins is how many files are looked at for that.
-const mostTwins = 10_000
+func (d *Door) shutTwins(table []access.Entry) map[access.ID]access.Line {
+	if d.twins != nil {
+		return d.twins()
+	}
+	return shutTwins(table)
+}
 
-func mustPlace(path string) access.Place {
-	p, _ := whereis.Of(path)
+// shutTwins are the files with more names than one that table denies, each with its line: those near the top of
+// where the line is about first.
+func shutTwins(table []access.Entry) map[access.ID]access.Line {
+	twins := map[access.ID]access.Line{}
+	about := map[string][]access.Entry{} // by where to look: most patterns are about all of the project
+	var order []string
+	for _, e := range table {
+		if e.Mode != access.Deny || e.Glob == nil && !e.There() {
+			continue
+		}
+		if about[e.Place.Path] == nil {
+			order = append(order, e.Place.Path)
+		}
+		about[e.Place.Path] = append(about[e.Place.Path], e)
+	}
+	for _, path := range order {
+		lines := about[path]
+		left := mostTwins
+		for dirs := []access.Place{lines[0].Place}; len(dirs) > 0 && left > 0; dirs = dirs[1:] {
+			all, _ := os.ReadDir(dirs[0].Path)
+			for _, f := range all {
+				if left--; left < 0 {
+					break
+				}
+				here := named(dirs[0], f.Name())
+				i := slices.IndexFunc(lines, func(e access.Entry) bool { return e.Glob == nil || !f.IsDir() && e.Hits(here) })
+				if i < 0 && !f.IsDir() {
+					continue // most are not what it is about, and to look at each takes ten times as long
+				}
+				info, err := f.Info()
+				if err != nil {
+					continue
+				}
+				next := below(dirs[0], info)
+				if f.IsDir() {
+					dirs = append(dirs, next)
+				} else if whereis.Names(info) > 1 && access.Judge(table, next, access.Read).Line.Mode == access.Deny {
+					twins[whereis.ID(info, next.Path)] = lines[i].Line
+				}
+			}
+		}
+	}
+	return twins
+}
+
+// below is the place of what is called as info says in the folder dir.
+func below(dir access.Place, info fs.FileInfo) access.Place {
+	p := named(dir, info.Name())
+	p.Steps[len(p.Steps)-1].ID = whereis.ID(info, p.Path)
 	return p
 }
+
+// named is below for a file nobody has looked at: for a pattern its name is enough.
+func named(dir access.Place, name string) access.Place {
+	return access.Place{Path: filepath.Join(dir.Path, name), Steps: append(slices.Clip(dir.Steps), access.Step{Name: name})}
+}
+
+// mostTwins is how many files are looked at for that, in each place that lines are about.
+const mostTwins = 10_000
 
 // Open opens the file or folder at path, absolute, for the model to read, with open, which knows how. It is
 // asked about before, for what is not to be read is not to be opened either, and who asks for it hears so
@@ -378,8 +442,15 @@ func (d *Door) Inside(dir string) *Hidden {
 	if err != nil {
 		return &Hidden{}
 	}
+	if _, err := os.Lstat(dir); err != nil && errors.Is(err, fs.ErrNotExist) {
+		return nil // nothing is in there
+	}
+	if v := d.Ask(dir, access.Read); v.Line.Mode == access.Deny { // it is in there itself
+		return &Hidden{v.Path, v.Line}
+	}
+	table := d.Table()
 	var globs []access.Entry
-	for _, e := range d.Table() {
+	for _, e := range table {
 		switch {
 		case e.Mode != access.Deny || e.Glob == nil && !e.There():
 		case e.Glob == nil && (e.Place.In(p) || severalNames(e.Place.Path)):
@@ -388,14 +459,17 @@ func (d *Door) Inside(dir string) *Hidden {
 			globs = append(globs, e)
 		}
 	}
-	if len(globs) == 0 {
+	// A file of what is denied may be in dir by a second name, which no line is about and no pattern fits.
+	s := search{globs: globs, twins: d.shutTwins(table), until: time.Now().Add(mostTime)}
+	for _, l := range s.twins {
+		s.line = l
+	}
+	if len(globs) > 0 {
+		s.line = globs[0].Line
+	} else if len(s.twins) == 0 {
 		return nil
 	}
-	s := search{globs: globs, until: time.Now().Add(mostTime)}
-	if h := s.in(p); h != nil {
-		return h
-	}
-	return nil
+	return s.in(p)
 }
 
 // severalNames says whether the file at path has more than one: another may be anywhere, and no line is about
@@ -407,6 +481,8 @@ func severalNames(path string) bool {
 
 type search struct {
 	globs []access.Entry
+	twins map[access.ID]access.Line
+	line  access.Line // one of theirs, for when there is no end of files
 	until time.Time
 	seen  int
 }
@@ -426,24 +502,29 @@ func (s *search) in(p access.Place) *Hidden {
 		all, err := f.ReadDir(256)
 		for _, e := range all {
 			if s.seen++; s.seen > mostFiles || s.seen%256 == 0 && time.Now().After(s.until) {
-				return &Hidden{Line: s.globs[0].Line}
+				return &Hidden{Line: s.line}
 			}
-			next := access.Place{Path: filepath.Join(p.Path, e.Name()), Steps: append(slices.Clip(p.Steps), access.Step{Name: e.Name()})}
+			if next := named(p, e.Name()); !e.IsDir() {
+				for _, g := range s.globs {
+					if g.Hits(next) {
+						return &Hidden{next.Path, g.Line}
+					}
+				}
+				if len(s.twins) == 0 {
+					continue
+				}
+			}
 			info, err := e.Info()
 			if err != nil {
 				continue
 			}
-			next.Steps[len(next.Steps)-1].ID = whereis.ID(info, next.Path)
+			next := below(p, info)
 			if e.IsDir() {
 				if h := s.in(next); h != nil {
 					return h
 				}
-				continue
-			}
-			for _, g := range s.globs {
-				if g.Hits(next) {
-					return &Hidden{next.Path, g.Line}
-				}
+			} else if l, ok := s.twins[whereis.ID(info, next.Path)]; ok {
+				return &Hidden{next.Path, l}
 			}
 		}
 		if err != nil || len(all) == 0 {

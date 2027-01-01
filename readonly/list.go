@@ -190,7 +190,14 @@ type word struct {
 	text string
 	kind kind
 	opt  string // the option whose value it is; "": none
+	// behind: whoever wrote it meant an option, or its value. It stands behind an operand, and some programs of
+	// macOS take it for one more.
+	behind bool
 }
+
+// names says whether w is one of what the command is about: what rg searches, and ls lists, unless it names
+// none. An option is not, wherever it stands: rg key -i searches the folder it runs in.
+func (w word) names() bool { return w.opt == "" && !w.behind }
 
 // option is one word of a command with options in it, and the word behind it that the last of
 // them takes, if it does: -pU 5 is -p and -U.
@@ -257,7 +264,7 @@ func (p *program) read(args []string) (words []word, why string) {
 			continue
 		}
 		if behind > 0 && last != "" {
-			words = append(words, word{a, last, ""})
+			words = append(words, word{a, last, "", true})
 		}
 		if a == "--" {
 			if p.wholeWord {
@@ -282,10 +289,10 @@ func (p *program) read(args []string) (words []word, why string) {
 				}
 				with = args[i]
 				if behind > 0 && last != "" {
-					words = append(words, word{with, last, ""})
+					words = append(words, word{with, last, "", true})
 				}
 			}
-			words = append(words, word{with, v.kind, name})
+			words = append(words, word{with, v.kind, name, false})
 			return ""
 		}
 		if long, with, has := strings.Cut(a, "="); p.wholeWord || a[1] == '-' {
@@ -341,7 +348,7 @@ func (p *program) read(args []string) (words []word, why string) {
 		default:
 			return nil, fmt.Sprintf("no more than %d may follow it", len(follow)) // uniq: the second is written
 		}
-		words = append(words, word{o, k, ""})
+		words = append(words, word{o, k, "", false})
 	}
 	return words, ""
 }

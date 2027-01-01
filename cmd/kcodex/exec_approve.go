@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -297,6 +298,7 @@ func (p *execPrinter) approval(r kc.ApprovalRequest, width int, whole bool) mayA
 		fmt.Fprintln(p.w, p.style(where, dim))
 	}
 	p.files("outside the directory you work in: %s", r.Outside(), yellow)
+	p.shut(r.Request)
 	p.beyond(r.Request)
 	p.owns(r.Request)
 	var runs []string
@@ -319,6 +321,23 @@ func (p *execPrinter) approval(r kc.ApprovalRequest, width int, whole bool) mayA
 	p.keeps(r.Request)
 	p.shown, p.asked = "", r.CallID
 	return mayAnswer{always: left == 0 && len(r.Keys()) > 0, keep: left == 0 && len(r.Keep) > 0, view: left > 0 || more > 0}
+}
+
+// shut says which files that are not to be read the command names, or comes by: whoever says yes lets it have
+// them, if that is what it does. Lesson 118.
+func (p *execPrinter) shut(r approval.Request) {
+	home := whereis.Real(cmp.Or(r.Home, r.Dir))
+	for i, v := range r.Shut {
+		if i == aboutFiles {
+			fmt.Fprintln(p.w, p.style(fmt.Sprintf("… and %d more", len(r.Shut)-i), yellow))
+			return
+		}
+		why := " is not to be read, by your permissions (" + inLine(v.Line.String()) + "), and this has to do with it"
+		if v.Sure {
+			why = " is not to be read, by your permissions: " + inLine(v.Line.String())
+		}
+		fmt.Fprintln(p.w, p.style(clip(shortPath(v.Path, home), aboutChars)+clip(why, aboutChars), yellow))
+	}
 }
 
 // beyond says of a patch's files which of them the permissions do not let be written like the rest, and why:

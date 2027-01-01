@@ -1,6 +1,9 @@
 package access
 
-import "fmt"
+import (
+	"fmt"
+	"strings"
+)
 
 // Barred is the error of what was asked for and is not to be had. Its words are for the model.
 type Barred struct{ Verdict }
@@ -23,11 +26,22 @@ const (
 func (b *Barred) Error() string { return b.Says() }
 
 // Says is why not, in full sentences.
-func (v Verdict) Says() string {
-	if v.Final() {
-		return v.Because() + "." + nobodyCan
+func (v Verdict) Says() string { return Says(v) }
+
+// Says is why none of all is to be had, which one line says of many of them: they are all Final, or none is.
+func Says(all ...Verdict) string {
+	said, last := "", somebody
+	for i, v := range all {
+		if v.Final() {
+			last = nobodyCan
+		}
+		if i > 0 && v.Line.Mode == Deny && v.Lost == "" && v.Line == all[i-1].Line && v.What == all[i-1].What {
+			said += " Nor is " + v.Path + "."
+			continue
+		}
+		said += " " + v.Because() + "."
 	}
-	return v.Because() + "." + somebody
+	return strings.TrimPrefix(said, " ") + last
 }
 
 // Because is the first half of it, which is as true for a person who reads it, without the full stop.
@@ -44,5 +58,16 @@ func (v Verdict) Because() string {
 	if v.Names > 1 && v.Line.Mode.Allows(v.What) {
 		return fmt.Sprintf("%s is not to be %s like the rest: it is one file with %d names, and nobody can tell what else changes with it", v.Path, done, v.Names)
 	}
-	return fmt.Sprintf("%s is not to be %s: the permissions have %q", v.Path, done, v.Line.String())
+	but := ""
+	for i, l := range v.But {
+		if i == mostBut {
+			but += fmt.Sprintf(" and %d more", len(v.But)-i)
+			break
+		}
+		but += fmt.Sprintf("%s %q", map[bool]string{true: ", but in there", false: ","}[i == 0], l.String())
+	}
+	return fmt.Sprintf("%s is not to be %s: the permissions have %q%s", v.Path, done, v.Line.String(), but)
 }
+
+// mostBut is how many lines that open something in what is denied are told at once.
+const mostBut = 4

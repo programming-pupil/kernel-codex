@@ -2,7 +2,9 @@ package tools
 
 import (
 	"context"
+	"errors"
 	"maps"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -40,6 +42,23 @@ func (t Turn) place(ctx context.Context, sh usershell.Shell, login bool, dir str
 		ctx, cancel := context.WithTimeout(ctx, lookFor)
 		defer cancel()
 		return gitrepo.Git{Path: path, Env: assignments(env)}.Shown(ctx, dir, options, rest)
+	}
+	p.Door = t.Door // Lesson 118
+	p.Object = func(path, dir, word string) string {
+		ctx, cancel := context.WithTimeout(ctx, lookFor)
+		defer cancel()
+		return gitrepo.Git{Path: path, Env: assignments(env)}.Object(ctx, dir, word)
+	}
+	p.Searched = func(path, dir string, args []string) ([]string, error) {
+		ctx, cancel := context.WithTimeout(ctx, lookFor)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, path, args...)
+		cmd.Dir, cmd.Env = dir, assignments(env)
+		out, err := cmd.Output()
+		if exit := (&exec.ExitError{}); errors.As(err, &exit) && exit.ExitCode() == 1 && len(out) == 0 {
+			return nil, nil // there is nothing to search
+		}
+		return strings.FieldsFunc(string(out), func(r rune) bool { return r == 0 }), err
 	}
 	defer func() { p.Names = slices.Collect(maps.Keys(env)) }() // what the startup files export is in it then
 

@@ -8,7 +8,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/programming-pupil/kernel-codex/access"
 	"github.com/programming-pupil/kernel-codex/execpolicy"
+	"github.com/programming-pupil/kernel-codex/readonly"
 )
 
 // What the model reads of a call that did not run. The words were tried on
@@ -53,7 +55,7 @@ func (a Answer) Refusal(r Request) string {
 	case ByRule:
 		return r.forbidden()
 	case ByPermissions:
-		return fmt.Sprintf("This %s did not run.", what) + r.beyond() + " Nobody is asked about anything here. What writes only where the permissions let it runs." + inTheAnswer
+		return r.shut()
 	case "": // the session's file has the question, and no answer
 		return fmt.Sprintf("kcodex ended before anyone agreed to this %s: it did not run", what)
 	case ByStop:
@@ -74,9 +76,47 @@ func (a Answer) Refusal(r Request) string {
 // partsTold is how many of a line's commands the model reads about.
 const partsTold = 4
 
-// beyond is where a patch would write that somebody has to agree to, whoever it is that may not. Lesson 118.
+// shut is what the model reads if the permissions alone decided. Lesson 118.
+func (r Request) shut() string {
+	said := fmt.Sprintf("This %s did not run.", r.noun())
+	if r.Need == Forbidden && len(r.Shut) > 0 {
+		var sure []access.Verdict
+		for _, v := range r.Shut {
+			if v.Sure && len(sure) < filesTold {
+				sure = append(sure, v.Verdict)
+			}
+		}
+		said += " " + access.Says(sure...)
+		if slices.ContainsFunc(r.Shut, func(v readonly.Shut) bool { return v.Among }) {
+			said += leaveOut
+		}
+		return said
+	}
+	said += r.beyond() + " Nobody is asked about anything here."
+	if len(r.Shut) > 0 {
+		return said + " A command that has nothing to do with that file runs." + inTheAnswer
+	}
+	return said + " What writes only where the permissions let it runs." + inTheAnswer
+}
+
+// filesTold is how many files that are not to be read the model reads about: with the line that says so it knows
+// of the others.
+const filesTold = 4
+
+// leaveOut is how a command that reads many files does without some.
+const leaveOut = " The command reads many files, and that is among them. Leave out by name what is not to be read (rg -g '!dir/file', git diff -- . ':!dir/file'), or name only what may be: then it runs."
+
+// beyond is what somebody has to agree to, whoever it is that may not: where a patch would write; and what is not
+// to be read, and a command names, or comes by. Lesson 118.
 func (r Request) beyond() string {
 	var s strings.Builder
+	for i, v := range r.Shut {
+		if i == partsTold {
+			fmt.Fprintf(&s, " And %d more.", len(r.Shut)-i)
+			break
+		}
+		s.WriteString(" It names, or comes by, a file that is shut: " + v.Because() + ".")
+	}
 	for i, v := range r.Beyond {
 		if i == partsTold {
 			fmt.Fprintf(&s, " And %d more.", len(r.Beyond)-i)
@@ -106,13 +146,16 @@ func (r Request) howTo() string {
 			for_ = append(for_, fmt.Sprintf("%q (%s)", p.Text, p.Told()))
 		}
 	}
-	if len(for_) == 0 {
+	if len(for_) == 0 && len(r.Shut) == 0 {
 		return handOver
 	}
 	if len(for_) > partsTold {
 		for_[partsTold] = "…"
 	}
-	needed := " It is needed for " + strings.Join(for_, ", ") + "."
+	needed := ""
+	if len(for_) > 0 { // if not, a rule lets all of it, and the permissions have somebody asked
+		needed = " It is needed for " + strings.Join(for_, ", ") + "."
+	}
 	if r.Else != "" { // Lesson 114
 		return needed + " Nobody said no: it may well be right. " + r.Else + inTheAnswer
 	}

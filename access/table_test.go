@@ -269,6 +269,27 @@ func TestVerdict(t *testing.T) {
 	}
 }
 
+// TestBut: who is told that a folder is denied is told too what in it is not, or they never ask for that.
+func TestBut(t *testing.T) {
+	d := disk{work + "/config/app.yaml", work + "/config/key", work + "/web/x"}
+	all := table(t, d, ". = write", "config = deny", "config/app.yaml = read", "web = read", "**/*.env = deny")
+	const but = `, but in there ":workspace_roots/config/app.yaml = read"`
+	for path, want := range map[string]bool{"config/key": true, "config": true, "config/app.yaml": false, "web/x": false, "web/.env": false} {
+		v := access.Judge(all, d.at(work+"/"+path), access.Write)
+		if got := strings.Contains(v.Because(), but); got != want || want && !strings.Contains(v.Says(), but+".") {
+			t.Errorf("%s: %s", path, v.Says())
+		}
+	}
+	all = append(all, table(t, d, "config/a = read", "config/b = read", "config/c = write", "config/d = read", "config/e = read")...)
+	if said := access.Judge(all, d.at(work+"/config/key"), access.Read).Because(); !strings.Contains(said, `config/c = write" and 2 more`) {
+		t.Error(said)
+	}
+	two := access.Says(access.Judge(all, d.at(work+"/config/key"), access.Read), access.Judge(all, d.at(work+"/config/b2"), access.Read))
+	if strings.Count(two, "= deny") != 1 || !strings.Contains(two, ". Nor is "+work+"/config/b2. Nobody can be asked") {
+		t.Error(two)
+	}
+}
+
 // TestReadProfile: what stands below permissions.<name>.
 func TestReadProfile(t *testing.T) {
 	p, notes, err := access.ReadProfile("shop", map[string]any{"description": "x", "filesystem": map[string]any{":root": "read"}, "network": map[string]any{"enabled": true}})

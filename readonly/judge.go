@@ -21,6 +21,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/programming-pupil/kernel-codex/door"
 	"github.com/programming-pupil/kernel-codex/gitrepo"
 	"github.com/programming-pupil/kernel-codex/shellsplit"
 )
@@ -49,6 +50,13 @@ type Place struct {
 	Git   func(path, dir string) (gitrepo.Repo, error)
 	// Shown asks it which files a command shows the contents of: gitrepo.Git's Shown.
 	Shown func(path, dir string, options, rest []string) ([]string, error)
+	// Door says what is not to be read; nil: nothing. Searched asks rg, the program at path, which
+	// files it would read, run in dir with args. Without it, a search through a folder that has in
+	// it what is not to be read is asked about. Object asks git what word is for it: gitrepo.Git's Object.
+	// Lesson 118.
+	Door     *door.Door
+	Searched func(path, dir string, args []string) ([]string, error)
+	Object   func(path, dir, word string) string
 	// Unknown, if not "", is why all this cannot be known: nothing is let through.
 	Unknown string
 }
@@ -62,6 +70,8 @@ type Part struct {
 	// Rule is where the rule stands that lets it run, if it does more than look: nobody
 	// would be asked about it by itself. Lesson 115.
 	Rule string `json:"rule,omitempty"`
+	// Shut are the files it reads, or names, that are not to be read. Then there is a Why. Lesson 118.
+	Shut []Shut `json:"-"`
 
 	git  bool
 	told string // Why, for the model, if there is more in it than the model wrote
@@ -78,23 +88,49 @@ func (l *List) Judge(line string, p Place) []Part {
 	if l == nil || len(l.programs) == 0 {
 		return nil
 	}
-	if p.Unknown != "" {
+	s := shellsplit.Split(line)
+	p.Door = p.Door.Now()
+	j := judge{list: l, Place: p, dirs: []string{p.Dir}}
+	if p.Unknown != "" && p.Door == nil {
 		return []Part{{Text: line, Why: p.Unknown}}
 	}
-	s := shellsplit.Split(line)
-	j := judge{list: l, Place: p, dirs: []string{p.Dir}}
 	var parts []Part
 	for i, c := range s.Commands {
 		var next shellsplit.Op
 		if i+1 < len(s.Commands) {
 			next = s.Commands[i+1].After
 		}
-		j.found, j.told = nil, ""
+		j.found, j.told, j.shut, j.read = nil, "", nil, false
 		why := j.command(c, next)
-		parts = append(parts, Part{Text: c.Text, Why: why, Found: j.found, git: c.Args[0] == "git", told: j.told})
+		if p.Door != nil { // Lesson 118
+			if c.Args[0] == "cd" && why != "" && len(c.Args) == 2 {
+				j.goes(c.Args[1])
+			}
+			if !j.read && why != "" || len(j.maybe) > 0 {
+				for _, a := range c.Args {
+					j.names(a)
+				}
+				j.taken(c.Args)
+			}
+			if len(j.shut) > 0 && why == "" {
+				why = j.shut[0].Because()
+			}
+		}
+		parts = append(parts, Part{Text: c.Text, Why: why, Found: j.found, Shut: j.shut, git: c.Args[0] == "git", told: j.told})
 	}
 	if s.Rest != nil {
-		parts = append(parts, Part{Text: s.Rest.Text, Why: s.Rest.Why})
+		j.shut = nil
+		j.names(s.Rest.Text)
+		if words := strings.Fields(strings.NewReplacer(`'`, "", `"`, "").Replace(s.Rest.Text)); p.Door != nil && len(words) > 0 {
+			j.taken(words)
+			if prog, n := l.find(words); prog != nil && words[0] != "git" {
+				j.folders(words[0], prog, words[n:])
+			}
+		}
+		parts = append(parts, Part{Text: s.Rest.Text, Why: s.Rest.Why, Shut: j.shut})
+	}
+	if p.Unknown != "" { // whatever cat is there, its words are what they are
+		return []Part{{Text: line, Why: p.Unknown, Shut: IsShut(parts)}}
 	}
 	return parts
 }
@@ -140,6 +176,11 @@ type judge struct {
 	found []gitrepo.Found         // why the command in hand is asked about, if that is it
 	told  string                  // Part.told of it
 	repos map[string]gitrepo.Repo // by the directory they were looked for from
+
+	// Lesson 118.
+	shut  []Shut   // what the command in hand reads, or names, that is not to be read
+	read  bool     // what it reads is known from its words
+	maybe []string // where it may run besides, for there is a cd before it that is not understood
 }
 
 // builtin are the commands a shell has itself: no file is one.
@@ -200,7 +241,22 @@ func (j *judge) command(c shellsplit.Command, next shellsplit.Op) string {
 	}
 	words, why := prog.read(args)
 	if why != "" {
+		if j.Door != nil {
+			j.folders(name, prog, args)
+		}
 		return name + ": " + why
+	}
+	if j.read = true; j.Door != nil { // all of it first: another word may be why it is asked about
+		for _, dir := range j.dirs {
+			j.shuts(prog, dir, words)
+		}
+	}
+	if j.Door != nil && len(j.shut) == 0 && slices.Contains(prog.operands, aTree) { // wherever that is: to be outside is one more reason to ask
+		for _, dir := range j.dirs {
+			if why := j.searches(prog, c, dir, args, words); why != "" {
+				return why
+			}
+		}
 	}
 	for _, dir := range j.dirs {
 		if real, err := filepath.EvalSymlinks(dir); err != nil || !j.inside(real) {
@@ -213,6 +269,28 @@ func (j *judge) command(c shellsplit.Command, next shellsplit.Op) string {
 		}
 	}
 	return ""
+}
+
+// searches is trees for rg, which reads what comes in if it is told no place to look and there is a pipe.
+func (j *judge) searches(prog *program, c shellsplit.Command, dir string, args []string, words []word) string {
+	var at, options []string
+	for _, w := range words {
+		if w.kind == aTree && w.names() {
+			at = append(at, w.text)
+		}
+	}
+	if len(at) == 0 {
+		if c.After == shellsplit.Pipe {
+			return ""
+		}
+		at = []string{"."}
+	}
+	all, _ := prog.apart(args)
+	for _, o := range all {
+		options = append(options, o.words...)
+	}
+	path, _ := j.where(c.Args[0])
+	return j.trees(path, dir, options, at)
 }
 
 // expand is args with put, which an alias stands for, in the place of the first of

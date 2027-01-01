@@ -148,6 +148,12 @@ func secretGlob(g string) string {
 
 // braces are the patterns that one with {a,b} in it is.
 func braces(g string) []string {
+	many := 1
+	for _, in := range strings.Split(g, "{")[1:] {
+		if many *= 1 + strings.Count(in, ","); many > mostFit {
+			return []string{"*"}
+		}
+	}
 	before, rest, ok := strings.Cut(g, "{")
 	in, after, closed := strings.Cut(rest, "}")
 	if !ok {

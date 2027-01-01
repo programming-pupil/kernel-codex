@@ -14,6 +14,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/door"
 	"github.com/programming-pupil/kernel-codex/engine"
+	"github.com/programming-pupil/kernel-codex/execpolicy"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
 	"github.com/programming-pupil/kernel-codex/tools"
 	"github.com/programming-pupil/kernel-codex/whereis"
@@ -183,6 +184,67 @@ func TestPatchBeyond(t *testing.T) {
 			}
 			if got := out["keys-new"]; !strings.Contains(got, `the permissions have ":workspace_roots/keys = deny". Nobody can be asked`) {
 				t.Errorf("of what is shut it reads %q", got)
+			}
+		})
+	}
+}
+
+// TestShutAtTheGate: a command that reads what is shut does not run, in each way to answer there is, though a rule
+// lets it, and nobody is asked; one that names it and may do anything is asked about, rule or not, and does not run
+// where nobody is asked about anything; and the others go as before.
+func TestShutAtTheGate(t *testing.T) {
+	rules, err := execpolicy.Read("shop.rules", `prefix_rule(["cat"])
+prefix_rule(["cp"])`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const no, free = "denied by permissions: cat keys/k.txt", "approved by read_only: cat a.txt"
+	for _, tt := range []struct {
+		name      string
+		approvals Approvals
+		want      []string
+		reads     string // of the cp that did not run
+	}{
+		{"somebody is asked", ApprovalsAsk, []string{no, free, "asked cp keys/k.txt b.txt", "denied by user: cp keys/k.txt b.txt", "approved by rule: cp a.txt c.txt"}, "The user said no to this command."},
+		{"nobody is there", ApprovalsNobody, []string{no, free, "denied by nobody: cp keys/k.txt b.txt", "approved by rule: cp a.txt c.txt"}, `This command needs a person's go-ahead, and nobody is here to give it, so it did not run. It names, or comes by, a file that is shut: DIR/keys/k.txt is not to be read: the permissions have ":workspace_roots/keys = deny". It is needed for "cp keys/k.txt b.txt" (cp is not known to only look). Nobody said no: it may well be right. A line that only looks still runs, and so does one of commands that a rule allows.`},
+		{"everything runs", ApprovalsOff, []string{no, "denied by permissions: cp keys/k.txt b.txt"}, `This command did not run. It names, or comes by, a file that is shut: DIR/keys/k.txt is not to be read: the permissions have ":workspace_roots/keys = deny". Nobody is asked about anything here. A command that has nothing to do with that file runs.`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			m := modeltest.New(t, modeltest.Calls(execCall(t, "c1", "cat keys/k.txt"), execCall(t, "c2", "cat a.txt"), execCall(t, "c3", "cp keys/k.txt b.txt"), execCall(t, "c4", "cp a.txt c.txt")), modeltest.Answer("好了。"))
+			s, dir := shelled(t, m, func(c *Config) {
+				if err := os.Mkdir(filepath.Join(c.Cwd, "keys"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(c.Cwd, "keys", "k.txt"), []byte("fake\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				c.Rules, c.Approvals, c.Permissions = rules, tt.approvals, shop(t, map[string]any{".": "write", "keys": "deny"})
+			})
+			begin(t, s, "看看 keys")
+			var log []string
+			for len(log) == 0 || log[len(log)-1] != "complete" {
+				l := approvalLog(next(t, s))
+				if l == "" || strings.HasPrefix(l, "start") || strings.HasPrefix(l, "done") || strings.HasPrefix(l, "refused") {
+					continue
+				}
+				if log = append(log, l); strings.HasPrefix(l, "asked") {
+					say(t, s, openOne(s), approval.Denied, "")
+				}
+			}
+			wantLog(t, slices.Sorted(slices.Values(log)), slices.Sorted(slices.Values(append(slices.Clone(tt.want), "complete")))...)
+			out := outputs(m)
+			for id, want := range map[string]string{"c1": `This command did not run. DIR/keys/k.txt is not to be read: the permissions have ":workspace_roots/keys = deny". Nobody can be asked`, "c3": tt.reads} {
+				if got := strings.ReplaceAll(out[id], whereis.Real(dir), "DIR"); !strings.HasPrefix(got, want) {
+					t.Errorf("of %s the model reads %q", id, got)
+				}
+			}
+			if !strings.Contains(out["c2"], "hello") {
+				t.Errorf("a.txt: %q", out["c2"])
+			}
+			for name, there := range map[string]bool{"b.txt": false, "c.txt": true} {
+				if _, err := os.Stat(filepath.Join(dir, name)); (err == nil) != there {
+					t.Errorf("%s: %v", name, err)
+				}
 			}
 		})
 	}
