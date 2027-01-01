@@ -73,7 +73,9 @@ func For(m models.Info, has func(tool string) bool) string {
 //	<!-- unless: apply_patch exec_command --> only with none of them
 //
 // agents_md is no tool: has says yes to it if the session is told the
-// project's rules (Lesson 81).
+// project's rules (Lesson 81). Nor is only_looks: it is for a session in which
+// exec_command runs what only looks, and nothing else, for nobody is there to
+// agree to it. has says no to exec_command then (Lesson 111).
 //
 // for a prompt that speaks of a tool the session has not got sends the
 // model after it. Codex had to put that right twice within a week, in 2026:

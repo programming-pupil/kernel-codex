@@ -10,6 +10,8 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/programming-pupil/kernel-codex/ask"
@@ -227,7 +229,7 @@ func execCommandTool(p execParams) codexapi.Tool {
 		required += `,"justification"`
 	}
 	if p.why { // Lesson 110: Codex has a justification too, of a command that is to run without the sandbox
-		why = `"justification":{"type":"string","description":"The user is asked before a command runs. In one short sentence, in their language: what this one changes, and why it is needed. They read it above the command itself."},`
+		why = `"justification":{"type":"string","description":"` + whyAsked + `"},`
 	}
 	return codexapi.Tool{
 		Type: "function", Name: "exec_command", Strict: false,
@@ -263,12 +265,49 @@ func OfferAsked(t codexapi.Tool, noTTY bool, sh usershell.Commands) codexapi.Too
 }
 
 func offer(t codexapi.Tool, noTTY bool, sh usershell.Commands, why bool) codexapi.Tool {
-	if t.Name == execCommandSpec.Name && bytes.Equal(t.Parameters, execCommandSpec.Parameters) {
+	if isOwnExec(t) {
 		known := sh.User.Known()
 		return execCommandTool(execParams{tty: !noTTY, shell: known, login: known && !sh.NoLogin, why: why, must: why})
 	}
 	return t
 }
+
+func isOwnExec(t codexapi.Tool) bool {
+	return t.Name == execCommandSpec.Name && bytes.Equal(t.Parameters, execCommandSpec.Parameters)
+}
+
+// OfferListed is Offer in a session where commands on list run without the user being
+// asked (Lesson 111), and all others with it, if asked, or not at all. exec_command says
+// so, and says which, for the model writes what the user has to read: told nothing, it
+// puts git status behind three looks, and the user is asked about all four.
+func OfferListed(t codexapi.Tool, noTTY bool, sh usershell.Commands, list *readonly.List, asked bool) codexapi.Tool {
+	own, names := isOwnExec(t), list.Names()
+	t = offer(t, noTTY, sh, asked)
+	if !own || len(names) == 0 {
+		return t
+	}
+	git := "git (git status too), "
+	if slices.Contains(names, "git") { // a program's own list
+		git = ""
+	}
+	looks := "A line runs at once if all it does is look: only " + strings.Join(names, ", ") + ", with plain words and quotes, joined with ; && || |."
+	if !asked {
+		looks = "Nobody is here to agree to a command that may change something. " + looks + " None of any other runs: with " + git + "a glob, $, a loop or a change in it, the looks in that line do not run either."
+	} else {
+		looks += " For any other the user is asked, and has to read all of it. So do not put " + git + "a glob, $, a loop, or what changes something in one line with looks: make it two calls."
+		t.Parameters = bytes.Replace(t.Parameters, []byte(whyAsked), []byte(whyListed), 1)
+	}
+	t.Description += " " + looks
+	return t
+}
+
+// What the model reads of justification. It is to give one each time, with a list too:
+// told to leave it empty for a line that runs at once, it left it empty for the others as
+// well.
+const (
+	whyAsked  = "The user is asked before a command runs. In one short sentence, in their language: what this one changes, and why it is needed. They read it above the command itself."
+	whyListed = "In one short sentence, in the user's language: what this one does, and why it is needed. If the user is asked about the line, they read it above the command itself."
+)
 
 // ttyError is an error in Codex's own words, which end in a full stop.
 type ttyError string

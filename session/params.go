@@ -115,6 +115,13 @@ func (c *Config) chosen(name string) bool {
 	return tc != nil && (name == tc.Function || slices.Contains(tc.Allowed, name))
 }
 
+// OnlyLooks says whether the commands that only look are all that run: nobody is asked
+// about the others. Lesson 111.
+func (c *Config) OnlyLooks() bool {
+	nobody := c.Approvals == ApprovalsNobody || c.Approvals == ApprovalsAsk && c.Settings().Approval == ApprovalNever
+	return nobody && len(c.ReadOnly.Names()) > 0
+}
+
 // allRequests is requests with all the tools there are, those that may
 // wait marked (codexapi.Tool.DeferLoading): what is done to a tool for the
 // model it is done to those too, before they are left out.
@@ -122,11 +129,14 @@ func (c *Config) allRequests(m models.Info) (engine.Config, error) {
 	cfg := c.Engine
 	cfg.Tools = slices.Clone(cfg.Tools)
 	for i, t := range cfg.Tools {
-		if c.Approvals == ApprovalsAsk { // Lesson 110
+		switch {
+		case c.Approvals != ApprovalsOff && len(c.ReadOnly.Names()) > 0: // Lesson 111
+			cfg.Tools[i] = tools.OfferListed(t, c.NoTTY, c.commands(nil), c.ReadOnly, !c.OnlyLooks())
+		case c.Approvals == ApprovalsAsk: // Lesson 110
 			cfg.Tools[i] = tools.OfferAsked(t, c.NoTTY, c.commands(nil))
-			continue
+		default:
+			cfg.Tools[i] = tools.Offer(t, c.NoTTY, c.commands(nil))
 		}
-		cfg.Tools[i] = tools.Offer(t, c.NoTTY, c.commands(nil))
 	}
 	if c.Lookup == nil {
 		cfg.Tools = c.withSearch(c.withDrawing(cfg.Tools, m), cfg.ResponsesLite)

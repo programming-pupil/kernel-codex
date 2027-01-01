@@ -27,6 +27,9 @@ import (
 	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/rollout"
 	"github.com/programming-pupil/kernel-codex/session"
+	"github.com/programming-pupil/kernel-codex/shellenv"
+	"github.com/programming-pupil/kernel-codex/usershell"
+	"github.com/programming-pupil/kernel-codex/usershell/shelltest"
 )
 
 // Lesson 77: a session only ever adds at the end of what it sent. The
@@ -1334,6 +1337,35 @@ func TestPrefix(t *testing.T) {
 				}
 			},
 			want: []string{"", "", "", "", "", "", "", "", "", "", ""},
+		},
+		{
+			// Lesson 111. Which commands run unasked is said in the tools, and is the same in
+			// every request, whatever was asked about since.
+			name: "one that only looks runs unasked, of others the user is told which part it is for; resumed; forked",
+			config: func(c *kcodex.Config) {
+				c.BypassApprovals, c.Tools = false, append(c.Tools, kcodex.ExecCommand())
+				c.Shell, c.NoLoginShell = usershell.Shell{}.Named("bash"), true // whose startup files say nothing of echo
+				c.CommandEnv = shellenv.Env{Base: shelltest.Env(t, shelltest.Home(t, nil))}
+				c.Approve = func(_ context.Context, r kcodex.ApprovalRequest) (kcodex.ApprovalAnswer, error) {
+					return kcodex.ApprovalAnswer{Decision: kcodex.Denied}, nil
+				}
+			},
+			replies: []modeltest.Reply{
+				modeltest.Calls(run("c1", "echo yes")), modeltest.Calls(run("c2", "echo yes && make menu")), modeltest.Answer("好。"),
+				modeltest.Calls(run("c3", "make menu")), modeltest.Answer("好。"), modeltest.Answer("好。"),
+			},
+			do: func(s *scene) {
+				s.say("一")
+				s.reopen(func(*kcodex.Config) {})
+				s.say("二")
+				s.goOn(s.agent.Fork(s.t.Context(), s.session.ID(), kcodex.ForkParams{SameCache: true}))
+				s.say("三")
+				sent := s.api.Requests()
+				if n := bytes.Count(sent[len(sent)-1].Body, []byte("The user said no to this command")); n != 2 {
+					s.t.Errorf("%d were asked about, want 2", n)
+				}
+			},
+			want: []string{"", "", "", "", ""},
 		},
 		{
 			// What was said is taken back. What is left was sent before, and
