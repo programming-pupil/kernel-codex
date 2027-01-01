@@ -147,7 +147,9 @@ func TestGitChangedMeanwhile(t *testing.T) {
 				turn = snapped(t, turn)
 			}
 			reg := tools.MustRegistry(tools.ExecCommand())
-			call := codexapi.Item{Type: "function_call", CallID: "c1", Name: "exec_command", Arguments: input(t, map[string]any{"cmd": "git status --short", "login": tt.snap})}
+			// git may start two scripts that were written just now, and macOS lets new ones start
+			// one after the other: half a second each, with all that others have written in front.
+			call := codexapi.Item{Type: "function_call", CallID: "c1", Name: "exec_command", Arguments: input(t, map[string]any{"cmd": "git status --short", "login": tt.snap, "yield_time_ms": 30_000})}
 			ctx := tools.WithTurn(t.Context(), turn)
 			r := reg.Approval(ctx, call)
 			if r.Need != approval.Free {
