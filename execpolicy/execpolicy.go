@@ -89,6 +89,15 @@ func (r *Rule) At() string {
 	return fmt.Sprintf("%s:%d", r.File, r.Line)
 }
 
+// Words is a command of those words, as one would write it.
+func Words(words []string) string {
+	all := make([]string, len(words))
+	for i, w := range words {
+		all[i] = quoted(w)
+	}
+	return strings.Join(all, " ")
+}
+
 // quoted is w as it would be written in a command.
 func quoted(w string) string {
 	if w != "" && !strings.ContainsAny(w, " \t\n|'\"\\$`;&<>()*?[]{}#~!") {
