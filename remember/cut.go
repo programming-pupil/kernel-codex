@@ -206,6 +206,9 @@ func (t *Table) Cut(args []string) (c Cut, why string) {
 		if slices.ContainsFunc(c.Words, unreadable) {
 			return Cut{}, "there is something in it that is not to be seen"
 		}
+		if keyed(c.Words) { // Lesson 117
+			return Cut{}, "there may be a key in it"
+		}
 		c.More, c.Other = r.examples(c.Words, base)
 		return c, ""
 	}

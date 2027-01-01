@@ -255,3 +255,42 @@ func TestExecPolicyRemoveAllTheSame(t *testing.T) {
 		t.Errorf("exit %d\n%s%s", code, out, errs)
 	}
 }
+
+// TestKeyedNotKept: what has a key in it is not to be had from now on, and the user reads why; nor is it in force if it was kept
+// before that was so, or somebody wrote it there; and the list does not show the key. Lesson 117.
+func TestKeyedNotKept(t *testing.T) {
+	bashed(t, nil)
+	workDir(t)
+	configHome(t, "", "")
+	const line = "sh tools/send.sh --token=made-up-0123456789"
+	write := func(path, text string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("tools/send.sh", "true\n")
+	said, _, ok := savedRules(io.Discard)
+	if !ok {
+		t.Fatal("there is no place to keep a yes")
+	}
+	write(said.Saved.Path(), remember.Text(strings.Fields(line))+"\n"+remember.Text([]string{"make", "test"})+"\n")
+	if code, out, errs := runKcodex(t, "debug", "asked", line); code != 3 || !strings.Contains(out, "│ "+line+"\n") || !strings.HasSuffix(out, "\nthere is no \"p\", yes from now on: there may be a key in it\n") {
+		t.Errorf("exit %d\n%s%s", code, out, errs)
+	}
+	if code, out, errs := runKcodex(t, "debug", "asked", "make test"); code != 0 {
+		t.Errorf("make test: exit %d\n%s%s", code, out, errs)
+	}
+	if _, out, _ := runKcodex(t, "execpolicy", "list"); !strings.Contains(out, "\n  sh tools/send.sh --token=…  by hand, and does not let all of that run") || strings.Contains(out, "made-up") {
+		t.Error(out)
+	}
+	if code, out, errs := runKcodex(t, "execpolicy", "remove", "sh tools/send.sh"); code != 1 || strings.Contains(out+errs, "made-up") || !strings.Contains(errs, "there is sh tools/send.sh --token=…, in") {
+		t.Errorf("exit %d\n%s%s", code, out, errs)
+	}
+	if code, out, errs := runKcodex(t, "execpolicy", "remove", line); code != 0 || strings.Contains(out+errs, "made-up") || strings.Contains(readFile(t, said.Saved.Path()), "made-up") {
+		t.Errorf("exit %d\n%s%s", code, out, errs)
+	}
+}

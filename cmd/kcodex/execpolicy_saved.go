@@ -67,7 +67,7 @@ func runExecPolicyList(args []string, stdout, stderr io.Writer) int {
 					note += ", and does not let all of that run: put it in default.rules, in the folder above"
 				}
 			}
-			rows = append(rows, []string{inLine(k.String()), note})
+			rows = append(rows, []string{veiled(k.String()), note})
 		}
 		printRows(stdout, rows)
 		fmt.Fprintln(stdout, "in", shortPath(said.Saved.Path(), cwd))
@@ -78,11 +78,15 @@ func runExecPolicyList(args []string, stdout, stderr io.Writer) int {
 	fmt.Fprintln(stdout, "\nthese somebody wrote, and only an editor takes them out")
 	var rows [][]string
 	for _, r := range said.Policy.Rules {
-		rows = append(rows, []string{string(r.Decision), inLine(r.String()), shortPath(r.At(), cwd)})
+		rows = append(rows, []string{string(r.Decision), veiled(r.String()), shortPath(r.At(), cwd)})
 	}
 	printRows(stdout, rows)
 	return 0
 }
+
+// veiled is text, of a command or of a rule, as it goes to the screen where somebody looks at many: on one line, and without
+// what looks like a key in it. Where they are asked about one (exec_approve.go) they see all of it.
+func veiled(text string) string { return inLine(remember.Veil(text)) }
 
 // printRows prints rows, each column as wide as it has to be.
 func printRows(w io.Writer, rows [][]string) {
@@ -135,10 +139,10 @@ func runExecPolicyRemove(args []string, stdout, stderr io.Writer) int {
 	gone, err := remember.Remove(said.Saved.Path(), args)
 	switch {
 	case errors.Is(err, remember.ErrNotKept):
-		fmt.Fprintf(stderr, "kcodex: in this project you did not say yes from now on to what begins with %s\n", inLine(line))
+		fmt.Fprintf(stderr, "kcodex: in this project you did not say yes from now on to what begins with %s\n", veiled(line))
 		for _, r := range slices.Concat(said.Policy.Rules, said.Saved.Rules().Rules) {
 			if r.Decision == execpolicy.Allow && touches(r.String(), execpolicy.Words(args)) {
-				fmt.Fprintf(stderr, "  there is %s, in %s\n", inLine(r.String()), shortPath(r.At(), cwd))
+				fmt.Fprintf(stderr, "  there is %s, in %s\n", veiled(r.String()), shortPath(r.At(), cwd))
 			}
 		}
 		return 1
@@ -146,9 +150,9 @@ func runExecPolicyRemove(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "kcodex:", err)
 		return 1
 	}
-	fmt.Fprintf(stdout, "gone: %s, from %s. You are asked again; a session that is open goes by it until it ends.\n", inLine(line), shortPath(gone.File, cwd))
+	fmt.Fprintf(stdout, "gone: %s, from %s. You are asked again; a session that is open goes by it until it ends.\n", veiled(line), shortPath(gone.File, cwd))
 	if r := said.Policy.Allow(args); r != nil { // of those kept, one is for no other's words
-		fmt.Fprintf(stdout, "But it runs without a question all the same, for there is %s, in %s\n", inLine(r.String()), shortPath(r.At(), cwd))
+		fmt.Fprintf(stdout, "But it runs without a question all the same, for there is %s, in %s\n", veiled(r.String()), shortPath(r.At(), cwd))
 	}
 	return 0
 }
