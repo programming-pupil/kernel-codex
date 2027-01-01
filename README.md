@@ -131,6 +131,7 @@
 | 109 | `course/109-handoff` | 交个班再开新会话：先说下一件做什么，再从旧会话里挑；你说过的照抄原话，模型写的另放一块；草稿你看过、改过才开 |
 | 110 | `course/110-approval` | 审批：跑命令、改文件、往程序里打字，先问一个人；给他看的一字不差，看不见的字显出来；「不行」说清不要的是什么结果；没人可问就不跑 |
 | 111 | `course/111-read-only` | 命令安全判定：只看不改的命令不用问；名单只写认得的参数，看不懂就问；起动文件换过的名字、目录外面的文件、放钥匙的文件都要问；没人能答时，只跑只看的 |
+| 112 | `course/112-read-only-git` | 只看的 git：仓库自带的配置、钩子、子模块会让 git status 起程序；先让 git 报一遍，不认得的就问，放过去的再盖一层；往外读的、会打印钥匙的也问 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -159,52 +160,51 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 111 课 命令安全判定：哪些命令可以免审批
+## 本分支：第 112 课 只看的 git：仓库自带的配置会起程序，怎么免审批
 
 | | |
 |---|---|
-| 上一课 | `course/110-approval` |
-| 下一课 | 第 112 课 只看的 git：仓库自带的配置会起程序，怎么免审批（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/110-approval..course/111-read-only` |
+| 上一课 | `course/111-read-only` |
+| 下一课 | 第 113 课 权限说明：哪些要问、哪些准过，怎么让模型知道（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/111-read-only..course/112-read-only-git` |
 
-每条都问，一件小活要点 21 次头，其中十次它只是看一眼。只看的免问，写一张名单。可 `uniq a b` 会改写 b，`git status` 会照仓库的配置起程序，`sort *.txt` 遇上一个叫 `-oout.txt` 的文件就写文件。
+`git status --short` 一个字没变，别人打包发来的仓库里，它就能跑别人的程序：`.git/hooks` 里的一个文件、`.git/config` 里的一行、子模块自己的配置。光看命令不够，还要看它要读的那几个文件。
 
-**免问要证明。证明不了，就问。**
+**字没变，仓库变了。先让 git 自己报一遍，不认得的就问。**
 
 ```bash
-kcodex exec "make test 红了一条，修好它"        # 只看的直接跑；要问的，说清是为哪一段
-kcodex exec "……" < /dev/null                   # 没人能答：命令行给它，只跑只看的；改文件的工具还是不给
-kcodex debug asked 'cat a.txt | head' 'uniq a b'  # 不开工，先问一句：要不要我点头，为什么（要问的退 3）
-kcodex sessions approvals SESSION_ID           # 没问就跑的只报个数，-all 列出来
-kcodex features disable read_only_commands     # 不要这张名单：回到每条都问
+kcodex exec "看看我改了什么，帮我写一句提交说明" < /dev/null   # 没人能答，git status、git diff 照样看得成
+kcodex debug asked 'git status --short && git diff'      # 不开工，先问一句：要不要我点头，多带了哪几样
+kcodex debug asked 'git branch x' 'git show HEAD:.env'   # 差一个词，就要问
+kcodex sessions approvals -all SESSION_ID                # 没问就跑的，也看得见多带了什么
 ```
 
-- 先拆（`shellsplit`）：一行字拆成几条命令。`$`、反引号、通配符、`>`、`&`、`if`、前面带 `A=1` 的，一律当没看懂，从那条起整段交回去问。它只能用来证明没事，别拿它找危险。
-- 再判（`readonly`）：名单是一段文字（`readonly/table.go`），一行一个程序：认得哪些参数、带不带值、后面能跟什么。没写的就问。macOS 上第一个文件名后面的「参数」是文件名，两种读法都没事才放。「--」也不是哪家都一样：`find -- . -delete` 照样删，所以 find 写了 `--` 就问。
-- 名字对上了，还要看是谁：带路径的问；别名换进去再判；同名的函数问；`PATH` 里找到的程序在工作目录里的问。别名、函数、变量从 shell 快照里看（`usershell.Snapshots.Names`），起动文件干了什么还不知道，就都问。
-- 看哪儿：工作目录里的，和 kcodex 自己存下来的长输出，不问。链接跟到底，落在外面的问；`.env`、`*.pem`、`.ssh/` 这样的名字，在里面也问（`readonly.Secret`），`read_file` 也一样。rg 平时跳过点开头的文件，`-g` 能把它们带出来，模式里哪一段可能以点开头就问。`env`、`printenv`、`ps` 不在名单上。
-- `cd` 只认开头那一个，还得后面接着 `&&`。
-- 说给模型听（`tools.OfferListed`）：哪些名字直接跑；`git`、通配符、循环和会改东西的，另写一条。不说，它会把看的和干活的写在一行里。
-- 问的时候指出是为哪一段（`approval.Request.Parts`）；拒绝的话里也说。没问就跑的记一笔，`by: read_only`。
-- 库里：`Config.ReadOnly` 换成自己的名单（`readonly.Parse`），没设就用自带的。
+- 问 git（`gitrepo`）：`Look` 起三次 git（每个子模块再三次），问仓库在哪、哪一层写了哪些配置、有哪些子模块。用户自己的和整台机器的照跑；仓库写的，只认 `gitrepo/known.go` 里无害的那些键，别的一律报出来，带文件和行号。钩子只看 `post-index-change`：只看的命令，别的钩子都不跑。
+- 往外读的也报（`Repo.Reads`）：`.git` 里的链接、借来的对象（`objects/info/alternates`）、子模块自己的 `.git`、配置点名要读的文件。有一样落在工作目录外面就问。
+- 会打印内容的 `git diff`、`git show`、`git log -p`：先用同样的参数加 `--name-status` 问 git 会打印哪些文件（`gitrepo.Git.Shown`），里头有 `.env` 这样的名字就问。
+- 判（`readonly/git.go`）：名单里每个子命令一行，认得哪些参数，后面能跟什么。`git -c`、`--git-dir` 一律问。没有 `git grep`：它顺着链接读到外面，也念得出提交进去的 `.env`。
+- 再盖一层（`gitrepo.Calm`）：没问就放的那条，环境里多带几样：不写索引、不下载、关 fsmonitor、关钩子、子模块只看提交号。`filter` 不盖：盖空了，没动过的大文件全报成改过。带了什么记在 `approval.Request.With`。
+- 问的时候说是哪个文件第几行、要起谁。答「往后都行」，那份配置和那个程序一起记下来，改了就再问。给模型的话里只有键名，没有仓库里写的字。
+- `HEAD^` 在开了 `extendedglob` 的 zsh 里是通配：`shellsplit.Command.Pattern`。
 
-量过的（gpt-6-luna，60 个请求）：同一件修测试的活，各跑一趟。不说哪些直接跑：8 封里问 3 次，没有一条是直接跑的；说了、又点了 `git` 的名：问 4 次，一条都没混着写，4 条直接跑了。前面几课真模型写过的 399 条命令，不用问的 188 条；只差 `git` 一样的 54 条。
+量过的（gpt-6-luna，44 个请求）：git 混在别的命令里写，三趟里没有一次为它问。前面几课真模型写过的 399 条命令，不用问的从 188 条变成 238 条。看一眼，小仓库 15 毫秒，两万个文件的 39 毫秒。
 
 已知的口子：
 
-- 判的时候和跑的时候，中间隔着一丁点时间，文件可能被别的程序换成链接。没有沙箱，堵不住。名单是少问几次，不是围墙。
-- 放钥匙的文件认的是列出来的那些名字（`readonly/reach.go`），总有漏的。
-- 搜索会带出来的：名字像钥匙、又不是点开头的（`server.pem`）；项目的 `.ignore` 里写了 `!.env`，光秃秃的 `rg KEY` 就会读 `.env`；`-t sh` 会带出 `.bashrc` 这些起动文件，`-t json`、`-g '*.json'` 会带出 `.credentials.json`。一个字都不许读的，要等有了权限档。
-- 通配符一律问，代价是 399 条里的 6 条。
-- `exec` 结尾那句「N commands ran too」，把只看的也数进去了。
+- 看完到真跑，中间隔着一丁点时间，有人往配置里写一个 `filter` 或 `textconv`，第二道锁盖不住。没有沙箱，堵不住。
+- 直接拿对象号要内容（`git cat-file -p` 加一串十六进制），看不出是哪个文件。
+- 名字不像钥匙的钥匙，认不出来，和上一课一样。
+- 没有 `GIT_CONFIG_COUNT` 的老 git（2.31 以前）一律问。
+- `git clone --shared` 出来的仓库，对象借自外面，每次都问。
+- git 自己的漏洞，名单管不着。
 
-和 Codex 不同：Codex 的名单写了一年多，2026-08-20 删掉了，靠沙箱；它另有一份「特别危险」的（带 `-f` 的 `rm`），这儿还没有，现在证明不了只看的都会问。
+和 Codex 不同：Codex 的名单 2026-08-19 去掉了 git，第二天整张删了，靠沙箱。它自己跑的 git（每轮记一下有没有改动、`/diff`）是盖掉再跑；`/diff` 把 `filter` 也盖空，那是画给人看的。
 
 ```bash
 make test
-go test -race -v -run 'Look|ReadOnly|Split|Shells|Asked|Free|Place|Names|Listed|Offer|NothingHappens|OwnList' ./shellsplit ./readonly ./usershell ./tools ./approval ./session ./kcodex ./cmd/kcodex
-go test -fuzz FuzzJudge -fuzztime 1m ./readonly
-go test -v -run 'NothingHappens|NoKey' ./readonly   # 编出来的命令真跑；装了 rg 才跑 rg 那一路
+go test -race -v -run 'Git|Found|Whose|Reads|Shown|Submodules|Where|Calm' ./gitrepo ./readonly ./tools ./cmd/kcodex
+go test -v -run 'TestGitSettings' ./readonly        # 你这台机器上的 git 认得的每个键，设成一个小脚本试一遍
+go test -v -run 'TestGitNothing' ./readonly         # 编出来的 git 命令真跑：不许动东西，不许把记号打出来
 ```
 
 ## 环境
