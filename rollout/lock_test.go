@@ -57,6 +57,31 @@ func TestLock(t *testing.T) {
 	}
 }
 
+// TestReleaseWithACopy: a process that is being started has a copy of the open files, the lock
+// file's too, until it runs its program. Once let go of, the lock is free all the same.
+func TestReleaseWithACopy(t *testing.T) {
+	dir := t.TempDir()
+	a := lock(t, dir, idA)
+	copied, err := syscall.Dup(int(a.f.Fd()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = syscall.Close(copied) }()
+	c, err := os.Open(filepath.Join(dir, coordinationFile)) // another session takes its lock: the file stays
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer letGo(c)
+	if ok, err := tryLock(c, false); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	a.Release()
+	if !exists(filepath.Join(dir, idA+".lock")) {
+		t.Fatal("the lock file is gone: this tests nothing")
+	}
+	lock(t, dir, idA)
+}
+
 // holdFile locks path, as another process that holds it would: flock on
 // a file of its own.
 func holdFile(t *testing.T, path string, exclusive bool) *os.File {

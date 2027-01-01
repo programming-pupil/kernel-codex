@@ -87,7 +87,7 @@ func Lock(dir, id string) (*WriterLock, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer c.Close() // lets go of the coordination lock
+	defer letGo(c)
 	exclusive := false
 	if _, done := swept.LoadOrStore(dir, true); !done {
 		// The first Lock here: sweep, if no one else is in the middle
@@ -111,13 +111,22 @@ func Lock(dir, id string) (*WriterLock, error) {
 	}
 	ok, err := tryLock(f, true)
 	if err != nil || !ok {
-		_ = f.Close()
+		letGo(f)
 		if err == nil {
 			err = fmt.Errorf("thread %s %w", id, ErrLocked)
 		}
 		return nil, err
 	}
 	return &WriterLock{dir: dir, path: path, f: f}, nil
+}
+
+// letGo lets go of the lock on f, if it has one, and closes it. To close it is not enough: a
+// process that is being started just now has a copy of every open file until it runs its
+// program, and the lock lasts as long as any copy. A session closed while a command
+// began elsewhere had "an active writer" still, when it was resumed at once.
+func letGo(f *os.File) {
+	unlock(f)
+	_ = f.Close()
 }
 
 // waitShared takes the coordination lock shared, trying every 50ms, for
@@ -168,7 +177,7 @@ func sweep(dir string) {
 		if ok, _ := tryLock(f, true); ok {
 			_ = os.Remove(path) // still locked: no one can be between opening and locking it
 		}
-		_ = f.Close()
+		letGo(f)
 	}
 }
 
@@ -183,15 +192,15 @@ func (l *WriterLock) Release() {
 	l.f = nil
 	c, err := os.OpenFile(filepath.Join(l.dir, coordinationFile), os.O_RDWR|os.O_CREATE, 0o600)
 	if err != nil {
-		_ = f.Close()
+		letGo(f)
 		return
 	}
-	defer c.Close()
+	defer letGo(c)
 	if ok, _ := tryLock(c, true); !ok {
-		_ = f.Close() // lets go; the file stays
+		letGo(f) // the file stays
 		return
 	}
-	_ = f.Close()
+	letGo(f)
 	_ = os.Remove(l.path)
 }
 
@@ -214,22 +223,22 @@ func holdWriters(dir, id string) (release func(), ok bool, err error) {
 		return nil, false, err
 	}
 	if err := waitLock(c, true); err != nil {
-		_ = c.Close()
+		letGo(c)
 		return nil, false, err
 	}
 	f, err := os.OpenFile(filepath.Join(dir, id+".lock"), os.O_RDWR, 0)
 	if errors.Is(err, fs.ErrNotExist) {
-		return func() { _ = c.Close() }, true, nil // no one has it: no file
+		return func() { letGo(c) }, true, nil // no one has it: no file
 	}
 	if err != nil {
-		_ = c.Close()
+		letGo(c)
 		return nil, false, err
 	}
 	free, err := tryLock(f, true)
-	_ = f.Close() // lets go of the probe: the coordination lock keeps writers out
+	letGo(f) // the coordination lock keeps writers out
 	if err != nil || !free {
-		_ = c.Close()
+		letGo(c)
 		return nil, false, err
 	}
-	return func() { _ = c.Close() }, true, nil
+	return func() { letGo(c) }, true, nil
 }

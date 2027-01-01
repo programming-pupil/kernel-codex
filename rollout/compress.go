@@ -269,7 +269,7 @@ func Maintain(sessionsDir string, job func() error) error {
 	if err != nil {
 		return err
 	}
-	defer f.Close() // lets go of the lock
+	defer letGo(f)
 	ok, err := tryLock(f, true)
 	if err != nil {
 		return err

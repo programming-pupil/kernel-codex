@@ -204,7 +204,7 @@ func withNamesLock(sessionsDir string, change func() error) error {
 	if err != nil {
 		return err
 	}
-	defer f.Close() // lets go of the lock
+	defer letGo(f)
 	deadline := time.Now().Add(namesWait)
 	for {
 		ok, err := tryLock(f, true)
