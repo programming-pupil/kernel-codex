@@ -20,6 +20,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/patch"
 	"github.com/programming-pupil/kernel-codex/plan"
+	"github.com/programming-pupil/kernel-codex/readonly"
 	"github.com/programming-pupil/kernel-codex/shellenv"
 	"github.com/programming-pupil/kernel-codex/spill"
 	"github.com/programming-pupil/kernel-codex/tools/unifiedexec"
@@ -62,6 +63,9 @@ type Turn struct {
 	// Shell is how the commands start: in which shell, as a login shell or
 	// not, with a snapshot of its startup files or without. Lesson 54.
 	Shell usershell.Commands
+	// Looks are the commands that run without anybody being asked, for they only look.
+	// nil: none does. Lesson 111.
+	Looks *readonly.List
 	// Diff adds up what the turn's patches change; nil: nobody does.
 	// Lesson 57.
 	Diff *turndiff.Tracker

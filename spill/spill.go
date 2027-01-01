@@ -118,6 +118,10 @@ func (f *Folder) readable() []string {
 	return append([]string{f.Dir()}, f.from...)
 }
 
+// Folders are those whose files the model may read: the session's own, and those of the
+// sessions it was forked from. None, if nothing was saved. Lesson 111.
+func (f *Folder) Folders() []string { return f.readable() }
+
 // The names of a file: part while nobody was told of it, saved from then on.
 // So whatever has the second name was announced, and holds what was said it
 // holds; a file with the first one is nobody's once its process is gone.

@@ -31,7 +31,10 @@ import (
 // tools of the kind, read_file and grep_files, and took them out in March of
 // 2026 (openai/codex#15773, #15775, which do not say why): there the model has a
 // shell, unless somebody turns that off.
-func ReadFile(root *os.Root) Tool { return Parallel(Free(readFile{root})) }
+//
+// Lesson 111: nobody is asked about it, but for a file whose name says that there is a
+// key in it (readFile.Approval).
+func ReadFile(root *os.Root) Tool { return Parallel(readFile{root}) }
 
 type readFile struct{ root *os.Root }
 

@@ -25,6 +25,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/programming-pupil/kernel-codex/readonly"
 )
 
 // Need says whether a call has to be agreed to. The zero value asks: a tool
@@ -38,7 +40,8 @@ const (
 	Ask Need = iota
 	// Must: nobody agreed, and it does not run.
 	Must
-	// Free: it changes nothing outside the conversation.
+	// Free: it changes nothing outside the conversation. If it has a Kind, that it ran
+	// without anybody being asked is written down.
 	Free
 )
 
@@ -76,6 +79,9 @@ type Request struct {
 	// so nobody can tell later whether it is the same. "From now on" is not to
 	// be had.
 	Unclear bool `json:"unclear,omitempty"`
+	// Parts are the commands Text is made of, and why each has to be asked about, or
+	// that it only looks (package readonly). nil: nobody took it apart. Lesson 111.
+	Parts []readonly.Part `json:"parts,omitempty"`
 	// Reason is why, in the model's words. Nobody has checked them: whoever
 	// shows them says whose they are.
 	Reason string `json:"reason,omitempty"`
@@ -232,6 +238,8 @@ const (
 	ByNobody  By = "nobody"  // there is nobody to ask
 	ByTimeout By = "timeout" // nobody answered in time
 	ByStop    By = "stop"    // the turn was stopped before anybody did
+	// ByReadOnly: nobody had to, for it only looks (Lesson 111).
+	ByReadOnly By = "read_only"
 )
 
 // Answer is what came of a Request.

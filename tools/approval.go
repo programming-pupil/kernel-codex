@@ -6,6 +6,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/approval"
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/patch"
+	"github.com/programming-pupil/kernel-codex/readonly"
 )
 
 // Lesson 110: which calls somebody has to agree to. Each tool says it of its
@@ -14,9 +15,12 @@ import (
 
 // Approver is a Tool that says what somebody has to agree to before one of its
 // calls runs. It is asked as the call is about to: it looks, changes nothing,
-// and returns at once. The arguments fit the schema by then. Of a call that
+// and returns at once, or waits for no more than what was to be there already. The arguments fit the schema by then. Of a call that
 // will come to nothing, for what is wrong with it, it says approval.Free: the
 // model reads what is wrong, and nobody was troubled.
+//
+// Free with a Kind is for a call of that kind that changes nothing: nobody is asked,
+// and that it ran without is written down (Lesson 111).
 //
 // Tool and Text may be left out: they are the call's name then, and its
 // arguments.
@@ -66,7 +70,7 @@ func (r *Registry) Approval(ctx context.Context, call codexapi.Item) (req approv
 	return req
 }
 
-func (execCommand) Approval(_ context.Context, call Call) approval.Request {
+func (execCommand) Approval(ctx context.Context, call Call) approval.Request {
 	free := approval.Request{Need: approval.Free}
 	var args execArgs
 	t := call.Turn
@@ -81,9 +85,16 @@ func (execCommand) Approval(_ context.Context, call Call) approval.Request {
 	if text, cd, ok := patch.FromShell(args.Cmd); ok && isDir(within(dir, cd)) {
 		return patchApproval(within(dir, cd), text, args.Justification)
 	}
-	runs, unclear := approval.Programs(dir, args.Cmd)
-	return approval.Request{Need: approval.Must, Kind: approval.Command, Text: args.Cmd, Dir: dir,
-		Shell: sh.Path, Login: login, TTY: args.TTY, Runs: runs, Unclear: unclear, Reason: args.Justification}
+	r := approval.Request{Need: approval.Must, Kind: approval.Command, Text: args.Cmd, Dir: dir, Shell: sh.Path, Login: login, TTY: args.TTY}
+	if t.Looks != nil { // Lesson 111
+		if r.Parts = t.Looks.Judge(args.Cmd, t.place(ctx, sh, login, dir)); readonly.Free(r.Parts) {
+			r.Need, r.Parts = approval.Free, nil
+			return r
+		}
+	}
+	r.Runs, r.Unclear = approval.Programs(dir, args.Cmd)
+	r.Reason = args.Justification
+	return r
 }
 
 // What is typed at a program is asked about each time: "y" is an answer to
