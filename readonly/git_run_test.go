@@ -371,14 +371,10 @@ func TestGitNothingHappens(t *testing.T) {
 		free++
 		ran[name]++
 		sh := g.shells[rnd.IntN(len(g.shells))]
-		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-		cmd := exec.CommandContext(ctx, sh, "-c", line)
-		cmd.Dir, cmd.Env = g.dir, g.vars
-		out, _ := cmd.CombinedOutput()
-		if ctx.Err() != nil {
+		out, ended := finish(sh, line, g.dir, g.vars)
+		if !ended { // git is the same everywhere
 			t.Errorf("%s does not end", line)
 		}
-		cancel()
 		if now := files(); !maps.Equal(now, before) {
 			t.Fatalf("%s\nwith %s: something is another now: %v\nit said %s", line, sh, differ(before, now), out)
 		}
@@ -501,9 +497,10 @@ func TestGitNothingComesOut(t *testing.T) {
 					continue
 				}
 				free++
-				cmd := exec.Command(g.shells[rnd.IntN(len(g.shells))], "-c", line)
-				cmd.Dir, cmd.Env = g.dir, g.vars
-				out, _ := cmd.CombinedOutput()
+				out, ended := finish(g.shells[rnd.IntN(len(g.shells))], line, g.dir, g.vars)
+				if !ended {
+					t.Errorf("%s does not end", line)
+				}
 				if bytes.Contains(out, []byte(mark)) {
 					t.Fatalf("%s prints what is not for it:\n%s", line, out)
 				}
