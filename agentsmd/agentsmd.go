@@ -26,6 +26,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/programming-pupil/kernel-codex/access"
+	"github.com/programming-pupil/kernel-codex/door"
 	"github.com/programming-pupil/kernel-codex/internal/projectroot"
 )
 
@@ -87,6 +89,10 @@ type Config struct {
 	// either way. Who is asked whether a command may run hears that it is from them, if
 	// not (package provenance). Lesson 114.
 	Trusted func(dir string) bool
+	// Permissions, if not nil, say what may be read. A project's file goes to the model, and it may be a
+	// link: one that leads to what is shut is left out, and the user hears so. Codex reads them through
+	// the profile as well (core/src/agents_md.rs). Lesson 118.
+	Permissions *door.Permissions
 }
 
 // SessionLimit is how long Config.Session may be, in tokens, at 4 bytes each.
@@ -238,10 +244,14 @@ func (c Config) readProject(dir string) (files []file, warnings []string) {
 		}
 	}
 
+	d, err := c.Permissions.At(dir)
+	if err != nil {
+		return nil, append(warnings, unread(err))
+	}
 	left := cmp.Or(c.MaxBytes, DefaultMaxBytes)
 	for i := range slices.Backward(files) { // the nearest first
 		f := &files[i]
-		if err := f.read(left); err != nil {
+		if err := f.read(left, d); err != nil {
 			warnings = append(warnings, unread(err))
 			f.Size = 0 // out, below
 			continue
@@ -273,8 +283,12 @@ func (c Config) names() (good, bad []string) {
 }
 
 // read reads what of f there is room for: all of it, or the lines that fit.
-func (f *file) read(room int) error {
-	r, err := os.Open(f.Path)
+func (f *file) read(room int, d *door.Door) error {
+	full, err := filepath.Abs(f.Path)
+	if err != nil {
+		return err
+	}
+	r, err := d.Open(full, func() (*os.File, error) { return os.Open(f.Path) })
 	if err != nil {
 		return err
 	}
@@ -316,5 +330,9 @@ func clean(b []byte) string {
 }
 
 func unread(err error) string {
+	var no *access.Barred
+	if errors.As(err, &no) {
+		return fmt.Sprintf("Cannot read instructions: %s. They are left out.", no.Because())
+	}
 	return fmt.Sprintf("Cannot read instructions: %v. They are left out.", err)
 }

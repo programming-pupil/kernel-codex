@@ -32,7 +32,6 @@ import (
 func (tc *turnContext) had(old, short []codexapi.Item) worldstate.Had {
 	all, still := tc.hadIn(old), tc.hadIn(short)
 	h := worldstate.Had{MoreOutputs: all.MoreOutputs, MorePictures: all.MorePictures}
-	there := tools.Turn{Cwd: tc.cfg.Cwd, Pictures: tc.cfg.ImageGen.SessionDir(tc.sessionID)}
 	for _, o := range all.Outputs {
 		if tc.saving.how == "" { // it has nothing to read one with
 			break
@@ -44,7 +43,7 @@ func (tc *turnContext) had(old, short []codexapi.Item) worldstate.Had {
 	}
 	for _, p := range all.Pictures {
 		in := slices.ContainsFunc(still.Pictures, func(s worldstate.HadPicture) bool { return s.Path == p.Path })
-		if !in && tc.cfg.looks() && tools.IsPicture(there, p.Path) {
+		if !in && tc.cfg.seesAgain(tc.sessionID, p.Path) {
 			h.Pictures = append(h.Pictures, p)
 		}
 	}

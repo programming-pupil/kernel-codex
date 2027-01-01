@@ -18,7 +18,6 @@ import (
 	"github.com/programming-pupil/kernel-codex/rollout"
 	"github.com/programming-pupil/kernel-codex/shorten"
 	"github.com/programming-pupil/kernel-codex/spill"
-	"github.com/programming-pupil/kernel-codex/tools"
 )
 
 // Lesson 101: what tools returned long ago gives way to a few lines, and the path of a file
@@ -142,9 +141,8 @@ func withText(it codexapi.Item, text string) codexapi.Item {
 // tool that shows it: it is not kept a second time, as text is. What is in the file may be
 // another by now, and the model is told so.
 func (o older) picture(call, it codexapi.Item) (_ codexapi.Item, bytes int64, _ bool) {
-	there := tools.Turn{Cwd: o.cfg.Cwd, Pictures: o.cfg.ImageGen.SessionDir(o.id)}
 	path := fromTool("", call, it.OutputParts).Path
-	if path == "" || !o.cfg.looks() || !tools.IsPicture(there, path) {
+	if path == "" || !o.cfg.seesAgain(o.id, path) {
 		return it, 0, false
 	}
 	var said []string

@@ -17,8 +17,8 @@ import (
 // The engine does not change.
 // It only reads, so its calls may run alongside others (Lesson 13).
 func ListDir(root *os.Root) Tool {
-	return Parallel(Free(New(listDirSpec, func(_ context.Context, args pathArgs) (string, error) {
-		f, err := root.Open(args.Path) // refuses paths that leave the root
+	return Parallel(Free(New(listDirSpec, func(ctx context.Context, args pathArgs) (string, error) {
+		f, err := TurnOf(ctx).open(root, args.Path) // Lesson 118
 		if err != nil {
 			return "", err
 		}

@@ -9,6 +9,9 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/programming-pupil/kernel-codex/access"
+	"github.com/programming-pupil/kernel-codex/door"
 )
 
 // tree makes files, by their paths under a new directory, which it returns. A
@@ -205,5 +208,28 @@ func TestOwn(t *testing.T) {
 		if got, _ := read(t, tt.c, filepath.Join(top, "api")); got.Own != tt.want || !strings.HasSuffix(got.Text, "也是店里的\n\n接口的") {
 			t.Errorf("%+v: the user's own are %q, want %q; all:\n%s", tt.c, got.Own, tt.want, got.Text)
 		}
+	}
+}
+
+// TestPermissions: what the permissions shut is not told, though a file of the project's leads there; the rest is.
+func TestPermissions(t *testing.T) {
+	top := tree(t, map[string]string{"AGENTS.md": "规矩在这", "keys/k.txt": "钥匙：假的", "web/x": "", "api/AGENTS.md": "接口的"})
+	if err := os.Symlink("../keys/k.txt", filepath.Join(top, "web/AGENTS.md")); err != nil {
+		t.Fatal(err)
+	}
+	files, _, err := access.ReadFiles(map[string]any{access.Workspace: map[string]any{".": "write", "keys": "deny", "api/AGENTS.md": "deny"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := Config{Permissions: &door.Permissions{Profile: access.Profile{Name: "shop", Files: append(files, access.Line{At: top, Mode: access.Read})}}}
+	for dir, line := range map[string]string{".": "", "web": ":workspace_roots/keys = deny", "api": ":workspace_roots/api/AGENTS.md = deny"} {
+		got, warnings := read(t, c, filepath.Join(top, dir))
+		if got.Text != "规矩在这" || (len(warnings) != 0) != (line != "") || line != "" && (!strings.Contains(warnings[0], line) || strings.Contains(warnings[0], "Nobody")) {
+			t.Errorf("%s: %q, %q", dir, got.Text, warnings)
+		}
+	}
+	c.Permissions.Profile.Files = []access.Line{{At: "x"}}
+	if got, warnings := read(t, c, top); got.Text != "" || len(warnings) != 1 {
+		t.Errorf("with no door to ask: %q, %q", got.Text, warnings)
 	}
 }

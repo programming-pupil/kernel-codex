@@ -51,18 +51,23 @@ func runDebugAccess(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	p, notes := access.Default(), []string(nil)
-	stack, _, err := loadConfig(c, stderr)
+	_, cfg, err := loadConfig(c, stderr)
 	if err == nil && *file != "" {
 		p, notes, err = profileIn(*file)
 	}
 	for _, n := range notes {
 		fmt.Fprintln(stderr, "kcodex: warning:", n)
 	}
-	var d *door.Door
-	var at door.Setting
+	var dir, home string
 	if err == nil {
-		at, err = settingHere(stack.Project)
+		dir, err = os.Getwd()
 	}
+	if err == nil {
+		home, err = config.Home(os.Getenv("KCODEX_HOME"))
+	}
+	var d *door.Door
+	all := permissionsOf(p, cfg)
+	at := all.Setting(dir, filepath.Join(home, spill.SubDir))
 	if err == nil {
 		d, err = door.New(p, at)
 	}
@@ -80,6 +85,12 @@ func runDebugAccess(args []string, stdout, stderr io.Writer) int {
 	return 0
 }
 
+// permissionsOf is p for whoever runs kcodex, here.
+func permissionsOf(p access.Profile, cfg config.Values) *door.Permissions {
+	home, _ := os.UserHomeDir() // without one, a line about ~ is an error
+	return &door.Permissions{Profile: p, RootMarkers: cfg.ProjectRootMarkers, Home: home, Tmp: os.Getenv("TMPDIR")}
+}
+
 // profileIn is the profile in the file at path.
 func profileIn(path string) (access.Profile, []string, error) {
 	b, err := os.ReadFile(path)
@@ -95,21 +106,6 @@ func profileIn(path string) (access.Profile, []string, error) {
 		err = fmt.Errorf("%s: %w", path, err)
 	}
 	return p, notes, err
-}
-
-// settingHere is what the names in a table stand for, for a session in the directory kcodex is in.
-func settingHere(p config.ProjectInfo) (at door.Setting, err error) {
-	dir, err := os.Getwd()
-	if err != nil {
-		return at, err
-	}
-	home, err := config.Home(os.Getenv("KCODEX_HOME"))
-	if err != nil {
-		return at, err
-	}
-	at = door.Setting{Roots: []string{dir}, Project: p.Root, Tmp: os.Getenv("TMPDIR"), Also: []string{filepath.Join(home, spill.SubDir)}}
-	at.Home, _ = os.UserHomeDir()
-	return at, nil
 }
 
 func printTable(w io.Writer, d *door.Door, at door.Setting) {

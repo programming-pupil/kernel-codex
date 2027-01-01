@@ -121,11 +121,11 @@ func (t readFile) HandleParts(ctx context.Context, call Call) (codexapi.Result, 
 // read returns the text of the file at path. A saved output is not below root:
 // the turn knows which of them may be read.
 func (t readFile) read(turn Turn, path string) (string, error) {
-	if !turn.Outputs.Has(path) {
-		b, err := t.root.ReadFile(path) // refuses paths that leave the root
-		return string(b), err
+	open := func() (*os.File, error) { return turn.open(t.root, path) }
+	if turn.Outputs.Has(path) {
+		open = func() (*os.File, error) { return turn.openOutput(path) }
 	}
-	f, err := turn.Outputs.File(path)
+	f, err := open() // Lesson 118
 	if err != nil {
 		return "", err
 	}

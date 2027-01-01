@@ -399,6 +399,10 @@ func (tc *turnContext) leg(ctx context.Context, m models.Info, cfg engine.Config
 			turn.Home = home
 		}
 	}
+	var err error
+	if turn.Door, err = tc.cfg.door(tc.sessionID, tc.saving.folder); err != nil { // Lesson 118
+		return engine.Result{}, err // not one without a door
+	}
 	if k := tc.cfg.Remember; k != nil {
 		turn.Kept, turn.Keeps = k.Rules, tc.cfg.keeps()
 	}

@@ -18,6 +18,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/ask"
 	"github.com/programming-pupil/kernel-codex/clock"
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/door"
 	"github.com/programming-pupil/kernel-codex/dynamic"
 	"github.com/programming-pupil/kernel-codex/execpolicy"
 	"github.com/programming-pupil/kernel-codex/images"
@@ -82,6 +83,9 @@ type Turn struct {
 	Keeps *remember.Table
 	// Home is the folder kcodex has its settings in, the user's; "": nobody said. Lesson 116.
 	Home string
+	// Door says what may be read and written, and is asked about each file as it is opened. nil:
+	// nothing is held back. Lesson 118.
+	Door *door.Door
 	// Diff adds up what the turn's patches change; nil: nobody does.
 	// Lesson 57.
 	Diff *turndiff.Tracker

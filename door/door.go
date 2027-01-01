@@ -294,9 +294,27 @@ func mustPlace(path string) access.Place {
 	return p
 }
 
-// Opened says whether f, which was opened at path, may be read. Whoever opens a file for the model calls it
-// before the first byte is read. What counts is the file that is open: if path leads to another by now, that
-// is an error as well.
+// Open opens the file or folder at path, absolute, for the model to read, with open, which knows how. It is
+// asked about before, for what is not to be read is not to be opened either, and who asks for it hears so
+// whether it is there or not; and looked at after, for that is when it is known which file it is.
+func (d *Door) Open(path string, open func() (*os.File, error)) (*os.File, error) {
+	if err := d.Ask(path, access.Read).Err(); err != nil {
+		return nil, err
+	}
+	f, err := open()
+	if err != nil {
+		return nil, err
+	}
+	if err := d.Opened(f, path); err != nil {
+		f.Close()
+		return nil, err
+	}
+	return f, nil
+}
+
+// Opened says whether f, which was opened at path, may be read. Whoever opens a file for the model in another
+// way than with Open calls it before the first byte is read. What counts is the file that is open: if path
+// leads to another by now, that is an error as well.
 func (d *Door) Opened(f *os.File, path string) error {
 	if d == nil {
 		return nil

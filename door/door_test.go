@@ -405,3 +405,72 @@ func TestSameFileWalk(t *testing.T) {
 	}
 	t.Log(fmt.Sprint(met))
 }
+
+// TestOpenWhileLinksMove: between the question and the opening a link is turned to what is shut, and, in the
+// other test, back again right after. Nothing of what is shut is handed out.
+func TestOpenWhileLinksMove(t *testing.T) {
+	dir := t.TempDir()
+	lay(t, dir, "open: fine", "shut: secret", "link -> open", "d/a: fine", "e/a: secret", "dl -> d")
+	d := open(t, door.Setting{Roots: []string{dir}}, ". = read", "shut = deny", "e = deny")
+	turn := func(link, to string) {
+		must(t, os.Symlink(to, dir+"/new"))
+		must(t, os.Rename(dir+"/new", dir+"/"+link))
+	}
+	for _, c := range []struct{ link, bad, good, path string }{{"link", "shut", "open", "link"}, {"dl", "e", "d", "dl/a"}} {
+		f, err := d.Open(dir+"/"+c.path, func() (*os.File, error) {
+			turn(c.link, c.bad)
+			return os.Open(dir + "/" + c.path)
+		})
+		if err == nil || f != nil {
+			t.Errorf("%s: it is opened", c.path)
+		}
+		turn(c.link, c.good)
+		f, err = d.Open(dir+"/"+c.path, func() (*os.File, error) {
+			turn(c.link, c.bad)
+			defer turn(c.link, c.good)
+			return os.Open(dir + "/" + c.path)
+		})
+		if err == nil || f != nil {
+			t.Errorf("%s, and back: it is opened", c.path)
+		}
+		f, err = d.Open(dir+"/"+c.path, func() (*os.File, error) { return os.Open(dir + "/" + c.path) })
+		must(t, err)
+		must(t, f.Close())
+	}
+	if _, err := d.Open(dir+"/none", func() (*os.File, error) { return os.Open(dir + "/none") }); !os.IsNotExist(err) {
+		t.Errorf("%v", err)
+	}
+}
+
+// TestPermissionsAt: what the names stand for, for a session in one folder and then in another.
+func TestPermissionsAt(t *testing.T) {
+	top := t.TempDir()
+	lay(t, top, ".git/HEAD", "web/", "docs/")
+	p := &door.Permissions{Home: top, Tmp: top + "/tmp", Profile: access.Profile{Files: []access.Line{{At: access.Workspace, Mode: access.Write},
+		{At: access.Workspace, Sub: "k", Mode: access.Deny}, {At: "~/docs", Mode: access.Read}, {At: access.TmpDir, Mode: access.Write}}}}
+	for _, dir := range []string{"web", "docs"} {
+		d, err := p.At(top + "/" + dir)
+		must(t, err)
+		for path, want := range map[string]access.Mode{dir + "/a": access.Write, "k": access.Deny, dir + "/k": access.Deny, "docs/a": access.Read, "tmp/a": access.Write, "a": access.Deny} {
+			if dir == "docs" && path == "docs/a" {
+				continue // two lines about one place: what a session works in, and what may be read
+			}
+			if got := mode(d, top+"/"+path); got != want {
+				t.Errorf("in %s, %s: %s, want %s", dir, path, got, want)
+			}
+		}
+	}
+	t.Chdir(top + "/web")
+	d, err := p.At(".")
+	must(t, err)
+	if got := mode(d, top+"/web/a"); got != access.Write {
+		t.Errorf("in .: %s", got)
+	}
+	var none *door.Permissions
+	if d, err := none.At(top); d != nil || err != nil {
+		t.Errorf("%v, %v", d, err)
+	}
+	if _, err := (&door.Permissions{Profile: access.Profile{Files: []access.Line{{At: "x"}}}}).At(top); err == nil {
+		t.Error("a line that is none is taken")
+	}
+}

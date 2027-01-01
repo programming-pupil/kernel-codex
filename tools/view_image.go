@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 
@@ -79,14 +78,14 @@ func (v viewImage) HandleParts(_ context.Context, call Call) (codexapi.Result, e
 // below root or not: the model has had them already. Lesson 69.
 func (v viewImage) readFor(turn Turn, path string) ([]byte, error) {
 	if rel, ok := below(turn.Pictures, path); ok && v.root != nil {
-		dir, err := os.OpenRoot(turn.Pictures)
-		if err != nil {
-			return nil, fmt.Errorf("unable to locate image at `%s`: %w", path, reason(err))
+		var b []byte
+		var why error
+		if err := inFolder(turn.Pictures, func(dir *os.Root) error { b, why = viewImage{dir}.read(turn, rel); return nil }); err != nil {
+			return nil, unable("locate image", path, err)
 		}
-		defer dir.Close()
-		return viewImage{dir}.read(rel, "")
+		return b, why
 	}
-	return v.read(path, turn.Cwd)
+	return v.read(turn, path)
 }
 
 // IsPicture says whether there is a file at path where view_image, called in turn, would
@@ -96,7 +95,7 @@ func IsPicture(turn Turn, path string) bool {
 	if _, ok := below(turn.Pictures, path); !ok {
 		path = within(turn.Cwd, path)
 	}
-	info, err := os.Stat(path)
+	info, err := turn.stat(nil, path)
 	return err == nil && info.Mode().IsRegular()
 }
 
@@ -112,16 +111,13 @@ func below(dir, path string) (rel string, ok bool) {
 
 // read returns the file at path. It looks before it opens: opening a named
 // pipe waits for someone to write to it, for good.
-func (v viewImage) read(path, cwd string) ([]byte, error) {
-	stat, open := os.Stat, os.Open
-	if v.root != nil {
-		stat, open = v.root.Stat, v.root.Open
-	} else {
-		path = within(cwd, path)
+func (v viewImage) read(turn Turn, path string) ([]byte, error) {
+	if v.root == nil {
+		path = within(turn.Cwd, path)
 	}
-	info, err := stat(path)
+	info, err := turn.stat(v.root, path)
 	if err != nil {
-		return nil, fmt.Errorf("unable to locate image at `%s`: %w", path, reason(err))
+		return nil, unable("locate image", path, err)
 	}
 	if !info.Mode().IsRegular() {
 		return nil, fmt.Errorf("image path `%s` is not a file", path)
@@ -129,25 +125,15 @@ func (v viewImage) read(path, cwd string) ([]byte, error) {
 	if info.Size() > images.MaxFileBytes {
 		return nil, fmt.Errorf("unable to process image: %w: the file has %d bytes, more than %d", images.ErrTooLarge, info.Size(), images.MaxFileBytes)
 	}
-	f, err := open(path)
+	f, err := turn.open(v.root, path)
 	if err != nil {
-		return nil, fmt.Errorf("unable to read image at `%s`: %w", path, reason(err))
+		return nil, unable("read image", path, err)
 	}
 	defer f.Close()
 	// It may have grown since: one byte past the limit is enough to tell.
 	b, err := io.ReadAll(io.LimitReader(f, images.MaxFileBytes+1))
 	if err != nil {
-		return nil, fmt.Errorf("unable to read image at `%s`: %w", path, reason(err))
+		return nil, unable("read image", path, err)
 	}
 	return b, nil
-}
-
-// reason is err without the operation and the path package os put before
-// it: the message has them.
-func reason(err error) error {
-	var p *fs.PathError
-	if errors.As(err, &p) {
-		return p.Err
-	}
-	return err
 }

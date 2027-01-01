@@ -1,6 +1,7 @@
 package session
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"strconv"
@@ -16,6 +17,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/compact"
 	"github.com/programming-pupil/kernel-codex/declared"
 	"github.com/programming-pupil/kernel-codex/dialect"
+	"github.com/programming-pupil/kernel-codex/door"
 	"github.com/programming-pupil/kernel-codex/dynamic"
 	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/environment"
@@ -240,6 +242,11 @@ type Config struct {
 	// such yes. Keeps says for which commands it is to be had; nil: remember.Known. Lesson 116.
 	Remember remember.Keeper
 	Keeps    *remember.Table
+	// Permissions say what the model may read and write, with the tools that open files
+	// themselves: what is shut stays so, whoever agrees. nil: nothing is held back, as before
+	// there were any. What a command opens they do not hold back, as long as there is no
+	// sandbox. Lesson 118.
+	Permissions *door.Permissions
 	// TellPermissions has the model told what runs at once, what the user is asked about,
 	// and what they agreed to already; and told anew once any of it is different. Not set,
 	// it finds out by trying, and what it was told before is taken back. Lesson 113.
@@ -733,7 +740,9 @@ func Start(ctx context.Context, cfg Config) *Session {
 		before = cfg.Restored.items
 	}
 	if cfg.AgentsMD != nil {
-		s.rules = agentsmd.NewReader(*cfg.AgentsMD) // Lesson 81
+		rules := *cfg.AgentsMD
+		rules.Permissions = cmp.Or(rules.Permissions, cfg.Permissions) // Lesson 118
+		s.rules = agentsmd.NewReader(rules)                            // Lesson 81
 	}
 	s.approvals = &consents{}
 	s.cells = tools.NewCells(0)

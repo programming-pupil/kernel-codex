@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/programming-pupil/kernel-codex/access"
 	"github.com/programming-pupil/kernel-codex/approval"
 	"github.com/programming-pupil/kernel-codex/gitrepo"
 	"github.com/programming-pupil/kernel-codex/readonly"
@@ -101,6 +102,9 @@ func (t readFile) Approval(_ context.Context, call Call) approval.Request {
 	var args pathArgs
 	if decodeArguments(call.Arguments, &args) != nil || t.root == nil {
 		return approval.Request{Need: approval.Free}
+	}
+	if !filepath.IsAbs(args.Path) && !call.Turn.Door.Ask(call.Turn.full(t.root, args.Path), access.Read).OK {
+		return approval.Request{Need: approval.Free} // it is not opened, and says why. Lesson 118
 	}
 	name := readonly.Secret(args.Path)
 	if real, err := filepath.EvalSymlinks(filepath.Join(t.root.Name(), args.Path)); err == nil && name == "" {
