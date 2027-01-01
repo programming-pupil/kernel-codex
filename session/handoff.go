@@ -149,13 +149,7 @@ func (tc *turnContext) whatWasDone() (handoff.From, []handoff.Said) {
 	saved, err := tc.past()
 	switch {
 	case err == nil:
-		items = nil
-		for _, l := range saved.Lines {
-			var it codexapi.Filed
-			if l.Type == rollout.ResponseItemLine && json.Unmarshal(l.Payload, &it) == nil {
-				items = append(items, codexapi.Item(it))
-			}
-		}
+		items = EverSaid(saved)
 		from.Files, from.Untold = rollout.Changed(saved.Lines)
 	case errors.Is(err, errNoFile):
 		from.Untold = true
@@ -164,6 +158,18 @@ func (tc *turnContext) whatWasDone() (handoff.From, []handoff.Said) {
 		tc.emit(TurnEvent{engine.Warning{Message: fmt.Sprintf("the session's file cannot be read (%v): what you said, and which files were changed, is known only as far as the conversation still has it", err)}})
 	}
 	return from, append(said, handoff.SaidIn(items)...)
+}
+
+// EverSaid is all that was said in a session, as its file has it: also what a summary took the
+// place of since, and what was rolled back.
+func EverSaid(saved *rollout.Saved) (items []codexapi.Item) {
+	for _, l := range saved.Lines {
+		var it codexapi.Filed
+		if l.Type == rollout.ResponseItemLine && json.Unmarshal(l.Payload, &it) == nil {
+			items = append(items, codexapi.Item(it))
+		}
+	}
+	return items
 }
 
 // past is what is kept of the session, its last lines too.

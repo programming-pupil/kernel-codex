@@ -144,8 +144,10 @@ func (tc *turnContext) approve(_ context.Context, call codexapi.Item, r approval
 	case (never || tc.cfg.Approvals == ApprovalsNobody) && r.Need == approval.Ask:
 		return nil
 	case never:
+		r.Origins = tc.origins(r) // Lesson 114: whoever reads the log wants to know it too
 		return decided(approval.Answer{Decision: approval.Denied, By: approval.ByPolicy})
 	case tc.cfg.Approvals == ApprovalsNobody:
+		r.Origins = tc.origins(r)
 		return decided(approval.Answer{Decision: approval.Denied, By: approval.ByNobody})
 	}
 	at := tc.approvals.line.stand()
@@ -171,6 +173,7 @@ func (tc *turnContext) askApproval(ctx context.Context, call codexapi.Item, r ap
 		return a
 	}
 	r = p.since(r)
+	r.Origins = tc.origins(r) // Lesson 114
 	within := tc.cfg.ApprovalTimeout
 	var until time.Time
 	start := time.Now() // the time runs from when they see it

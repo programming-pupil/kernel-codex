@@ -1248,6 +1248,7 @@ func (s *Session) turnContext(id string, p *permit) *turnContext {
 		fitted:    fitted,
 		left:      &atomic.Pointer[compact.Remaining]{},
 		windows:   &newWindows{},
+		hadRead:   &hadRead{}, // Lesson 114
 		sessionID: s.id,
 		cfg:       cfg,
 		history:   cfg.pictures(h, cfg.model()), // Lesson 60

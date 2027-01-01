@@ -138,6 +138,8 @@ type turnContext struct {
 	waits *waits
 	// approvals is the session's. Lesson 110.
 	approvals *consents
+	// hadRead is what the model had read when it made the calls. Lesson 114.
+	hadRead *hadRead
 	// inForce is the session's config in force, where new tools of the
 	// host's are found; host is what a call to one of them has to pass;
 	// given are the tools the request the turn is at was made with, from
@@ -316,6 +318,7 @@ func (tc *turnContext) leg(ctx context.Context, m models.Info, cfg engine.Config
 			tc.left.Store(&e.Remaining)
 			tc.windows.blank.Store(nothingIn(tc.history.ForPrompt())) // Lesson 107
 			tc.fit(m, e.Remaining)
+			tc.hadRead.sent(e.Input) // Lesson 114
 			if search != nil {
 				search.asked(e.Input)
 			}
@@ -327,6 +330,8 @@ func (tc *turnContext) leg(ctx context.Context, m models.Info, cfg engine.Config
 			if e.Parent == "" { // Lesson 106: in their order, before any of them runs
 				tc.fitted.started(e.Call.CallID)
 			}
+		case engine.ToolDone:
+			tc.hadRead.done(e)
 		case engine.ReplyReceived:
 			// Who answers, and the usage: what the next turn checks the history
 			// against (Lesson 35).
