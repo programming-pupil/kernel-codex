@@ -209,15 +209,51 @@ func TestPrefix(t *testing.T) {
 	inKitchen := modeltest.Call("c2", "stock", "{}")
 	inKitchen.Namespace = "kitchen"
 
-	seen := map[fragment.Kind]bool{}
-	for _, tt := range []struct {
+	type row struct {
 		name    string
 		config  func(*kcodex.Config)
 		start   kcodex.StartOptions
 		replies []modeltest.Reply
 		do      func(s *scene)
 		want    []string // of each request from the second on
-	}{
+	}
+	// Lesson 113.
+	rules := func(name string) row {
+		return row{
+			name: "who is asked changes, and what they have agreed to; resumed; not to be told of it any more: " + name,
+			config: func(c *kcodex.Config) {
+				c.ModelName, c.BypassApprovals, c.Tools = name, false, append(c.Tools, kcodex.ExecCommand())
+				c.Shell, c.NoLoginShell = usershell.Shell{}.Named("bash"), true
+				c.CommandEnv = shellenv.Env{Base: shelltest.Env(t, shelltest.Home(t, nil))}
+				c.Cwd = t.TempDir()
+				c.Approve = func(context.Context, kcodex.ApprovalRequest) (kcodex.ApprovalAnswer, error) {
+					return kcodex.ApprovalAnswer{Decision: kcodex.ApprovedForSession}, nil
+				}
+			},
+			replies: append([]modeltest.Reply{modeltest.Calls(run("c1", "true menu && touch a")), modeltest.Calls(run("c2", "touch b"))}, answers(5)...),
+			do: func(s *scene) {
+				s.say("一")
+				s.set(kcodex.SettingsUpdate{Approval: kcodex.Value(kcodex.ApprovalNever)})
+				s.say("二")
+				s.set(kcodex.SettingsUpdate{Approval: kcodex.Value(kcodex.ApprovalOnRequest)})
+				s.say("三")
+				s.reopen(func(*kcodex.Config) {})
+				s.say("四")
+				s.reopen(func(c *kcodex.Config) { c.NoPermissionsInstructions = true })
+				s.say("五")
+				last := s.api.Requests()[6].Body
+				for told, times := range map[string]int{"says yes or no": 3, "has agreed to this too": 2, "the approval policy is never": 1, "has agreed to these": 2, "What runs now is not said here": 1} {
+					if n := bytes.Count(last, []byte(told)); n != times {
+						s.t.Errorf("the last request has %q %d times, want %d", told, n, times)
+					}
+				}
+			},
+			want: []string{"", "", "", "", "", ""},
+		}
+	}
+
+	seen := map[fragment.Kind]bool{}
+	for _, tt := range []row{
 		{
 			name: "tools run, several at once; the next turn",
 			replies: append([]modeltest.Reply{modeltest.Calls(read("c1"), read("c2"), read("c3")), modeltest.Calls(read("c4"))},
@@ -1391,6 +1427,7 @@ func TestPrefix(t *testing.T) {
 			},
 			want: []string{"", "", ""},
 		},
+		rules("gpt-6.2-sol"),
 		{
 			// What was said is taken back. What is left was sent before, and
 			// the server has it: the Trail finds it there.

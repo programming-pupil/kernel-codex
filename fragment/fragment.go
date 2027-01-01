@@ -92,6 +92,8 @@ const (
 	HandoffPrompt Kind = "handoff_prompt"     // Lesson 109: write down what another session needs, for a job
 	HandedOff     Kind = "handed_off_session" // where a session comes from that was opened for a job
 	SaidBefore    Kind = "said_before"        // what the user said there, and still holds
+
+	Permissions Kind = "permissions instructions" // Lesson 113: what runs at once, and what the user is asked about
 )
 
 // The roles a Spec may have: the two above.
@@ -175,6 +177,10 @@ var specs = []Spec{
 	// whoever's made the files. A developer message would give those a rule's weight.
 	marked(HandedOff, "handoff.session", User),
 	marked(SaidBefore, "handoff.user_said", User).by(codexapi.Author{Type: codexapi.ByUser}),
+	// kcodex's own, but for the commands in it, which are the model's, and the user has agreed
+	// to them. It is no Fact, though it says how things are: what the user pastes between these
+	// marks would have it said once more, each time, and what runs is no matter of what is said.
+	marked(Permissions, "permissions.instructions", Developer),
 }
 
 var theClock = codexapi.Author{Type: codexapi.ByTool, Namespace: "clock"} // as Codex has it

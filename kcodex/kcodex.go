@@ -171,6 +171,11 @@ type Config struct {
 	// Only where something else holds in what the model does: a container, a
 	// machine that has nothing on it. Lesson 110.
 	BypassApprovals bool
+	// NoPermissionsInstructions keeps from the model what it is told otherwise, unless every
+	// call runs (BypassApprovals): who is asked before a call runs, whether anybody is, and
+	// what they have agreed to already. What runs, and what does not, is the same either
+	// way; the model finds out by trying. Lesson 113.
+	NoPermissionsInstructions bool
 	// Cwd is each session's working directory, an absolute path. "": the
 	// working directory of the process. The commands the user types run
 	// there (package session, RunUserShellCommand); the facade runs none
@@ -1028,6 +1033,7 @@ func New(cfg Config) (*Agent, error) {
 
 			Approvals:       approvals, // Lesson 110
 			ApprovalTimeout: cfg.ApprovalTimeout,
+			TellPermissions: !cfg.NoPermissionsInstructions, // Lesson 113
 
 			Models: cfg.Models,
 			Access: session.AccessPrograms{Program: cfg.AccessProgram, Daybreak: cfg.Daybreak,

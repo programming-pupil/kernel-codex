@@ -16,10 +16,12 @@ import (
 // world is all of it, for a model that was sent items, in the order it is told:
 // the instructions, if they are others than it has (Lesson 84); the user's own
 // (Lesson 82), right after them; where there are tools to look for (Lesson 84);
-// the rules of the directory (Lesson 81); where that is (Lesson 80); the
-// commands it left running; and the administrator's (Lesson 82), last: of two
-// that disagree, the model goes by the later one. So new instructions, which
-// come long after what was added to the old ones, have that said again after
+// the rules of the directory (Lesson 81); what runs, and what the user is asked
+// about (Lesson 113), after them, for a rule may say otherwise, and it is not so;
+// where the directory is (Lesson 80); the commands it left running; and the
+// administrator's (Lesson 82), last: of two that disagree, the model goes by the
+// later one. So new instructions, which come long after what was added to the
+// old ones, have that said again after
 // them (worldstate.Over).
 //
 // Two things the model is told as well are not here. What the program brings
@@ -33,6 +35,7 @@ func (tc *turnContext) world(items []codexapi.Item) []worldstate.Section {
 		worldstate.Over(fragment.ModelInstructions, fragment.DeveloperInstructions, fragment.ForUser(c.DeveloperInstructions)),
 		tc.sources(items),
 		tc.agentsMD(),
+		tc.permissions(items),
 		c.environment(),
 		tc.commands(items),
 		worldstate.Over(fragment.ModelInstructions, fragment.ManagedInstructions, fragment.ForAdmin(c.ManagedInstructions)),
@@ -41,7 +44,7 @@ func (tc *turnContext) world(items []codexapi.Item) []worldstate.Section {
 
 // worldKinds are the kinds of what world tells. Lesson 104.
 var worldKinds = []fragment.Kind{fragment.ModelInstructions, fragment.DeveloperInstructions, fragment.Tools, fragment.AgentsMD,
-	fragment.EnvironmentContext, fragment.CommandSessions, fragment.ManagedInstructions}
+	fragment.Permissions, fragment.EnvironmentContext, fragment.CommandSessions, fragment.ManagedInstructions}
 
 // catchUp is what to tell the model, after items, for it to know the world as
 // it is: before the user's words as a turn starts, and before each request, for

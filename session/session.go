@@ -228,6 +228,10 @@ type Config struct {
 	// ReadOnly are the commands that run without anybody being asked, for they only look;
 	// nil: none does. Lesson 111.
 	ReadOnly *readonly.List
+	// TellPermissions has the model told what runs at once, what the user is asked about,
+	// and what they agreed to already; and told anew once any of it is different. Not set,
+	// it finds out by trying, and what it was told before is taken back. Lesson 113.
+	TellPermissions bool
 	// Approval and Cwd are the approval policy and the working directory
 	// the session starts with; with Engine.ModelName and the effort of
 	// Engine.Reasoning, they are its Settings, which UpdateSettings

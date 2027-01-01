@@ -47,6 +47,10 @@ developer_instructions, in config.toml, is yours as well: it is said after
 kcodex's own instructions, as a rule. instructions, and the text of
 model_instructions_file, are said in their place. An administrator's,
 additional_developer_instructions in requirements.toml, comes last.
+What it says of which calls run, whether you are asked, and what you have agreed
+to, is how it is with approval_policy, and whether anybody is at a terminal here;
+include_permissions_instructions = false leaves it out, and changes nothing of
+what runs.
 -blocks prints it for a person instead: a table of the items, in whose voice
 each speaks, who put it there and how many bytes of the request it takes, and
 about how many tokens (the server counts them: kcodex debug tokens), with
@@ -287,7 +291,8 @@ func keysOf(stack *config.Stack, cfg config.Values) []origin {
 		}
 	}
 	for k, key := range map[fragment.Kind]string{fragment.Instructions: promptKey(cfg), fragment.DeveloperInstructions: "developer_instructions",
-		fragment.ModelInstructions: promptKey(cfg)} { // Lesson 84: a session resumed may have started with others
+		fragment.ModelInstructions: promptKey(cfg),      // Lesson 84: a session resumed may have started with others
+		fragment.Permissions:       "approval_policy"} { // Lesson 113
 		if l := stack.Origins()[key]; l != nil {
 			set(k, key, l.Name())
 		}
@@ -426,6 +431,9 @@ func sayAsExec(ac *kc.Config, stack *config.Stack, cfg config.Values) error {
 		time := cfg.IncludeEnvironmentContextTime
 		ac.Environment = &kc.Environment{NoTime: time != nil && !*time}
 	}
+	if yes := cfg.IncludePermissionsInstructions; yes != nil { // Lesson 113
+		ac.NoPermissionsInstructions = !*yes
+	}
 	home, err := config.Home(os.Getenv("KCODEX_HOME"))
 	if err != nil {
 		return err
@@ -491,6 +499,7 @@ func printBlocks(w io.Writer, req codexapi.ResponsesRequest, old int, from ...or
 		shown, width := min(blockLines, len(lines)), blockWidth
 		switch kind {
 		case fragment.EnvironmentContext, fragment.Tools, // Lesson 80: all of it is worth a look
+			fragment.Permissions,                              // Lesson 113
 			fragment.RemovedTools, fragment.RemovedNamespaces, // Lesson 85
 			fragment.RemovedExecTools:
 			shown, width = len(lines), len(text)

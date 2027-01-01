@@ -719,7 +719,7 @@ func TestSince(t *testing.T) {
 	all := []codexapi.Item{
 		modeltest.Thought(""), text, call, codexapi.ToolOutput(call, "ok"),
 		codexapi.ConfigurationUpdate("high"),
-		fragment.New(fragment.EnvironmentContext, "x"), fragment.New(fragment.AgentsMD, "x"), fragment.New(fragment.ModelInstructions, "x"),
+		fragment.New(fragment.EnvironmentContext, "x"), fragment.New(fragment.AgentsMD, "x"), fragment.New(fragment.ModelInstructions, "x"), fragment.New(fragment.Permissions, "x"),
 		fragment.New(fragment.RemovedTools, "x"), {Type: "additional_tools"},
 		fragment.Low(fragment.LowSummedUp, 5_000), fragment.RoomAgain(20_000), // Lesson 106: neither is so any more
 		fragment.New(fragment.TurnAborted, "x"), brought, codexapi.UserMessage("接着干"),
