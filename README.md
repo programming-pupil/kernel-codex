@@ -132,6 +132,7 @@
 | 110 | `course/110-approval` | 审批：跑命令、改文件、往程序里打字，先问一个人；给他看的一字不差，看不见的字显出来；「不行」说清不要的是什么结果；没人可问就不跑 |
 | 111 | `course/111-read-only` | 命令安全判定：只看不改的命令不用问；名单只写认得的参数，看不懂就问；起动文件换过的名字、目录外面的文件、放钥匙的文件都要问；没人能答时，只跑只看的 |
 | 112 | `course/112-read-only-git` | 只看的 git：仓库自带的配置、钩子、子模块会让 git status 起程序；先让 git 报一遍，不认得的就问，放过去的再盖一层；往外读的、会打印钥匙的也问 |
+| 113 | `course/113-permissions` | 权限说明：哪些要问、哪些准过，写成一条会跟着门变的消息；说的从门算出来，门不读它；工具说明换档不再变 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -160,51 +161,48 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 112 课 只看的 git：仓库自带的配置会起程序，怎么免审批
+## 本分支：第 113 课 权限说明：哪些要问、哪些准过，怎么让模型知道
 
 | | |
 |---|---|
-| 上一课 | `course/111-read-only` |
-| 下一课 | 第 113 课 权限说明：哪些要问、哪些准过，怎么让模型知道（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/111-read-only..course/112-read-only-git` |
+| 上一课 | `course/112-read-only-git` |
+| 下一课 | 第 114 课 提示注入：工具结果里夹带的「指令」怎么办（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/112-read-only-git..course/113-permissions` |
 
-`git status --short` 一个字没变，别人打包发来的仓库里，它就能跑别人的程序：`.git/hooks` 里的一个文件、`.git/config` 里的一行、子模块自己的配置。光看命令不够，还要看它要读的那几个文件。
+用户刚点了「往后都行」，模型下一回在那条命令后面接了个 `| tail -n 1`，又来问。门记住了，模型不知道。这一课不动门，给模型写一张说明：谁来点头，哪些要问，准过哪几条。
 
-**字没变，仓库变了。先让 git 自己报一遍，不认得的就问。**
+**不变的写进工具说明，会变的写成一条消息，接在末尾。说明是给它看的，不是门。**
 
 ```bash
-kcodex exec "看看我改了什么，帮我写一句提交说明" < /dev/null   # 没人能答，git status、git diff 照样看得成
-kcodex debug asked 'git status --short && git diff'      # 不开工，先问一句：要不要我点头，多带了哪几样
-kcodex debug asked 'git branch x' 'git show HEAD:.env'   # 差一个词，就要问
-kcodex sessions approvals -all SESSION_ID                # 没问就跑的，也看得见多带了什么
+kcodex debug prompt-input -blocks "在吗"                                  # 看得见：permissions instructions 那一段
+kcodex debug prompt-input -blocks -c approval_policy=never "在吗"         # 换一档，换一段话，写着是哪儿定的
+kcodex debug prompt-input -blocks -resume SESSION_ID "在吗"               # 续上：前面准过的不算了，整段重说
+kcodex exec -c include_permissions_instructions=false "……"               # 不说；门照旧
 ```
 
-- 问 git（`gitrepo`）：`Look` 起三次 git（每个子模块再三次），问仓库在哪、哪一层写了哪些配置、有哪些子模块。用户自己的和整台机器的照跑；仓库写的，只认 `gitrepo/known.go` 里无害的那些键，别的一律报出来，带文件和行号。钩子只看 `post-index-change`：只看的命令，别的钩子都不跑。
-- 往外读的也报（`Repo.Reads`）：`.git` 里的链接、借来的对象（`objects/info/alternates`）、子模块自己的 `.git`、配置点名要读的文件。有一样落在工作目录外面就问。
-- 会打印内容的 `git diff`、`git show`、`git log -p`：先用同样的参数加 `--name-status` 问 git 会打印哪些文件（`gitrepo.Git.Shown`），里头有 `.env` 这样的名字就问。
-- 判（`readonly/git.go`）：名单里每个子命令一行，认得哪些参数，后面能跟什么。`git -c`、`--git-dir` 一律问。没有 `git grep`：它顺着链接读到外面，也念得出提交进去的 `.env`。
-- 再盖一层（`gitrepo.Calm`）：没问就放的那条，环境里多带几样：不写索引、不下载、关 fsmonitor、关钩子、子模块只看提交号。`filter` 不盖：盖空了，没动过的大文件全报成改过。带了什么记在 `approval.Request.With`。
-- 问的时候说是哪个文件第几行、要起谁。答「往后都行」，那份配置和那个程序一起记下来，改了就再问。给模型的话里只有键名，没有仓库里写的字。
-- `HEAD^` 在开了 `extendedglob` 的 zsh 里是通配：`shellsplit.Command.Pattern`。
+- 说什么（`permissions`）：`State` 是门现在的样子，`Section` 写成一段话，`<permissions instructions>`，开发者身份。措辞都在 `words.go`，每一句怎么量出来的写在注释里。
+- 从哪儿来（`session/permissions.go`）：`whoAgrees` 和判断时用的是同一个次序，`consents.sofar` 就是门记着的那几条。不另存一份。
+- 变了怎么说（`section.Say`）：没变不说；只多准了一条，只说新的；少了一条、换了档，整段重说，开头一句「前面说的不算数了」；门整个关了、不让说了，说过的才收回一句。说过什么从历史里读，压缩、回滚、分叉、续聊都不用另外处理。
+- `worldstate.After`：前面来了一份新的系统提示词，这段就跟着整段再说一遍。
+- 准过的清单：一条一行，命令写成 JSON 字符串，带目录；最新的 20 条、4,000 字节，一条超过 2,000 字节的不列。没列的照样不用再问。
+- 工具说明（`tools.OfferListed`）和系统提示词里，跟着档变的那几句去掉了：会话中途换档，前面一个字节不变。
+- `config.toml` 的 `include_permissions_instructions`，键名照 Codex；库里是 `Config.NoPermissionsInstructions`。
 
-量过的（gpt-6-luna，44 个请求）：git 混在别的命令里写，三趟里没有一次为它问。前面几课真模型写过的 399 条命令，不用问的从 188 条变成 238 条。看一眼，小仓库 15 毫秒，两万个文件的 39 毫秒。
+量过的（gpt-6-luna，59 个请求）：准过一条以后再让它做一遍，不说，8 次没有一次写成准过的那一条，6 次又要问；说了，8 次都一字不差。命令短、或者用户把命令打在话里的时候，不说它也照抄，拉不开差距。换一次档，末尾多约 190 token，原来是约 1,100。
 
 已知的口子：
 
-- 看完到真跑，中间隔着一丁点时间，有人往配置里写一个 `filter` 或 `textconv`，第二道锁盖不住。没有沙箱，堵不住。
-- 直接拿对象号要内容（`git cat-file -p` 加一串十六进制），看不出是哪个文件。
-- 名字不像钥匙的钥匙，认不出来，和上一课一样。
-- 没有 `GIT_CONFIG_COUNT` 的老 git（2.31 以前）一律问。
-- `git clone --shared` 出来的仓库，对象借自外面，每次都问。
-- git 自己的漏洞，名单管不着。
+- 命令行里没人能点头的时候不给 `apply_patch`，所以续聊时换成 `never`，工具表会变一次。工具表在请求最前面的模型（gpt-5.5），这一下缓存还是断。
+- 准过的后面接一个只看的（`| tail`），门照旧要问：放不放归命令规则那课。
+- 说了，它也可能不照做。那就再问一次，和原来一样。
 
-和 Codex 不同：Codex 的名单 2026-08-19 去掉了 git，第二天整张删了，靠沙箱。它自己跑的 git（每轮记一下有没有改动、`/diff`）是盖掉再跑；`/diff` 把 `filter` 也盖空，那是画给人看的。
+和 Codex 不同：Codex 准的是命令开头的几个词，最多列 100 条，短的在前；`never` 那一档只有一句话，不列准过的；整段关掉以后，新准的还会说一句。
 
 ```bash
 make test
-go test -race -v -run 'Git|Found|Whose|Reads|Shown|Submodules|Where|Calm' ./gitrepo ./readonly ./tools ./cmd/kcodex
-go test -v -run 'TestGitSettings' ./readonly        # 你这台机器上的 git 认得的每个键，设成一个小脚本试一遍
-go test -v -run 'TestGitNothing' ./readonly         # 编出来的 git 命令真跑：不许动东西，不许把记号打出来
+go test -race -v -run 'Permissions|TestSay|TestLines|TestMany|TestNoList|TestAfterInstructions|TestWorldAfter|TestPrefix$' ./permissions ./worldstate ./kcodex ./cmd/kcodex ./promptcache
+go test -v -run 'TestPermissionsWalk' ./kcodex        # 随便走 80 段会话：照最后一条说明猜，再和真的比
+go test -v -run 'TestPermissionsCopied' ./kcodex      # 抄一段一模一样的，门不开
 ```
 
 ## 环境
