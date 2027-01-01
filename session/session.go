@@ -29,6 +29,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/promptcache"
 	"github.com/programming-pupil/kernel-codex/quota"
 	"github.com/programming-pupil/kernel-codex/readonly"
+	"github.com/programming-pupil/kernel-codex/remember"
 	"github.com/programming-pupil/kernel-codex/rollout"
 	"github.com/programming-pupil/kernel-codex/shellenv"
 	"github.com/programming-pupil/kernel-codex/spill"
@@ -234,6 +235,11 @@ type Config struct {
 	// time. With ApprovalsOff too: every call runs then but those that a rule stops. nil:
 	// there are none. They are read by whoever starts the session, once. Lesson 115.
 	Rules *execpolicy.Policy
+	// Remember is where what the user says yes to from now on is kept, and read from: what
+	// they said before counts too, in a session with nobody to ask as well. nil: there is no
+	// such yes. Keeps says for which commands it is to be had; nil: remember.Known. Lesson 116.
+	Remember remember.Keeper
+	Keeps    *remember.Table
 	// TellPermissions has the model told what runs at once, what the user is asked about,
 	// and what they agreed to already; and told anew once any of it is different. Not set,
 	// it finds out by trying, and what it was told before is taken back. Lesson 113.

@@ -27,6 +27,7 @@ type ApprovalLine struct {
 	Decision approval.Decision `json:"decision,omitempty"`
 	By       approval.By       `json:"by,omitempty"`
 	Note     string            `json:"note,omitempty"`
+	Kept     string            `json:"kept,omitempty"` // Lesson 116
 	WaitedMS int64             `json:"waited_ms,omitempty"`
 	// Dropped: a rollback dropped the turn (DroppedApprovals). At is when it was
 	// decided, for the line is written later.
@@ -43,7 +44,7 @@ func ApprovalRequested(turn, id, callID string, r approval.Request) Item {
 // id, or "" if nobody was asked.
 func ApprovalResolved(turn, id, callID string, r approval.Request, a approval.Answer) Item {
 	l := ApprovalLine{Type: approvalResolved, TurnID: turn, ID: id, CallID: callID,
-		Decision: a.Decision, By: a.By, Note: a.Note, WaitedMS: a.After.Milliseconds()}
+		Decision: a.Decision, By: a.By, Note: a.Note, Kept: a.Kept, WaitedMS: a.After.Milliseconds()}
 	if id == "" { // no other line has it
 		l.Request = &r
 	}
@@ -92,7 +93,7 @@ func Approvals(lines []Line) []Approval {
 			if at, err := time.Parse(time.RFC3339Nano, a.At); err == nil {
 				all[i].Decided = at
 			}
-			all[i].Answer = approval.Answer{Decision: a.Decision, By: a.By, Note: a.Note, After: time.Duration(a.WaitedMS) * time.Millisecond}
+			all[i].Answer = approval.Answer{Decision: a.Decision, By: a.By, Note: a.Note, Kept: a.Kept, After: time.Duration(a.WaitedMS) * time.Millisecond}
 		}
 	}
 	return all

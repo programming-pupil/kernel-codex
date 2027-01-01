@@ -102,7 +102,7 @@ var ErrDecision = errors.New("session: that is no answer to whether a call may r
 // It is gone when the session is closed. Whoever resumes it is asked again: they
 // may be somebody else, days later, and nothing on the screen says what was
 // agreed to then. So is Codex's; what is to hold for good is a rule, and goes
-// to a file where the user can read it (Lesson 116).
+// to a file where the user can read it (Config.Remember, Lesson 116).
 type consents struct {
 	open waitlist[approval.Answer]
 	line line
@@ -133,6 +133,11 @@ func (tc *turnContext) approve(_ context.Context, call codexapi.Item, r approval
 			return a.Decision.Allows(), a.Refusal(r)
 		}
 	}
+	keep, noKeep := r.Keep, r.NoKeep // for whoever is asked: of what nobody is, there is nothing to say
+	if tc.cfg.Remember == nil {
+		keep = nil // a program's own tool may say what to keep, and there is no place for it
+	}
+	r.Keep, r.NoKeep = nil, ""
 	never := tc.cfg.Settings().Approval == ApprovalNever
 	switch {
 	case r.Need == approval.Forbidden: // Lesson 115
@@ -161,6 +166,7 @@ func (tc *turnContext) approve(_ context.Context, call codexapi.Item, r approval
 		r.Origins = tc.origins(r)
 		return decided(approval.Answer{Decision: approval.Denied, By: approval.ByNobody})
 	}
+	r.Keep, r.NoKeep = keep, noKeep
 	at := tc.approvals.line.stand()
 	return func(ctx context.Context) (bool, string) {
 		defer at.leave()
@@ -183,8 +189,18 @@ func (tc *turnContext) askApproval(ctx context.Context, call codexapi.Item, r ap
 		tc.resolved(engine.ApprovalResolved{CallID: call.CallID, Request: r, Answer: a})
 		return a
 	}
+	if ctx.Err() == nil { // and so here, from now on: Lesson 116
+		if hits := tc.keptBy(r); hits != nil {
+			r.Rules, r.Keep, r.NoKeep = hits, nil, ""
+			a := approval.Answer{Decision: approval.Approved, By: approval.ByRule}
+			tc.resolved(engine.ApprovalResolved{CallID: call.CallID, Request: r, Answer: a})
+			return a
+		}
+	}
 	r = p.since(r)
-	r.Origins = tc.origins(r) // Lesson 114
+	if r.Origins = tc.origins(r); len(r.Origins) > 0 && len(r.Keep) > 0 { // Lesson 114
+		r.Keep, r.NoKeep = nil, notTheirs
+	}
 	within := tc.cfg.ApprovalTimeout
 	var until time.Time
 	start := time.Now() // the time runs from when they see it
@@ -215,6 +231,9 @@ func (tc *turnContext) askApproval(ctx context.Context, call codexapi.Item, r ap
 		a = approval.Answer{Decision: approval.Denied, By: approval.ByTimeout}
 	}
 	a.After = time.Since(start)
+	if a.Decision == approval.ApprovedFromNowOn { // before the one behind it is looked at
+		a = tc.keep(a, r, call.CallID)
+	}
 	tc.resolved(engine.ApprovalResolved{ID: id, CallID: call.CallID, Request: r, Answer: a})
 	if a.Decision == approval.Abort {
 		// The loop stops the turn next (takeApproval). Until then this call
@@ -235,6 +254,11 @@ func check(a approval.Answer, r approval.Request) error {
 	case approval.ApprovedForSession:
 		if r.Keys() == nil {
 			return fmt.Errorf("%w: %s cannot be approved from now on, only each time", ErrDecision, r.Tool)
+		}
+		return nil
+	case approval.ApprovedFromNowOn: // Lesson 116
+		if len(r.Keep) == 0 {
+			return fmt.Errorf("%w: %s cannot be approved from now on, for good", ErrDecision, r.Tool)
 		}
 		return nil
 	}
@@ -373,7 +397,7 @@ func (s *Session) takeApproval(op ApprovalAnswer) (turn string, err error) {
 	if op.By == approval.BySession {
 		return "", fmt.Errorf("%w: %q by %q", ErrDecision, op.Decision, op.By)
 	}
-	op.By, op.After = cmp.Or(op.By, approval.ByUser), 0
+	op.By, op.After, op.Kept = cmp.Or(op.By, approval.ByUser), 0, ""
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if err := p.open.answer(op.ID, op.Answer); err != nil {

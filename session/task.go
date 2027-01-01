@@ -393,6 +393,9 @@ func (tc *turnContext) leg(ctx context.Context, m models.Info, cfg engine.Config
 	if tc.cfg.FitOutputs { // Lesson 106
 		turn.Fits = tc.fitted.of
 	}
+	if k := tc.cfg.Remember; k != nil { // Lesson 116
+		turn.Kept, turn.Keeps = k.Rules, tc.cfg.keeps()
+	}
 	turn.Remaining = func() (int64, bool) { // Lesson 106
 		if r := tc.left.Load(); r != nil {
 			return r.Tokens, r.Known
