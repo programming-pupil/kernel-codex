@@ -1,0 +1,245 @@
+// Package approval is what a person is asked before a call runs that
+// changes something, and what they said (Lesson 110).
+//
+// So far kcodex gave the model a shell, or did not. With one, whatever the
+// model wrote ran: it cleared a build cache in the middle of a command that
+// had begun as a look around. This package has the words for the third way:
+// show it to somebody first.
+//
+//   - Request is one call to be agreed to: what will run, to the letter, where,
+//     and whether it has to be asked for at all (Need).
+//   - Answer is what came of it, and who said so.
+//   - Request.Keys is what "from now on" covers: the same thing, in the same
+//     place, and the same program behind the name (Programs).
+//   - Show makes visible what a terminal would hide.
+//   - Answer.Refusal is what the model reads of a call that did not run.
+//
+// It asks nobody itself: the session does (package session), through whoever
+// embeds kcodex.
+package approval
+
+import (
+	"cmp"
+	"encoding/json"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+)
+
+// Need says whether a call has to be agreed to. The zero value asks: a tool
+// that does not say what it is, is asked about.
+type Need int
+
+const (
+	// Ask: if there is anybody to ask. If not, the call runs: it is a tool of
+	// the program's own that says nothing of itself, or one the user turned on
+	// knowing what it does.
+	Ask Need = iota
+	// Must: nobody agreed, and it does not run.
+	Must
+	// Free: it changes nothing outside the conversation.
+	Free
+)
+
+// Kind is what sort of thing is to be agreed to: how it is shown.
+type Kind string
+
+const (
+	Tool    Kind = ""        // a call of some tool: its name and its arguments
+	Command Kind = "command" // a shell command
+	Keys    Kind = "keys"    // input to a program that runs
+	Patch   Kind = "patch"   // changes to files
+)
+
+// Request is a call that is to be agreed to.
+type Request struct {
+	Need Need   `json:"-"`
+	Kind Kind   `json:"kind,omitempty"`
+	Tool string `json:"tool"` // its name, as the model calls it
+	// Text is what will run, to the letter: the command, the patch, the
+	// input, the arguments. Show it with Show: it may hold anything.
+	Text string `json:"text"`
+	Dir  string `json:"dir,omitempty"`  // where
+	Home string `json:"home,omitempty"` // where the session works: Dir may be anywhere
+	// Of a command: the shell, and how it is started.
+	Shell string `json:"shell,omitempty"`
+	Login bool   `json:"login,omitempty"`
+	TTY   bool   `json:"tty,omitempty"`
+	// Into is the command of the program that gets the keys.
+	Into string `json:"into,omitempty"`
+	// Paths are the files a patch writes, absolute.
+	Paths []string `json:"paths,omitempty"`
+	// Runs are the files that are the programs Text runs, or names (Programs).
+	Runs []File `json:"runs,omitempty"`
+	// Unclear: it may run a file of which Text does not plainly say which it is,
+	// so nobody can tell later whether it is the same. "From now on" is not to
+	// be had.
+	Unclear bool `json:"unclear,omitempty"`
+	// Reason is why, in the model's words. Nobody has checked them: whoever
+	// shows them says whose they are.
+	Reason string `json:"reason,omitempty"`
+	// Same, if not "", is what has to be the same for "from now on" to cover a
+	// call, in the place of Text: for a picture, not each prompt anew.
+	Same string `json:"same,omitempty"`
+	// Once: "from now on" is not to be had.
+	Once bool `json:"once,omitempty"`
+	// Script is the call that is a script, if it is the script that makes
+	// this one (Lesson 70).
+	Script string `json:"script,omitempty"`
+	// Changed are files of Runs that are not what they were when the user
+	// agreed to this before, or while they thought about it.
+	Changed []string `json:"changed,omitempty"`
+}
+
+// Outside is what of it is not below Home, or Dir, if there is no Home: the Paths
+// of a patch, for what it calls docs/a.md may be anywhere, if docs is a link, and
+// its text does not say so; or Dir, where it runs, if it has no Paths.
+func (r Request) Outside() []string {
+	home := real(cmp.Or(r.Home, r.Dir))
+	at := r.Paths
+	if len(at) == 0 && r.Dir != "" {
+		at = []string{real(r.Dir)}
+	}
+	var out []string
+	for _, p := range at {
+		if rel, err := filepath.Rel(home, p); err != nil || !filepath.IsLocal(rel) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// real is path with the links in it followed, if it is there.
+func real(path string) string {
+	if p, err := filepath.EvalSymlinks(path); err == nil {
+		return p
+	}
+	return path
+}
+
+// Is says whether r is the call that o was: whether whoever agreed to o has
+// agreed to r. Not what is said about it, but what will run.
+func (r Request) Is(o Request) bool {
+	return r.sameWords(o) && len(r.changed(o)) == 0
+}
+
+func (r Request) sameWords(o Request) bool {
+	return r.Need == o.Need && r.Kind == o.Kind && r.Tool == o.Tool && r.Text == o.Text && r.Dir == o.Dir && r.Shell == o.Shell &&
+		r.Login == o.Login && r.TTY == o.TTY && r.Into == o.Into && slices.Equal(r.Paths, o.Paths)
+}
+
+// changed are the files that r runs and that are not what o ran, and those it
+// does not run any more.
+func (r Request) changed(o Request) []string {
+	was := map[string]string{}
+	for _, f := range o.Runs {
+		was[f.Path] = f.Sum
+	}
+	var paths []string
+	for _, f := range r.Runs {
+		if was[f.Path] != f.Sum {
+			paths = append(paths, f.Path)
+		}
+		delete(was, f.Path)
+	}
+	for _, f := range o.Runs {
+		if _, gone := was[f.Path]; gone {
+			paths = append(paths, f.Path)
+		}
+	}
+	return paths
+}
+
+// Since is r, asked about because o, which was agreed to, is not r any more: if
+// that is for the files it runs alone, they are r.Changed.
+func (r Request) Since(o Request) Request {
+	if r.sameWords(o) {
+		r.Changed = r.changed(o)
+	}
+	return r
+}
+
+// Keys are what an answer "from now on" is remembered under, and what a later
+// call has to have all of; none: nothing is remembered, every call is asked
+// for.
+//
+// A command is the same if it is written the same (but for the space around
+// it), in the same directory, with the same shell, and the program it names is
+// the same file, to the byte: whoever agreed to "sh fix.sh" agreed to what
+// fix.sh said then. A patch has a key for each file: who lets the model change
+// two files lets it change either. Codex's keys are these, without the
+// programs (core/src/tools/approvals.rs, cache_keys).
+func (r Request) Keys() []string {
+	if r.Once || r.Unclear {
+		return nil
+	}
+	key := func(parts any) string {
+		b, _ := json.Marshal(parts) // strings and bools: it cannot fail
+		return string(b)
+	}
+	if r.Kind == Patch {
+		var ks []string
+		for _, p := range r.Paths {
+			ks = append(ks, key([]string{string(Patch), p}))
+		}
+		return ks
+	}
+	what := r.Same
+	if what == "" {
+		what = strings.TrimSpace(r.Text)
+	}
+	type program struct{ Path, Sum string }
+	ps := []program{}
+	for _, f := range r.Runs {
+		ps = append(ps, program{f.Path, f.Sum})
+	}
+	return []string{key(struct {
+		Kind             Kind
+		Tool, What       string
+		Dir, Shell, Into string
+		Login, TTY       bool
+		Runs             []program
+	}{r.Kind, r.Tool, what, r.Dir, r.Shell, r.Into, r.Login, r.TTY, ps})}
+}
+
+// Decision is what was decided, in Codex's words (ReviewDecision).
+type Decision string
+
+const (
+	// Approved: this once.
+	Approved Decision = "approved"
+	// ApprovedForSession: and whatever has the same Keys, while this session
+	// is open.
+	ApprovedForSession Decision = "approved_for_session"
+	// Denied: it does not run, and the turn goes on.
+	Denied Decision = "denied"
+	// Abort: it does not run, and the turn stops: the user has something to
+	// say.
+	Abort Decision = "abort"
+)
+
+// Allows says whether the call may run. What is no decision allows nothing.
+func (d Decision) Allows() bool { return d == Approved || d == ApprovedForSession }
+
+// By is who decided.
+type By string
+
+const (
+	ByUser    By = "user"    // whoever was asked, now
+	BySession By = "session" // the user, before: ApprovedForSession
+	ByPolicy  By = "policy"  // the approval policy is never
+	ByNobody  By = "nobody"  // there is nobody to ask
+	ByTimeout By = "timeout" // nobody answered in time
+	ByStop    By = "stop"    // the turn was stopped before anybody did
+)
+
+// Answer is what came of a Request.
+type Answer struct {
+	Decision Decision `json:"decision"`
+	// Note is what the user says to it, for the model: "leave dist alone".
+	Note string `json:"note,omitempty"`
+	By   By     `json:"by,omitempty"` // the session sets it: who answers does not say who they are
+	// After is how long the call waited for it.
+	After time.Duration `json:"-"`
+}
