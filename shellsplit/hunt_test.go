@@ -315,7 +315,11 @@ func TestHuntGivesUp(t *testing.T) {
 	}
 	for _, line := range []string{deep, strings.Repeat("sh -c ", 30) + "ls", strings.Repeat("ls;", 30_000), strings.Repeat("env -S ", 300), strings.Repeat("find -exec ", 300),
 		strings.Repeat("find -exec ", 5000), strings.Repeat("xargs -I a ", 5000), strings.Repeat("sudo ", 12_000), strings.Repeat("eval ", 12_000), strings.Repeat("env -S ", 9000), strings.Repeat("watch ", 9000),
-		strings.Repeat("- ", 30_000), strings.Repeat("$(", 30_000), strings.Repeat("((", 30_000), strings.Repeat("echo a|sh|", 6000), strings.Repeat("git $x;", 9000), strings.Repeat("x", 64<<10+1), strings.Repeat("eval ", 18) + strings.Repeat("a ", 30_000)} {
+		strings.Repeat("- ", 30_000), strings.Repeat("$(", 30_000), strings.Repeat("((", 30_000), strings.Repeat("echo a|sh|", 6000), strings.Repeat("git $x;", 9000), strings.Repeat("x", 64<<10+1), strings.Repeat("eval ", 18) + strings.Repeat("a ", 30_000),
+		// Of these, each word once had all that are behind it gone through, and what had given up went on all the same: 15
+		// seconds for one line.
+		strings.Repeat("! fd -x ", 8000), strings.Repeat("{ - ", 16_000), strings.Repeat("{ $x ", 13_000), strings.Repeat("{ repeat 3 ", 5900), strings.Repeat("((<(a) ", 9000), strings.Repeat("${", 32_000),
+		"xargs " + strings.Repeat("-I a ", 6000) + strings.Repeat("a ", 15_000), "[[ " + strings.Repeat("a ", 15_000) + strings.Repeat("<", 30_000) + strings.Repeat(" ]] ; git $x", 2500)} {
 		start := time.Now()
 		all := shellsplit.Hunt(line)
 		if !slices.ContainsFunc(all, func(f shellsplit.Found) bool { return f.Any == shellsplit.TooMuch || !f.Words[0].Known() }) && !strings.HasPrefix(line, "sh -c") { // of xargs -I a xargs, the second is x…rgs

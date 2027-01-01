@@ -164,7 +164,19 @@ type simple struct {
 	file  bool     // < file
 
 	before *simple // what is in front of it with a |
+
+	looked int // how many of words asks has seen, and what it is then
+	is     test
 }
+
+// test is how far a [[ … ]] has come.
+type test int
+
+const (
+	soon   test = iota // its first word may come yet
+	within             // it is one, with no ]] yet
+	over               // it was one, or is another command
+)
 
 func (r *huntReader) at(what string) bool { return strings.HasPrefix(r.s[r.i:], what) }
 
@@ -177,6 +189,10 @@ func (r *huntReader) list(inside bool) {
 	}
 	c := simple{from: r.i}
 	for r.i < len(r.s) {
+		if r.lost { // whoever called for this has read enough, too
+			r.i = len(r.s)
+			return
+		}
 		b := r.s[r.i]
 		switch {
 		case strings.IndexByte("()|&<>\n", b) >= 0 && c.asks() && !r.at("<(") && !r.at(">("): // [[ $x =~ ^(a|b)$ ]]
@@ -256,8 +272,8 @@ var setsAll = regexp.MustCompile(`(^|\s)[A-Za-z_][A-Za-z0-9_]*\+?=$`)
 // open is for what should have been closed before the text ended. Then the line is broken, or
 // it was read another way than a shell reads it: what should not be in the quotes, is.
 func (r *huntReader) open(from int) {
-	if !r.lost {
-		r.all = append(r.all, r.any(r.s[from:], Open))
+	if text := r.s[from:]; r.spend(len(text), text) {
+		r.all = append(r.all, r.any(text, Open))
 	}
 }
 
@@ -280,8 +296,16 @@ func (c *simple) cases() (n int) {
 
 // asks says whether c is a [[ with no ]] yet: no other command begins in there.
 func (c *simple) asks() bool {
-	i := slices.IndexFunc(c.words, func(w Word) bool { return !w.front() })
-	return i >= 0 && c.words[i].own && c.words[i].Text == "[[" && !slices.ContainsFunc(c.words[i:], func(w Word) bool { return w.own && w.Text == "]]" })
+	for ; c.looked < len(c.words); c.looked++ { // each word once: it is asked at every bracket
+		switch w := c.words[c.looked]; {
+		case c.is == soon && w.front():
+		case c.is == soon && w.own && w.Text == "[[":
+			c.is = within
+		case c.is == soon, w.own && w.Text == "]]":
+			c.is = over
+		}
+	}
+	return c.is == within
 }
 
 // inner reads commands between brackets, or only words. It returns what the lines below are for.
@@ -714,6 +738,9 @@ var inFront = []string{"!", "{", "}", "if", "then", "elif", "else", "fi", "while
 
 // command notes the command ws, and what it starts in its turn. c is where it was read.
 func (r *huntReader) command(ws []Word, text string, c *simple) {
+	if r.lost {
+		return
+	}
 	for len(ws) > 0 && ws[0].front() {
 		timed := ws[0].Text == "time"
 		r.fed = r.fed || ws[0].Text == "coproc"
@@ -738,7 +765,7 @@ func (r *huntReader) command(ws []Word, text string, c *simple) {
 		case "for", "foreach", "select", "case", "function": // for x in a b
 			return
 		case "repeat": // repeat 3 …
-			if len(ws) > 2 {
+			if len(ws) > 2 && r.spend(len(ws), text) {
 				r.command(ws[2:], text, c)
 			}
 			return
@@ -793,6 +820,9 @@ func (r *huntReader) command(ws []Word, text string, c *simple) {
 		return
 	case name == "find", name == "gfind", name == "fd", name == "fdfind":
 		for i, w := range ws {
+			if r.lost {
+				return
+			}
 			if i > 0 && slices.Contains([]string{"-exec", "-execdir", "-ok", "-okdir", "-x", "-X", "--exec", "--exec-batch"}, w.Text) {
 				rest, in := ws[i+1:], *c
 				for j, w := range rest { // up to \; or {} +
@@ -840,6 +870,9 @@ func (r *huntReader) command(ws []Word, text string, c *simple) {
 		}
 	case "xargs": // it adds words to the command, from what it reads
 		for _, o := range said {
+			if !r.spend(len(rest), text) {
+				return
+			}
 			switch o.name {
 			case "-I", "--replace", "-i":
 				rest = filling(rest, cmp.Or(o.value, "{}"), false)
