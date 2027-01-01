@@ -113,30 +113,33 @@ func (f *File) Keep(words [][]string, from From) (place string, err error) {
 
 // add writes them to the file, and says in which lines they are.
 func (f *File) add(words [][]string, from From) (at []int, err error) {
-	err = change(f.path, func(text string, old *execpolicy.Policy) (string, error) {
-		if text == "" {
-			text = "# What you said yes to from now on, in " + oneLine(f.project) + ". kcodex adds to it as you do.\n" +
-				"# It takes them for a little less than they say: for nothing outside of the project, for no other thing\n" +
-				"# to do (make test deploy), nor with options like go test -exec. To take one back: kcodex execpolicy remove.\n" +
-				"# What you write yourself goes in another file: default.rules, in the folder above.\n"
-		}
-		at = make([]int, len(words))
-		lines := strings.Count(text, "\n")
+	at = make([]int, len(words))
+	err = change(f.path, func(text string, rules *execpolicy.Policy) (string, error) {
 		for i, w := range words {
-			if r := same(old, w); r != nil {
-				at[i] = r.Line
-				continue
-			}
-			text += "\n" + f.note(from) + "\n" + Text(w) + "\n"
-			lines += 3
-			at[i] = lines
-			r := Rule(w)
-			r.Line = lines
-			old.Rules = append(old.Rules, r)
+			text, at[i] = f.with(text, rules, w, f.note(from))
 		}
 		return text, nil
 	})
 	return at, err
+}
+
+// with is text, the file, with the rule for words in it, and in which line: at the end, below the line note, if
+// it is not there already. rules are those of text, and then those of what it returns.
+func (f *File) with(text string, rules *execpolicy.Policy, words []string, note string) (string, int) {
+	if r := same(rules, words); r != nil {
+		return text, r.Line
+	}
+	if text == "" {
+		text = "# What you said yes to from now on, in " + oneLine(f.project) + ". kcodex adds to it as you do.\n" +
+			"# It takes them for a little less than they say: for nothing outside of the project, for no other thing\n" +
+			"# to do (make test deploy), nor with options like go test -exec. To take one back: kcodex execpolicy remove.\n" +
+			"# What you write yourself goes in another file: default.rules, in the folder above.\n"
+	}
+	text += "\n" + note + "\n" + Text(words) + "\n"
+	r := Rule(words)
+	r.Line = strings.Count(text, "\n")
+	rules.Rules = append(rules.Rules, r)
+	return text, r.Line
 }
 
 // same is the rule in p for just these words; nil: there is none. One for fewer does not take
@@ -264,28 +267,36 @@ var ErrNotKept = errors.New("nothing of the kind is kept")
 // than kcodex knows: it is left for them to take out.
 func Remove(path string, words []string) (gone Kept, err error) {
 	err = change(path, func(text string, rules *execpolicy.Policy) (string, error) {
-		all, want := kept(text, rules), Rule(words).String()
-		i := slices.IndexFunc(all, func(k Kept) bool { return k.Decision == execpolicy.Allow && k.String() == want })
-		if i < 0 {
-			return "", ErrNotKept
-		}
-		gone = all[i]
-		lines := strings.SplitAfter(text, "\n")
-		first, last := gone.Line-1, gone.Line // in lines, last is not
-		if strings.TrimSpace(lines[first]) != Text(words) {
-			return "", fmt.Errorf("%s was changed by hand: take it out there", gone.At())
-		}
-		if gone.Note != "" {
-			first--
-			if first > 0 && strings.TrimSpace(lines[first-1]) == "" { // and the empty line Keep put in front
-				first--
-			}
-		}
-		rules.Rules = slices.Delete(rules.Rules, i, i+1)
-		for _, r := range rules.Rules[i:] {
-			r.Line -= last - first
-		}
-		return strings.Join(slices.Delete(lines, first, last), ""), nil
+		var next string
+		next, gone, err = without(text, rules, words)
+		return next, err
 	})
 	return gone, err
+}
+
+// without is text, the file, without the rule for words and the line above it. rules are those of text, and
+// then those of what it returns.
+func without(text string, rules *execpolicy.Policy, words []string) (next string, gone Kept, err error) {
+	all, want := kept(text, rules), Rule(words).String()
+	i := slices.IndexFunc(all, func(k Kept) bool { return k.Decision == execpolicy.Allow && k.String() == want })
+	if i < 0 {
+		return "", gone, ErrNotKept
+	}
+	gone = all[i]
+	lines := strings.SplitAfter(text, "\n")
+	first, last := gone.Line-1, gone.Line // in lines, last is not
+	if strings.TrimSpace(lines[first]) != Text(words) {
+		return "", gone, fmt.Errorf("%s was changed by hand: take it out there", gone.At())
+	}
+	if gone.Note != "" {
+		first--
+		if first > 0 && strings.TrimSpace(lines[first-1]) == "" { // and the empty line Keep put in front
+			first--
+		}
+	}
+	rules.Rules = slices.Delete(rules.Rules, i, i+1)
+	for _, r := range rules.Rules[i:] {
+		r.Line -= last - first
+	}
+	return strings.Join(slices.Delete(lines, first, last), ""), gone, nil
 }

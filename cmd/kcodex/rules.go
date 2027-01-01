@@ -108,7 +108,7 @@ func (p *execPrinter) rulesSay(r approval.Request, whole bool) (more int) {
 const rulesShown = 3
 
 const execPolicyUsage = `Usage: kcodex execpolicy list
-       kcodex execpolicy review
+       kcodex execpolicy review [-fix|-undo]
        kcodex execpolicy remove WORDS...
        kcodex execpolicy check -rules FILE [-rules FILE]... [-pretty] [-resolve-host-executables] -- COMMAND [ARGUMENT]...
 
@@ -120,7 +120,9 @@ them: kcodex execpolicy remove make test.
 
 review: goes through the rules that let commands run, with what became of the commands
 in the sessions that are left: which rules nobody needs, which let more run than they are
-used for, and what you say yes to again and again. It changes nothing.
+used for, and what you say yes to again and again. It changes nothing. With -fix it
+asks you about each that kcodex can do itself, in the file it keeps for you; what
+somebody wrote stays as it is. -undo takes the last -fix back.
 
 check: what the rules in FILE say of a command, as JSON: each rule that is about it, and
 what comes of them. It is for whoever writes rules; COMMAND does not run. It takes

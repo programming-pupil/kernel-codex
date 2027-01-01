@@ -150,7 +150,7 @@ YOU SAID YES TO THESE, TOO, AND THERE IS NO RULE TO HAVE
       nobody put it on the list of what one can say yes to for good
 
 With the 5 changes that kcodex can make itself, had the same commands come again: 10 questions, and not 27 (19 fewer, 2 more).
-Nothing was changed.
+Nothing was changed. kcodex execpolicy review -fix asks you about each.
 What somebody wrote only an editor changes: where it is stands next to it.
 `
 

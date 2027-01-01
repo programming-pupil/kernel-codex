@@ -15,29 +15,55 @@ import (
 	"github.com/programming-pupil/kernel-codex/remember"
 	"github.com/programming-pupil/kernel-codex/rollout"
 	"github.com/programming-pupil/kernel-codex/rulereview"
+	"github.com/programming-pupil/kernel-codex/shellenv"
 )
 
 // Lesson 117: the rules, gone through once in a while. kcodex lays out what each let run and what would be
-// without it; what becomes of it the user says.
+// without it; what becomes of it the user says, one by one. It changes its own file only, and
+// only for who sits at a terminal: a model that could run this would write itself a pass.
 
-// runExecPolicyReview prints the sheet.
+// runExecPolicyReview prints the sheet, and with -fix asks about what of it kcodex can do itself.
 func runExecPolicyReview(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("execpolicy review", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.Usage = func() { fmt.Fprint(stderr, execPolicyUsage) }
+	fix := fs.Bool("fix", false, "ask about each, and do what you say yes to")
+	undo := fs.Bool("undo", false, "take the last -fix back")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	if fs.NArg() > 0 {
+	if fs.NArg() > 0 || *fix && *undo {
 		fmt.Fprint(stderr, execPolicyUsage)
 		return 2
+	}
+	refused := ""
+	switch {
+	case !*fix && !*undo:
+	case os.Getenv(shellenv.ThreadID) != "":
+		refused = "this runs in a session: what may run there without a question, no command of it says. Run it yourself"
+	case *fix && (!isTerminal(stdin) || !isTerminal(stderr) || !isTerminal(stdout)):
+		refused = "there is no terminal to ask you on"
+	}
+	if refused != "" && *undo {
+		fmt.Fprintln(stderr, "kcodex:", refused)
+		return 1
 	}
 	r, code := openReview(stderr)
 	if r == nil {
 		return code
 	}
-	r.print(stdout, false)
-	return 0
+	if *undo {
+		return r.undo(stdout, stderr)
+	}
+	r.print(stdout, *fix && refused == "")
+	if !*fix {
+		return 0
+	}
+	if refused != "" {
+		fmt.Fprintf(stderr, "kcodex: nothing was changed: %s\n", refused)
+		return 1
+	}
+	return r.fix(stdout, stderr)
 }
 
 // ruleReview is what runExecPolicyReview has in hand.
@@ -201,7 +227,7 @@ func (r *ruleReview) print(w io.Writer, asks bool) {
 	}
 	if len(gone)+len(s.Add) > 0 {
 		r.questions(w, "With the "+plural(len(gone)+len(s.Add), "change")+" that kcodex can make itself", r.Again(r.Rules, r.after(gone, s.Add)))
-		fmt.Fprintln(w, "Nothing was changed.")
+		fmt.Fprintln(w, "Nothing was changed. kcodex execpolicy review -fix asks you about each.")
 	}
 	if len(s.Take) > len(gone) {
 		fmt.Fprintln(w, "What somebody wrote only an editor changes: where it is stands next to it.")
