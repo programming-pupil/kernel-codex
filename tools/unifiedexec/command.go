@@ -218,6 +218,8 @@ type Command struct {
 	// the policy sets.
 	Env              shellenv.Env
 	ThreadID, CallID string
+	// Permissions is the name of the profile it is started under (shellenv.PermissionProfile). Lesson 119.
+	Permissions string
 
 	// With is put over all of that, each NAME=value: the policy's too. Lesson 112.
 	With []string
@@ -351,7 +353,7 @@ func (c Command) Environment() []shellenv.Var {
 
 // labels is c as its environment is to know it.
 func (c Command) labels() shellenv.Command {
-	return shellenv.Command{ThreadID: c.ThreadID, ToolCallID: c.CallID, Defaults: c.execEnv()}
+	return shellenv.Command{ThreadID: c.ThreadID, ToolCallID: c.CallID, PermissionProfile: c.Permissions, Defaults: c.execEnv()}
 }
 
 // follow makes a command of cmd, which run is, started, and which writes to what out

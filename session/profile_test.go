@@ -1,6 +1,7 @@
 package session
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -17,6 +18,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/fragment"
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
+	"github.com/programming-pupil/kernel-codex/rollout"
 	"github.com/programming-pupil/kernel-codex/tools"
 )
 
@@ -224,6 +226,60 @@ func TestPermissionsAgreed(t *testing.T) {
 	turn("wide", true) // not what they said the time before, either
 	if perms, _ := toldOf(m.Prompts()[4]); !strings.Contains(perms[len(perms)-1], "the working directory: read only\n") || strings.Contains(perms[len(perms)-1], "touch a") {
 		t.Errorf("told: %q", perms)
+	}
+}
+
+// TestPermissionsNamed: a command knows the name of what holds, and the session's file the one that was asked for.
+func TestPermissionsNamed(t *testing.T) {
+	const cmd = `echo "$KCODEX_PERMISSION_PROFILE"`
+	m := modeltest.New(t, modeltest.Calls(execCall(t, "c1", cmd)), modeltest.Answer("好了。"), modeltest.Calls(execCall(t, "c2", cmd)), modeltest.Answer("好了。"))
+	rec := newRollout(t, t.TempDir(), nil)
+	s, _ := shelled(t, m, func(c *Config) {
+		c.Approvals = ApprovalsOff
+		c.Permissions, _ = byName(t)("shop")
+		c.PermissionsFor = byName(t)
+		c.Rollout = rec
+	})
+	begin(t, s, "一")
+	settled(t, s)
+	if _, err := s.UpdateSettings(t.Context(), SettingsUpdate{Permissions: Value("gone")}); err != nil {
+		t.Fatal(err)
+	}
+	begin(t, s, "二")
+	settled(t, s)
+	got := outputs(m)
+	if !strings.Contains(got["c1"], "shop\n") || !strings.Contains(got["c2"], "office\n") {
+		t.Errorf("%q", got)
+	}
+	if err := s.ShutdownAndWait(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := rollout.Load(rec.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for i, l := range saved.Lines {
+		var p struct {
+			Permissions string `json:"permission_profile"`
+			Settings    struct {
+				Permissions string `json:"permission_profile"`
+			} `json:"thread_settings"`
+		}
+		if err := json.Unmarshal(l.Payload, &p); err != nil {
+			t.Fatal(err)
+		}
+		if name := p.Permissions + p.Settings.Permissions; name != "" {
+			names = append(names, name)
+			until := *saved
+			until.Lines = saved.Lines[:i+1]
+			if got := Restore(&until).Permissions(); got != name {
+				t.Errorf("up to line %d it went by %q, want %q", i, got, name)
+			}
+		}
+	}
+	if want := []string{"shop", "gone", "gone"}; !slices.Equal(names, want) { // a turn, the change, a turn
+		t.Errorf("%q, want %q", names, want)
 	}
 }
 

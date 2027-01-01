@@ -66,6 +66,9 @@ type Turn struct {
 	// session, which it names (shellenv.ThreadID). Lesson 53.
 	Env      shellenv.Env
 	ThreadID string
+	// Permissions is the name of the profile of permissions in force, which they have in their
+	// environment: what Door is made of. Lesson 119.
+	Permissions string
 	// Shell is how the commands start: in which shell, as a login shell or
 	// not, with a snapshot of its startup files or without. Lesson 54.
 	Shell usershell.Commands
@@ -421,7 +424,7 @@ func (execCommand) HandleParts(ctx context.Context, call Call) (codexapi.Result,
 		return codexapi.Result{Text: out, Data: unifiedexec.Data{Output: out, ExitCode: new(int), WallTimeSeconds: time.Since(start).Seconds()}}, err
 	}
 	c := unifiedexec.Command{Line: args.Cmd, Dir: dir, TTY: args.TTY,
-		Env: call.Turn.Env, ThreadID: call.Turn.ThreadID, CallID: call.ID, // Lesson 53
+		Env: call.Turn.Env, ThreadID: call.Turn.ThreadID, CallID: call.ID, Permissions: call.Turn.Permissions, // Lessons 53 and 119
 		With:  approval.Of(ctx).With, // Lesson 112
 		Shell: sh, Login: login, Wash: call.Turn.Wash, Screen: call.Turn.Screens}
 	if login {

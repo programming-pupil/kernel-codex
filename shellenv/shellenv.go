@@ -107,14 +107,19 @@ const (
 	// ToolCallID is the id of the call that runs the command. Codex's
 	// CODEX_TOOL_CALL_ID.
 	ToolCallID = "KCODEX_TOOL_CALL_ID"
+	// PermissionProfile is the name of the profile of permissions that holds as the command starts. Codex's
+	// CODEX_PERMISSION_PROFILE. A script may go by it to say why it did not get on; that it may do something it
+	// does not say. Lesson 119.
+	PermissionProfile = "KCODEX_PERMISSION_PROFILE"
 )
 
 // Command is the command an environment is for.
 type Command struct {
 	// ThreadID and ToolCallID go into the variables of the same name. One
 	// that is "" is not set, not even to what the program inherited: a
-	// kcodex that runs in a command of another has its outer one's.
-	ThreadID, ToolCallID string
+	// kcodex that runs in a command of another has its outer one's. So does
+	// PermissionProfile (Lesson 119).
+	ThreadID, ToolCallID, PermissionProfile string
 	// Defaults are what kcodex sets for the command: over what it
 	// inherits, but not over what the policy's Set says.
 	Defaults [][2]string
@@ -176,7 +181,7 @@ const (
 	Inherited Source = iota // the program's own environment
 	FromSet                 // the policy's Set
 	Default                 // Command.Defaults
-	Label                   // ThreadID, ToolCallID
+	Label                   // ThreadID, ToolCallID, PermissionProfile
 )
 
 func (s Source) String() string {
@@ -261,7 +266,7 @@ func (p Policy) Explain(base []string, c Command) []Var {
 		}
 		put(d[0], d[1], Default)
 	}
-	for _, l := range [][2]string{{ThreadID, c.ThreadID}, {ToolCallID, c.ToolCallID}} {
+	for _, l := range [][2]string{{ThreadID, c.ThreadID}, {ToolCallID, c.ToolCallID}, {PermissionProfile, c.PermissionProfile}} {
 		if l[1] != "" {
 			put(l[0], l[1], Label)
 			continue

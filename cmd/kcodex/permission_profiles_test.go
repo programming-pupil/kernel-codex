@@ -53,6 +53,64 @@ func backroom(t *testing.T, user, project, req string) (home, dir string) {
 	return home, dir
 }
 
+// TestPermissionProfiles: what holds in a turn of exec's, by everybody who has a say: what comes of a look at the keys,
+// of a patch in src, of which nobody is asked; which name the commands see; and what the user reads of it.
+func TestPermissionProfiles(t *testing.T) {
+	bashed(t, nil)
+	const limits = "[permissions.shop.filesystem.\":workspace_roots\"]\n\"src\" = \"read\"\n\"keys\" = \"read\"\n"
+	const office = "default_permissions = \"corp\"\n[allowed_permission_profiles]\n\":read-only\" = true\ncorp = true\n[permissions.corp]\nextends = \":workspace\"\n"
+	for _, tt := range []struct {
+		name               string
+		user, project, req string
+		args               []string
+		keys, src          bool   // that may be read, that may be written
+		named              string // what a command sees
+		header, says       string // "": no such line, nothing
+	}{
+		{name: "nobody says anything", keys: true, src: true, named: ":workspace"},
+		{name: "the user's", user: shopProfile, src: true, named: "shop", header: "shop"},
+		{name: "the command line", user: shopProfile, args: []string{"-permission-profile", ":read-only"}, keys: true, named: ":read-only", header: ":read-only"},
+		{name: "-yolo", user: shopProfile, args: []string{"-yolo"}, keys: true, src: true, named: ":danger-full-access", header: ":danger-full-access"},
+		{name: "a project's", user: shopProfile, project: limits, named: "shop", header: "shop, less what .kcodex/config.toml does not let"},
+		{name: "a project's, and -yolo", project: "default_permissions = \"ours\"\n[permissions.ours]\nextends = \":workspace\"\n[permissions.ours.filesystem.\":workspace_roots\"]\nkeys = \"deny\"\n", args: []string{"-yolo"}, src: true, named: ":danger-full-access", header: ":danger-full-access, less what .kcodex/config.toml does not let"},
+		{name: "the office's", user: shopProfile, req: office, src: true, named: "corp", header: "corp, in the place of shop", says: "warning: permissions shop (HOME/config.toml:1) are not to be had: the requirements have corp in their place."},
+		{name: "what nobody may read", req: "[permissions.filesystem]\ndeny_read = [\"/**/k.txt\"]\n", src: true, named: ":workspace", header: ":workspace, less what ~/requirements.toml does not let"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			home, _ := backroom(t, tt.user, tt.project, tt.req)
+			useTerminal(t, false)
+			m := modeltest.New(t, modeltest.Calls(modeltest.Call("c1", "read_file", `{"path":"keys/k.txt"}`), modeltest.Call("c2", "exec_command", `{"cmd":"printenv KCODEX_PERMISSION_PROFILE"}`)), modeltest.Answer("好了。"))
+			useModel(t, m)
+			code, _, errs := runKcodex(t, append(append([]string{"exec"}, tt.args...), "看看")...)
+			if code != 0 {
+				t.Fatalf("exit %d: %s", code, errs)
+			}
+			errs = strings.ReplaceAll(errs, whereis.Real(home), "HOME")
+			errs = strings.ReplaceAll(errs, home, "HOME")
+			got := map[string]string{}
+			for _, it := range m.Prompts()[1].Input {
+				if it.IsToolOutput() {
+					got[it.CallID] = it.Output
+				}
+			}
+			if (got["c1"] == "fake\n") != tt.keys || !strings.Contains(got["c2"], "Output:\n"+tt.named+"\n") {
+				t.Errorf("%q", got)
+			}
+			_, line, _ := strings.Cut(errs, "\npermissions: ")
+			if line = firstLine(line); line != tt.header {
+				t.Errorf("the header says %q, want %q", line, tt.header)
+			}
+			if tt.says != "" != strings.Contains(errs, "warning: permissions") || !strings.Contains(errs, tt.says) {
+				t.Errorf("stderr:\n%s", errs)
+			}
+			code, out, errs := runKcodex(t, append(append([]string{"debug", "access"}, strings.Fields(strings.Replace(strings.Join(tt.args, " "), "-yolo", "-permission-profile :danger-full-access", 1))...), "src/b.txt", "keys/k.txt")...)
+			if code != 0 || strings.Contains(out, "src/b.txt\n  read yes, write yes") != tt.src || strings.Contains(out, "keys/k.txt\n  read yes") != tt.keys {
+				t.Errorf("debug access: exit %d\n%s%s", code, out, errs)
+			}
+		})
+	}
+}
+
 // TestPermissionProfilesYolo: who has every call run has said yes to what a project would have them asked about; not to
 // what it shuts. The model, and the header, say as much.
 func TestPermissionProfilesYolo(t *testing.T) {

@@ -145,7 +145,7 @@ func runShell(ctx context.Context, dir string, t userShellTask, sh usershell.Com
 	args := sh.ForUser(t.command, dir)
 	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
 	cmd.Dir = dir
-	env.Set(cmd, shellenv.Command{ThreadID: threadID})
+	env.Set(cmd, shellenv.Command{ThreadID: threadID}) // no permissions are named: the user's own command goes by none (Lesson 119)
 	killGroup(cmd)
 	cmd.WaitDelay = waitDelay
 	cmd.Stdout = out
