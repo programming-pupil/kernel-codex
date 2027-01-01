@@ -55,10 +55,30 @@ type Profile struct {
 	Files []Line
 	// Network: commands may use the network. Nothing keeps to it before there is a cage.
 	Network bool
+	// Roots are more folders that Workspace stands for, besides those the session works in: absolute, or
+	// beginning with ~. Lesson 119.
+	Roots []string
+	// Partial: it says what is taken away, and no more. What no line is about is not shut, but for another
+	// table to say: this is one of several (door.Permissions.Limits). Lesson 119.
+	Partial bool
+	// By is who wrote it, if it is not the user who chose it: a project's config file, or the admin's.
+	// Lesson 119.
+	By string
 }
 
 // Holds says whether there is anything in p to keep to.
 func (p Profile) Holds() bool { return p.Kind != Disabled && p.Kind != External }
+
+// Everywhere says whether a line of p is about the whole disk. If not, and if p is not Partial, all that no line of it
+// is about is shut.
+func (p Profile) Everywhere() bool {
+	return slices.ContainsFunc(p.Files, func(l Line) bool { return l.Sub == "" && (l.At == Root || l.At == "/") })
+}
+
+// Shuts says whether p has something that nobody can agree to.
+func (p Profile) Shuts() bool {
+	return p.Holds() && (!p.Partial && !p.Everywhere() || slices.ContainsFunc(p.Files, func(l Line) bool { return l.Mode == Deny }))
+}
 
 // The names a line may begin with in the place of a path: the same profile is then good on
 // another machine, and in another project.
@@ -79,6 +99,24 @@ type Line struct {
 	// Sub is a path, or for Deny a pattern, below At. "": At itself. With everything below it, either way.
 	Sub  string `json:"sub,omitempty"`
 	Mode Mode   `json:"mode"`
+	// From is where it is written, for whoever wants it changed: the file, and the line in it. "": it is
+	// kcodex's own. Lesson 119.
+	From string `json:"from,omitempty"`
+	// In, if not "", is the folder that Workspace stands for in this line: a project's line is about the
+	// folder that has the project's config in it, and not about the one kcodex was started in. Lesson 119.
+	In string `json:"in,omitempty"`
+	// Nth is how late it was said, of all that one and the same person says: a place can be written in more ways
+	// than one, and of two lines about it the later counts. 0: they were all said at once. Lesson 119.
+	Nth int `json:"nth,omitempty"`
+}
+
+// Over says whether l counts, and not o, if they turn out to be about one place: deny always does, then the
+// one that was said later; and of what was said at once, write before read, as in Codex.
+func (l Line) Over(o Line) bool {
+	if l.Nth != o.Nth && (l.Mode == Deny) == (o.Mode == Deny) {
+		return l.Nth > o.Nth
+	}
+	return l.Mode.over() > o.Mode.over()
 }
 
 // Where is what l is about, in one piece: ":workspace_roots/docs".
@@ -105,6 +143,27 @@ func Default() Profile {
 		{At: SlashTmp, Mode: Write},
 		{At: TmpDir, Mode: Write},
 	}}
+}
+
+// The profiles that come with kcodex. Nobody can write one of these names over theirs: what begins with a
+// colon is kcodex's, and who reads :read-only in a config knows what that is. Lesson 119.
+const (
+	ReadOnly   = ":read-only"
+	Writes     = ":workspace" // Default
+	FullAccess = ":danger-full-access"
+)
+
+// BuiltIn is the profile of that name that comes with kcodex, and whether there is one.
+func BuiltIn(name string) (Profile, bool) {
+	switch name {
+	case ReadOnly:
+		return Profile{Name: name, Files: []Line{{At: Root, Mode: Read}}}, true
+	case Writes:
+		return Default(), true
+	case FullAccess:
+		return Profile{Name: name, Kind: Disabled, Network: true}, true
+	}
+	return Profile{}, false
 }
 
 // ID is which file or folder something is, whatever it is called. "": it is not there.
@@ -229,8 +288,8 @@ func (v Verdict) Final() bool {
 //
 // A pattern is tried first, and no line goes before it: it is there for what may turn up
 // anywhere, and a line that lets a folder be written knows nothing of that. Of the other lines
-// the one that is nearest to the file says, and of several about one place, deny before write
-// before read. What may be written by that is not, if there is a kept folder on the way down from
+// the one that is nearest to the file says, and of several about one place the one that is Over the
+// others. What may be written by that is not, if there is a kept folder on the way down from
 // there. A link that what is not to be written is found by is as little to be written: config/key = deny
 // is about the file it leads to, and with the link gone it would be about nothing.
 func Judge(table []Entry, p Place, what Mode) Verdict {
@@ -250,7 +309,7 @@ func Judge(table []Entry, p Place, what Mode) Verdict {
 			if leads {
 				i = len(p.Steps) - 1
 			}
-			if i > at || i >= 0 && i == at && e.Mode.over() > v.Line.Mode.over() {
+			if i > at || i >= 0 && i == at && e.Over(v.Line) {
 				at, by, v.Line, v.Nothing = i, e.Place, e.Line, false
 			}
 		}

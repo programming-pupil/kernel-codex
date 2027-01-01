@@ -292,6 +292,20 @@ func TestBut(t *testing.T) {
 
 // TestReadProfile: what stands below permissions.<name>.
 func TestReadProfile(t *testing.T) {
+	line := func(at string, mode access.Mode) access.Line { return access.Line{At: at, Mode: mode} }
+	for _, tt := range []struct {
+		p     access.Profile
+		shuts bool
+	}{
+		{access.Profile{}, true}, {access.Profile{Partial: true}, false}, {access.Profile{Kind: access.Disabled}, false}, {access.Default(), false},
+		{access.Profile{Files: []access.Line{line(access.Workspace, access.Write)}}, true}, {access.Profile{Files: []access.Line{line("/", access.Read)}}, false},
+		{access.Profile{Partial: true, Files: []access.Line{line("/x", access.Read)}}, false}, {access.Profile{Partial: true, Files: []access.Line{line("/x", access.Deny)}}, true},
+	} {
+		if tt.p.Shuts() != tt.shuts {
+			t.Errorf("%+v shuts something: %v", tt.p, tt.p.Shuts())
+		}
+	}
+
 	p, notes, err := access.ReadProfile("shop", map[string]any{"description": "x", "filesystem": map[string]any{":root": "read"}, "network": map[string]any{"enabled": true}})
 	if err != nil || notes != nil || p.Name != "shop" || !p.Network || len(p.Files) != 1 || !p.Holds() {
 		t.Errorf("%+v, %q, %v", p, notes, err)

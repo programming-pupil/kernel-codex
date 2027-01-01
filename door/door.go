@@ -9,6 +9,11 @@
 // It is for what kcodex opens itself. A command opens what it likes, until there is a cage around it
 // (Lesson 120); of one that only looks, it is known beforehand what it will read, and the door is asked
 // about that.
+//
+// There may be more tables than one: the user's own, what a project asks for, what the admin does not
+// let anybody read (Lesson 119). Each is asked by itself, and only what all of them let is let. So who
+// writes one more can take away and never give, whatever is in it: nobody has to go through what might
+// be, a pattern, a line further in, a profile built on another.
 package door
 
 import (
@@ -46,28 +51,46 @@ type Setting struct {
 type Door struct {
 	profile access.Profile
 	at      Setting
-	// Now's; nil: they are made up each time.
-	table []access.Entry
-	twins func() map[access.ID]access.Line
+	tables  []Table // each that holds, the profile's first
 }
 
-// New is a door that keeps to p. An error says what in p is no line.
-func New(p access.Profile, at Setting) (*Door, error) {
-	if err := p.Check(); err != nil {
-		return nil, fmt.Errorf("permissions %s: %w", p.Name, err)
+// Table is one of a door's tables.
+type Table struct {
+	access.Profile
+	// Limit: it is not the profile's own, but takes something away from it.
+	Limit bool
+	// Now's; nil: they are made up each time.
+	entries []access.Entry
+	twins   func() map[access.ID]access.Line
+}
+
+// New is a door that keeps to p, and to each of limits besides. An error says what in them is no line.
+func New(p access.Profile, at Setting, limits ...access.Profile) (*Door, error) {
+	d := &Door{profile: p, at: at}
+	for i, p := range append([]access.Profile{p}, limits...) {
+		if err := p.Check(); err != nil {
+			return nil, fmt.Errorf("permissions %s: %w", p.Name, err)
+		}
+		if !p.Holds() {
+			continue
+		}
+		for _, l := range p.Files {
+			if strings.HasPrefix(l.At, "~") && at.Home == "" {
+				return nil, fmt.Errorf("permissions %s: %s: nobody said where ~ is", p.Name, l.Where())
+			}
+		}
+		if slices.ContainsFunc(p.Roots, func(dir string) bool { return strings.HasPrefix(dir, "~") }) && at.Home == "" {
+			return nil, fmt.Errorf("permissions %s: nobody said where ~ is", p.Name)
+		}
+		d.tables = append(d.tables, Table{Profile: p, Limit: i > 0})
 	}
-	if !p.Holds() {
+	if d.tables == nil {
 		return nil, nil
 	}
-	for _, l := range p.Files {
-		if strings.HasPrefix(l.At, "~") && at.Home == "" {
-			return nil, fmt.Errorf("permissions %s: %s: nobody said where ~ is", p.Name, l.Where())
-		}
-	}
-	return &Door{profile: p, at: at}, nil
+	return d, nil
 }
 
-// Profile is what the door keeps to.
+// Profile is what the door keeps to, but for what limits it.
 func (d *Door) Profile() access.Profile {
 	if d == nil {
 		return access.Profile{Kind: access.Disabled}
@@ -81,54 +104,149 @@ func (d *Door) Now() *Door {
 	if d == nil {
 		return nil
 	}
-	table := d.Table()
-	return &Door{d.profile, d.at, table, sync.OnceValue(func() map[access.ID]access.Line { return d.findTwins(table) })}
+	now := *d
+	now.tables = d.Tables()
+	for i := range now.tables {
+		entries := now.tables[i].entries
+		now.tables[i].twins = sync.OnceValue(func() map[access.ID]access.Line { return d.findTwins(entries) })
+	}
+	return &now
 }
 
 // Denies says whether there is a line that denies something.
 func (d *Door) Denies() bool {
-	return d != nil && slices.ContainsFunc(d.profile.Files, func(l access.Line) bool { return l.Mode == access.Deny })
+	return d != nil && slices.ContainsFunc(d.tables, func(t Table) bool {
+		return slices.ContainsFunc(t.Files, func(l access.Line) bool { return l.Mode == access.Deny })
+	})
 }
 
-// Table is the lines with their places, as they are now: a folder that was not there when the session
-// began may be by now, and a link may lead somewhere else. It takes some hundred looks at the disk, each a
-// thousandth of a millisecond or two.
+// Table is the lines of the profile's own table with their places, as they are now.
+func (d *Door) Table() []access.Entry {
+	if all := d.Tables(); len(all) > 0 && !all[0].Limit {
+		return all[0].entries
+	}
+	return nil
+}
+
+// Tables are all the door's tables, with the places of their lines as they are now: a folder that was not
+// there when the session began may be by now, and a link may lead somewhere else. It takes some hundred looks
+// at the disk, each a thousandth of a millisecond or two.
+func (d *Door) Tables() []Table {
+	if d == nil {
+		return nil
+	}
+	all := slices.Clone(d.tables)
+	for i, t := range all {
+		if t.entries == nil {
+			all[i].entries = d.places(t)
+		}
+	}
+	return all
+}
+
+// Entries are t's lines, with their places.
+func (t Table) Entries() []access.Entry { return t.entries }
+
+// Said is a line, as it is said to who works in the first of the folders a session has: Path is from there, if
+// it is in there, and no link in it is followed.
+type Said struct {
+	Path, Pattern string
+	Mode          access.Mode
+}
+
+// Lines are t's lines so. They are the same as long as nobody changes the table or the folder, whatever is on
+// the disk.
+func (d *Door) Lines(t Table) (all []Said) {
+	var by []access.Line // each is from
+	for _, l := range t.Files {
+		sub, glob, err := l.Split()
+		if err != nil {
+			continue
+		}
+		pattern := ""
+		if glob != nil {
+			pattern = strings.TrimPrefix(strings.TrimPrefix(l.Sub, sub), "/")
+		}
+		for _, base := range d.bases(l, t.Roots) {
+			path := filepath.Join(base, filepath.FromSlash(sub))
+			if rel, err := filepath.Rel(d.at.Roots[0], path); err == nil && filepath.IsLocal(rel) {
+				path = rel
+			}
+			i := slices.IndexFunc(all, func(o Said) bool { return o.Path == path && o.Pattern == pattern })
+			switch {
+			case i < 0:
+				all, by = append(all, Said{path, pattern, l.Mode}), append(by, l)
+			case l.Over(by[i]):
+				all[i].Mode, by[i] = l.Mode, l
+			}
+		}
+	}
+	return all
+}
+
+// Vain is a line that says that something may be had, where another table does not let it.
+type Vain struct {
+	Line access.Line
+	By   access.Verdict
+}
+
+// Vain are the lines that give nothing here, for who wrote them to know: a project cannot let itself write in
+// a folder, and the user cannot read what the admin lets nobody read. Those that came from nobody's file are
+// left out, and so is what .git and the like are kept from.
+func (d *Door) Vain() (all []Vain) {
+	tables := d.Tables()
+	for i, t := range tables {
+		for _, e := range t.entries {
+			if e.Mode == access.Deny || e.Glob != nil || e.Kept != "" || e.From == "" || strings.HasPrefix(e.From, ":") {
+				continue
+			}
+			for j, o := range tables {
+				if v := d.say(o, e.Place, e.Mode); i != j && !v.OK && v.Kept == "" {
+					all = append(all, Vain{e.Line, v})
+					break
+				}
+			}
+		}
+	}
+	return all
+}
+
+// places are t's lines with their places.
 //
 // A line about a place nobody can get to, for its links go round or a folder on the way is shut, is about
 // nothing now; it is looked at again the next time.
-func (d *Door) Table() []access.Entry {
-	if d == nil || d.table != nil {
-		return d.made()
-	}
-	var table []access.Entry
-	for _, l := range d.profile.Files {
+func (d *Door) places(t Table) []access.Entry {
+	table := []access.Entry{}
+	for _, l := range t.Files {
 		sub, glob, err := l.Split()
 		if err != nil {
 			continue // New has seen to it
 		}
-		for _, base := range d.bases(l) {
+		for _, base := range d.bases(l, t.Roots) {
 			if p, err := whereis.Of(filepath.Join(base, filepath.FromSlash(sub))); err == nil {
 				table = append(table, access.Entry{Line: l, Place: p, Glob: glob})
 			}
 		}
 	}
+	if t.Partial { // it says nothing of what is kept: see say
+		return table
+	}
 	return append(table, kept(table)...)
 }
 
-func (d *Door) made() []access.Entry {
-	if d == nil {
-		return nil
-	}
-	return d.table
-}
-
-// bases are the folders l.At stands for.
-func (d *Door) bases(l access.Line) []string {
+// bases are the folders l.At stands for; more are those of the profile, for Workspace.
+func (d *Door) bases(l access.Line, more []string) []string {
 	switch l.At {
 	case access.Root:
 		return []string{string(filepath.Separator)}
 	case access.Workspace:
+		if l.In != "" {
+			return []string{l.In}
+		}
 		all := slices.Clone(d.at.Roots)
+		for _, dir := range more {
+			all = append(all, d.home(dir))
+		}
 		if l.Mode == access.Deny && l.Sub != "" && d.at.Project != "" && !slices.Contains(all, d.at.Project) {
 			all = append(all, d.at.Project)
 		}
@@ -143,10 +261,15 @@ func (d *Door) bases(l access.Line) []string {
 	case access.Minimal:
 		return nil
 	}
-	if rest, ok := strings.CutPrefix(l.At, "~"); ok {
-		return []string{filepath.Join(d.at.Home, filepath.FromSlash(rest))}
+	return []string{d.home(l.At)}
+}
+
+// home is path with what ~ stands for in front.
+func (d *Door) home(path string) string {
+	if rest, ok := strings.CutPrefix(path, "~"); ok {
+		return filepath.Join(d.at.Home, filepath.FromSlash(rest))
 	}
-	return []string{filepath.FromSlash(l.At)}
+	return filepath.FromSlash(path)
 }
 
 // kept are the places that the kept folders lead to, right below each folder that may be written, if that is
@@ -235,7 +358,7 @@ func same(a, b access.Place) bool {
 func (d *Door) Ask(path string, what access.Mode) access.Verdict {
 	p, err := whereis.Of(path)
 	v := d.judge(p, err, path, what)
-	if d != nil && v.OK && what == access.Write {
+	if d != nil && v.OK && what == access.Write && d.profile.Holds() {
 		if info, err := os.Lstat(p.Path); err == nil && info.Mode().IsRegular() && whereis.Names(info) > 1 {
 			v.OK, v.Names = false, whereis.Names(info)
 		}
@@ -280,14 +403,54 @@ func (d *Door) judge(p access.Place, err error, path string, what access.Mode) a
 	case err != nil:
 		return access.Verdict{What: what, Path: path, Lost: reason(err).Error()}
 	}
-	table := d.Table()
-	v := access.Judge(table, p, what)
-	if v.OK {
-		if l := d.twin(table, p); l != nil {
-			v.OK, v.Line, v.Kept = false, *l, ""
+	tables := d.Tables()
+	v := d.say(tables[0], p, what)
+	from := 0
+	for i, t := range tables[1:] {
+		if o := d.say(t, p, what); rank(o) > rank(v) {
+			v, from = o, i+1
 		}
 	}
-	if v.Nothing && what == access.Read {
+	if len(v.But) > 0 && len(tables) > 1 { // what one table opens in there, another may shut
+		v.But = slices.DeleteFunc(slices.Clone(v.But), func(l access.Line) bool {
+			return slices.ContainsFunc(tables[from].entries, func(e access.Entry) bool {
+				return e.Line == l && slices.ContainsFunc(tables, func(t Table) bool { return !d.say(t, e.Place, access.Read).OK })
+			})
+		})
+	}
+	return v
+}
+
+// rank is how much is taken away: nothing, what somebody can say yes to, or what nobody can.
+func rank(v access.Verdict) int {
+	switch {
+	case v.OK:
+		return 0
+	case !v.Final():
+		return 1
+	}
+	return 2
+}
+
+// say is what one table says of what is at p.
+//
+// That .git is kept, in what may be written, is for a table to say that is about everything. One that only
+// takes away, and lets write all there is in the folder, has not said anything of .git; and whoever wrote the
+// profile may have seen to it with a line.
+func (d *Door) say(t Table, p access.Place, what access.Mode) access.Verdict {
+	v := access.Judge(t.entries, p, what)
+	if t.Partial && v.Kept != "" {
+		v.OK, v.Kept = true, ""
+	}
+	if v.Nothing && t.Partial {
+		v = access.Verdict{What: what, OK: true, Path: p.Path, Nothing: true}
+	}
+	if v.OK {
+		if l := d.twin(t, p); l != nil {
+			v.OK, v.Line, v.Kept, v.Nothing = false, *l, "", false
+		}
+	}
+	if v.Nothing && !v.OK && what == access.Read {
 		for _, dir := range d.at.Also {
 			if in, err := whereis.Of(dir); err == nil && p.In(in) {
 				return access.Verdict{What: what, OK: true, Path: p.Path, Line: access.Line{At: dir, Mode: access.Read}}
@@ -306,22 +469,22 @@ func (d *Door) judge(p access.Place, err error, path string, what access.Mode) a
 // read for that would be no help to anybody. Somebody who can give a file a second name can keep it from being
 // found, in a big enough heap of others. Nor is one found if a line about the whole disk is all that shuts the
 // file, and where that line fits is not in the project: with its own folder in the line, it is.
-func (d *Door) twin(table []access.Entry, p access.Place) *access.Line {
+func (d *Door) twin(t Table, p access.Place) *access.Line {
 	info, err := os.Lstat(p.Path)
 	if err != nil || whereis.Names(info) < 2 {
 		return nil
 	}
-	if l, ok := d.shutTwins(table)[whereis.ID(info, p.Path)]; ok {
+	if l, ok := d.shutTwins(t)[whereis.ID(info, p.Path)]; ok {
 		return &l
 	}
 	return nil
 }
 
-func (d *Door) shutTwins(table []access.Entry) map[access.ID]access.Line {
-	if d.twins != nil {
-		return d.twins()
+func (d *Door) shutTwins(t Table) map[access.ID]access.Line {
+	if t.twins != nil {
+		return t.twins()
 	}
-	return d.findTwins(table)
+	return d.findTwins(t.entries)
 }
 
 // findTwins are the files with more names than one that table denies, each with its line: those near the top of
@@ -376,7 +539,13 @@ func (d *Door) findTwins(table []access.Entry) map[access.ID]access.Line {
 // who goes through that is not done before the user gives up, or stops before it comes to the project; and a Mac asks
 // the user if kcodex may see their documents, when all that the model wanted was a file of the project.
 func (d *Door) lookIn(at access.Place) (in []access.Place) {
-	dirs := append(slices.Clone(d.at.Roots), d.at.Project)
+	dirs := slices.Clone(d.at.Roots)
+	for _, t := range d.tables { // what one table adds, another may have a line about: Lesson 119
+		for _, dir := range t.Roots {
+			dirs = append(dirs, d.home(dir))
+		}
+	}
+	dirs = append(dirs, d.at.Project)
 	for _, dir := range dirs {
 		if dir == "" {
 			continue
@@ -475,9 +644,18 @@ func (d *Door) Inside(dir string) *Hidden {
 	if v := d.Ask(dir, access.Read); v.Line.Mode == access.Deny { // it is in there itself
 		return &Hidden{v.Path, v.Line}
 	}
-	table := d.Table()
+	until := time.Now().Add(mostTime) // for all of them
+	for _, t := range d.Tables() {
+		if h := d.inside(t, p, until); h != nil {
+			return h
+		}
+	}
+	return nil
+}
+
+func (d *Door) inside(t Table, p access.Place, until time.Time) *Hidden {
 	var globs []access.Entry
-	for _, e := range table {
+	for _, e := range t.entries {
 		switch {
 		case e.Mode != access.Deny || e.Glob == nil && !e.There():
 		case e.Glob == nil && (e.Place.In(p) || severalNames(e.Place.Path)):
@@ -487,7 +665,7 @@ func (d *Door) Inside(dir string) *Hidden {
 		}
 	}
 	// A file of what is denied may be in dir by a second name, which no line is about and no pattern fits.
-	s := search{globs: globs, twins: d.shutTwins(table), until: time.Now().Add(mostTime)}
+	s := search{globs: globs, twins: d.shutTwins(t), until: until}
 	for _, l := range s.twins {
 		s.line = l
 	}

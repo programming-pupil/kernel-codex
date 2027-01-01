@@ -29,11 +29,38 @@ import (
 // holds. If it denies, leaving it out gives more, and it is a mistake like the others. Codex leaves
 // both out, and says so.
 func ReadFiles(table map[string]any) (lines []Line, notes []string, err error) {
+	lines, notes, err = ReadLines(table, nil)
+	if err == nil && len(lines) == 0 {
+		notes = append(notes, "there is no line in the table: nothing may be read or written")
+	}
+	return lines, notes, err
+}
+
+// Source says where in a config file the line for sub below at is written, and which folder Workspace is in
+// it (Line.From, Line.In). In a table with at = "read", sub is "".
+type Source func(at, sub string) (from, in string)
+
+// ReadLines is ReadFiles for a table that may not be all there is of the profile: what is above or below
+// it in the config has more of it. of may be nil. Lesson 119.
+func ReadLines(table map[string]any, of Source) (lines []Line, notes []string, err error) {
+	strict := of != nil
+	if of == nil {
+		of = func(string, string) (string, string) { return "", "" }
+	}
 	var errs []error
-	wrong := func(line string, err error) { errs = append(errs, fmt.Errorf("%s: %w", line, err)) }
+	var from, in string
+	where := func(line string) string {
+		if from != "" {
+			return from + ": " + line
+		}
+		return line
+	}
+	wrong := func(line string, err error) { errs = append(errs, fmt.Errorf("%s: %w", where(line), err)) }
+	twice := map[Line]string{}
 	for _, at := range slices.Sorted(maps.Keys(table)) {
 		if at == "glob_scan_max_depth" {
-			notes = append(notes, at+" is not needed: kcodex tries a pattern on each file as it opens it, and does not look for what fits beforehand")
+			from, _ = of(at, "")
+			notes = append(notes, where(at)+" is not needed: kcodex tries a pattern on each file as it opens it, and does not look for what fits beforehand")
 			continue
 		}
 		subs, ok := table[at].(map[string]any)
@@ -42,8 +69,9 @@ func ReadFiles(table map[string]any) (lines []Line, notes []string, err error) {
 		}
 		for _, sub := range slices.Sorted(maps.Keys(subs)) {
 			name := at
-			if ok {
+			if from, in = of(at, ""); ok {
 				name += " " + sub
+				from, in = of(at, sub)
 			}
 			mode, err := readMode(subs[sub])
 			if err != nil {
@@ -53,19 +81,25 @@ func ReadFiles(table map[string]any) (lines []Line, notes []string, err error) {
 			l, err := readLine(at, sub, mode)
 			switch {
 			case errors.Is(err, errUnknown) && mode != Deny:
-				notes = append(notes, fmt.Sprintf("%s = %s is left out: this kcodex does not know %s", name, mode, at))
+				notes = append(notes, fmt.Sprintf("%s = %s is left out: this kcodex does not know %s", where(name), mode, at))
 			case err != nil:
 				wrong(name, err)
 			default:
+				what := Line{At: l.At, Sub: l.Sub}
+				if was, ok := twice[what]; ok && strict && was != string(mode) {
+					wrong(name, fmt.Errorf("the table has the same twice, as %s and as %s", was, mode))
+				}
+				twice[what] = string(mode)
+				l.From = from
+				if l.At == Workspace {
+					l.In = in
+				}
 				lines = append(lines, l)
 			}
 		}
 	}
 	if len(errs) > 0 {
 		return nil, notes, errors.Join(errs...)
-	}
-	if len(lines) == 0 {
-		notes = append(notes, "there is no line in the table: nothing may be read or written")
 	}
 	return lines, notes, nil
 }
@@ -166,6 +200,11 @@ func (p Profile) Check() error {
 	var errs []error
 	if p.Kind != "" && p.Kind != Managed && p.Kind != Disabled && p.Kind != External {
 		errs = append(errs, fmt.Errorf("%q is no kind of profile", p.Kind))
+	}
+	for _, dir := range p.Roots {
+		if !strings.HasPrefix(dir, "/") && dir != "~" && !strings.HasPrefix(dir, "~/") {
+			errs = append(errs, fmt.Errorf("%q is no folder: it is absolute, or begins with ~/", dir))
+		}
 	}
 	for _, l := range p.Files {
 		if l.Mode.over() < 0 {
