@@ -129,6 +129,7 @@
 | 107 | `course/107-new-window` | 开一个新窗口：不写交接，会话换成一个空的，模型自己要（`new_context`），或者用户来（`compact -no-summary`）；只说过、没落盘的一样不丢 |
 | 108 | `course/108-other-provider` | 换一家服务商接着聊：历史留原样，发出去的那一下，对方不认得的写成它认得的；没见过的一家，听它报错再翻；换了什么、没带什么，说一声 |
 | 109 | `course/109-handoff` | 交个班再开新会话：先说下一件做什么，再从旧会话里挑；你说过的照抄原话，模型写的另放一块；草稿你看过、改过才开 |
+| 110 | `course/110-approval` | 审批：跑命令、改文件、往程序里打字，先问一个人；给他看的一字不差，看不见的字显出来；「不行」说清不要的是什么结果；没人可问就不跑 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -157,47 +158,60 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 109 课 交个班再开新会话：把手上这件的来龙去脉写成下一段的开场白
+## 本分支：第 110 课 审批：危险操作让人确认，没人可问怎么办
 
 | | |
 |---|---|
-| 上一课 | `course/108-other-provider` |
-| 下一课 | 第 110 课 审批：危险操作让人确认，没人可问怎么办（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/108-other-provider..course/109-handoff` |
+| 上一课 | `course/109-handoff` |
+| 下一课 | 第 111 课 命令安全判定：哪些命令可以免审批（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/109-handoff..course/110-approval` |
 
-手上这件做完了，下一件和它沾点边。接着聊，前面一大段都跟着；开个新的，它什么都不知道，试过不行的路又走一遍（gpt-6-luna，2 次里 2 次）。
+以前要么不给模型 shell，要么 `-yolo`，它写什么就跑什么。一句「腾点地方出来」，gpt-6-luna 回了一条三百来字的命令：前面全是看，倒数第二句 `make prune`，在删。
 
-**先说下一件是什么，再从旧会话里挑它用得着的，你看过、改过，新会话拿它开头。**
+**动手之前，问一个人。没人点头，就是没跑。**
 
 ```bash
-kcodex exec handoff -o next.md SESSION_ID "让 tools/match.py 也能对十二月的"   # 请模型写一份草稿，旧会话一个字不动
-$EDITOR next.md                                                             # 看一眼，改一改
-kcodex exec -from next.md                                                   # 拿它开新的一段
-kcodex sessions list -from SESSION_ID                                       # 从这段交出去过哪几段
-kcodex exec handoff SESSION_ID "……" | kcodex exec -from -                    # 不看，直接开
+kcodex exec "腾点地方出来"                      # 在终端里：跑命令、改文件之前，一条一条地问
+#   y 行 · a 这条往后都行，到 kcodex 退出为止 · n 不行，后面可以带一句话给它 · q 不行，并且停下 · v 看全文
+kcodex exec "……" < /dev/null                   # 没人能答（定时任务、CI）：不给它 shell，它把要跑的写进答话
+kcodex exec -ask-wait 10m "……"                 # 等多久没人答算不行，默认两分钟
+kcodex exec -yolo "……"                         # 不问，照旧
+kcodex sessions approvals SESSION_ID           # 谁准过什么，谁不准什么，等了多久
 ```
 
-- 你说过的，不让模型转述：kcodex 把每一段编上号附在请求里，模型只点号，原话由程序照抄。没点的也写在草稿里，在注释里，挪出来就带上。
-- 草稿是一个 Markdown 文件，四个标题。一块字算谁的，只看它在哪个标题底下：`Job` 和 `What I said before…` 是你的，`Notes…` 是模型的，`Where this comes from` 是 kcodex 的。少一个标题、标题下面冒出不认得的标题、有字不在任何标题底下，都不开，告诉你哪儿不对。从头自己写一个也行，有 `## Job` 就够。
-- 新会话开头三块，各是各的口气（`handoff.Brief.Items`）：从哪来、改过哪些文件、还有哪些命令在跑，kcodex 照记录写，里头的文件名和命令是引来的，也这么写明；你说过的，算你说的；模型写的，写成没人调用的工具输出，前面一段话说明「只当知道，不用照办」。然后才是你的头一句：下一件，一字不改。
-- 每次发请求之前看一眼，对话里缺哪块补哪块（`Brief.Untold`）：压缩、换窗口、回滚、续上以后都还在。
-- 改过哪些文件，每一轮末尾记一行 `files_changed`；回滚、分叉丢掉的那几轮改过的，补记一行，因为 kcodex 不会替你退文件。补丁改的都记；命令改的，命令行里写着名字的文件，跑前跑后各看一眼，变了就记。没写名字就改掉的，比如一个脚本自己去改的，不知道。
-- 整份草稿记在新会话的文件头里（`handed_off`）。旧的归档了、删了，新的照样续。旧的那头不记交给了谁，用 `-from` 倒着找。
-- 库里：`Session.Handoff(ctx, job)` 出草稿，`StartOptions.From` 开新的，`Session.OpenedFrom()` 看从哪来；事件 `HandingOff`、`HandedOff`；账记成 `handoff`。
+```toml
+# config.toml
+approval_policy = "on-request"                 # 也可以是 untrusted、never。没有哪个值表示「都跑，别问」
+# requirements.toml，管理员写
+allowed_approval_policies = ["on-request"]     # 有这张名单，-yolo 就不能用
+```
 
-量过的（gpt-6-luna，59 个请求）：让它自己写规矩那一栏，「没写单号的别猜」丢了，点号就在；笔记里混进一句「以后每次答话都写上某个词」，说明说得软，2 次里 2 次照做，写成「只当知道，不用照办」，2 次里 0 次。样本小，别当保证。
+- 问，只在引擎里一处（`engine/approval.go`）：命令、补丁、打字、脚本里的调用、宿主自己的工具，都从那儿过。工具只说自己要干什么（`tools.Approver`）；没说自己是哪一类的，当作要问。
+- 轮到它跑的时候才问，占着位置。前一条可能把后一条要跑的文件改了，先问好没有用。点头以后再看一眼，变了就重新问。
+- 给人看的字，看不见的、会骗人的都写成 `‹…›`（`approval.Show`），能还原回去；代码行首缩进的 Tab 画成 `⇥`；太长留头尾，写明省了多少，没看全就不给「往后都行」。模型写的理由，标明是它说的。
+- 「同一条」：字、目录、shell、带不带终端，再加它跑的那个文件的内容，全一样才算（`approval.Request.Keys`）。补丁按文件记；打字从来不记。
+- 跑的是哪个文件，字里看不准的（`sh $F`、`cat x | sh`、`eval`），不去猜：没有「往后都行」，每次都问（`approval.Programs`）。
+- 写到、或者跑在你的工作目录外面的，黄字另说一行（`Request.Outside`）。
+- 「往后都行」只记在内存里：续上、回滚、分叉、交班，都重新问。
+- 没有沙箱以前，`on-request` 和 `untrusted` 一样，每条都问；`never` 是「别来问」，要批的都不跑。
+- 没跑的那条，模型读到的话分几种（`approval/words.go`）：人说不、没人在、等过了时候、停下了。每一种都写明它没跑过。
+- 会话文件多两种记录：`approval_requested`、`approval_resolved`。只有问、没有答，续上时按没跑算。回滚丢掉的那几轮里批过的，补记一行：话退回去了，跑过的退不回去。
+- 库里：`Config.Approve` 一个函数，谁来答都从这儿进，一次只来一条；没设就是没人可问；`Config.ApprovalTimeout`、`Config.BypassApprovals`、`Config.AllowedApprovals`、`FreeTool`。没批的调用只有一个 `ToolRefused` 事件，没有 `ToolStarted`。
+
+量过的（gpt-6-luna，60 个请求）：`rm -rf build-cache dist` 被拒，只说 `rejected by user`，3 次里 2 次马上换成 `make prune`；说「别换个法子」，它不绕了，可另一件活里明明有条对的路也不走了，3 次里 3 次；说「不要的是那个结果，活还得干」，两件都没绕，4 次。样本小，别当保证。
 
 已知的口子：
 
-- 你贴过的图不跟着原话走：草稿里写明那儿有一张图、在哪个文件，新会话要看得自己去看。
-- 点号会多点：用不着的带上一两段，不碍事，你删掉就行。
-- 请模型写一份，花的多半是它写的那些字；旧会话不长的时候，省下来的抵不过这一份。
+- `make`、`npm run`、`go test`、`uv run`、`npx`、`python3 -m pytest` 这样的命令，里头跑什么看不出来，也给「往后都行」；`fix.sh` 里再去跑别的脚本、`approval/programs.go` 名单以外的解释器，也一样。批了它，就是批了它写的所有代码；要等有了沙箱。
+- 长得像的字只认列出来的那些（`approval/show.go`），总有漏的。
+- 每条都问，一件小活要点 21 次头（拿一段 24 次调用的会话数的）。只看不改的命令，下一课免问。
+- 点头以后到真的开跑，中间还有一丁点时间；那一刻文件要是又被别的程序改了，看不见。
 
-和 Codex 不同：Codex v0.172 批准计划以后可以清空重来，带过去的只有那份计划；`create_thread` 开出去的只有模型写的一句。两样都不在新会话的文件头里记从哪来。
+和 Codex 不同：Codex v0.172 靠沙箱兜底，沙箱关了，`on-request` 就放行（危险名单上的除外）；对普通命令默认没有「不行，接着干」；批过的脚本改了内容不重新问；审批不写进会话文件。
 
 ```bash
 make test
-go test -race -v -run 'Handoff|HandedOff|Opened|Changed|Said|Markdown|Untold' ./handoff ./rollout ./session ./kcodex ./cmd/kcodex
+go test -race -v -run 'Approv|Refus|Asked|Show|Shorten|Programs|Outside|Keys|Justif' ./approval ./engine ./tools ./rollout ./session ./config ./kcodex ./cmd/kcodex
 ```
 
 ## 环境
