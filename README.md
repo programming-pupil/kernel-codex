@@ -136,6 +136,7 @@
 | 114 | `course/114-injection` | 提示注入：要跑的字你说过没有，没说过是哪个文件里的，弹窗里说出来；自己拼的网址先问；每个工具一格：被骗了最坏能干什么、谁拦 |
 | 115 | `course/115-rules` | 命令规则：哪些直接跑、哪些次次问、哪些不许，写在规则文件里；几条都对得上取最严的；看不懂的命令，放行要证得出来，拦住是排除不掉就问 |
 | 116 | `course/116-remember` | 弹窗里点一次「以后都行」，存成一条规则：切到说清干什么的那个词为止，一个项目一份文件，翻得出来、撤得掉，也告诉模型怎么写才用得上 |
+| 117 | `course/117-review-rules` | 规则隔一阵翻一遍：翻旧会话，说清哪几条可以删、哪几条该加，各凭什么、改了会怎样；只出单子，一条一条问过才改，改错了退得回去 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -164,64 +165,76 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 116 课 点一次，以后都行：存多宽、存进哪个文件、怎么撤
+## 本分支：第 117 课 规则隔一阵翻一遍：点过很多次的加上，没用上的、盖住的、太宽的删掉
 
 | | |
 |---|---|
-| 上一课 | `course/115-rules` |
-| 下一课 | 第 117 课 规则隔一阵翻一遍：点过很多次的加上，没用上的、盖住的、太宽的删掉（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/115-rules..course/116-remember` |
+| 上一课 | `course/116-remember` |
+| 下一课 | 第 118 课 权限档（一）：哪儿能读、哪儿能写，一个路径怎么判（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/116-remember..course/117-review-rules` |
 
-`make test` 点过了，换一段会话又来问。规则治得了它，可没人会为了一次弹窗停下来写文件。这一课在弹窗里多放一个 `p`：以后都行，程序替你把规则写好。
+点一下 `p`，以后都行。三个月下来，攒了十几条：有的天天在用，有的脚本都删了，有的宽得连 `npm publish` 也放了过去。规则上写的是几个词，没写它干过什么，光看看不出来。
 
-**难的不是存，是点下去的时候知不知道自己答应了多少。会放什么、不放什么，都算好了写在眼前；说不清的，就不给这个选项。**
+**这一课翻旧会话，告诉你每条规则干过什么，哪几条可以删、哪几条该加，改了会怎样。只出单子，点头的是你。**
 
 ```
-may this command run?
-│ make test
-p is for this project, from now on, and lets run whatever begins with
-  make test    so make test -k too, but not make test deploy
-  what that does is up to the files of the project: if they change, you are not asked again
-y yes, this once
-a yes, and each time it is this command, here, until kcodex ends
-p yes, and whatever begins so, in this project, from now on
-n no (n and a few words: the model reads them) · q no, and stop
+TAKE OUT
+  sh tools/seed.sh  ~/.kcodex/rules/saved/shop-cce32088.rules:10
+      there is no tools/seed.sh, in the project's folder: whoever puts one there has it run, and nobody is asked
+      it let 1 command run, the last on 2026-10-02
+
+SAY LESS
+  npm  ~/.kcodex/rules/default.rules:1
+      it let 59 commands run, the last on 2026-12-27. These let 57 of them run, and little else:
+        prefix_rule(["npm", "run", "build"], decision = "allow")  # 42, the last on 2026-12-27
+        prefix_rule(["npm", "test", "--", "cart"], decision = "allow")  # 14, the last on 2026-12-23
+        prefix_rule(["npm", "ci"], decision = "allow")  # 1, the last on 2026-10-01
+      you are asked about npm publish then, which it let run twice, the last on 2026-12-11
+
+SAY YES FROM NOW ON
+  go test
+      you said yes to it 50 times, in 47 sessions, the last on 2026-12-27: 50 questions fewer
+      it lets this run, too: go test -count=1 ./...
+      you are still asked about: go install
+
+With the 8 changes that kcodex can make itself, had the same commands come again: 31 questions, and not 96 (71 fewer, 6 more).
 ```
 
 ```bash
-kcodex execpolicy list                    # 在这个项目里点过哪些，哪天、哪段会话点的
-kcodex execpolicy remove make test        # 撤掉一条
-kcodex debug asked 'make test -k'         # 只判不跑：还问不问，问的话有没有 p、会存什么
+kcodex execpolicy review          # 翻一遍，只印不改
+kcodex execpolicy review -fix     # 一条一条问，全问完才改一次
+kcodex execpolicy review -undo    # 退回改之前
 ```
 
-- 切到哪儿（`remember/table.go`、`cut.go`）：一张表，一行一种命令，写着到哪个词为止。上表先过四问：后面随便跟什么，还是同一件事吗；丢了的找得回来吗；会不会往外寄；会不会念出随便哪个文件。表上没有的不给 `p`。每行还列着后面能跟哪些选项，没列的照问：`go test -exec` 跑的是当场点名的程序，`pytest --basetemp` 先清空一个目录，`make test PY=sh` 换的是 Makefile 里的变量。换一份文件、换一个目录的选项（`-f`、`-C`）写在哪儿都一起存。项目自己的脚本认什么参数没人知道，像动作的词和选项连着存：`python3 manage.py test` 管不到 `manage.py flush`，`./deploy.sh --dry-run` 管不到 `./deploy.sh`。
-- 给不给（`tools/keep.go`）：一行几段，各存一条，最多五条；有一段切不出来，整行不给。没全看懂的、碰到项目外面文件的、存了也照样要问的、有字是用户没说过的，都不给，弹窗里说一句为什么。印出来的两个例子，先假装存好了、真判过，才印。
-- 存下来的比规则窄一点：多一个目标不算（`make test deploy`），项目外面的文件、`.git` 里面的不算（那里放个钩子，下一次 `git commit` 就跑它），没认过的选项不算，脚本换了动作不算。手写的规则不收窄。
-- 存进哪（`remember/file.go`）：`~/.kcodex/rules/saved/` 下面一个项目一份，格式和手写的一样，只有 kcodex 写；用户的 `default.rules` 一个字不碰。锁住、重读、拼好一整份、读一遍核对、换上去。规则上面一行写哪天、哪段会话、哪次问的，不抄命令。写明不信任的项目不读也不存。
-- 先写文件，再算数（`session/keep.go`）：写不进去，就当「这一次」，警告里说明白。排在后面等着问的同类一起放。开着的别的会话不重读。
-- 说给模型（`permissions/kept.go`）：点过哪几条，后面能接什么，报着名字说。会话开着的时候又点了一条，只补说那一条。
-- 改 kcodex 自己的规则（`tools/own.go`）：补丁、命令碰到项目里的 `.kcodex` 或者用户的 kcodex 目录，弹窗单说一句，只给「这一次」。
-- 库里是 `kcodex.Config.Remember`（存在哪，程序自己定）、`Rememberable`（哪些命令给），回答是 `approval.ApprovedFromNowOn`。回答里不带规则，存的只能是弹窗里写着的那几条。不设 `Remember`，就没有这个选项。
+- 证据从会话文件来，不另记账（`rollout/past.go`、`rulereview/past.go`）：谁点的头、哪条规则放的，早就写着。归档的、压缩过的都翻，一份文件读一遍，只读自己写的行。分叉抄过去的、退回几步又记一笔的，同一家、同一轮、同一次调用、同一句命令，只算一次。
+- 旧命令再判一遍（`tools/again.go`）：「照今天的规则会怎样」，问的是平常判命令的那道门，没有另写一套。
+- 可以删的六种（`rulereview/take.go`）。删了什么都不变的三种：被更严的压着，被另一条盖住，写进 kcodex 那份文件却不算数。删了会多问的三种：脚本没了，太宽，很久没来过。「什么都不变」只在一定的时候说，随机的规则、随机的命令，删前删后各判一遍来核（`TestTakeWalk`）。`forbidden`、`prompt` 从来不劝删。
+- 说「没来过」要留余地：只说「还留着的这些会话里」；满 30 天，而且后面还有 10 段会话，才说很久没来过。来没来过往宽里找：循环里、管道里、`sh -c` 里的，只看的，`-yolo` 跑的，都算来过；跟着 `cd` 走，说不准去了哪儿就不说脚本没了。别人也在用的文件，这句不说。
+- 太宽的换成窄的：把它放行过的一句一句照上一课那张表切，写出窄的几条，也写出哪一句从此会来问。
+- 该加的（`rulereview/add.go`）：点过三次以上、不止一段会话、三十天里还有过。先假装加上，旧命令全判一遍：会放过你说过「不行」的，不推荐，写出是哪天、哪一句；会放过你没说过话的，写出来。不能加的也列，说为什么。在别的 shell 里点过的不算：规则只管你自己那个。
+- 只动自己写的那一份，而且是没被人改过的那几行。别的写出文件和行号，自己改。全问完才写一次，旧的留在旁边（`remember/swap.go`）；改完以后又有人动过，就不退。
+- 像有密钥的命令，弹窗里不给 `p`，以前存下的不再算数，列出来的时候遮掉（`remember/veil.go`）。
+- 提醒只有一句，在 `execpolicy list` 的末尾，最老的那条满 30 天才说。
 
-量过的（gpt-6-luna，60 个请求）：存过 `./check.sh`，要它跑一遍、三千多行只要没过的。不告诉它，3 次都接 `awk`，都要问；只说「后面接只看的也行」，3 次里 1 次还是接 `awk`；报了名字说哪几个行、`awk` 不行，9 次都接 `rg` 或 `grep`，都不问（后来把说选项的那句写准了些，没再量）。两段会话改两个小地方，同一串回信，上一课的程序弹 7 次，这一课 5 次，第二段里命令一次没问。以前各课里模型写过的命令，去掉一样的有 202 条要问：只留程序名，降到 109 次，可有 88 条没见过的没问就跑了；这样切，还要问 196 次，漏 2 条；要是它把「跑」和「看结果」分两次写，是 172 次，漏 21 条，多半是同一件事换了个文件。四成是整行看不懂的，存什么都没用。次数都少。
+量过的：模型以前真写过的 705 次命令，三分之二当旧记录，问到的都点 `y`，照单子加上，剩下三分之一再来一遍。按时间切，后面干的是别的活，照旧问 128 次，一次没少；混着切，108 次降到 94 次，没放过没见过的。省的是同一件事又来一遍的那几次。500 段会话、一万条命令（20 句话翻来覆去）、15 MB，读 0.18 秒，算 0.07 秒；换成一万句不重样的，算 3.3 秒。让模型看同一张单子来挑，没试。
 
 已知的口子：
 
-- 准的是名字，不是内容：点过 `make test`，哪天 `Makefile` 里的 `test` 换了别的，也照跑。真要拦住，靠沙箱（后面几课）。
-- 「项目外面」按命令里写的字看：项目里的 `out` 是个链接，指到外面去，写相对路径 `touch out/新文件` 看不出来，写全路径的看得出来；程序自己去碰什么，也看不出来。
-- 管得住「干什么」，管不住「写到哪」：脚本自己往哪个文件写、插件和配置文件里写着要跑什么，命令里看不出来。
-- 路径按字面算：点过根目录的 `./check.sh`，`cd web && ./check.sh` 跑的是另一份，也算。带点、带斜杠的动作名（`db.reset`、`db/reset`）会被当成文件名。
-- 撤掉一条，开着的会话要等关掉才作废。
-- `a` 认脚本的内容，`p` 不认：规则的格式里没地方放。
+- 只看文件在不在，不看里头写了什么：脚本还在，`Makefile` 里的目标、`package.json` 里的脚本删了，认不出，要等满 30 天没来过。
+- 手写的规则没有来历，只知道文件最后一次改是哪天，「很久没来过」从那天算起：文件常改，这句就一直说不了。
+- 像密钥的按样子认，认不全；`--max-tokens=100` 这种名字里带 token、后面有值的，会当成有密钥，多问几次。
+- 删掉一条带密钥的规则，旧的那份（`.before`）里还有，印一句提醒，要自己删。
+- `-undo` 只有一步：再 `-fix` 一次，上一次的就退不回去了。
+- `-fix` 认出是在会话里就不问，靠的是一个环境变量，只是省得空问一遍。真挡住模型自己改规则的，是它得先过弹窗。
 
-和 Codex 不同：Codex v0.172 让模型自己提存多宽（太宽的 88 种不许提），没提就拿整段命令当开头，这里照表切；Codex 存进用户的 `default.rules`，哪个项目都算，这里一个项目一份；一行好几件事，Codex 存头一段要问的，这里每段各一条；Codex 的回答里带着规则，这里不带；Codex 存完按规则的字面放，这里再窄一点；Codex 没有列出来、撤掉的命令，这里有；Codex 的沙箱里 `.codex` 只读，这里还没有沙箱，改它就单问。
+和 Codex 不同：Codex v0.172 没有列规则、翻规则的命令，只有 `execpolicy check`；审批的请求它不存进会话文件，往外报的那份里没有是哪条规则，以后没法翻；点出来的规则和手写的混在一个文件里，这里分开，所以程序敢改自己那份。
 
-改了的旧测试：弹窗的样子变了（`cmd/kcodex/exec_approve_test.go`），`debug asked` 多说一句为什么没有 `p`（`git_test.go`、`looks_test.go`），`execpolicy` 的用法多两行（`rules_test.go`）；管道后面没写看哪个文件的 `rg` 算只看流进来的（`readonly/judge_test.go`、`tools/rules_test.go`，单独一个提交）；随机会话多一种回答（`kcodex/approve_walk_test.go`）；讲换服务商那一课的三条测试，接回来的会话也关掉（`kcodex/moved_test.go`，单独一个提交）。
+旧测试一条没改，只往后添。
 
 ```bash
 make test
-go test -race -v ./remember
-go test -race -v -run 'Keep|Kept|Offer|Own|FromNowOn|Remember' ./tools ./session ./permissions ./kcodex ./cmd/kcodex
+go test -race -v ./rulereview ./remember
+go test -race -v -run 'Again|Past|Review|ExecPolicy|Keyed' ./tools ./rollout ./cmd/kcodex
 ```
 
 ## 环境
