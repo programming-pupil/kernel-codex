@@ -23,6 +23,8 @@ import (
 type forkSource struct {
 	id    string
 	saved *rollout.Saved
+	// dir and path are where the session's file is.
+	dir, path string
 	// outputs is where it saved the outputs its history speaks of (Lesson 92).
 	outputs string
 }
@@ -36,7 +38,7 @@ func findForkSource(dir string, index *state.Index, from, provider string, ephem
 	if err != nil {
 		return nil, err
 	}
-	src := &forkSource{id: rollout.IDFromPath(path)}
+	src := &forkSource{id: rollout.IDFromPath(path), dir: dir, path: path}
 	src.outputs = filepath.Join(filepath.Dir(dir), spill.SubDir, src.id)
 	if ephemeral {
 		if src.saved, err = rollout.LoadHistory(path, dir); err != nil {
@@ -44,6 +46,14 @@ func findForkSource(dir string, index *state.Index, from, provider string, ephem
 		}
 	}
 	return src, nil
+}
+
+// ran is the session forked, for what it went by: a fork goes by that too. Lesson 119.
+func (src *forkSource) ran() (*rollout.Saved, error) {
+	if src.saved != nil {
+		return src.saved, nil
+	}
+	return rollout.LoadHistory(src.path, src.dir)
 }
 
 // memory is a store in memory holding the session forked: an ephemeral

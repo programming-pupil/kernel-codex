@@ -16,6 +16,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/config"
 	kc "github.com/programming-pupil/kernel-codex/kcodex"
 	"github.com/programming-pupil/kernel-codex/models"
+	"github.com/programming-pupil/kernel-codex/rollout"
 )
 
 // Lesson 58: the tools as the model has them. All it knows of a tool is
@@ -89,6 +90,7 @@ type lookAt struct {
 	root    *os.Root        // where the tools work; nil: they are described, not run
 	live    bool            // the Model has the key, and the requests go out
 	alone   bool            // nobody is there to ask, terminal or not (Lesson 79)
+	ran     *rollout.Saved  // the session it would go on with, or nil (Lesson 119)
 	// change, if not nil, may change the Config before the Agent is made
 	// of it.
 	change func(*kc.Config, *config.Stack, config.Values) error
@@ -153,8 +155,8 @@ func lookAtExec(c configFlags, l lookAt, stderr io.Writer) (*kc.Agent, config.Va
 	}
 	ac.BypassApprovals, ac.AllowedApprovals = l.shell, rules.AllowedApprovalPolicies
 	ac.Rules = said.Policy
-	remembers(&ac, said)                                               // Lesson 116
-	if err := holdBack(&ac, stack, cfg, l.shell, stderr); err != nil { // Lessons 118 and 119
+	remembers(&ac, said)                                                      // Lesson 116
+	if err := holdBack(&ac, stack, cfg, l.ran, l.shell, stderr); err != nil { // Lessons 118 and 119
 		return nil, cfg, err
 	}
 	asker := &execAsker{term: newTerminal(stdin), p: &execPrinter{w: stderr}}

@@ -61,3 +61,7 @@ func (a *Agent) resume(ctx context.Context, saved *rollout.Saved) (*Session, err
 func SavedSettings(saved *rollout.Saved) (Settings, bool) {
 	return session.Restore(saved).Settings()
 }
+
+// SavedPermissions is the name of the permissions that saved's session went by last, "" if it had none: for
+// who goes on with it to have the same hold (Config.Permissions). Lesson 119.
+func SavedPermissions(saved *rollout.Saved) string { return session.Restore(saved).Permissions() }

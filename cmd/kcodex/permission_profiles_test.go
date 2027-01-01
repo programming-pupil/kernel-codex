@@ -128,6 +128,77 @@ func TestPermissionProfilesStop(t *testing.T) {
 	}
 }
 
+// TestPermissionProfilesGoOn: a session goes on by what it went by, and so does a fork of it, if nobody says anything
+// else; but everything it may not touch because it might once.
+func TestPermissionProfilesGoOn(t *testing.T) {
+	type step struct {
+		args   []string
+		user   string // the config from here on
+		header string
+		says   string
+		code   int
+	}
+	const narrow = "-permission-profile"
+	for _, tt := range []struct {
+		name  string
+		first []string
+		steps []step
+	}{
+		{"what it went by", []string{narrow, "shop"}, []step{
+			{args: []string{"resume", "ID"}, header: "shop"},
+			{args: []string{"fork", "ID"}, header: "shop"},
+			{args: []string{"resume", narrow, ":read-only", "ID"}, header: ":read-only"},
+			{args: []string{"resume", "ID"}, header: ":read-only"},
+			{args: []string{"resume", "ID"}, user: "model = \"gpt-6-luna\"\n", header: ":read-only"},
+			{args: []string{"sessions", "rollback", "-turns", "3", "ID"}}, // all since it came to be :read-only
+			{args: []string{"resume", "ID"}, header: ":read-only"},
+		}},
+		{"what is in it now", []string{narrow, "shop"}, []step{
+			{args: []string{"resume", "ID"}, user: "default_permissions = \":workspace\"\n[permissions.shop]\nextends = \":read-only\"\n", header: "shop"},
+			{args: []string{"resume", "ID"}, user: "model = \"gpt-6-luna\"\n", says: `the session: there is no permission profile "shop"`, code: 1},
+			{args: []string{"fork", "ID"}, user: "model = \"gpt-6-luna\"\n", says: `the session: there is no permission profile "shop"`, code: 1},
+			{args: []string{"resume", narrow, ":workspace", "ID"}, user: "model = \"gpt-6-luna\"\n"},
+		}},
+		{"everything", []string{"-yolo"}, []step{
+			{args: []string{"resume", "ID"}, says: "the session went by :danger-full-access, and goes on by :workspace: who wants that again says so again"},
+			{args: []string{"resume", "-yolo", "ID"}, header: ":danger-full-access"},
+			{args: []string{"resume", narrow, ":danger-full-access", "ID"}, header: ":danger-full-access"},
+			{args: []string{"resume", "ID"}, user: "default_permissions = \":danger-full-access\"\n", header: ":danger-full-access"},
+		}},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			bashed(t, nil)
+			named := strings.Replace(shopProfile, "\"shop\"", "\":workspace\"", 1)
+			home, _ := backroom(t, named, "", "")
+			useTerminal(t, false)
+			var replies []modeltest.Reply
+			for _, st := range append(tt.steps, step{}) {
+				if st.code == 0 && (st.args == nil || st.args[0] != "sessions") {
+					replies = append(replies, modeltest.Answer("好了。"))
+				}
+			}
+			useModel(t, modeltest.New(t, replies...))
+			id, _ := execRun(t, append(tt.first, "一")...)
+			for i, st := range tt.steps {
+				if st.user != "" {
+					if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte(st.user), 0o600); err != nil {
+						t.Fatal(err)
+					}
+				}
+				args := strings.Split(strings.ReplaceAll(strings.Join(st.args, "\n"), "ID", id), "\n")
+				if args[0] != "sessions" {
+					args = append(append([]string{"exec"}, args...), "二")
+				}
+				code, _, errs := runKcodex(t, args...)
+				_, line, _ := strings.Cut(errs, "\npermissions: ")
+				if code != st.code || firstLine(line) != st.header || !strings.Contains(errs, st.says) || st.says == "" && strings.Contains(errs, "warning: the session went by") {
+					t.Fatalf("step %d: exit %d: %s", i+1, code, errs)
+				}
+			}
+		})
+	}
+}
+
 // TestPermissionProfilesWho: whose line each is, and which gives nothing; which profiles there are.
 func TestPermissionProfilesWho(t *testing.T) {
 	home, dir := backroom(t, shopProfile+"[permissions.more]\nextends = \":read-only\"\n", "[permissions.shop.filesystem]\n\":root\" = \"write\"\n[permissions.shop.filesystem.\":workspace_roots\"]\nsrc = \"read\"\n", "")

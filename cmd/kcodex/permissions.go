@@ -15,11 +15,12 @@ import (
 	"github.com/programming-pupil/kernel-codex/config"
 	"github.com/programming-pupil/kernel-codex/door"
 	kc "github.com/programming-pupil/kernel-codex/kcodex"
+	"github.com/programming-pupil/kernel-codex/rollout"
 	"github.com/programming-pupil/kernel-codex/whereis"
 )
 
-// Lesson 119: which permissions hold while kcodex exec runs, by the config, the requirements, and the
-// command line; and the same for the commands that say what it would do.
+// Lesson 119: which permissions hold while kcodex exec runs, by the config, the requirements, the session
+// that is gone on with, and the command line; and the same for the commands that say what it would do.
 
 // permissionsFlag is -permission-profile NAME: one more -c, among the others in the order given.
 type permissionsFlag struct{ to *config.Overrides }
@@ -52,19 +53,35 @@ func permissionsIn(stack *config.Stack, cfg config.Values, yolo bool) (*permissi
 	return &permissions{all: all, cfg: cfg, yolo: yolo, made: map[string]*door.Permissions{}}, nil
 }
 
-// pick are those that hold. What the user is to know goes to w.
-func (p *permissions) pick(w io.Writer) (*door.Permissions, error) {
+// pick are those that hold; ran is the session that is gone on with, if there is one. What the user is to know
+// goes to w.
+//
+// A session that went by :danger-full-access does not go on by it because it did: that is said for what is to be
+// done now, and kcodex exec resume -last may be typed a week later. Codex takes none of them over.
+func (p *permissions) pick(ran *rollout.Saved, w io.Writer) (*door.Permissions, error) {
+	was := ""
+	if ran != nil {
+		was = kc.SavedPermissions(ran)
+	}
 	if p.yolo {
 		if err := p.all.Yolo(); err != nil {
 			return nil, err
 		}
+		was = ""
 	}
-	got, notes, err := p.all.Pick("")
+	free := was == access.FullAccess
+	if free {
+		was = ""
+	}
+	got, notes, err := p.all.Pick(was)
 	if p.yolo {
 		got, notes, err = p.all.Get(access.FullAccess)
 	}
 	if err != nil {
 		return nil, err
+	}
+	if free && got.Profile.Holds() {
+		notes = append(notes, fmt.Sprintf("the session went by %s, and goes on by %s: who wants that again says so again (-permission-profile %s)", access.FullAccess, got.Called(), access.FullAccess))
 	}
 	for _, n := range notes {
 		fmt.Fprintln(w, "kcodex: warning:", n)
@@ -102,12 +119,12 @@ func (p *permissions) here(got *door.Permissions) *door.Permissions {
 }
 
 // holdBack gives ac the permissions that hold, and those it may come to go by.
-func holdBack(ac *kc.Config, stack *config.Stack, cfg config.Values, yolo bool, w io.Writer) error {
+func holdBack(ac *kc.Config, stack *config.Stack, cfg config.Values, ran *rollout.Saved, yolo bool, w io.Writer) error {
 	p, err := permissionsIn(stack, cfg, yolo)
 	if err != nil {
 		return err
 	}
-	if ac.Permissions, err = p.pick(w); err != nil {
+	if ac.Permissions, err = p.pick(ran, w); err != nil {
 		return err
 	}
 	ac.PermissionsFor = p.of

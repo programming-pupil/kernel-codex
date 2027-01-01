@@ -15,6 +15,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/approval"
 	"github.com/programming-pupil/kernel-codex/config"
 	"github.com/programming-pupil/kernel-codex/door"
+	"github.com/programming-pupil/kernel-codex/rollout"
 	"github.com/programming-pupil/kernel-codex/spill"
 	"github.com/programming-pupil/kernel-codex/whereis"
 )
@@ -65,7 +66,7 @@ func runDebugAccess(args []string, stdout, stderr io.Writer) int {
 	stack, cfg, err := loadConfig(c, stderr)
 	var h *heldHere
 	if err == nil {
-		h, err = permissionsHere(stack, cfg, *file, stderr)
+		h, err = permissionsHere(stack, cfg, *file, nil, stderr)
 	}
 	if err == nil && *list {
 		printProfiles(stdout, h.all.List(), h.p.InForce())
@@ -94,8 +95,9 @@ type heldHere struct {
 	all  *config.Profiles
 }
 
-// permissionsHere are those that hold for a session of exec's here; with file, the profile in it, by itself. What the user is to know goes to w.
-func permissionsHere(stack *config.Stack, cfg config.Values, file string, w io.Writer) (*heldHere, error) {
+// permissionsHere are those that hold for a session of exec's here, or for ran gone on with; with file, the profile
+// in it, by itself. What the user is to know goes to w.
+func permissionsHere(stack *config.Stack, cfg config.Values, file string, ran *rollout.Saved, w io.Writer) (*heldHere, error) {
 	all, err := permissionsIn(stack, cfg, false)
 	if err != nil {
 		return nil, err
@@ -109,7 +111,7 @@ func permissionsHere(stack *config.Stack, cfg config.Values, file string, w io.W
 		return nil, err
 	}
 	if file == "" {
-		h.p, err = all.pick(w)
+		h.p, err = all.pick(ran, w)
 	} else {
 		prof, notes, wrong := profileIn(file)
 		for _, n := range notes {

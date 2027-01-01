@@ -164,8 +164,9 @@ temporary; :read-only lets it write nowhere, unless you say yes to it;
   "config" = "deny"
   "config/app.yaml" = "read"
 What is denied stays so, whatever you say yes to. A project you trust may have
-such a table too, and so may an admin: each only takes away. kcodex debug access
-shows what holds here, and whose line it is. A command you say yes to can still open what it likes:
+such a table too, and so may an admin: each only takes away. A session you go on
+with goes by the profile it went by. kcodex debug access shows what holds here,
+and whose line it is. A command you say yes to can still open what it likes:
 kcodex looks at what a command names, and has no cage for it yet.
 
 With stdin or stderr anywhere else (a pipe, a file, a CI job) nobody can say
@@ -783,6 +784,13 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		}
 		forkConfig(&cfg, c.overrides)
 	}
+	ran := saved // the session it goes on from, for what it went by (Lesson 119)
+	if src != nil {
+		if ran, err = src.ran(); err != nil {
+			fmt.Fprintln(stderr, "kcodex:", err)
+			return 1
+		}
+	}
 	// The questions of the model's not answered yet: with no prompt, exec
 	// resume asks them again (Lesson 62).
 	var open []kc.PostedQuestion
@@ -888,9 +896,9 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		}
 	}
 	ac.BypassApprovals, ac.AllowedApprovals = *yolo, rules.AllowedApprovalPolicies
-	ac.Rules = said.Policy                                           // Lesson 115
-	remembers(&ac, said)                                             // Lesson 116
-	if err := holdBack(&ac, stack, cfg, *yolo, stderr); err != nil { // Lessons 118 and 119
+	ac.Rules = said.Policy                                                // Lesson 115
+	remembers(&ac, said)                                                  // Lesson 116
+	if err := holdBack(&ac, stack, cfg, ran, *yolo, stderr); err != nil { // Lessons 118 and 119
 		fmt.Fprintln(stderr, "kcodex:", err)
 		return 1
 	}

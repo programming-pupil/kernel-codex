@@ -15,6 +15,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/provenance"
 	"github.com/programming-pupil/kernel-codex/readonly"
 	"github.com/programming-pupil/kernel-codex/remember"
+	"github.com/programming-pupil/kernel-codex/rollout"
 	"github.com/programming-pupil/kernel-codex/session"
 	"github.com/programming-pupil/kernel-codex/spill"
 	"github.com/programming-pupil/kernel-codex/tools"
@@ -60,15 +61,16 @@ func runDebugAsked(args []string, stdout, stderr io.Writer) int {
 	}
 	stack, cfg, err := loadConfig(c, stderr)
 	var said []codexapi.Item // Lesson 114
+	var ran *rollout.Saved
 	if err == nil && *resume != "" {
 		var src *forkSource
 		if src, err = findToLookAt("debug asked", *resume); err == nil {
-			said = session.EverSaid(src.saved)
+			ran, said = src.saved, session.EverSaid(src.saved)
 		}
 	}
 	var h *heldHere // Lessons 118 and 119
 	if err == nil {
-		h, err = permissionsHere(stack, cfg, *file, stderr)
+		h, err = permissionsHere(stack, cfg, *file, ran, stderr)
 	}
 	if err != nil {
 		fmt.Fprintln(stderr, "kcodex:", err)

@@ -177,7 +177,11 @@ func nextRequest(c configFlags, in kc.Input, resume string, shell bool, stderr i
 			return nil, err
 		}
 	}
-	agent, cfg, err := lookAtExec(c, lookAt{shell: shell, catalog: models.Offline, change: func(ac *kc.Config, stack *config.Stack, cfg config.Values) error {
+	var ran *rollout.Saved // Lesson 119
+	if src != nil {
+		ran = src.saved
+	}
+	agent, cfg, err := lookAtExec(c, lookAt{shell: shell, catalog: models.Offline, ran: ran, change: func(ac *kc.Config, stack *config.Stack, cfg config.Values) error {
 		draft.As, ac.Model = ac.Model, draft
 		if store != nil {
 			ac.Store = store

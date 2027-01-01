@@ -50,6 +50,8 @@ type Restored struct {
 	kept  promptcache.Kept
 	turns int64     // the highest turn id given
 	set   *Settings // the settings the last thread_settings_applied wrote
+	// permissions is the name of those the last turn went by, or that were set since: Lesson 119.
+	permissions string
 	// aborted are the calls left without their output, in order: each is
 	// answered "aborted" in items.
 	aborted []string
@@ -176,6 +178,7 @@ func restore(saved *rollout.Saved, turn string, original bool) *Restored {
 				continue
 			}
 			r.turn(tc.TurnID)
+			r.permissions = cmp.Or(tc.Permissions, r.permissions) // Lesson 119
 			from = cmp.Or(tc.ModelProvider, saved.Meta.ModelProvider)
 			asked = answerer{model: tc.Model, effort: tc.Effort, summary: tc.Summary, program: tc.AccessProgram, compHash: tc.CompHash,
 				provider: elsewhere(from)}
@@ -215,7 +218,7 @@ func restore(saved *rollout.Saved, turn string, original bool) *Restored {
 				}
 			case ev.Type == "thread_settings_applied" && ev.Settings != nil:
 				st := Settings(*ev.Settings)
-				r.set = &st
+				r.set, r.permissions = &st, cmp.Or(st.Permissions, r.permissions)
 			}
 		}
 	}
@@ -268,6 +271,10 @@ func (r *Restored) Settings() (Settings, bool) {
 	}
 	return *r.set, true
 }
+
+// Permissions is the name of the permissions that the session went by last, or was set to go by: a session that
+// nothing was changed in has written it down with its turns alone. "": it had none. Lesson 119.
+func (r *Restored) Permissions() string { return r.permissions }
 
 // Aborted are the calls the file left without an output, in order: the
 // history answers each "aborted".
