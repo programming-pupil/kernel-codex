@@ -23,13 +23,12 @@ package config
 import (
 	"errors"
 	"fmt"
-	"io/fs"
-	"os"
-	"path/filepath"
 	"reflect"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/programming-pupil/kernel-codex/internal/editfile"
 )
 
 // Edit is one change to a config file: Value at Path, or no value there if
@@ -614,101 +613,13 @@ func deepCopy(t map[string]any) map[string]any {
 // way (resolve_symlink_write_paths, utils/path-utils); a chain that loops
 // is replaced, as there.
 func EditFile(file string, edits ...Edit) (bool, error) {
-	f, err := readToEdit(file)
+	f, err := editfile.Read(file)
 	if err != nil {
 		return false, err
 	}
-	text, changed, err := editText(file, f.text, edits)
+	text, changed, err := editText(file, f.Text, edits)
 	if err != nil || !changed {
 		return false, err
 	}
-	return true, writeFile(f.target, text, f.mode)
-}
-
-// toEdit is a file as EditFile reads it: the file to write, at the end of
-// its links, what it says, and its mode.
-type toEdit struct {
-	target, text string
-	mode         fs.FileMode
-}
-
-// readToEdit reads file to edit it. A file that is not there says
-// nothing, and is to be made 0600, as one that says what only the user
-// should read.
-func readToEdit(file string) (toEdit, error) {
-	target, ok := linkTarget(file)
-	f := toEdit{target: target, mode: 0o600}
-	if !ok {
-		return f, nil
-	}
-	b, err := os.ReadFile(target)
-	switch {
-	case errors.Is(err, fs.ErrNotExist):
-		return f, nil
-	case err != nil:
-		return f, err
-	}
-	f.text = string(b)
-	if fi, err := os.Stat(target); err == nil {
-		f.mode = fi.Mode().Perm()
-	}
-	return f, nil
-}
-
-// linkTarget follows file's links to the file at the end of them, there or
-// not, and says it may be read. If they loop, or one cannot be read, it is
-// file itself, which is not to be read: what it says is lost, and the
-// file replaces the link.
-func linkTarget(file string) (string, bool) {
-	seen := map[string]bool{}
-	cur := file
-	for {
-		fi, err := os.Lstat(cur)
-		if errors.Is(err, fs.ErrNotExist) {
-			return cur, true
-		}
-		if err != nil {
-			return file, false
-		}
-		if fi.Mode()&fs.ModeSymlink == 0 {
-			return cur, true
-		}
-		if seen[cur] {
-			return file, false
-		}
-		seen[cur] = true
-		next, err := os.Readlink(cur)
-		if err != nil {
-			return file, false
-		}
-		if !filepath.IsAbs(next) {
-			next = filepath.Join(filepath.Dir(cur), next)
-		}
-		cur = next
-	}
-}
-
-// writeFile writes text to a new file next to file, then renames it to
-// file.
-func writeFile(file, text string, mode fs.FileMode) error {
-	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(file), ".config-*.toml")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name()) // nothing left there once renamed
-	if _, err := tmp.WriteString(text); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Chmod(mode); err != nil {
-		tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), file)
+	return true, f.Write(text)
 }

@@ -26,6 +26,8 @@ import (
 	"io"
 	"reflect"
 	"slices"
+
+	"github.com/programming-pupil/kernel-codex/internal/editfile"
 )
 
 // Version is l's version: a hash of what its file says, not of how it is
@@ -121,11 +123,11 @@ func (s *Stack) Write(expected string, edits ...Edit) (Written, error) {
 	}
 	user := &s.Layers[i]
 	w := Written{File: user.Path}
-	f, err := readToEdit(user.Path)
+	f, err := editfile.Read(user.Path)
 	if err != nil {
 		return w, err
 	}
-	now, err := parseFile(user.Path, []byte(f.text))
+	now, err := parseFile(user.Path, []byte(f.Text))
 	if err != nil {
 		return w, err
 	}
@@ -150,7 +152,7 @@ func (s *Stack) Write(expected string, edits ...Edit) (Written, error) {
 			}
 		}
 	}
-	text, changed, err := editText(user.Path, f.text, edits)
+	text, changed, err := editText(user.Path, f.Text, edits)
 	if err != nil {
 		return w, err
 	}
@@ -172,7 +174,7 @@ func (s *Stack) Write(expected string, edits ...Edit) (Written, error) {
 		return w, fmt.Errorf("cannot write %s: %w", editsString(edits), err)
 	}
 	if changed {
-		if err := writeFile(f.target, text, f.mode); err != nil {
+		if err := f.Write(text); err != nil {
 			return w, err
 		}
 	}
