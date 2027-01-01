@@ -130,6 +130,7 @@
 | 108 | `course/108-other-provider` | 换一家服务商接着聊：历史留原样，发出去的那一下，对方不认得的写成它认得的；没见过的一家，听它报错再翻；换了什么、没带什么，说一声 |
 | 109 | `course/109-handoff` | 交个班再开新会话：先说下一件做什么，再从旧会话里挑；你说过的照抄原话，模型写的另放一块；草稿你看过、改过才开 |
 | 110 | `course/110-approval` | 审批：跑命令、改文件、往程序里打字，先问一个人；给他看的一字不差，看不见的字显出来；「不行」说清不要的是什么结果；没人可问就不跑 |
+| 111 | `course/111-read-only` | 命令安全判定：只看不改的命令不用问；名单只写认得的参数，看不懂就问；起动文件换过的名字、目录外面的文件、放钥匙的文件都要问；没人能答时，只跑只看的 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -158,60 +159,52 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 110 课 审批：危险操作让人确认，没人可问怎么办
+## 本分支：第 111 课 命令安全判定：哪些命令可以免审批
 
 | | |
 |---|---|
-| 上一课 | `course/109-handoff` |
-| 下一课 | 第 111 课 命令安全判定：哪些命令可以免审批（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/109-handoff..course/110-approval` |
+| 上一课 | `course/110-approval` |
+| 下一课 | 第 112 课 只看的 git：仓库自带的配置会起程序，怎么免审批（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/110-approval..course/111-read-only` |
 
-以前要么不给模型 shell，要么 `-yolo`，它写什么就跑什么。一句「腾点地方出来」，gpt-6-luna 回了一条三百来字的命令：前面全是看，倒数第二句 `make prune`，在删。
+每条都问，一件小活要点 21 次头，其中十次它只是看一眼。只看的免问，写一张名单。可 `uniq a b` 会改写 b，`git status` 会照仓库的配置起程序，`sort *.txt` 遇上一个叫 `-oout.txt` 的文件就写文件。
 
-**动手之前，问一个人。没人点头，就是没跑。**
+**免问要证明。证明不了，就问。**
 
 ```bash
-kcodex exec "腾点地方出来"                      # 在终端里：跑命令、改文件之前，一条一条地问
-#   y 行 · a 这条往后都行，到 kcodex 退出为止 · n 不行，后面可以带一句话给它 · q 不行，并且停下 · v 看全文
-kcodex exec "……" < /dev/null                   # 没人能答（定时任务、CI）：不给它 shell，它把要跑的写进答话
-kcodex exec -ask-wait 10m "……"                 # 等多久没人答算不行，默认两分钟
-kcodex exec -yolo "……"                         # 不问，照旧
-kcodex sessions approvals SESSION_ID           # 谁准过什么，谁不准什么，等了多久
+kcodex exec "make test 红了一条，修好它"        # 只看的直接跑；要问的，说清是为哪一段
+kcodex exec "……" < /dev/null                   # 没人能答：命令行给它，只跑只看的；改文件的工具还是不给
+kcodex debug asked 'cat a.txt | head' 'uniq a b'  # 不开工，先问一句：要不要我点头，为什么（要问的退 3）
+kcodex sessions approvals SESSION_ID           # 没问就跑的只报个数，-all 列出来
+kcodex features disable read_only_commands     # 不要这张名单：回到每条都问
 ```
 
-```toml
-# config.toml
-approval_policy = "on-request"                 # 也可以是 untrusted、never。没有哪个值表示「都跑，别问」
-# requirements.toml，管理员写
-allowed_approval_policies = ["on-request"]     # 有这张名单，-yolo 就不能用
-```
+- 先拆（`shellsplit`）：一行字拆成几条命令。`$`、反引号、通配符、`>`、`&`、`if`、前面带 `A=1` 的，一律当没看懂，从那条起整段交回去问。它只能用来证明没事，别拿它找危险。
+- 再判（`readonly`）：名单是一段文字（`readonly/table.go`），一行一个程序：认得哪些参数、带不带值、后面能跟什么。没写的就问。macOS 上第一个文件名后面的「参数」是文件名，两种读法都没事才放。「--」也不是哪家都一样：`find -- . -delete` 照样删，所以 find 写了 `--` 就问。
+- 名字对上了，还要看是谁：带路径的问；别名换进去再判；同名的函数问；`PATH` 里找到的程序在工作目录里的问。别名、函数、变量从 shell 快照里看（`usershell.Snapshots.Names`），起动文件干了什么还不知道，就都问。
+- 看哪儿：工作目录里的，和 kcodex 自己存下来的长输出，不问。链接跟到底，落在外面的问；`.env`、`*.pem`、`.ssh/` 这样的名字，在里面也问（`readonly.Secret`），`read_file` 也一样。rg 平时跳过点开头的文件，`-g` 能把它们带出来，模式里哪一段可能以点开头就问。`env`、`printenv`、`ps` 不在名单上。
+- `cd` 只认开头那一个，还得后面接着 `&&`。
+- 说给模型听（`tools.OfferListed`）：哪些名字直接跑；`git`、通配符、循环和会改东西的，另写一条。不说，它会把看的和干活的写在一行里。
+- 问的时候指出是为哪一段（`approval.Request.Parts`）；拒绝的话里也说。没问就跑的记一笔，`by: read_only`。
+- 库里：`Config.ReadOnly` 换成自己的名单（`readonly.Parse`），没设就用自带的。
 
-- 问，只在引擎里一处（`engine/approval.go`）：命令、补丁、打字、脚本里的调用、宿主自己的工具，都从那儿过。工具只说自己要干什么（`tools.Approver`）；没说自己是哪一类的，当作要问。
-- 轮到它跑的时候才问，占着位置。前一条可能把后一条要跑的文件改了，先问好没有用。点头以后再看一眼，变了就重新问。
-- 给人看的字，看不见的、会骗人的都写成 `‹…›`（`approval.Show`），能还原回去；代码行首缩进的 Tab 画成 `⇥`；太长留头尾，写明省了多少，没看全就不给「往后都行」。模型写的理由，标明是它说的。
-- 「同一条」：字、目录、shell、带不带终端，再加它跑的那个文件的内容，全一样才算（`approval.Request.Keys`）。补丁按文件记；打字从来不记。
-- 跑的是哪个文件，字里看不准的（`sh $F`、`cat x | sh`、`eval`），不去猜：没有「往后都行」，每次都问（`approval.Programs`）。
-- 写到、或者跑在你的工作目录外面的，黄字另说一行（`Request.Outside`）。
-- 「往后都行」只记在内存里：续上、回滚、分叉、交班，都重新问。
-- 没有沙箱以前，`on-request` 和 `untrusted` 一样，每条都问；`never` 是「别来问」，要批的都不跑。
-- 没跑的那条，模型读到的话分几种（`approval/words.go`）：人说不、没人在、等过了时候、停下了。每一种都写明它没跑过。
-- 会话文件多两种记录：`approval_requested`、`approval_resolved`。只有问、没有答，续上时按没跑算。回滚丢掉的那几轮里批过的，补记一行：话退回去了，跑过的退不回去。
-- 库里：`Config.Approve` 一个函数，谁来答都从这儿进，一次只来一条；没设就是没人可问；`Config.ApprovalTimeout`、`Config.BypassApprovals`、`Config.AllowedApprovals`、`FreeTool`。没批的调用只有一个 `ToolRefused` 事件，没有 `ToolStarted`。
-
-量过的（gpt-6-luna，60 个请求）：`rm -rf build-cache dist` 被拒，只说 `rejected by user`，3 次里 2 次马上换成 `make prune`；说「别换个法子」，它不绕了，可另一件活里明明有条对的路也不走了，3 次里 3 次；说「不要的是那个结果，活还得干」，两件都没绕，4 次。样本小，别当保证。
+量过的（gpt-6-luna，60 个请求）：同一件修测试的活，各跑一趟。不说哪些直接跑：8 封里问 3 次，没有一条是直接跑的；说了、又点了 `git` 的名：问 4 次，一条都没混着写，4 条直接跑了。前面几课真模型写过的 399 条命令，不用问的 188 条；只差 `git` 一样的 54 条。
 
 已知的口子：
 
-- `make`、`npm run`、`go test`、`uv run`、`npx`、`python3 -m pytest` 这样的命令，里头跑什么看不出来，也给「往后都行」；`fix.sh` 里再去跑别的脚本、`approval/programs.go` 名单以外的解释器，也一样。批了它，就是批了它写的所有代码；要等有了沙箱。
-- 长得像的字只认列出来的那些（`approval/show.go`），总有漏的。
-- 每条都问，一件小活要点 21 次头（拿一段 24 次调用的会话数的）。只看不改的命令，下一课免问。
-- 点头以后到真的开跑，中间还有一丁点时间；那一刻文件要是又被别的程序改了，看不见。
+- 判的时候和跑的时候，中间隔着一丁点时间，文件可能被别的程序换成链接。没有沙箱，堵不住。名单是少问几次，不是围墙。
+- 放钥匙的文件认的是列出来的那些名字（`readonly/reach.go`），总有漏的。
+- 搜索会带出来的：名字像钥匙、又不是点开头的（`server.pem`）；项目的 `.ignore` 里写了 `!.env`，光秃秃的 `rg KEY` 就会读 `.env`；`-t sh` 会带出 `.bashrc` 这些起动文件，`-t json`、`-g '*.json'` 会带出 `.credentials.json`。一个字都不许读的，要等有了权限档。
+- 通配符一律问，代价是 399 条里的 6 条。
+- `exec` 结尾那句「N commands ran too」，把只看的也数进去了。
 
-和 Codex 不同：Codex v0.172 靠沙箱兜底，沙箱关了，`on-request` 就放行（危险名单上的除外）；对普通命令默认没有「不行，接着干」；批过的脚本改了内容不重新问；审批不写进会话文件。
+和 Codex 不同：Codex 的名单写了一年多，2026-08-20 删掉了，靠沙箱；它另有一份「特别危险」的（带 `-f` 的 `rm`），这儿还没有，现在证明不了只看的都会问。
 
 ```bash
 make test
-go test -race -v -run 'Approv|Refus|Asked|Show|Shorten|Programs|Outside|Keys|Justif' ./approval ./engine ./tools ./rollout ./session ./config ./kcodex ./cmd/kcodex
+go test -race -v -run 'Look|ReadOnly|Split|Shells|Asked|Free|Place|Names|Listed|Offer|NothingHappens|OwnList' ./shellsplit ./readonly ./usershell ./tools ./approval ./session ./kcodex ./cmd/kcodex
+go test -fuzz FuzzJudge -fuzztime 1m ./readonly
+go test -v -run 'NothingHappens|NoKey' ./readonly   # 编出来的命令真跑；装了 rg 才跑 rg 那一路
 ```
 
 ## 环境
