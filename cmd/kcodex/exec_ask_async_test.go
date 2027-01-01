@@ -221,7 +221,7 @@ func TestExecAskAsyncResumed(t *testing.T) {
 	atTerminal(t, "") // an empty stdin, and
 	useTerminal(t, false)
 	var stderr bytes.Buffer
-	if code := run([]string{"exec", "resume", "-yolo", id}, io.Discard, &stderr); code != 2 || !strings.Contains(stderr.String(), "the session has 1 question not answered: -yolo, at a terminal, asks again; or give a prompt\n") {
+	if code := run([]string{"exec", "resume", "-yolo", id}, io.Discard, &stderr); code != 2 || !strings.Contains(stderr.String(), "the session has 1 question not answered: at a terminal, kcodex asks again; or give a prompt\n") {
 		t.Errorf("not at a terminal: exit %d\n%s", code, stderr.String())
 	}
 
@@ -316,7 +316,8 @@ func TestExecAskAsyncOffered(t *testing.T) {
 	}{
 		{"a shell, a terminal", []string{"-yolo"}, true, true},
 		{"no terminal", []string{"-yolo"}, false, false},
-		{"no shell", nil, true, false},
+		{"commands the user is asked about", nil, true, true}, // Lesson 110
+		{"no shell", []string{"-c", "approval_policy=never"}, true, false},
 		{"the config says no", []string{"-yolo", "-c", "tools.experimental_request_user_input.enabled=false"}, true, false},
 	} {
 		m := modeltest.New(t, modeltest.Answer("好。"))

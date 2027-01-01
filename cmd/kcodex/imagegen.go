@@ -30,7 +30,7 @@ const picturesDir = "generated_images"
 // are read as view_image reads them: below root, or, with shell, anywhere.
 // The string, if not "", is for the user: they turned it on, and there is
 // none.
-func giveImageGen(ac *kc.Config, cfg config.Values, id string, prov provider.Info, root *os.Root, shell bool) string {
+func giveImageGen(ac *kc.Config, cfg config.Values, id string, prov provider.Info, root *os.Root, h hands) string {
 	if !features.All.Resolve(knownFeatures(cfg.Features)).Enabled(features.ImageGeneration) {
 		return ""
 	}
@@ -38,7 +38,7 @@ func giveImageGen(ac *kc.Config, cfg config.Values, id string, prov provider.Inf
 	if !prov.SupportsImageGeneration || client == nil {
 		return fmt.Sprintf("the feature image_generation is ignored: provider %s has no image generation (supports_image_generation)", id)
 	}
-	if shell {
+	if h.shell && !h.asks {
 		root = nil
 	}
 	ac.Tools = append(slices.Clip(ac.Tools), kc.ImageGen(root))

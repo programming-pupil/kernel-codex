@@ -136,7 +136,8 @@ func TestExecAskOffered(t *testing.T) {
 	}{
 		{"a shell, a terminal", []string{"-yolo"}, true, true},
 		{"no terminal", []string{"-yolo"}, false, false},
-		{"no shell", nil, true, false},
+		{"commands the user is asked about", nil, true, true}, // Lesson 110
+		{"no shell", []string{"-c", "approval_policy=never"}, true, false},
 		{"the config says no", []string{"-yolo", "-c", "tools.experimental_request_user_input.enabled=false"}, true, false},
 		{"the config says yes", []string{"-yolo", "-c", "tools.experimental_request_user_input.enabled=true"}, true, true},
 		{"yes, and no terminal", []string{"-yolo", "-c", "tools.experimental_request_user_input.enabled=true"}, false, false},

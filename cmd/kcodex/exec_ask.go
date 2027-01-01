@@ -32,9 +32,9 @@ const askWait = 2 * time.Minute
 // canAsk says whether kcodex exec lets the model ask: the config does not
 // say no, and there is somebody to answer, as far as one can tell: stdin
 // and stderr are a terminal, not a pipe, a file, a CI job's log. Without a
-// shell there is nothing the model could ruin: it is told to ask before it
-// deletes, and has nothing to delete with, so the tool, sent with every
-// request, would be paid for and not used.
+// shell (handsFor) there is nothing the model could ruin: it is told to ask
+// before it deletes, and has nothing to delete with, so the tool, sent with
+// every request, would be paid for and not used.
 func canAsk(cfg config.ToolsConfig, shell bool, stderr io.Writer) bool {
 	return shell && cfg.AskUser() && isTerminal(stdin) && isTerminal(stderr)
 }
@@ -51,6 +51,9 @@ type execAsker struct {
 	asking sync.WaitGroup
 
 	posted postedQuestions // Lesson 62
+
+	// Lesson 110: exec_approve.go.
+	one chan struct{} // holds one: who has the terminal
 }
 
 // errBackground: kcodex was started with &. The question is given up at
@@ -60,19 +63,11 @@ var errBackground = errors.New("kcodex runs in the background of this terminal, 
 
 // ask shows the questions one after another, and reads a line for each.
 func (a *execAsker) ask(ctx context.Context, r kc.AskRequest) (kc.Answers, error) {
-	a.mu.Lock()
-	if a.closed || ctx.Err() != nil {
-		a.mu.Unlock()
-		return nil, context.Canceled // the turn is over: print nothing below its end
+	done, err := a.takeTerminal(ctx)
+	if err != nil {
+		return nil, err
 	}
-	a.asking.Add(1)
-	a.mu.Unlock()
-	defer a.asking.Done()
-
-	if !a.term.foreground() {
-		return nil, errBackground
-	}
-	defer a.standAside()() // Lesson 62
+	defer done()
 	a.term.discard()
 	answers := kc.Answers{}
 	for i, q := range r.Questions {

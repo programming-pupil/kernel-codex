@@ -31,7 +31,8 @@ nothing of itself is marked. The model is asked nothing, so no key is
 needed, but for a provider whose catalog is at its server.
 -json prints the tools as the requests have them.
 -dangerously-bypass-approvals-and-sandbox, or -yolo, as exec's: with the
-tools that run commands and change files.
+tools that run commands and change files. Without it, they are there if stdin
+and stderr are a terminal, as with exec, where you would be asked about each call.
 `
 
 func runDebugTools(args []string, stdout, stderr io.Writer) int {
@@ -137,15 +138,27 @@ func lookAtExec(c configFlags, l lookAt, stderr io.Writer) (*kc.Agent, config.Va
 		// the key, nobody knows which one is meant (Lesson 76).
 		fmt.Fprintln(stderr, "kcodex: warning: model catalog:", err)
 	}
-	ac.Tools = execTools(l.root, l.shell, cfg.Tools, cfg.Features)
-	// As exec has it (Lesson 110).
-	ac.BypassApprovals = l.shell
-	if no := giveImageGen(&ac, cfg, id, prov, l.root, l.shell); no != "" { // Lesson 69
+	h := hands{shell: l.shell}
+	if !l.alone { // as exec would, run here (Lesson 110)
+		if l.shell {
+			if err := yoloAllowed(rules, stack.Requirements.Source); err != nil {
+				return nil, cfg, err
+			}
+		}
+		h = handsFor(l.shell, cfg, stderr)
+	}
+	ac.BypassApprovals, ac.AllowedApprovals = l.shell, rules.AllowedApprovalPolicies
+	asker := &execAsker{term: newTerminal(stdin), p: &execPrinter{w: stderr}}
+	if h.asks {
+		ac.Approve, ac.ApprovalTimeout = asker.approve, askWait
+	}
+	ac.Tools = execTools(l.root, h, cfg.Tools, cfg.Features)
+	if no := giveImageGen(&ac, cfg, id, prov, l.root, h); no != "" { // Lesson 69
 		fmt.Fprintln(stderr, "kcodex: warning:", no)
 	}
 	giveCodeMode(&ac, cfg)                              // Lesson 70
-	if !l.alone && canAsk(cfg.Tools, l.shell, stderr) { // as exec would, run here (Lesson 61)
-		ac.Ask, ac.AskAsync = (&execAsker{}).ask, true // which of the two, the model decides (Lesson 62)
+	if !l.alone && canAsk(cfg.Tools, h.shell, stderr) { // the same (Lesson 61)
+		ac.Ask, ac.AskAsync = asker.ask, true // which of the two, the model decides (Lesson 62)
 	}
 	if l.change != nil {
 		if err := l.change(&ac, stack, cfg); err != nil {

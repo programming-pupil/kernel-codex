@@ -30,11 +30,12 @@ func builtinToolList(root *os.Root) []tools.Tool {
 // execToolList is the tools kcodex exec gives the model: the built-in
 // ones, and, with shell, exec_command and write_stdin, which run shell
 // commands in the working directory (Lesson 50). Codex gives the model a
-// shell by default, and keeps it in a sandbox, behind approvals; kcodex
-// has neither yet, so it gives one only when told to, with the flag that
-// says there is none: -dangerously-bypass-approvals-and-sandbox, Codex's
-// own (utils/cli/src/shared_options.rs: "EXTREMELY DANGEROUS. Intended
-// solely for running in environments that are externally sandboxed.").
+// shell by default, and keeps it in a sandbox, behind approvals. kcodex has
+// no sandbox yet, so it gives one only where somebody is asked about each
+// command (Lesson 110: handsFor), or with the flag that says nobody is:
+// -dangerously-bypass-approvals-and-sandbox, Codex's own
+// (utils/cli/src/shared_options.rs: "EXTREMELY DANGEROUS. Intended solely
+// for running in environments that are externally sandboxed.").
 // The same goes for apply_patch, which writes files (Lesson 55).
 // update_plan is there only if the config asks for it (Lesson 58).
 func execToolList(root *os.Root, shell bool, cfg config.ToolsConfig) []tools.Tool {
@@ -49,18 +50,18 @@ func execToolList(root *os.Root, shell bool, cfg config.ToolsConfig) []tools.Too
 }
 
 // execTools is execToolList and what the features give besides: view_image
-// (Lesson 59), below root as read_file is; with shell, anywhere, as the
-// commands are. table is the config's features.
+// (Lesson 59), below root as read_file is; with a shell nobody is asked about,
+// anywhere, as the commands are. table is the config's features.
 //
 // And the tools of time (Lesson 68), for a model whose catalog entry lists
 // them. curr_time always: without a shell there is no date to run. sleep
 // only with one: a model that can but read files here has nothing to wait
 // for. Codex gives it both, shell or not. The two cost gpt-6-luna 91 tokens
 // in every request.
-func execTools(root *os.Root, shell bool, cfg config.ToolsConfig, table map[string]bool) []tools.Tool {
-	ts := append(execToolList(root, shell, cfg), tools.CurrTime())
+func execTools(root *os.Root, h hands, cfg config.ToolsConfig, table map[string]bool) []tools.Tool {
+	ts := append(execToolList(root, h.shell, cfg), tools.CurrTime())
 	on := features.All.Resolve(knownFeatures(table))
-	if shell && on.Enabled(features.SleepTool) {
+	if h.shell && on.Enabled(features.SleepTool) {
 		ts = append(ts, tools.Sleep())
 	}
 	if on.Enabled(features.TokenBudget) { // Lesson 106
@@ -69,7 +70,7 @@ func execTools(root *os.Root, shell bool, cfg config.ToolsConfig, table map[stri
 	if !on.Enabled(features.ViewImage) {
 		return ts
 	}
-	if shell {
+	if h.shell && !h.asks {
 		root = nil
 	}
 	return append(ts, tools.ViewImage(root))

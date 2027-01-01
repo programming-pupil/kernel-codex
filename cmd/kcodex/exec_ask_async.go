@@ -285,7 +285,11 @@ func (p *execPrinter) leftOpen(n int, saved bool) {
 	}
 	s := plural(n, "question") + " not answered"
 	if saved {
-		s += ": kcodex exec resume -yolo " + p.session + " asks again"
+		flag := ""
+		if p.yolo {
+			flag = "-yolo "
+		}
+		s += ": kcodex exec resume " + flag + p.session + " asks again"
 	}
 	fmt.Fprintln(p.w, p.style(s, dim))
 }

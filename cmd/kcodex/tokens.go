@@ -25,8 +25,9 @@ had guessed at all of it.
 /SETTING changes a setting before the next turn: "/model NAME", "/effort high".
 -dry sends nothing, and needs no key: each turn is one request, with no answer
 and no count.
--dangerously-bypass-approvals-and-sandbox, or -yolo, as exec's: with the tools
-that run commands and change files. The session is kept nowhere.
+-dangerously-bypass-approvals-and-sandbox, or -yolo, as exec's: nobody is asked
+about the commands. At a terminal the model has a shell without it, as with
+exec, and you are asked. The session is kept nowhere.
 `
 
 func runDebugTokens(args []string, stdout, stderr io.Writer) int {

@@ -23,23 +23,26 @@ type typist struct {
 	id   int
 	seen string // all the terminal has shown
 	exit int    // kcodex's exit status, once id is 0
+	dir  string // where it runs
 }
 
 // atRealTerminal runs a shell line on a terminal; $K in it is kcodex exec
-// with the flags every test gives it, talking to api. A line that starts
-// with $K is kcodex alone: it takes the shell's place, so that exit is its
+// with the flags every test gives it, talking to api; $A is the same without
+// -yolo, which asks before a command runs (Lesson 110). A line that starts
+// with one of them is kcodex alone: it takes the shell's place, so that exit is its
 // own status. A shell that waited for it would get the Ctrl+C too, and
 // dash, the sh of Ubuntu, then exits with 130, whatever kcodex exits with.
 func atRealTerminal(t *testing.T, api *apitest.Server, line string) *typist {
 	t.Helper()
 	cmd := kcodex(t, &fakeAPI{URL: strings.TrimSuffix(api.URL(), "/v1")})
-	p := &typist{t: t, m: unifiedexec.NewManager()}
+	p := &typist{t: t, m: unifiedexec.NewManager(), dir: cmd.Dir}
 	t.Cleanup(p.m.Close)
-	k := "'" + cmd.Path + "' exec -yolo -color never"
-	if strings.HasPrefix(line, "$K") {
+	k := "'" + cmd.Path + "' exec -color never"
+	if strings.HasPrefix(line, "$") {
 		line = "exec " + line
 	}
-	out, err := p.m.Run(t.Context(), unifiedexec.Command{Line: strings.ReplaceAll(line, "$K", k), Dir: cmd.Dir, TTY: true,
+	line = strings.NewReplacer("$K", k+" -yolo", "$A", k).Replace(line)
+	out, err := p.m.Run(t.Context(), unifiedexec.Command{Line: line, Dir: cmd.Dir, TTY: true,
 		Env: shellenv.Env{Base: cmd.Env}}, time.Second)
 	if err != nil {
 		t.Fatal(err)

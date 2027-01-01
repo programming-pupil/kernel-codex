@@ -32,6 +32,7 @@ const sessionsUsage = `Usage: kcodex sessions list [-archived] [-from SESSION] [
        kcodex sessions delete [-force] SESSION
        kcodex sessions rollback [-turns N | -before TURN] SESSION
        kcodex sessions usage [-requests] SESSION
+       kcodex sessions approvals [-full] SESSION
 
 The sessions kept in the kcodex home, newest first: each one's id, when
 it was last written to, where it last ran, its title: its name, else its
@@ -61,6 +62,11 @@ turn too: with it dropped, the conversation is as long as it was.
 usage says what a session has cost so far: how many requests it sent, what
 each model counted for them, and what that comes to at the provider's prices;
 those a rollback dropped too. -requests lists them one by one.
+
+approvals says who let what run: each command, patch and input that somebody
+had to agree to, what was said to it, and after how long, those of turns a rollback
+dropped too: what ran has run. -full has all of each. What ran under -yolo is not in
+it, for nobody was asked.
 `
 
 // runSessions runs "kcodex sessions …".
@@ -89,6 +95,8 @@ func runSessions(args []string, stdout, stderr io.Writer) int {
 		return runSessionsRollback(store, args[1:], stdout, stderr)
 	case "usage":
 		return runSessionsUsage(store, args[1:], stdout, stderr)
+	case "approvals":
+		return runSessionsApprovals(store, args[1:], stdout, stderr)
 	}
 	fmt.Fprintf(stderr, "kcodex: sessions: unknown command %q\n\n%s", args[0], sessionsUsage)
 	return 2

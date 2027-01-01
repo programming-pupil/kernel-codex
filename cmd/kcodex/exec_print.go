@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/programming-pupil/kernel-codex/approval"
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/fragment"
@@ -35,7 +36,7 @@ type execPrinter struct {
 	// mu is for the two goroutines that print while the turn runs: Run's,
 	// with the turn's events (print), and the one that asks the user
 	// (exec_ask.go). Lesson 61.
-	mu    sync.Mutex
+	mu    printLock
 	w     io.Writer
 	color bool
 	// model is the model's catalog entry, for the header. Lesson 22.
@@ -102,6 +103,11 @@ type execPrinter struct {
 	started  map[string]time.Time // when each running call started, by call_id
 	shown    string               // the call whose name was printed last, if nothing came after it
 	streamed bool                 // this reply's items came as ItemReceived: printed already
+
+	// Lesson 110: exec_approve.go.
+	approvals string // for the header: who is asked before something runs
+	yolo      bool   // nobody is
+	asked     string // the call the user was asked about last: it is on the screen
 }
 
 // The ANSI codes execPrinter uses when color is on.
@@ -151,6 +157,9 @@ func (p *execPrinter) header(model, effort string, tools []codexapi.Tool, prompt
 		lines = append(lines, [2]string{"service tier", t})
 	}
 	lines = append(lines, [2]string{"tools", strings.Join(names, ", ")})
+	if p.approvals != "" { // Lesson 110
+		lines = append(lines, [2]string{"approvals", p.approvals})
+	}
 	if s := searchHeader(tools, p.search); s != "" { // Lessons 63 and 64
 		lines = append(lines, [2]string{"web search", s})
 	}
@@ -242,6 +251,8 @@ func (p *execPrinter) print(ev engine.Event) {
 		}
 		p.started[ev.Call.CallID] = time.Now()
 		switch name := ev.Call.QualifiedName(); {
+		case p.asked == ev.Call.CallID: // Lesson 110: the question said what it is
+			p.shown = ev.Call.CallID
 		case name == updatePlan: // its list says it all: PlanUpdate
 		case name == requestUserInput, name == requestUserInputAsync: // the question does (exec_ask.go)
 		case ev.Parent != "": // Lesson 70
@@ -249,6 +260,12 @@ func (p *execPrinter) print(ev engine.Event) {
 		default:
 			p.call(ev.Call)
 		}
+	case engine.ApprovalResolved: // Lesson 110
+		if ev.By == approval.BySession {
+			fmt.Fprintln(p.w, p.style("you agreed to this one before:", dim))
+		}
+	case engine.ToolRefused: // Lesson 110
+		p.refused(ev)
 	case engine.OutputCut: // Lesson 91: said below the output
 		if name, ok := p.ran[ev.CallID]; ok { // the calls before it took longer
 			p.cut(ev, name+": ")

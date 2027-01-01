@@ -87,6 +87,9 @@ import (
 //
 // Lesson 45: kcodex exec fork starts a new session from one written down
 // before (exec_fork.go).
+//
+// Lesson 110: at a terminal the model has a shell without -yolo, for the user is
+// asked about each command (exec_approve.go). Anywhere else, it has none.
 
 const execUsage = `Usage: kcodex exec [-m model] [-e effort] [-p profile] [-c key=value]... [-enable NAME]... [-disable NAME]... [-strict-config] [-trust] [-oss [-local-provider ollama|lmstudio]] [-cyber-access-program PROGRAM] [-color auto|always|never] [-ephemeral] [-diff FILE] [-dangerously-bypass-approvals-and-sandbox] [-ask-wait DURATION] [-i FILE]... [PROMPT | - | -from DRAFT]
        kcodex exec resume [those flags, but -ephemeral] [-last [-all] | [-all] NAME | SESSION_ID] [PROMPT | -]
@@ -99,33 +102,47 @@ Run one turn: kcodex sends the prompt, runs the tools the model calls
 on until the model is done. Each step goes to stderr, colored if it is a terminal;
 the answer goes to stdout.
 
--dangerously-bypass-approvals-and-sandbox, or -yolo, also gives the model
-exec_command and write_stdin: it runs shell commands in the working
-directory, with your rights. kcodex has no sandbox yet and asks no
-approval: give it only where anything may run (a container, a throwaway
-checkout). A command still running when its call is done runs on, and
-the model polls it; when kcodex exec ends, it stops them all. A command
-sees every variable of kcodex's environment, keys included, unless
-[shell_environment_policy] in config.toml says otherwise: kcodex debug
-env shows which it sees.
+At a terminal the model has exec_command and write_stdin too: it runs shell
+commands in the working directory, with your rights. kcodex has no sandbox
+yet, so it asks you about each one, before it runs, and you see all of it: y
+runs it; a runs it, and that same command again, in that directory, until
+kcodex ends, unless a script file it runs has changed; n does not, and what
+you write behind the n the model reads; q does not either, and stops the turn.
+If you do not answer within -ask-wait (2m; 0: as long as it takes), it does
+not run, and the model goes on without. What the model types at a program
+that runs is asked about in the same way.
 
-It gives the model apply_patch too, which changes files with a patch: any
-file you may change, not only those below the working directory. The
-commands it runs find an apply_patch in their PATH too, which is kcodex
-itself under another name.
+It has apply_patch there as well, which changes files with a patch: any file
+you may change, not only those below the working directory. You are asked
+about each patch; a is for all that changes no other files than these. The
+commands it runs find an apply_patch in their PATH, which is kcodex itself
+under another name.
 
-With that flag, and at a terminal, the model can ask you in the middle of
-the turn, as a rule before it deletes or overwrites what your prompt did
-not name: answer with the number of an option, or in your own words. With
-stdin or stderr anywhere else (a pipe, a file, a CI job) it cannot ask.
-[tools.experimental_request_user_input] enabled = false in config.toml
-takes this away.
+With stdin or stderr anywhere else (a pipe, a file, a CI job) nobody can say
+yes, and the model has none of these tools: it reads files, and tells you what
+to run. approval_policy = "never" in config.toml, or as -c
+approval_policy=never, has it so at a terminal too.
+
+-dangerously-bypass-approvals-and-sandbox, or -yolo, gives the model those
+tools anywhere, and asks nobody: use it only where anything may run (a
+container, a throwaway checkout). No key in a config file does the same.
+
+A command still running when its call is done runs on, and the model polls
+it; when kcodex exec ends, it stops them all. A command sees every variable
+of kcodex's environment, keys included, unless [shell_environment_policy] in
+config.toml says otherwise: kcodex debug env shows which it sees.
+
+At a terminal the model can ask you in the middle of the turn, too, as a rule
+before it deletes or overwrites what your prompt did not name: answer with
+the number of an option, or in your own words. Anywhere else it cannot ask.
+[tools.experimental_request_user_input] enabled = false in config.toml takes
+this away.
 
 A model whose catalog entry says so (gpt-6 and later) goes on meanwhile
 with what does not depend on the answer: type it when you like. Once the
 turn is over, kcodex waits for it, up to -ask-wait (2m; 0: as long as it
 takes), and runs another turn for it. If you do not answer, kcodex ends;
-kcodex exec resume -yolo SESSION_ID, with no prompt, asks again. With
+kcodex exec resume SESSION_ID, with no prompt, asks again. With
 another model the turn waits, as long, then goes on and tells the model
 nobody answered.
 
@@ -269,8 +286,8 @@ word for word, up to 20,000 tokens. Each request carries the whole conversation,
 and costs by its length; what the summary leaves out, the model does not know any
 more. So read it: it is what goes to stdout. Say after the session what is to be
 kept above all ("the port numbers"). With no summary, whatever the reason, the
-session stays as it was. Give the flags the session runs with (-m, -yolo): with
-others, the model reads all of it at the full price. compact_prompt in config.toml
+session stays as it was. Give the flags the session runs with (-m, -yolo), at a
+terminal if it runs at one: with other tools the model reads all of it at the full price. compact_prompt in config.toml
 asks for the summary in your words instead of kcodex's. Nothing is deleted: the file
 keeps every line, and kcodex sessions rollback SESSION_ID, right after, brings
 the long conversation back.
@@ -423,8 +440,9 @@ model_providers), programs to run ([ui_plugins]) and a few other keys.
 An admin's /etc/kcodex/requirements.toml has the last word: the models
 one may use (allowed_models), where requests go (openai_base_url,
 model_provider, [model_providers.<id>], each one whole), how far the
-model may search (allowed_web_search_modes), which features are on or off
-([features]). A value of yours it replaces gets a
+model may search (allowed_web_search_modes), when you are to be asked
+(allowed_approval_policies: with it, there is no -yolo), which features are on
+or off ([features]). A value of yours it replaces gets a
 warning; kcodex debug config shows the requirements and where each comes
 from. It may name a config server ([config_server] base_url): kcodex
 fetches its fragments as it starts, defaults below your config.toml and
@@ -472,10 +490,10 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	diffFile := fs.String("diff", "", "write the diff of what the turn changed to this file")
 	ephemeral := fs.Bool("ephemeral", false, "write no file of the session in the kcodex home")
 	// Lesson 50: the shell, for a model in a sandbox of the user's own.
-	shell := fs.Bool("dangerously-bypass-approvals-and-sandbox", false,
-		"also give the model exec_command and write_stdin: shell commands, run with your rights, no sandbox, no approval")
-	fs.BoolVar(shell, "yolo", false, "same as -dangerously-bypass-approvals-and-sandbox")
-	wait := fs.Duration("ask-wait", askWait, "how long a question of the model's waits for your answer; 0: as long as it takes")
+	yolo := fs.Bool("dangerously-bypass-approvals-and-sandbox", false,
+		"give the model a shell, and ask nobody: commands run with your rights, no sandbox, no approval")
+	fs.BoolVar(yolo, "yolo", false, "same as -dangerously-bypass-approvals-and-sandbox")
+	wait := fs.Duration("ask-wait", askWait, "how long kcodex waits for your answer, to a question of the model's or whether a command may run; 0: as long as it takes")
 	var files imageFlags // Lesson 60
 	fs.Var(&files, "i", "attach a picture to the prompt: a PNG, JPEG or GIF file")
 	fs.Var(&files, "image", "same as -i")
@@ -592,6 +610,13 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "kcodex:", err)
 		return 1
 	}
+	if *yolo { // Lesson 110
+		if err := yoloAllowed(rules, stack.Requirements.Source); err != nil {
+			fmt.Fprintln(stderr, "kcodex:", err)
+			return 1
+		}
+	}
+	may := handsFor(*yolo, cfg, stderr) // Lesson 110
 	if ossID != "" && cfg.Daybreak && features.All.Resolve(knownFeatures(cfg.Features)).Enabled(features.CliDaybreak) {
 		// Daybreak is OpenAI's: a model server on this machine has none.
 		// Codex stops here, in its words (Lesson 37).
@@ -696,8 +721,8 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	// resume asks them again (Lesson 62).
 	var open []kc.PostedQuestion
 	if saved != nil && noPrompt != nil {
-		if open = kc.OpenQuestions(saved); len(open) > 0 && goOn == "" && !canAsk(cfg.Tools, *shell, stderr) {
-			fmt.Fprintf(stderr, "kcodex: exec resume: the session has %s not answered: -yolo, at a terminal, asks again; or give a prompt\n", plural(len(open), "question"))
+		if open = kc.OpenQuestions(saved); len(open) > 0 && goOn == "" && !canAsk(cfg.Tools, may.shell, stderr) {
+			fmt.Fprintf(stderr, "kcodex: exec resume: the session has %s not answered: at a terminal, kcodex asks again; or give a prompt\n", plural(len(open), "question"))
 			return 2
 		}
 	}
@@ -767,13 +792,12 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "kcodex:", err)
 		return 1
 	}
-	ac.Model, ac.Tools = m, execTools(root, *shell, cfg.Tools, cfg.Features)
-	ac.BypassApprovals = *shell // Lesson 110: -yolo, and nobody is asked
+	ac.Model, ac.Tools = m, execTools(root, may, cfg.Tools, cfg.Features)
 	if err := sayAsExec(&ac, stack, cfg); err != nil {
 		fmt.Fprintln(stderr, "kcodex:", err)
 		return 1
 	}
-	if no := giveImageGen(&ac, cfg, providerID, prov, root, *shell); no != "" { // Lesson 69
+	if no := giveImageGen(&ac, cfg, providerID, prov, root, may); no != "" { // Lesson 69
 		fmt.Fprintln(stderr, "kcodex: warning:", no)
 	}
 	giveCodeMode(&ac, cfg) // Lesson 70
@@ -787,11 +811,17 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		ac.ImageGen.Dir = filepath.Join(home, picturesDir)
 	}
 	var asker *execAsker // Lesson 61
-	if canAsk(cfg.Tools, *shell, stderr) {
+	if ask := canAsk(cfg.Tools, may.shell, stderr); ask || may.asks {
 		asker = &execAsker{term: newTerminal(stdin)}
-		ac.Ask, ac.AskTimeout = asker.ask, *wait
-		ac.AskAsync = true // Lesson 62: for a model that may go on meanwhile
+		if ask {
+			ac.Ask, ac.AskTimeout = asker.ask, *wait
+			ac.AskAsync = true // Lesson 62: for a model that may go on meanwhile
+		}
+		if may.asks { // Lesson 110
+			ac.Approve, ac.ApprovalTimeout = asker.approve, *wait
+		}
 	}
+	ac.BypassApprovals, ac.AllowedApprovals = *yolo, rules.AllowedApprovalPolicies
 	ac.AllowedModels = rules.AllowedModels // what a change of settings may pick (Lesson 23)
 	// How often to try again is the provider's (Lesson 26). Its 0 is no
 	// retries; the facade's 0 is its default, so 0 goes as NoRetries.
@@ -822,7 +852,7 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	}
 	ac.Searcher = searcher(m, prov) // Lesson 64
 
-	if *shell { // the model runs commands: run the startup files once (Lesson 54)
+	if may.shell { // the model runs commands: run the startup files once (Lesson 54)
 		home, err := config.Home(os.Getenv("KCODEX_HOME"))
 		if err != nil {
 			fmt.Fprintln(stderr, "kcodex:", err)
@@ -939,6 +969,7 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	screen := &serial{w: stderr}
 	p := &execPrinter{w: screen, color: color, model: info, params: params, provider: providerID,
 		hideReasoning: cfg.HideAgentReasoning, session: sess.ID(), used: sess.SpentHere, search: ac.WebSearch, imageGen: ac.ImageGen}
+	p.approvals, p.yolo = may.words(), *yolo // Lesson 110
 	if saved != nil {
 		p.workdir = cwd
 	}
@@ -1124,6 +1155,7 @@ func agentConfig(cfg config.Values) kc.Config {
 		Summary:        cfg.ReasoningSummary,
 		Verbosity:      cfg.Verbosity,
 		ServiceTier:    cfg.ServiceTier,
+		Approval:       cfg.ApprovalPolicy, // Lesson 110
 		Features:       knownFeatures(cfg.Features),
 		ProcessMode:    cfg.Responses.ProcessMode,
 		Metadata:       cfg.ResponsesAPIMetadata,

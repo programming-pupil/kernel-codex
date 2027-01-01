@@ -73,7 +73,8 @@ the request for the summary, and stderr has why.
 stands for. exec brings nothing.
 -i, or -image, attaches a picture to the prompt, as exec's does.
 -dangerously-bypass-approvals-and-sandbox, or -yolo, as exec's: with the
-tools that run commands and change files.
+tools that run commands and change files. Without it, they are there if stdin
+and stderr are a terminal, as with exec, where you would be asked about each call.
 `
 
 func runDebugPromptInput(args []string, stdout, stderr io.Writer) int {

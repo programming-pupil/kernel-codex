@@ -27,6 +27,15 @@ func Foreground(f *os.File) bool {
 	return int(pgrp) == syscall.Getpgrp()
 }
 
+// Width is how many columns terminal f has; 0: it is not known.
+func Width(f *os.File) int {
+	var size struct{ rows, cols, x, y uint16 }
+	if err := ioctl(f.Fd(), syscall.TIOCGWINSZ, uintptr(unsafe.Pointer(&size))); err != nil {
+		return 0
+	}
+	return int(size.cols)
+}
+
 func ioctl(fd uintptr, request, arg uintptr) error {
 	if _, _, errno := syscall.Syscall(syscall.SYS_IOCTL, fd, request, arg); errno != 0 {
 		return errno
