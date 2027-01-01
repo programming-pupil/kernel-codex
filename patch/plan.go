@@ -10,6 +10,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/programming-pupil/kernel-codex/access"
 	"github.com/programming-pupil/kernel-codex/diff"
 	"github.com/programming-pupil/kernel-codex/whereis"
 )
@@ -24,6 +25,8 @@ type Plan struct {
 	changes []change
 	notes   []string
 	changed []Change // what Apply did (Lesson 57)
+	way     Way
+	beyond  []access.Verdict // Lesson 118
 }
 
 // change is what happens to one file.
@@ -38,6 +41,8 @@ type change struct {
 	// Lesson 57: what was there before, for the diff.
 	was  *diff.Version // the file the change is about
 	over *diff.Version // the file a move replaces, if there is one
+
+	beyond []access.Verdict // what somebody has to agree to. Lesson 118
 }
 
 // target is a file a patch writes or removes, as it was when planned.
@@ -50,27 +55,9 @@ type target struct {
 // Plan works p out against the files, relative paths taken from dir. It
 // tells everything that does not fit, not only the first: one answer is
 // then enough to put it all right.
-func (p *Patch) Plan(dir string) (*Plan, error) {
-	pl := &Plan{}
-	var errs []error
-	for _, f := range p.Files {
-		c, notes, err := planFile(dir, f)
-		if err == nil {
-			err = pl.clash(c)
-		}
-		if err != nil {
-			errs = append(errs, err)
-			continue
-		}
-		pl.changes, pl.notes = append(pl.changes, c), append(pl.notes, notes...)
-	}
-	if errs != nil {
-		return nil, errors.Join(errs...)
-	}
-	return pl, nil
-}
+func (p *Patch) Plan(dir string) (*Plan, error) { return Way{}.Plan(p, dir) }
 
-func planFile(dir string, f File) (change, []string, error) {
+func (w Way) planFile(dir string, f File) (change, []string, error) {
 	c := change{file: f}
 	fail := func(what, name string, err error) (change, []string, error) {
 		return c, nil, fmt.Errorf("%s %s: %w", what, name, cause(err))
@@ -79,6 +66,9 @@ func planFile(dir string, f File) (change, []string, error) {
 	switch f.Action {
 	case Delete:
 		if c.remove, err = locate(dir, f.Path, false); err == nil {
+			err = w.may(&c, c.remove, false)
+		}
+		if err == nil {
 			err = c.remove.mustBe(anyFile)
 		}
 		if err != nil {
@@ -88,7 +78,10 @@ func planFile(dir string, f File) (change, []string, error) {
 		return c, nil, nil
 
 	case Add:
-		if c.write, err = locate(dir, f.Path, true); err == nil && c.write.info != nil {
+		if c.write, err = locate(dir, f.Path, true); err == nil {
+			err = w.may(&c, c.write, true)
+		}
+		if err == nil && c.write.info != nil {
 			err = c.write.mustBe(regular)
 		}
 		if err != nil {
@@ -106,12 +99,15 @@ func planFile(dir string, f File) (change, []string, error) {
 	}
 
 	// Update.
-	if c.write, err = locate(dir, f.Path, true); err == nil {
+	if c.write, err = locate(dir, f.Path, true); err == nil && f.MoveTo == "" {
+		err = w.may(&c, c.write, true)
+	}
+	if err == nil {
 		err = c.write.mustBe(regular)
 	}
 	var before []byte
 	if err == nil {
-		before, err = os.ReadFile(c.write.path)
+		before, err = w.read(c.write.path)
 	}
 	if err == nil && !utf8.Valid(before) {
 		err = errors.New("it is not UTF-8 text")
@@ -129,7 +125,7 @@ func planFile(dir string, f File) (change, []string, error) {
 	}
 	c.text = after
 	if f.MoveTo != "" {
-		if err := c.moveTo(dir, f, &notes); err != nil {
+		if err := c.moveTo(w, dir, f, &notes); err != nil {
 			return fail("Failed to move "+f.Path+" to", f.MoveTo, err)
 		}
 	}
@@ -144,7 +140,7 @@ func planFile(dir string, f File) (change, []string, error) {
 // (openai/codex issue 34210). It takes no odd patch for that, only
 // readme.md becoming README.md on a disk that takes the two for one, as
 // macOS's does.
-func (c *change) moveTo(dir string, f File, notes *[]string) error {
+func (c *change) moveTo(w Way, dir string, f File, notes *[]string) error {
 	from, err := locate(dir, f.Path, false)
 	if err != nil {
 		return err
@@ -153,9 +149,13 @@ func (c *change) moveTo(dir string, f File, notes *[]string) error {
 	if err != nil {
 		return err
 	}
+	if to.path == from.path { // it stays where it is
+		return w.may(c, c.write, true)
+	}
+	if err := errors.Join(w.may(c, from, false), w.may(c, to, false)); err != nil {
+		return err
+	}
 	switch {
-	case to.path == from.path:
-		return nil // it stays where it is
 	case to.info == nil:
 	case os.SameFile(from.info, to.info) && !linked(to.info):
 		c.rename = to // one file, one name, spelled in two ways

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/programming-pupil/kernel-codex/approval"
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/patch"
 )
@@ -112,7 +113,11 @@ func patchOf(call Call) (string, error) {
 // changed to the turn's diff (Lesson 57).
 func runPatch(ctx context.Context, turn Turn, dir, text string) (string, error) {
 	start := time.Now()
-	out, err := turn.Diff.Patch(ctx, dir, text)
+	way := patch.Way{Door: turn.Door} // Lesson 118
+	for _, v := range approval.Of(ctx).Beyond {
+		way.Agreed = append(way.Agreed, v.Path)
+	}
+	out, err := turn.Diff.PatchBy(ctx, way, dir, text)
 	if ctx.Err() != nil && errors.Is(err, ctx.Err()) { // stopped before any file was changed
 		return stopped(time.Since(start), 0) + "\nNo files were changed", nil
 	}

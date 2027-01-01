@@ -208,18 +208,43 @@ func same(a, b access.Place) bool {
 // Ask says whether what path, absolute, leads to may be read, or written.
 func (d *Door) Ask(path string, what access.Mode) access.Verdict {
 	p, err := whereis.Of(path)
-	return d.judge(p, err, path, what)
+	v := d.judge(p, err, path, what)
+	if d != nil && v.OK && what == access.Write {
+		if info, err := os.Lstat(p.Path); err == nil && info.Mode().IsRegular() && whereis.Names(info) > 1 {
+			v.OK, v.Names = false, whereis.Names(info)
+		}
+	}
+	return v
 }
 
-// AskName is Ask about what carries the name: of a link, the link, as for who removes it.
+// AskName is Ask about what carries the name: of a link, the link; and of a file with more names, this one.
+// It is for who removes a file, or puts another in its place: what it was called besides is there still.
 func (d *Door) AskName(path string, what access.Mode) access.Verdict {
 	p, err := whereis.Name(path)
 	return d.judge(p, err, path, what)
 }
 
-// Judge is Ask about a place that is known.
-func (d *Door) Judge(p access.Place, what access.Mode) access.Verdict {
-	return d.judge(p, nil, p.Path, what)
+// Folder opens the folder that has, or is to have, the file at path, which is absolute, and says whether the name
+// may be written there. What is done in it is done there, wherever the path leads by then.
+func (d *Door) Folder(path string) (*os.Root, access.Verdict, error) {
+	root, err := os.OpenRoot(filepath.Dir(path))
+	if err != nil {
+		return nil, access.Verdict{}, err
+	}
+	p, err := whereis.Name(path)
+	v := d.judge(p, err, path, access.Write)
+	if err == nil {
+		var info fs.FileInfo
+		info, err = root.Stat(".")
+		if err == nil && (len(p.Steps) < 2 || p.Steps[len(p.Steps)-2].ID != whereis.ID(info, filepath.Dir(p.Path))) {
+			err = fmt.Errorf("%s: another folder took its place as it was opened", filepath.Dir(path))
+		}
+	}
+	if err != nil {
+		root.Close()
+		return nil, v, err
+	}
+	return root, v, nil
 }
 
 func (d *Door) judge(p access.Place, err error, path string, what access.Mode) access.Verdict {

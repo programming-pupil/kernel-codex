@@ -1,6 +1,8 @@
 package door_test
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"os"
@@ -98,7 +100,7 @@ func TestAsk(t *testing.T) {
 		"up/er/../../config/secrets.yaml":  "deny",
 		"twin":                             "deny", // one file, by its number
 		"k2":                               "deny", // it has another name, in vault
-		"o2":                               "write",
+		"o2":                               "read", // and this one where it may be read: whatever is written is there too
 		"docs/b.md":                        "read",
 		"d/b.md":                           "read",
 		"new":                              "deny", // it is not there, and what would be made is config/new.env
@@ -142,6 +144,11 @@ func TestAsk(t *testing.T) {
 	// Who removes the link leaves what it leads to alone.
 	if v := d.AskName(work+"/s", access.Write); !v.OK {
 		t.Errorf("the link itself: %+v", v)
+	}
+	// A line leads over this one: who removes the link takes the line away with it, who looks at it sees where it leads.
+	d = open(t, door.Setting{Roots: []string{work}}, ". = write", "c/secrets.yaml = deny")
+	if look, remove := d.AskName(work+"/c", access.Read), d.AskName(work+"/c", access.Write); !look.OK || remove.OK {
+		t.Errorf("a link on the way of a line: %+v, %+v", look, remove)
 	}
 }
 
@@ -440,6 +447,49 @@ func TestOpenWhileLinksMove(t *testing.T) {
 	if _, err := d.Open(dir+"/none", func() (*os.File, error) { return os.Open(dir + "/none") }); !os.IsNotExist(err) {
 		t.Errorf("%v", err)
 	}
+}
+
+// TestFolderWhileLinksMove: a link to the folder goes to and fro, as fast as it can. What Folder hands out is the folder
+// it asked about: never the hooks with a yes that was for the other.
+func TestFolderWhileLinksMove(t *testing.T) {
+	dir := t.TempDir()
+	lay(t, dir, "out/a", ".git/hooks/a", "l -> out")
+	hooks, err := os.Stat(dir + "/.git/hooks")
+	must(t, err)
+	d := open(t, door.Setting{Roots: []string{dir}}, ". = write")
+	ctx, stop := context.WithCancel(t.Context())
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for i := 0; ctx.Err() == nil; i++ {
+			if os.Symlink([]string{".git/hooks", "out"}[i%2], dir+"/new") == nil {
+				_ = os.Rename(dir+"/new", dir+"/l")
+			}
+		}
+	})
+	n := map[string]int{}
+	for i := 0; i < 5000 || i < 50_000 && min(n["out"], n["not to be written"], n["another by now"]) < 20; i++ {
+		root, v, err := d.Folder(dir + "/l/a")
+		if err != nil {
+			n["another by now"]++
+			continue
+		}
+		info, err := root.Stat(".")
+		must(t, errors.Join(err, root.Close()))
+		switch {
+		case !v.OK:
+			n["not to be written"]++
+		case os.SameFile(info, hooks):
+			n["the hooks, with a yes"]++
+		default:
+			n["out"]++
+		}
+	}
+	stop()
+	wg.Wait()
+	if n["the hooks, with a yes"] > 0 || len(n) != 3 {
+		t.Errorf("%v", n)
+	}
+	t.Log(n)
 }
 
 // TestPermissionsAt: what the names stand for, for a session in one folder and then in another.

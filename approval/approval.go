@@ -30,6 +30,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/programming-pupil/kernel-codex/access"
 	"github.com/programming-pupil/kernel-codex/execpolicy"
 	"github.com/programming-pupil/kernel-codex/readonly"
 	"github.com/programming-pupil/kernel-codex/remember"
@@ -115,6 +116,9 @@ type Request struct {
 	// Own are the files among those it changes, or names, that kcodex itself goes by: its
 	// settings, its rules for commands. Then it is Once, too. Lesson 116.
 	Own []string `json:"own,omitempty"`
+	// Beyond are those of Paths that the permissions do not let be written, unless somebody agrees,
+	// and why: that is what they agree to, and no more. Lesson 118.
+	Beyond []access.Verdict `json:"beyond,omitempty"`
 	// Once: "from now on" is not to be had.
 	Once bool `json:"once,omitempty"`
 	// Keep are the rules that a yes from now on, for good, would keep: with all of them the
@@ -220,7 +224,13 @@ func (r Request) Keys() []string {
 	if r.Kind == Patch {
 		var ks []string
 		for _, p := range r.Paths {
-			ks = append(ks, key([]string{string(Patch), p}))
+			k := []string{string(Patch), p}
+			for _, v := range r.Beyond {
+				if v.Path == p { // who said yes before it was so has not said yes to this
+					k = append(k, v.Because())
+				}
+			}
+			ks = append(ks, key(k))
 		}
 		return ks
 	}
@@ -283,6 +293,8 @@ const (
 	// ByRule: a rule of the user's did, before, or of whoever looks after the machine
 	// (Lesson 115).
 	ByRule By = "rule"
+	// ByPermissions: nobody is asked about anything, and the permissions do not let it (Lesson 118).
+	ByPermissions By = "permissions"
 )
 
 // Answer is what came of a Request.

@@ -180,6 +180,8 @@ func printAccess(w io.Writer, d *door.Door, at door.Setting, path string) {
 		fmt.Fprint(w, ": kcodex keeps there what it has saved for the model")
 	case v.Kept != "":
 		fmt.Fprintf(w, ": %s, but for %s", approval.Show(v.Line.String()), v.Kept)
+	case v.Names > 1:
+		fmt.Fprintf(w, ": %s, but it is one file with %d names", approval.Show(v.Line.String()), v.Names)
 	default:
 		fmt.Fprintf(w, ": %s", approval.Show(v.Line.String()))
 	}

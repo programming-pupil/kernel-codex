@@ -75,10 +75,10 @@ const (
 // Line is one line of the table.
 type Line struct {
 	// At is an absolute path, one that begins with ~, or one of the names.
-	At string
+	At string `json:"at"`
 	// Sub is a path, or for Deny a pattern, below At. "": At itself. With everything below it, either way.
-	Sub  string
-	Mode Mode
+	Sub  string `json:"sub,omitempty"`
+	Mode Mode   `json:"mode"`
 }
 
 // Where is what l is about, in one piece: ":workspace_roots/docs".
@@ -124,6 +124,15 @@ type Step struct {
 type Place struct {
 	Path  string
 	Steps []Step
+	// Links are the links that were followed to get here. Who takes one of them away has the path lead somewhere
+	// else, or nowhere, and a line about it with it.
+	Links []ID
+}
+
+// by says whether p is one of the links that lead to q.
+func (p Place) by(q Place) bool {
+	id := p.Steps[len(p.Steps)-1].ID
+	return id != "" && slices.Contains(q.Links, id)
 }
 
 // there is the number of steps of p that are there.
@@ -189,17 +198,21 @@ var Kept = []string{".git", ".kcodex", ".agents", ".codex", ".aws"}
 
 // Verdict is the answer to whether something may be read, or written, and what says so.
 type Verdict struct {
-	What Mode // what was asked: Read or Write
-	OK   bool
+	What Mode `json:"what"` // what was asked: Read or Write
+	OK   bool `json:"ok,omitempty"`
 	// Path is where it is.
-	Path string
+	Path string `json:"path"`
 	// Line is the line that says so. If Nothing, there is none.
-	Line    Line
-	Nothing bool
+	Line    Line `json:"line"`
+	Nothing bool `json:"nothing,omitempty"`
 	// Kept is the kept folder that is why it is not to be written, though Line lets it.
-	Kept string
+	Kept string `json:"kept,omitempty"`
+	// Names, if more than one, is how many names the file has: what is written to it is written under
+	// all of them, and where the others are, and what the table says there, nobody can tell. So it is not
+	// OK, unless somebody agrees.
+	Names int `json:"names,omitempty"`
 	// Lost is why nobody can tell where the path leads. Then it is not OK.
-	Lost string
+	Lost string `json:"lost,omitempty"`
 }
 
 // Final says whether a yes of anybody's changes nothing about v. That it may be read and not
@@ -215,20 +228,25 @@ func (v Verdict) Final() bool {
 // anywhere, and a line that lets a folder be written knows nothing of that. Of the other lines
 // the one that is nearest to the file says, and of several about one place, deny before write
 // before read. What may be written by that is not, if there is a kept folder on the way down from
-// there.
+// there. A link that what is not to be written is found by is as little to be written: config/key = deny
+// is about the file it leads to, and with the link gone it would be about nothing.
 func Judge(table []Entry, p Place, what Mode) Verdict {
 	v := Verdict{What: what, Path: p.Path, Nothing: true}
 	at := -1
 	for _, e := range table {
+		leads := what == Write && !e.Mode.Allows(Write) && p.by(e.Place)
 		switch {
 		case e.Kept != "":
 		case e.Glob != nil:
-			if e.Hits(p) {
+			if e.Hits(p) || leads {
 				return Verdict{What: what, Path: p.Path, Line: e.Line}
 			}
 		default:
 			// What takes something away does so if the two may be one; what gives, if they surely are.
 			i := p.on(e.Place, e.Mode.Allows(what))
+			if leads {
+				i = len(p.Steps) - 1
+			}
 			if i > at || i >= 0 && i == at && e.Mode.over() > v.Line.Mode.over() {
 				at, v.Line, v.Nothing = i, e.Line, false
 			}

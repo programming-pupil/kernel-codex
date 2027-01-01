@@ -115,15 +115,21 @@ func New(cwd string, report func(Diff)) *Tracker {
 // that fails half way has changed something all the same: that counts, and
 // what it did not get to does not.
 func (t *Tracker) Patch(ctx context.Context, dir, text string) (string, error) {
+	return t.PatchBy(ctx, patch.Way{}, dir, text)
+}
+
+// PatchBy is Patch of a patch that gets to the files by way. Lesson 118.
+func (t *Tracker) PatchBy(ctx context.Context, way patch.Way, dir, text string) (string, error) {
 	if t == nil {
-		return patch.Run(ctx, dir, text)
+		out, _, err := way.Run(ctx, dir, text)
+		return out, err
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	if abs, err := filepath.Abs(dir); err == nil {
 		dir = abs // "" is where the program runs
 	}
-	out, changes, err := patch.RunChanges(ctx, dir, text)
+	out, changes, err := way.Run(ctx, dir, text)
 	if len(changes) > 0 {
 		t.add(changes)
 		t.tell(false)

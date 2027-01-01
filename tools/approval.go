@@ -2,7 +2,9 @@ package tools
 
 import (
 	"context"
+	"slices"
 
+	"github.com/programming-pupil/kernel-codex/access"
 	"github.com/programming-pupil/kernel-codex/approval"
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/execpolicy"
@@ -187,13 +189,15 @@ func (t Turn) patchApproval(dir, text, reason string) approval.Request {
 	if err != nil {
 		return approval.Request{Need: approval.Free}
 	}
-	pl, err := p.Plan(dir)
-	if err != nil {
+	pl, err := patch.Way{Door: t.Door}.Plan(p, dir)
+	if err != nil { // what the permissions shut, too: the model reads so, and nobody is asked
 		return approval.Request{Need: approval.Free}
 	}
-	r := approval.Request{Need: approval.Must, Kind: approval.Patch, Text: text, Dir: dir, Paths: pl.Paths(), Reason: reason}
+	r := approval.Request{Need: approval.Must, Kind: approval.Patch, Text: text, Dir: dir, Paths: pl.Paths(), Reason: reason, Beyond: pl.Beyond()}
 	r.Own = t.own(r.Paths) // Lesson 116
-	r.Once = len(r.Own) > 0
+	// Lesson 118: what is in a kept folder has other programs run something. It is what is written there this
+	// time that they agree to, not the name of the file.
+	r.Once = len(r.Own) > 0 || slices.ContainsFunc(r.Beyond, func(v access.Verdict) bool { return v.Kept != "" })
 	return r
 }
 

@@ -351,7 +351,7 @@ func (tc *turnContext) leg(ctx context.Context, m models.Info, cfg engine.Config
 	cfg.Remind = tc.remind(m) // Lesson 68
 	cfg.Floor = tc.floor      // Lesson 72
 	// Lesson 115: -yolo is for what no rule is about.
-	if tc.cfg.Approvals != ApprovalsOff || tc.cfg.Rules.Has(execpolicy.Prompt, execpolicy.Forbidden) {
+	if tc.cfg.Approvals != ApprovalsOff || tc.cfg.Rules.Has(execpolicy.Prompt, execpolicy.Forbidden) || tc.cfg.Permissions != nil {
 		cfg.Approve = tc.approve // Lesson 110
 	}
 	cfg.Pending = tc.came

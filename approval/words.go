@@ -52,6 +52,8 @@ func (a Answer) Refusal(r Request) string {
 		return fmt.Sprintf("This %s needs a person's go-ahead, and nobody gave it in %s, so it did not run.", what, a.After.Round(time.Second)) + r.handOver()
 	case ByRule:
 		return r.forbidden()
+	case ByPermissions:
+		return fmt.Sprintf("This %s did not run.", what) + r.beyond() + " Nobody is asked about anything here. What writes only where the permissions let it runs." + inTheAnswer
 	case "": // the session's file has the question, and no answer
 		return fmt.Sprintf("kcodex ended before anyone agreed to this %s: it did not run", what)
 	case ByStop:
@@ -72,7 +74,23 @@ func (a Answer) Refusal(r Request) string {
 // partsTold is how many of a line's commands the model reads about.
 const partsTold = 4
 
-func (r Request) handOver() string {
+// beyond is where a patch would write that somebody has to agree to, whoever it is that may not. Lesson 118.
+func (r Request) beyond() string {
+	var s strings.Builder
+	for i, v := range r.Beyond {
+		if i == partsTold {
+			fmt.Fprintf(&s, " And %d more.", len(r.Beyond)-i)
+			break
+		}
+		s.WriteString(" " + v.Because() + ".")
+	}
+	return s.String()
+}
+
+func (r Request) handOver() string { return r.beyond() + r.howTo() }
+
+// howTo is what the model can do now.
+func (r Request) howTo() string {
 	var for_ []string
 	for _, h := range r.Rules { // Lesson 115
 		switch {

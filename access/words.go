@@ -41,5 +41,8 @@ func (v Verdict) Because() string {
 	case v.Kept != "":
 		return fmt.Sprintf("%s is not to be %s like the rest: %s is kept, for what is in it has other programs run something", v.Path, done, v.Kept)
 	}
+	if v.Names > 1 && v.Line.Mode.Allows(v.What) {
+		return fmt.Sprintf("%s is not to be %s like the rest: it is one file with %d names, and nobody can tell what else changes with it", v.Path, done, v.Names)
+	}
 	return fmt.Sprintf("%s is not to be %s: the permissions have %q", v.Path, done, v.Line.String())
 }

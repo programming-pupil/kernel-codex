@@ -142,6 +142,8 @@ func (tc *turnContext) approve(_ context.Context, call codexapi.Item, r approval
 	switch {
 	case r.Need == approval.Forbidden: // Lesson 115
 		return decided(approval.Answer{Decision: approval.Denied, By: approval.ByRule})
+	case tc.cfg.Approvals == ApprovalsOff && len(r.Beyond) > 0: // Lesson 118
+		return decided(approval.Answer{Decision: approval.Denied, By: approval.ByPermissions})
 	case tc.cfg.Approvals == ApprovalsOff:
 		if r.Need == approval.Must && len(r.Rules) > 0 { // a rule has a person asked, and none is, ever
 			return decided(approval.Answer{Decision: approval.Denied, By: approval.ByPolicy})

@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strings"
 	"syscall"
+
+	"github.com/programming-pupil/kernel-codex/access"
 )
 
 // Run reads a patch and applies it to the files, relative paths taken from
@@ -26,18 +28,7 @@ func Run(ctx context.Context, dir, text string) (string, error) {
 // RunChanges is Run, telling too what it changed on disk: with an error,
 // what was changed before it. Lesson 57.
 func RunChanges(ctx context.Context, dir, text string) (string, []Change, error) {
-	p, err := Parse(text)
-	var pl *Plan
-	if err == nil {
-		pl, err = p.Plan(dir)
-	}
-	if err != nil {
-		return "", nil, fmt.Errorf("apply_patch verification failed: %w\nNo files were changed", err)
-	}
-	if err := pl.Apply(ctx); err != nil {
-		return "", pl.Changed(), err
-	}
-	return pl.Summary(), pl.Changed(), nil
+	return Way{}.Run(ctx, dir, text)
 }
 
 // Partial is the error of a plan that was stopped by a failure half way:
@@ -65,7 +56,14 @@ func (e *Partial) Unwrap() error { return e.Err }
 // If ctx ends before the second step, nothing changes; once that has
 // started it is finished, being over in no time.
 func (pl *Plan) Apply(ctx context.Context) error {
-	st := stage{new: make([]string, len(pl.changes))}
+	st := stage{way: pl.way, new: make([]string, len(pl.changes))}
+	for _, c := range pl.changes {
+		path := ""
+		if c.write != nil {
+			path = c.write.path
+		}
+		st.at = append(st.at, path)
+	}
 	defer st.clean()
 	for i, c := range pl.changes {
 		err := ctx.Err()
@@ -85,7 +83,7 @@ func (pl *Plan) Apply(ctx context.Context) error {
 		return fmt.Errorf("%w\nNo files were changed", err)
 	}
 	for i, c := range pl.changes {
-		err := c.commit(st.new[i])
+		err := c.commit(pl.way, st.new[i])
 		pl.changed = append(pl.changed, c.changed(err == nil)...) // Lesson 57
 		if err != nil {
 			err = c.failed(err)
@@ -118,7 +116,9 @@ func (c change) failed(err error) error {
 
 // stage is what Apply has put on disk that is not in its place yet.
 type stage struct {
-	new  []string // each change's new file; "": none, or it is written in place
+	way  Way
+	at   []string // the file each change writes
+	new  []string // each change's new file, by its name in the same folder; "": none, or it is written in place
 	dirs []string // the directories made for them
 }
 
@@ -126,26 +126,41 @@ type stage struct {
 // more under the name it was made by, and a directory with a file in it
 // stays.
 func (st *stage) clean() {
-	for _, path := range st.new {
-		os.Remove(path)
+	for i, name := range st.new {
+		if name != "" {
+			_ = st.way.in(st.at[i], func(dir folder, _ string) error { return dir.Remove(name) })
+		}
 	}
-	for _, dir := range slices.Backward(st.dirs) {
-		os.Remove(dir)
+	for _, path := range slices.Backward(st.dirs) {
+		_ = st.way.in(path, func(dir folder, name string) error { return dir.Remove(name) })
 	}
 }
 
-// prepare writes c's new file next to its place, and returns its path. It
+// prepare writes c's new file next to its place, and returns its name there. It
 // is "" if the file has to be written in place, because a new one would
 // not be the same to others: it has a second name (a hard link), or an
 // owner a new file does not get; or because its directory takes no new
 // files. Editors make the same choice (vim: backupcopy=auto).
-func (st *stage) prepare(c change) (path string, err error) {
-	dir, old := filepath.Dir(c.write.path), c.write.info
-	replaces := old != nil && c.remove == nil // not a move onto a file, which it need not keep
+func (st *stage) prepare(c change) (name string, err error) {
+	if c.write.info == nil || c.remove != nil { // not a move onto a file, which it need not keep
+		if err := st.mkdir(filepath.Dir(c.write.path)); err != nil {
+			return "", err
+		}
+	}
+	err = st.way.in(c.write.path, func(dir folder, old string) (err error) {
+		name, err = prepareIn(dir, old, c)
+		return err
+	})
+	return name, err
+}
+
+func prepareIn(dir folder, name string, c change) (path string, err error) {
+	old := c.write.info
+	replaces := old != nil && c.remove == nil
 	if replaces {
 		// A rename asks for no permission of the file it replaces. The
 		// one who made it read-only is asked here.
-		f, err := os.OpenFile(c.write.path, os.O_WRONLY, 0)
+		f, err := dir.OpenFile(name, os.O_WRONLY, 0)
 		if err != nil {
 			return "", err
 		}
@@ -153,16 +168,14 @@ func (st *stage) prepare(c change) (path string, err error) {
 		if linked(old) {
 			return "", nil
 		}
-	} else if err := st.mkdir(dir); err != nil {
-		return "", err
 	}
 
 	mode := fs.FileMode(0o666) // a new file: the user's umask takes off what it does
 	if c.like != nil {
 		mode = c.like.Mode().Perm()
 	}
-	path = filepath.Join(dir, ".kcodex-"+rand.Text())
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
+	path = ".kcodex-" + rand.Text()
+	f, err := dir.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, mode)
 	if replaces && errors.Is(err, fs.ErrPermission) {
 		return "", nil
 	}
@@ -175,13 +188,13 @@ func (st *stage) prepare(c change) (path string, err error) {
 	}
 	if err == nil && replaces && !sameOwner(old, info) {
 		f.Close()
-		return "", os.Remove(path)
+		return "", dir.Remove(path)
 	}
 	if err == nil {
 		err = fill(f, c.text)
 	}
 	if err = errors.Join(err, f.Close()); err != nil {
-		os.Remove(path)
+		_ = dir.Remove(path)
 		return "", err
 	}
 	return path, nil
@@ -205,7 +218,7 @@ func (st *stage) mkdir(dir string) error {
 	if err := st.mkdir(filepath.Dir(dir)); err != nil {
 		return err
 	}
-	if err := os.Mkdir(dir, 0o777); err != nil {
+	if err := st.way.in(dir, func(up folder, name string) error { return up.Mkdir(name, 0o777) }); err != nil {
 		return err
 	}
 	st.dirs = append(st.dirs, dir)
@@ -225,52 +238,77 @@ func (c change) unmoved() error {
 		case err != nil:
 			return err
 		case !os.SameFile(now, t.info) || now.Size() != t.info.Size() || !now.ModTime().Equal(t.info.ModTime()):
-			return errors.New("the file was changed since the patch was worked out. Read it again")
+			return errMoved
 		}
 	}
 	return nil
 }
+
+var errMoved = errors.New("the file was changed since the patch was worked out. Read it again")
 
 // rename is os.Rename; the tests make it fail.
 var rename = os.Rename
 
-// commit puts c in place, from its new file at path.
-func (c change) commit(path string) error {
+// commit puts c in place, from its new file, called name next to it.
+func (c change) commit(w Way, name string) error {
 	if err := c.unmoved(); err != nil { // by a change before this one, too
 		return err
 	}
 	if c.write != nil {
-		inPlace := path == ""
-		if !inPlace {
-			err := rename(path, c.write.path)
-			// EBUSY: something is mounted on the file, as containers do.
-			inPlace = errors.Is(err, syscall.EBUSY) && c.write.info != nil
-			if err != nil && !inPlace {
-				return err
-			}
-		}
-		if inPlace {
-			if err := overwrite(c.write.path, c.text); err != nil {
-				return err
-			}
+		if err := w.in(c.write.path, func(dir folder, old string) error { return c.put(w, dir, name, old) }); err != nil {
+			return err
 		}
 	}
 	if c.rename != nil {
-		return rename(c.write.path, c.rename.path)
+		return w.in(c.rename.path, func(dir folder, to string) error { return dir.Rename(filepath.Base(c.write.path), to) })
 	}
 	if c.remove != nil {
-		return os.Remove(c.remove.path)
+		return w.in(c.remove.path, func(dir folder, name string) error { return dir.Remove(name) })
 	}
 	return nil
 }
 
-// overwrite writes text into the file itself.
-func overwrite(path, text string) error {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_TRUNC, 0)
+// put gives the new file, called name in dir, the name of the old one; or, if name is "", writes into that.
+func (c change) put(w Way, dir folder, name, old string) error {
+	inPlace := name == ""
+	if !inPlace {
+		err := dir.Rename(name, old)
+		// EBUSY: something is mounted on the file, as containers do.
+		inPlace = errors.Is(err, syscall.EBUSY) && c.write.info != nil
+		if err != nil && !inPlace {
+			return err
+		}
+	}
+	if inPlace {
+		return c.overwrite(w, dir, old)
+	}
+	return nil
+}
+
+// overwrite writes c's text into the file itself, called name in dir, once it is open and known to be the one
+// the patch was worked out for: it is emptied only then. Lesson 118.
+func (c change) overwrite(w Way, dir folder, name string) error {
+	f, err := dir.OpenFile(name, os.O_WRONLY, 0)
 	if err != nil {
 		return err
 	}
-	if err := errors.Join(fill(f, text), f.Close()); err != nil {
+	now, err := f.Stat()
+	if err == nil && !os.SameFile(now, c.write.info) {
+		err = errMoved
+	}
+	if err == nil && w.Door != nil && linked(now) { // it may have got its second name since
+		if v := w.Door.Ask(c.write.path, access.Write); !v.OK && !w.agreed(v) {
+			err = v.Err()
+		}
+	}
+	if err == nil {
+		err = f.Truncate(0)
+	}
+	if err != nil {
+		f.Close()
+		return err
+	}
+	if err := errors.Join(fill(f, c.text), f.Close()); err != nil {
 		return fmt.Errorf("%w (the file may be cut short)", cause(err))
 	}
 	return nil

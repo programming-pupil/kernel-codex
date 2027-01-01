@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/programming-pupil/kernel-codex/access"
 	"github.com/programming-pupil/kernel-codex/approval"
 	"github.com/programming-pupil/kernel-codex/config"
 	"github.com/programming-pupil/kernel-codex/execpolicy"
@@ -22,6 +23,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/internal/tty"
 	kc "github.com/programming-pupil/kernel-codex/kcodex"
 	"github.com/programming-pupil/kernel-codex/readonly"
+	"github.com/programming-pupil/kernel-codex/whereis"
 )
 
 // Lesson 110: the model wants to run a command, change files, or type at a
@@ -295,6 +297,7 @@ func (p *execPrinter) approval(r kc.ApprovalRequest, width int, whole bool) mayA
 		fmt.Fprintln(p.w, p.style(where, dim))
 	}
 	p.files("outside the directory you work in: %s", r.Outside(), yellow)
+	p.beyond(r.Request)
 	p.owns(r.Request)
 	var runs []string
 	for _, f := range r.Runs {
@@ -316,6 +319,35 @@ func (p *execPrinter) approval(r kc.ApprovalRequest, width int, whole bool) mayA
 	p.keeps(r.Request)
 	p.shown, p.asked = "", r.CallID
 	return mayAnswer{always: left == 0 && len(r.Keys()) > 0, keep: left == 0 && len(r.Keep) > 0, view: left > 0 || more > 0}
+}
+
+// beyond says of a patch's files which of them the permissions do not let be written like the rest, and why:
+// that is what a yes is to, besides the change. What is said already is not said again: that a file is outside,
+// where everything may only be read, or is kcodex's own. Lesson 118.
+func (p *execPrinter) beyond(r approval.Request) {
+	home := r.Home
+	if home == "" {
+		home = r.Dir
+	}
+	home = whereis.Real(home)
+	out, n := r.Outside(), 0
+	for _, v := range r.Beyond {
+		if slices.Contains(r.Own, v.Path) || v.Line.At == access.Root && slices.Contains(out, v.Path) {
+			continue
+		}
+		if n++; n > aboutFiles {
+			fmt.Fprintln(p.w, p.style("… and more of that kind", yellow))
+			return
+		}
+		why := " is there to be read only, by your permissions: " + inLine(v.Line.String())
+		switch {
+		case v.Kept != "":
+			why = ": what is in " + v.Kept + " can have other programs run something"
+		case v.Names > 1:
+			why = fmt.Sprintf(" is one file with %d names: it changes under all of them", v.Names)
+		}
+		fmt.Fprintln(p.w, p.style(clip(shortPath(v.Path, home), aboutChars)+clip(why, aboutChars), yellow))
+	}
 }
 
 // files says it of each of the files at, the first few of them.
