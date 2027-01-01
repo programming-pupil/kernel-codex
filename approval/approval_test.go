@@ -474,6 +474,36 @@ func TestOutside(t *testing.T) {
 	}
 }
 
+// What is not there yet is where its folder is, and what a link leads to is where that will be.
+func TestOutsideNotThereYet(t *testing.T) {
+	var real, away string
+	for _, to := range []*string{&real, &away} {
+		var err error
+		if *to, err = filepath.EvalSymlinks(t.TempDir()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	link := filepath.Join(t.TempDir(), "link")
+	for name, to := range map[string]string{link: real, real + "/out": away, real + "/none": away + "/none", real + "/soon": "web/soon", real + "/round": "round"} {
+		if err := os.Symlink(to, name); err != nil {
+			t.Skip("no symlinks here:", err)
+		}
+	}
+	for _, home := range []string{real, link} {
+		for _, in := range []string{real, link} {
+			for at, want := range map[string]string{
+				"/a.txt": "", "/web/new/a.txt": "", "/...": "", "/soon": "", "/soon/a.txt": "", // in it, by whatever name
+				"/out": away, "/out/a.txt": away + "/a.txt", "/out/web/a.txt": away + "/web/a.txt", "/none": away + "/none", "/none/a.txt": away + "/none/a.txt",
+			} {
+				if got := strings.Join(Request{Kind: Command, Home: home, Dir: in + at}.Outside(), " "); got != want {
+					t.Errorf("in %s, %s: %q, want %q", home, in+at, got, want)
+				}
+			}
+		}
+	}
+	Request{Kind: Command, Home: real, Dir: real + "/round/a.txt"}.Outside() // comes to an end
+}
+
 // Somebody thought about it, and looks up: is it what they were asked about?
 func TestIs(t *testing.T) {
 	r := Request{Need: Must, Kind: Command, Tool: "exec_command", Text: "sh fix.sh", Dir: "/w", Shell: "/bin/zsh", Into: "vim", Paths: []string{"/w/a"}, Runs: []File{{Path: "/w/fix.sh", Sum: "1"}}}

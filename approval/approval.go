@@ -25,6 +25,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -142,10 +143,30 @@ func (r Request) Outside() []string {
 	return out
 }
 
-// real is path with the links in it followed, if it is there.
+// real is path with the links in it followed, as far as it is there: of a file that is not there yet, the folder
+// is, and ./... of go test ./... never is. A link to what is not there yet leads to it all the same:
+// who writes to it makes it. Lesson 116.
 func real(path string) string {
-	if p, err := filepath.EvalSymlinks(path); err == nil {
-		return p
+	at, rest := path, ""
+	for range 100 { // links may go round
+		if p, err := filepath.EvalSymlinks(at); err == nil {
+			return filepath.Join(p, rest)
+		}
+		up := filepath.Dir(at)
+		if to, err := os.Readlink(at); err == nil {
+			if !filepath.IsAbs(to) {
+				if p, err := filepath.EvalSymlinks(up); err == nil {
+					up = p
+				}
+				to = filepath.Join(up, to)
+			}
+			at = to
+			continue
+		}
+		if up == at {
+			break
+		}
+		at, rest = up, filepath.Join(filepath.Base(at), rest)
 	}
 	return path
 }
