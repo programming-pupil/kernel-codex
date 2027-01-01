@@ -43,6 +43,9 @@ func rulesHeader(said config.CommandRules, cwd string) string {
 		default:
 			where = fmt.Sprintf("%d in %s", f.Rules, where)
 		}
+		if f.Saved { // Lesson 116
+			where += " (you said yes from now on)"
+		}
 		all = append(all, where)
 	}
 	return strings.Join(all, ", ")
@@ -104,9 +107,17 @@ func (p *execPrinter) rulesSay(r approval.Request, whole bool) (more int) {
 
 const rulesShown = 3
 
-const execPolicyUsage = `Usage: kcodex execpolicy check -rules FILE [-rules FILE]... [-pretty] [-resolve-host-executables] -- COMMAND [ARGUMENT]...
+const execPolicyUsage = `Usage: kcodex execpolicy list
+       kcodex execpolicy remove WORDS...
+       kcodex execpolicy check -rules FILE [-rules FILE]... [-pretty] [-resolve-host-executables] -- COMMAND [ARGUMENT]...
 
-What the rules in FILE say of a command, as JSON: each rule that is about it, and
+list: what you said yes to from now on in this project, as you were asked, and when;
+and the rules for commands that somebody wrote, and where.
+
+remove: takes one of the first back, by the words that it begins with, as list has
+them: kcodex execpolicy remove make test.
+
+check: what the rules in FILE say of a command, as JSON: each rule that is about it, and
 what comes of them. It is for whoever writes rules; COMMAND does not run. It takes
 what codex execpolicy check takes, and prints the same.
 
@@ -118,7 +129,12 @@ becomes of that here.
 
 // runExecPolicy handles "kcodex execpolicy …".
 func runExecPolicy(args []string, stdout, stderr io.Writer) int {
-	if len(args) == 0 || args[0] != "check" {
+	switch {
+	case len(args) > 0 && args[0] == "list": // Lesson 116
+		return runExecPolicyList(args[1:], stdout, stderr)
+	case len(args) > 0 && args[0] == "remove":
+		return runExecPolicyRemove(args[1:], stdout, stderr)
+	case len(args) == 0 || args[0] != "check":
 		fmt.Fprint(stderr, execPolicyUsage)
 		return 2
 	}

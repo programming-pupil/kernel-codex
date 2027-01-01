@@ -14,13 +14,15 @@ import (
 	"github.com/pelletier/go-toml/v2"
 
 	"github.com/programming-pupil/kernel-codex/execpolicy"
+	"github.com/programming-pupil/kernel-codex/remember"
 )
 
 // Lesson 115: the rules for commands come from up to four places, and each keeps them next
 // to its config.toml:
 //
 //	/etc/kcodex/rules/*.rules         the machine's, for everybody
-//	$KCODEX_HOME/rules/*.rules        the user's
+//	$KCODEX_HOME/rules/*.rules        the user's; what they said yes to from now on, as they
+//	                                  were asked, is in the folder saved there (Lesson 116)
 //	.kcodex/rules/*.rules             a project's, from its root down to the working directory,
 //	                                  if the user trusts it; if not, they are not read at all
 //	requirements.toml, [rules]        the admin's, and these can only forbid, or have asked
@@ -45,6 +47,10 @@ const (
 type CommandRules struct {
 	Policy *execpolicy.Policy
 	From   []RulesFile
+	// Saved is where kcodex keeps what the user says yes to from now on in this project, and
+	// has what they did so far, which is not in Policy: it counts for less (Lesson 116). nil:
+	// it is no project, or one the user does not trust. Whatever runs there, they look at.
+	Saved *remember.File
 }
 
 // RulesFile is one file with rules in it.
@@ -54,6 +60,8 @@ type RulesFile struct {
 	Rules int // how many there are
 	// Disabled, if not "", says why it was not read: the user does not trust the project.
 	Disabled string
+	// Saved: it is CommandRules.Saved.
+	Saved bool
 }
 
 // CommandRules reads them.
@@ -84,6 +92,11 @@ func (s *Stack) CommandRules() (CommandRules, error) {
 			}
 			c.From = append(c.From, f)
 		}
+		if l.Kind == User {
+			if err := c.open(filepath.Join(dir, RulesDir), s.Project); err != nil {
+				return CommandRules{}, err
+			}
+		}
 	}
 	for _, l := range s.Requirements.Layers { // each adds to the others: no layer takes a rule back
 		p, err := requiredRules(l)
@@ -96,6 +109,26 @@ func (s *Stack) CommandRules() (CommandRules, error) {
 		}
 	}
 	return c, nil
+}
+
+// open reads what the user said yes to from now on in the project p, if it is there. dir is the
+// folder with the rules they wrote.
+func (c *CommandRules) open(dir string, p ProjectInfo) (err error) {
+	if p.Root == "" || p.Trust.Level == "untrusted" {
+		return nil
+	}
+	root, err := realPath(p.Root) // by another way in it is the same project
+	if err != nil {
+		return err
+	}
+	path := remember.Path(dir, root)
+	if c.Saved, err = remember.Open(path, root); err != nil {
+		return err
+	}
+	if n := len(c.Saved.Rules().Rules); n > 0 {
+		c.From = append(c.From, RulesFile{Kind: User, Path: path, Rules: n, Saved: true})
+	}
+	return nil
 }
 
 // rulesIn are the files with rules in dir, by name. A link to one is one: many keep their

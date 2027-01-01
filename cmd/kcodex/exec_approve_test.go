@@ -63,9 +63,9 @@ func TestExecApprove(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit %d: %s", code, screen)
 	}
-	const keys = "y yes · a yes, and each time it is this command, here, until kcodex ends · n no (n and a few words: the model reads them) · q no, and stop\n> "
+	const keys = "y yes, this once\na yes, and each time it is this command, here, until kcodex ends\np yes, and whatever begins so, in this project, from now on\nn no (n and a few words: the model reads them) · q no, and stop\n> "
 	want := []string{
-		"may this command run?\n│ touch a.txt\nin /w, with ", "\nthe model says: 先建一个\n" + keys + "→ yes\n succeeded in ",
+		"may this command run?\n│ touch a.txt\nin /w, with ", "\nthe model says: 先建一个\np is for this project, from now on, and lets run whatever begins with\n  touch    so touch docs/note.txt too, but not rm a.txt\n" + keys + "→ yes\n succeeded in ",
 		"may this command run?\n│ touch b.txt\nin /w, with ", keys + "→ no: 叫 c.txt\n did not run\n",
 		"may this command run?\n│ touch c.txt\nin /w, with ", keys + "→ yes, each time\n succeeded in ",
 		"you agreed to this one before:\ntool\nexec_command {", " succeeded in ",

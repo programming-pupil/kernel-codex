@@ -31,6 +31,8 @@ const usage = `kcodex - a coding agent in your terminal
 Usage:
   kcodex exec PROMPT                run one turn: the steps on stderr, the answer on stdout
   kcodex sessions list              the sessions kept: search them, rename, archive, delete them
+  kcodex execpolicy list            what runs without a question from now on, and other rules
+  kcodex execpolicy remove          take back a yes from now on
   kcodex execpolicy check           what rules files say of a command
   kcodex limits                     what is left of the account's limits, and when they reset
   kcodex debug responses PROMPT     call the model once and show both sides

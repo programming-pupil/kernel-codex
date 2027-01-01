@@ -43,6 +43,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/readonly"
+	"github.com/programming-pupil/kernel-codex/remember"
 	"github.com/programming-pupil/kernel-codex/rollout"
 	"github.com/programming-pupil/kernel-codex/session"
 	"github.com/programming-pupil/kernel-codex/state"
@@ -147,10 +148,11 @@ type Config struct {
 	// One call is asked about at a time, in the order they came, in a goroutine
 	// of its own. (The one before may still be returning, if its question was
 	// closed.) What it returns: Approved, this once; ApprovedForSession, this and
-	// whatever is the same, to the letter, while the session is open; Denied, the
-	// turn goes on, and the model reads Note, the user's words; Abort, and the
-	// turn stops too. An error, and what is none of these, is taken for nobody's
-	// answer: the call does not run, and a Warning says so.
+	// whatever is the same, to the letter, while the session is open;
+	// ApprovedFromNowOn, if there is a Remember: see there; Denied, the turn goes on,
+	// and the model reads Note, the user's words; Abort, and the turn stops too. An
+	// error, and what is none of these, is taken for nobody's answer: the call does
+	// not run, and a Warning says so.
 	//
 	// ctx ends once the question is closed: by ApprovalTimeout, or by the turn
 	// being stopped. Approve must return then, and what it returns goes nowhere.
@@ -171,6 +173,18 @@ type Config struct {
 	// none. execpolicy.Read reads them from a text; kcodex exec finds them in the folders
 	// that config.Stack.CommandRules names. Lesson 115.
 	Rules *execpolicy.Policy
+	// Remember keeps what the user says yes to from now on, ApprovedFromNowOn, and has what they
+	// said so before: that runs, and Approve is not asked. nil: there is no such yes, for it
+	// would be gone with the session. remember.Open makes one that has a file, as kcodex exec
+	// does, for one project; the program may have a place of its own. All the sessions of the
+	// Agent go by it, those that are open too.
+	//
+	// What that yes would be about is in ApprovalRequest.Keep. Show all of it, and then offer
+	// it; Approve says which answer it was, and cannot say that it was about more. If Keep is
+	// empty, it is no answer. Rememberable says for which commands there is something in it;
+	// nil: remember.Known. remember.Parse makes another. Lesson 116.
+	Remember     remember.Keeper
+	Rememberable *remember.Table
 	// ApprovalTimeout is how long a call waits for Approve; past it, it does not
 	// run, and the turn goes on. 0: as long as it takes.
 	ApprovalTimeout time.Duration
@@ -1040,7 +1054,9 @@ func New(cfg Config) (*Agent, error) {
 
 			Approvals:       approvals, // Lesson 110
 			ApprovalTimeout: cfg.ApprovalTimeout,
-			Rules:           cfg.Rules.Clone(),              // Lesson 115
+			Rules:           cfg.Rules.Clone(), // Lesson 115
+			Remember:        cfg.Remember,      // Lesson 116
+			Keeps:           cfg.Rememberable,
 			TellPermissions: !cfg.NoPermissionsInstructions, // Lesson 113
 
 			Models: cfg.Models,

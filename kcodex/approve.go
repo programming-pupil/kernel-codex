@@ -32,6 +32,7 @@ type (
 const (
 	Approved           = approval.Approved
 	ApprovedForSession = approval.ApprovedForSession
+	ApprovedFromNowOn  = approval.ApprovedFromNowOn // Lesson 116
 	Denied             = approval.Denied
 	Abort              = approval.Abort
 )

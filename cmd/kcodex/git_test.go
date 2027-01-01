@@ -100,7 +100,7 @@ func TestDebugAskedGit(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, ".git", "hooks", "post-index-change"), nil, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if code, out, _ := runKcodex(t, "debug", "asked", "git diff --stat"); code != 3 || !strings.HasSuffix(out, "you are asked because git runs a hook when it has looked: .git/hooks/post-index-change\n") {
+	if code, out, _ := runKcodex(t, "debug", "asked", "git diff --stat"); code != 3 || !strings.HasSuffix(out, "you are asked because git runs a hook when it has looked: .git/hooks/post-index-change\nthere is no \"p\", yes from now on: git diff is not on the list of what one can say yes to for good\n") {
 		t.Errorf("exit %d:\n%s", code, out)
 	}
 	if _, out, _ := runKcodex(t, "debug", "asked", "git diff && git status"); !strings.Contains(out, ".git/hooks/post-index-change\n      and git status: the same\n") {

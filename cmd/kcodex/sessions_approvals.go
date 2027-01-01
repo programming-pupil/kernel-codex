@@ -138,11 +138,14 @@ func whatWasSaid(a rollout.Approval) string {
 	case approval.ByStop:
 		return "not decided, and not run: the turn was stopped" + after
 	default:
-		said = map[approval.Decision]string{approval.Approved: "yes", approval.ApprovedForSession: "yes, and each time",
+		said = map[approval.Decision]string{approval.Approved: "yes", approval.ApprovedForSession: "yes, and each time", approval.ApprovedFromNowOn: "yes, and from now on",
 			approval.Denied: "no", approval.Abort: "no, and stop"}[a.Decision] + ", said the user" + after
 	}
 	if a.Note != "" {
 		said += ": " + inLine(a.Note)
+	}
+	if a.Kept != "" { // Lesson 116
+		said += ", kept in " + inLine(a.Kept)
 	}
 	return said
 }

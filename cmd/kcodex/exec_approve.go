@@ -49,13 +49,13 @@ type hands struct {
 // asked; else, if the policy lets it ask and there is somebody at the terminal,
 // the same, asked about; else a shell for what needs no asking. rules are those for
 // commands.
-func handsFor(yolo bool, cfg config.Values, rules *execpolicy.Policy, stderr io.Writer) hands {
+func handsFor(yolo bool, cfg config.Values, rules config.CommandRules, stderr io.Writer) hands {
 	if yolo {
 		return hands{shell: true}
 	}
 	ask := cfg.ApprovalPolicy != kc.ApprovalNever && isTerminal(stdin) && isTerminal(stderr)
 	looks := features.All.Resolve(knownFeatures(cfg.Features)).Enabled(features.ReadOnlyCommands)
-	return hands{shell: ask, asks: ask, looks: looks, ruled: rules.Has(execpolicy.Allow)}
+	return hands{shell: ask, asks: ask, looks: looks, ruled: rules.Policy.Has(execpolicy.Allow) || rules.Saved != nil && rules.Saved.Rules().Has(execpolicy.Allow)}
 }
 
 // words are what the header says of it.
@@ -216,6 +216,7 @@ func (l *printLock) hold() (free func()) {
 // mayAnswer are the answers there are, but for y, n and q.
 type mayAnswer struct {
 	always bool // a
+	keep   bool // p: Lesson 116
 	view   bool // v
 }
 
@@ -233,6 +234,8 @@ func readAnswer(line string, may mayAnswer) (said kc.ApprovalAnswer, view, ok bo
 		return kc.ApprovalAnswer{Decision: kc.Approved}, false, true
 	case rest == "" && head == "a" && may.always:
 		return kc.ApprovalAnswer{Decision: kc.ApprovedForSession}, false, true
+	case rest == "" && head == "p" && may.keep:
+		return kc.ApprovalAnswer{Decision: kc.ApprovedFromNowOn}, false, true
 	case rest == "" && head == "v" && may.view:
 		return kc.ApprovalAnswer{}, true, false
 	}
@@ -309,8 +312,9 @@ func (p *execPrinter) approval(r kc.ApprovalRequest, width int, whole bool) mayA
 	if r.Reason != "" {
 		fmt.Fprintln(p.w, p.style("the model says: ", dim)+clip(inLine(r.Reason), aboutChars))
 	}
+	p.keeps(r.Request)
 	p.shown, p.asked = "", r.CallID
-	return mayAnswer{always: left == 0 && len(r.Keys()) > 0, view: left > 0 || more > 0}
+	return mayAnswer{always: left == 0 && len(r.Keys()) > 0, keep: left == 0 && len(r.Keep) > 0, view: left > 0 || more > 0}
 }
 
 // files says it of each of the files at, the first few of them.
@@ -467,7 +471,10 @@ func cut(line string, n int) int {
 
 // answers says how to answer, and how long there is.
 func (p *execPrinter) answers(ctx context.Context, r kc.ApprovalRequest, may mayAnswer) {
-	keys := []string{"y yes"}
+	keys, between := []string{"y yes"}, " · "
+	if may.keep { // three that say yes: how far each goes is to be seen at once
+		keys[0], between = "y yes, this once", "\n"
+	}
 	if may.always {
 		switch r.Kind {
 		case approval.Command:
@@ -478,21 +485,24 @@ func (p *execPrinter) answers(ctx context.Context, r kc.ApprovalRequest, may may
 			keys = append(keys, "a yes, and each time until kcodex ends")
 		}
 	}
+	if may.keep {
+		keys = append(keys, "p yes, and whatever begins so, in this project, from now on")
+	}
 	if may.view {
 		keys = append(keys, "v show all of it")
 	}
-	keys = append(keys, "n no (n and a few words: the model reads them)", "q no, and stop")
+	keys = append(keys, "n no (n and a few words: the model reads them) · q no, and stop")
 	left := ""
 	if d, ok := ctx.Deadline(); ok {
 		left = fmt.Sprintf(" (%s left)", time.Until(d).Round(time.Second))
 	}
-	fmt.Fprintln(p.w, p.style(strings.Join(keys, " · ")+left, dim))
+	fmt.Fprintln(p.w, p.style(strings.Join(keys, between)+left, dim))
 	fmt.Fprint(p.w, "> ")
 }
 
 // decided says how the line was taken.
 func (p *execPrinter) decided(a kc.ApprovalAnswer) {
-	s := map[kc.ApprovalDecision]string{kc.Approved: "yes", kc.ApprovedForSession: "yes, each time", kc.Denied: "no", kc.Abort: "no, stop"}[a.Decision]
+	s := map[kc.ApprovalDecision]string{kc.Approved: "yes", kc.ApprovedForSession: "yes, each time", kc.ApprovedFromNowOn: "yes, from now on", kc.Denied: "no", kc.Abort: "no, stop"}[a.Decision]
 	if a.Note != "" {
 		s += ": " + oneLine(a.Note)
 	}

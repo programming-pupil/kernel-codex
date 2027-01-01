@@ -275,6 +275,9 @@ func (p *execPrinter) print(ev engine.Event) {
 		if ev.By == approval.BySession {
 			fmt.Fprintln(p.w, p.style("you agreed to this one before:", dim))
 		}
+		if ev.Kept != "" { // Lesson 116
+			p.kept(ev)
+		}
 		if ev.ID == "" && len(ev.Request.Origins)+len(ev.Request.Rules) > 0 { // Lesson 114: with nobody there, nobody saw it
 			if p.unasked == nil {
 				p.unasked = map[string]approval.Request{}

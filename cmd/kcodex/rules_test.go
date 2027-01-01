@@ -190,8 +190,8 @@ func TestExecPolicyCheck(t *testing.T) {
 		{[]string{"-r", "rules/b.rules", "-resolve-host-executables", "/usr/bin/git"}, 0, `{"matchedRules":[{"prefixRuleMatch":{"matchedPrefix":["git"],"decision":"prompt","resolvedProgram":"/usr/bin/git"}}],"decision":"prompt"}` + "\n", ""},
 		{[]string{"-r", "rules/c.rules", "ls"}, 1, "", "kcodex: rules/c.rules:1:12: "},
 		{[]string{"-r", "rules/none.rules", "ls"}, 1, "", "kcodex: open rules/none.rules: "},
-		{[]string{"ls"}, 2, "", "Usage: kcodex execpolicy check"},
-		{[]string{"-r", "rules/a.rules"}, 2, "", "Usage: kcodex execpolicy check"},
+		{[]string{"ls"}, 2, "", "Usage: kcodex execpolicy list"},
+		{[]string{"-r", "rules/a.rules"}, 2, "", "Usage: kcodex execpolicy list"},
 	} {
 		code, out, errs := runKcodex(t, append([]string{"execpolicy", "check"}, tt.args...)...)
 		if code != tt.code || out != tt.out || !strings.HasPrefix(errs, tt.errs) {

@@ -126,10 +126,10 @@ func TestDebugAsked(t *testing.T) {
 	want := "│ cat go.mod; head go.mod; uniq a b\nyou are asked\n" +
 		"asked for head go.mod: head is an alias here, for touch x; head\n      and uniq a b: "
 	code, out, _ := ask("cat go.mod; head go.mod; uniq a b")
-	if code != 3 || !strings.HasPrefix(out, want) || !regexp.MustCompile(`\nbesides, 1 command that only looks\n$`).MatchString(out) {
+	if code != 3 || !strings.HasPrefix(out, want) || !regexp.MustCompile(`\nbesides, 1 command that only looks\nthere is no "p", yes from now on: head is not on .*\n$`).MatchString(out) {
 		t.Errorf("exit %d:\n%s", code, out)
 	}
-	if code, out, _ := ask("-disable", "read_only_commands", "ls"); code != 3 || out != "│ ls\nyou are asked\n" {
+	if code, out, _ := ask("-disable", "read_only_commands", "ls"); code != 3 || out != "│ ls\nyou are asked\nthere is no \"p\", yes from now on: ls is not on the list of what one can say yes to for good\n" {
 		t.Errorf("turned off: exit %d:\n%s", code, out)
 	}
 	if code, _, errs := ask(); code != 2 || !strings.HasPrefix(errs, "Usage: kcodex debug asked") {

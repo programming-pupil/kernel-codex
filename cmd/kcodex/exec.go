@@ -130,6 +130,16 @@ some in .kcodex/rules; of all that are about a command the strictest counts. Wha
 forbidden does not run with -yolo either. That is about how a command is written: it
 keeps no program from doing what it does.
 
+Where a command is one of those that do one thing (make test, git commit, go build and
+some more), you can say so as you are asked: p runs it, and from now on, in this
+project, whatever begins with the words you are shown. They are in a file of
+kcodex's own, in $KCODEX_HOME/rules/saved: kcodex execpolicy list has them, with the
+day, and kcodex execpolicy remove takes one back. You are still asked about a file it
+names elsewhere, and about an option kcodex does not know (go test -exec): that may
+make another thing of it. Of a command that deletes, that sends something somewhere, or
+that runs what stands behind it (rm, curl, python3 -c), there is no p, nor where you
+never said some of it yourself.
+
 If the model had read a command somewhere, in a README, say, and you never
 said it, you are told so, and where it was. That it is not told means
 nothing: the model may put in its own words what it read. What it says the
@@ -650,7 +660,7 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "kcodex:", err)
 		return 1
 	}
-	may := handsFor(*yolo, cfg, said.Policy, stderr) // Lesson 110
+	may := handsFor(*yolo, cfg, said, stderr) // Lesson 110
 	if ossID != "" && cfg.Daybreak && features.All.Resolve(knownFeatures(cfg.Features)).Enabled(features.CliDaybreak) {
 		// Daybreak is OpenAI's: a model server on this machine has none.
 		// Codex stops here, in its words (Lesson 37).
@@ -857,6 +867,7 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	}
 	ac.BypassApprovals, ac.AllowedApprovals = *yolo, rules.AllowedApprovalPolicies
 	ac.Rules = said.Policy                 // Lesson 115
+	remembers(&ac, said)                   // Lesson 116
 	ac.AllowedModels = rules.AllowedModels // what a change of settings may pick (Lesson 23)
 	// How often to try again is the provider's (Lesson 26). Its 0 is no
 	// retries; the facade's 0 is its default, so 0 goes as NoRetries.

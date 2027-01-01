@@ -3,10 +3,12 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/programming-pupil/kernel-codex/execpolicy"
+	"github.com/programming-pupil/kernel-codex/remember"
 )
 
 // ruleFiles writes files below dir.
@@ -190,5 +192,69 @@ func TestCommandRulesAddUp(t *testing.T) {
 	c, err := s.CommandRules()
 	if err != nil || len(c.Policy.Rules) != 2 || len(c.Policy.Stops("a; b")) != 2 {
 		t.Errorf("%v %+v", err, c)
+	}
+}
+
+// TestCommandRulesSaved: what the user said yes to from now on is for its project alone, is not
+// with the rules, and is where kcodex will look again. Lesson 116.
+func TestCommandRulesSaved(t *testing.T) {
+	for _, tt := range []struct {
+		name, trust string
+		saved, from bool
+	}{{"trusted", "trusted", true, true}, {"nothing said", "", true, true}, {"not trusted", "untrusted", false, false}} {
+		t.Run(tt.name, func(t *testing.T) {
+			o, tmp := places(t, tt.trust, "")
+			load := func(cwd string) CommandRules {
+				t.Helper()
+				o.Cwd = filepath.Join(tmp, cwd)
+				s, err := Load(o)
+				if err != nil {
+					t.Fatal(err)
+				}
+				c, err := s.CommandRules()
+				if err != nil {
+					t.Fatal(err)
+				}
+				return c
+			}
+			c := load("shop/web")
+			if (c.Saved != nil) != tt.saved {
+				t.Fatalf("there is a place to keep it: %v", c.Saved != nil)
+			}
+			if !tt.saved {
+				return
+			}
+			before := len(c.Policy.Rules)
+			path, err := c.Saved.Keep([][]string{{"make", "test"}}, remember.From{})
+			if err != nil || filepath.Dir(path) != filepath.Join(o.Home, "rules/saved") {
+				t.Fatalf("%s, %v", path, err)
+			}
+			where := map[string]bool{"shop": true, "shop/web": true, "shop/other": true, "home": false}
+			if err := os.Symlink(filepath.Join(tmp, "shop"), filepath.Join(tmp, "link")); err == nil { // some systems let nobody make one
+				where["link"], where["link/web"] = true, true
+			}
+			for cwd, there := range where {
+				c := load(cwd)
+				if got := c.Saved.Rules().Allow([]string{"make", "test"}) != nil; got != there {
+					t.Errorf("in %s it is there: %v", cwd, got)
+				}
+				if got := slices.ContainsFunc(c.From, func(f RulesFile) bool { return f.Saved && f.Path == path && f.Rules == 1 }); got != there {
+					t.Errorf("in %s it is said to be there: %v", cwd, got)
+				}
+			}
+			if c = load("shop/web"); len(c.Policy.Rules) != before {
+				t.Error("it is with the rules the user wrote, and would count for as much")
+			}
+			if err := os.WriteFile(path, []byte("prefix_rule(["), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			s, err := Load(o)
+			if err == nil {
+				_, err = s.CommandRules()
+			}
+			if err == nil || !strings.HasPrefix(err.Error(), path+":1") {
+				t.Errorf("with a mistake in it: %v", err)
+			}
+		})
 	}
 }

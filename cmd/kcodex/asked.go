@@ -16,6 +16,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/features"
 	"github.com/programming-pupil/kernel-codex/provenance"
 	"github.com/programming-pupil/kernel-codex/readonly"
+	"github.com/programming-pupil/kernel-codex/remember"
 	"github.com/programming-pupil/kernel-codex/session"
 	"github.com/programming-pupil/kernel-codex/spill"
 	"github.com/programming-pupil/kernel-codex/tools"
@@ -93,6 +94,9 @@ func runDebugAsked(args []string, stdout, stderr io.Writer) int {
 		turn.Shell.Snapshots.Prepare(dir)
 		defer turn.Shell.Snapshots.Close()
 	}
+	if rules.Saved != nil { // Lesson 116
+		turn.Kept, turn.Keeps = rules.Saved.Rules, remember.Known
+	}
 	from := provenance.Where{Folders: []string{filepath.Join(home, spill.SubDir)}}
 	if said != nil {
 		c := stack.AgentsMD(cfg, home)
@@ -125,6 +129,9 @@ func runDebugAsked(args []string, stdout, stderr io.Writer) int {
 		r.Origins = provenance.Find(said, r, from)
 		p.origins(r, true)
 		p.parts(r, true)
+		if r.Need == approval.Must && len(r.Origins) == 0 {
+			p.keeps(r)
+		}
 	}
 	return code
 }
