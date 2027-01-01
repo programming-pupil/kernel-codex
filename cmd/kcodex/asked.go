@@ -9,11 +9,15 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/programming-pupil/kernel-codex/agentsmd"
 	"github.com/programming-pupil/kernel-codex/approval"
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/config"
 	"github.com/programming-pupil/kernel-codex/features"
+	"github.com/programming-pupil/kernel-codex/provenance"
 	"github.com/programming-pupil/kernel-codex/readonly"
+	"github.com/programming-pupil/kernel-codex/session"
+	"github.com/programming-pupil/kernel-codex/spill"
 	"github.com/programming-pupil/kernel-codex/tools"
 	"github.com/programming-pupil/kernel-codex/tools/unifiedexec"
 	"github.com/programming-pupil/kernel-codex/usershell"
@@ -23,12 +27,17 @@ import (
 // for what in them, before a model writes one. Codex has the like for its rules (codex
 // execpolicy check).
 
-const debugAskedUsage = `Usage: kcodex debug asked [-p profile] [-c key=value]... [-strict-config] COMMAND...
+const debugAskedUsage = `Usage: kcodex debug asked [-p profile] [-c key=value]... [-strict-config] [-resume SESSION] COMMAND...
 
 Whether the user is asked before the model's command COMMAND runs here, one
 argument each, and why: which of the commands it is made of is not known to
 only look. It goes by your shell's startup files and by the files that are
 here, as exec does. COMMAND does not run, and nothing is sent.
+
+-resume SESSION: as if the model wrote it next in that session. What in it the
+user never said there is said too, and what the model had read it in. Where
+nothing is said of that, nothing was found: the model may have put in words of
+its own what it read.
 `
 
 // runDebugAsked judges the commands in args. It exits with 0 if none is asked about, and
@@ -39,6 +48,7 @@ func runDebugAsked(args []string, stdout, stderr io.Writer) int {
 	fs.Usage = func() { fmt.Fprint(stderr, debugAskedUsage) }
 	var c configFlags
 	c.add(fs)
+	resume := fs.String("resume", "", "the session, by ID or name, that the command is as if written in")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
@@ -46,13 +56,20 @@ func runDebugAsked(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprint(stderr, debugAskedUsage)
 		return 2
 	}
-	_, cfg, err := loadConfig(c, stderr)
+	stack, cfg, err := loadConfig(c, stderr)
 	var dir, home string
 	if err == nil {
 		dir, err = os.Getwd()
 	}
 	if err == nil {
 		home, err = config.Home(os.Getenv("KCODEX_HOME"))
+	}
+	var said []codexapi.Item // Lesson 114
+	if err == nil && *resume != "" {
+		var src *forkSource
+		if src, err = findToLookAt("debug asked", *resume); err == nil {
+			said = session.EverSaid(src.saved)
+		}
 	}
 	if err != nil {
 		fmt.Fprintln(stderr, "kcodex:", err)
@@ -69,6 +86,12 @@ func runDebugAsked(args []string, stdout, stderr io.Writer) int {
 		turn.Shell.Snapshots.Prepare(dir)
 		defer turn.Shell.Snapshots.Close()
 	}
+	from := provenance.Where{Folders: []string{filepath.Join(home, spill.SubDir)}}
+	if said != nil {
+		c := stack.AgentsMD(cfg, home)
+		rules, _ := agentsmd.NewReader(c).Read(dir)
+		from.Own, from.Trusted = rules.Own, c.Trusted(dir)
+	}
 	exec := tools.MustRegistry(tools.ExecCommand())
 	code, p := 0, &execPrinter{w: stdout}
 	for i, line := range fs.Args() {
@@ -84,6 +107,8 @@ func runDebugAsked(args []string, stdout, stderr io.Writer) int {
 		}
 		code = 3
 		fmt.Fprintln(stdout, "you are asked")
+		r.Origins = provenance.Find(said, r, from)
+		p.origins(r, true)
 		p.parts(r.Parts, r.Dir, true)
 	}
 	return code

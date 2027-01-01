@@ -96,6 +96,11 @@ func printApproval(w io.Writer, a rollout.Approval, full bool) {
 		where += ", by a script"
 	}
 	fmt.Fprintln(w, "  "+where)
+	var b strings.Builder // Lesson 114
+	(&execPrinter{w: &b}).origins(r, full)
+	for l := range strings.Lines(b.String()) {
+		fmt.Fprint(w, "  ", l)
+	}
 }
 
 // whatWasSaid is what became of a.

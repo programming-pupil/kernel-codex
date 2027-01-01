@@ -170,7 +170,7 @@ func nextRequest(c configFlags, in kc.Input, resume string, shell bool, stderr i
 	var store *threadstore.Memory
 	if resume != "" { // Lesson 83
 		var err error
-		if src, err = findToLookAt(resume); err != nil {
+		if src, err = findToLookAt("debug prompt-input", resume); err != nil {
 			return nil, err
 		}
 		if store, err = src.memory(); err != nil {
@@ -232,14 +232,14 @@ func nextRequest(c configFlags, in kc.Input, resume string, shell bool, stderr i
 }
 
 // findToLookAt is the session named by its id or its name, wherever it ran, to
-// look at: not by the index of the sessions, which would be written to.
-func findToLookAt(session string) (*forkSource, error) {
+// look at, for the command who: not by the index of the sessions, which would be written to.
+func findToLookAt(who, session string) (*forkSource, error) {
 	home, err := config.Home(os.Getenv("KCODEX_HOME"))
 	if err != nil {
 		return nil, err
 	}
 	dir := filepath.Join(home, rollout.SubDir)
-	path, err := findSession("debug prompt-input", dir, nil, session, false, true, "")
+	path, err := findSession(who, dir, nil, session, false, true, "")
 	if err != nil {
 		return nil, err
 	}

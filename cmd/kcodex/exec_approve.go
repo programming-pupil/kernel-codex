@@ -266,7 +266,7 @@ func (p *execPrinter) approval(r kc.ApprovalRequest, width int, whole bool) mayA
 	if marked {
 		fmt.Fprintln(p.w, p.style("what stands between ‹ and › is there, and a terminal does not show it", yellow))
 	}
-	more := p.parts(r.Parts, r.Dir, whole)
+	more := p.origins(r.Request, whole) + p.parts(r.Parts, r.Dir, whole)
 	if r.Into != "" {
 		fmt.Fprintln(p.w, p.style("to: ", dim)+clip(inLine(r.Into), aboutChars))
 	}
@@ -504,6 +504,7 @@ func (p *execPrinter) refused(ev kc.ToolRefused) {
 	}
 	p.shown = ""
 	fmt.Fprintln(p.w, p.style(" did not run", yellow))
+	p.origins(p.unasked[ev.Call.CallID], false) // Lesson 114
 }
 
 // width is how many columns the terminal has; 0: it is not known.

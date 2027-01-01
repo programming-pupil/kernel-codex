@@ -120,6 +120,11 @@ the working directory, none of them one for keys (.env). Of any other it says
 which command in it you are asked about, and why. kcodex debug asked COMMAND
 tells beforehand. -disable read_only_commands has it ask about those too.
 
+If the model had read a command somewhere, in a README, say, and you never
+said it, you are told so, and where it was. That it is not told means
+nothing: the model may put in its own words what it read. What it says the
+command is for are its own words too.
+
 It has apply_patch there as well, which changes files with a patch: any file
 you may change, not only those below the working directory. You are asked
 about each patch; a is for all that changes no other files than these. The
@@ -445,6 +450,8 @@ A project's files are used only if you trust it: -trust adds it to your
 config.toml as trusted, for this run and the next ones. Even then, a
 project cannot set where requests go (openai_base_url, model_provider,
 model_providers), programs to run ([ui_plugins]) and a few other keys.
+What its AGENTS.md says, the model is told unless you said that you do not
+trust it (trust_level = "untrusted"): the header names the files.
 
 An admin's /etc/kcodex/requirements.toml has the last word: the models
 one may use (allowed_models), where requests go (openai_base_url,
@@ -981,6 +988,7 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	p := &execPrinter{w: screen, color: color, model: info, params: params, provider: providerID,
 		hideReasoning: cfg.HideAgentReasoning, session: sess.ID(), used: sess.SpentHere, search: ac.WebSearch, imageGen: ac.ImageGen}
 	p.approvals, p.yolo = may.words(), *yolo // Lesson 110
+	p.rules = projectRules(ac.AgentsMD, cwd) // Lesson 114
 	if saved != nil {
 		p.workdir = cwd
 	}

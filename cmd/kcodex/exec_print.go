@@ -107,7 +107,10 @@ type execPrinter struct {
 	// Lesson 110: exec_approve.go.
 	approvals string // for the header: who is asked before something runs
 	yolo      bool   // nobody is
+	rules     string // for the header: the project's files whose rules the model is told
 	asked     string // the call the user was asked about last: it is on the screen
+	// unasked are the calls that do not run, and that nobody was asked about. Lesson 114.
+	unasked map[string]approval.Request
 }
 
 // The ANSI codes execPrinter uses when color is on.
@@ -159,6 +162,9 @@ func (p *execPrinter) header(model, effort string, tools []codexapi.Tool, prompt
 	lines = append(lines, [2]string{"tools", strings.Join(names, ", ")})
 	if p.approvals != "" { // Lesson 110
 		lines = append(lines, [2]string{"approvals", p.approvals})
+	}
+	if p.rules != "" { // Lesson 114
+		lines = append(lines, [2]string{"project rules", p.rules})
 	}
 	if s := searchHeader(tools, p.search); s != "" { // Lessons 63 and 64
 		lines = append(lines, [2]string{"web search", s})
@@ -263,6 +269,12 @@ func (p *execPrinter) print(ev engine.Event) {
 	case engine.ApprovalResolved: // Lesson 110
 		if ev.By == approval.BySession {
 			fmt.Fprintln(p.w, p.style("you agreed to this one before:", dim))
+		}
+		if ev.ID == "" && len(ev.Request.Origins) > 0 { // Lesson 114: with nobody there, nobody saw it
+			if p.unasked == nil {
+				p.unasked = map[string]approval.Request{}
+			}
+			p.unasked[ev.CallID] = ev.Request
 		}
 	case engine.ToolRefused: // Lesson 110
 		p.refused(ev)
