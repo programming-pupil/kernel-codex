@@ -43,9 +43,10 @@ func shellBeside(t *testing.T, s *Session, command string) string {
 }
 
 // waitFor is a command that waits for the file flag, then says late. A
-// test lets it go by writing flag.
+// test lets it go by writing flag. It waits for a minute, give or take: a
+// test that is killed halfway leaves it behind, and it must not run for ever.
 func waitFor(flag string) string {
-	return "while [ ! -e " + quote(flag) + " ]; do sleep 0.01; done; echo late"
+	return "i=0; while [ ! -e " + quote(flag) + " ] && [ $i -lt 6000 ]; do i=$((i+1)); sleep 0.01; done; echo late"
 }
 
 // release writes flag.

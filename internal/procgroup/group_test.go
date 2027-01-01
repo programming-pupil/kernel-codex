@@ -29,7 +29,7 @@ func waits(t *testing.T, cmd *exec.Cmd) {
 // would leave it.
 func TestEndAsks(t *testing.T) {
 	lock := filepath.Join(t.TempDir(), "index.lock")
-	cmd := alone(t, `trap 'rm "`+lock+`"; exit' TERM; : > "`+lock+`"; echo started; while :; do sleep 0.01; done`)
+	cmd := alone(t, `trap 'rm "`+lock+`"; exit' TERM; : > "`+lock+`"; echo started; i=0; while [ $i -lt 6000 ]; do i=$((i+1)); sleep 0.01; done`)
 	waits(t, cmd)
 	if err := End(cmd.Process, 10*time.Second); err != nil {
 		t.Fatal(err)

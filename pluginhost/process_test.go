@@ -157,7 +157,7 @@ func children(file, trap string) string {
 sleep 60 & echo $! >>FILE
 sh -c 'TRAP; echo $$ >>"$0"; sleep 60' FILE &
 echo $$ >>FILE
-while [ "$(wc -l <FILE)" -lt 3 ]; do sleep 0.01; done`)
+i=0; while [ "$(wc -l <FILE)" -lt 3 ] && [ $i -lt 3000 ]; do i=$((i+1)); sleep 0.01; done`)
 }
 
 // TestHangs: a plugin that does not answer is gone, and so is what it
@@ -168,7 +168,7 @@ func TestHangs(t *testing.T) {
 	l := patient
 	l.Answer = 200 * time.Millisecond
 	setup := children(pids, ":") + `; : >'` + lock + `'; trap 'rm "` + lock + `"; exit' TERM`
-	got := shows(t, l, shell("hangs", setup, "while :; do sleep 0.01; done", ""), 1)
+	got := shows(t, l, shell("hangs", setup, "i=0; while [ $i -lt 6000 ]; do i=$((i+1)); sleep 0.01; done", ""), 1)
 	if want := "hangs: ! it did not answer within 200ms, and was ended"; !strings.HasPrefix(got, want) { // some shells say on stderr that they were
 		t.Errorf("shown:\n%s\nwant:\n%s", got, want)
 	}

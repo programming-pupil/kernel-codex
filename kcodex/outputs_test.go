@@ -128,7 +128,7 @@ func TestAllOfItIsSaved(t *testing.T) {
 		{name: "a script shows it", with: script, replies: then(exec(showIt)), want: strings.TrimSuffix(bigLog, "\n")},
 		// Not before the second answer: what is there when the first one is
 		// given, that one has.
-		{name: "a script shows it later", with: script, replies: then(exec("yield_control(); "+sh("until [ -e '"+goOn+"' ]; do sleep 0.02; done")+showIt),
+		{name: "a script shows it later", with: script, replies: then(exec("yield_control(); "+sh("i=0; until [ -e '"+goOn+"' ] || [ $i -ge 3000 ]; do i=$((i+1)); sleep 0.02; done")+showIt),
 			modeltest.CustomCall("c2", "exec", sh("touch '"+goOn+"'")), call("c3", "wait", `{"cell_id":"1"}`)), want: strings.TrimSuffix(bigLog, "\n")},
 		{name: "a script shows a command's", with: script, replies: then(exec(`text((await tools.exec_command(` + strings.Replace(run(""), "250", "30000", 1) + `)).output)`)), want: bigLog},
 	} {
