@@ -222,6 +222,8 @@ type Kept struct {
 	// Note is the line above it that kcodex wrote, without the # ; "": there is none, somebody
 	// wrote it by hand.
 	Note string
+	// Ours: kcodex wrote it, and it stands there as it did. Lesson 117.
+	Ours bool
 }
 
 // List is what is kept in the file at path, in its order.
@@ -243,6 +245,9 @@ func kept(text string, rules *execpolicy.Policy) (all []Kept) {
 		k := Kept{Rule: r}
 		if i := r.Line - 2; i >= 0 && strings.HasPrefix(lines[i], noted) {
 			k.Note = strings.TrimPrefix(lines[i], "# ")
+			if words, _ := r.Commands(1); len(words) == 1 {
+				k.Ours = !r.AnyCase && strings.TrimSpace(lines[r.Line-1]) == Text(words[0])
+			}
 		}
 		all = append(all, k)
 	}

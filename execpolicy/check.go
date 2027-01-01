@@ -41,3 +41,35 @@ func (p *Policy) Check(args []string, resolve bool) (found []Match, strictest De
 	}
 	return found, strictest
 }
+
+// Covers says whether r is about each command that o is about: make about make test, and git
+// push|pull about git push. Both are taken as they let commands run (Allow). Lesson 117.
+func (r *Rule) Covers(o *Rule) bool {
+	if len(r.Pattern) > len(o.Pattern) || o.AnyCase && !r.AnyCase {
+		return false
+	}
+	for i, words := range r.Pattern {
+		if slices.ContainsFunc(o.Pattern[i], func(w string) bool { return !r.among(words, w) }) {
+			return false
+		}
+	}
+	return true
+}
+
+// Commands are the shortest commands that r is about, one for each choice it has: git push and
+// git pull for git push|pull. false: there are more than most.
+func (r *Rule) Commands(most int) ([][]string, bool) {
+	all := [][]string{nil}
+	for _, words := range r.Pattern {
+		var longer [][]string
+		for _, args := range all {
+			for _, w := range words {
+				longer = append(longer, append(slices.Clone(args), w))
+			}
+		}
+		if all = longer; len(all) > most {
+			return nil, false
+		}
+	}
+	return all, true
+}
