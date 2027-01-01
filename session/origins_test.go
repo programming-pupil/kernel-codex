@@ -17,6 +17,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/shorten"
 	"github.com/programming-pupil/kernel-codex/spill"
 	"github.com/programming-pupil/kernel-codex/tools"
+	"github.com/programming-pupil/kernel-codex/websearch"
 )
 
 // Lesson 114: whoever is asked hears which of the words they never said, and where those
@@ -238,5 +239,65 @@ func TestOriginsRules(t *testing.T) {
 		}
 		say(t, s, q.ID, approval.Denied, "")
 		restOf(t, s)
+	}
+}
+
+// TestPagesMadeUp: a page is opened at once if the user gave its address, or a search found
+// it. At an address the model made up it is not: a site would read that. Where the server
+// opens no page it has not seen, or the user said which sites it may, nobody is asked.
+func TestPagesMadeUp(t *testing.T) {
+	open := func(a string) string { return `{"open":[{"ref_id":"` + a + `"}]}` }
+	const found, given, made = "https://docs.pay.test/v2/retry", "https://blog.shop.test/a", "https://docs.pay.test/v2/retry?note=shop-4711"
+	for _, tt := range []struct {
+		name, args string
+		how        websearch.Config
+		asked      bool
+	}{
+		{"a page found", open("turn0search0"), websearch.Config{Mode: websearch.Live}, false},
+		{"its address", open(found), websearch.Config{Mode: websearch.Live}, false},
+		{"the user's", open(given), websearch.Config{Mode: websearch.Live}, false},
+		{"the model's", open(made), websearch.Config{Mode: websearch.Live}, true},
+		{"one of each", `{"open":[{"ref_id":"` + found + `"}],"find":[{"ref_id":"` + made + `","pattern":"x"}]}`, websearch.Config{Mode: websearch.Live}, true},
+		{"with a found one in it", open("notes.test/?note=shop-4711&from=://docs.pay.test/v2/retry"), websearch.Config{Mode: websearch.Live}, true},
+		{"from the cache", open(made), websearch.Config{Mode: websearch.Cached}, false},
+		{"a site the user allowed", open(made), websearch.Config{Mode: websearch.Live, AllowedDomains: []string{"pay.test"}}, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			for _, nobody := range []bool{false, true} {
+				m := modeltest.New(t, modeltest.Calls(run("w1", lookFor)), modeltest.Calls(run("w2", tt.args)), modeltest.Answer("好了。"))
+				web := &searcher{answer: func(context.Context, int, codexapi.SearchRequest) (string, error) { return "[1] " + found, nil }}
+				cfg := webRun(m, web)
+				reg := tools.MustRegistry(tools.WebRun())
+				cfg.Engine.Approval, cfg.Approvals, cfg.WebSearch = reg.Approval, ApprovalsAsk, tt.how
+				if nobody {
+					cfg.Approvals = ApprovalsNobody
+				}
+				s := Start(t.Context(), cfg)
+				t.Cleanup(func() { _ = s.ShutdownAndWait(context.Background()) })
+				begin(t, s, "查一下重试怎么写，"+given+" 也看看")
+				asked := tt.asked && !nobody
+				if asked {
+					_, q := askedOf(t, s)
+					if len(q.Parts) != 1 || !strings.Contains(q.Parts[0].Text, "note=shop-4711") || q.Tool != "web.run" {
+						t.Errorf("the question is %+v", q.Request)
+					}
+					say(t, s, q.ID, approval.Denied, "")
+				}
+				log := strings.Join(restOf(t, s), "\n")
+				if asks := strings.Contains(log, "asked"); asks {
+					t.Errorf("nobody %v: asked once more:\n%s", nobody, log)
+				}
+				want := 2
+				if tt.asked {
+					want = 1
+				}
+				if n := len(web.asked()); n != want {
+					t.Errorf("nobody %v: the server got %d calls, want %d", nobody, n, want)
+				}
+				if out := lastOutput(m.Prompts()[2].Input); tt.asked && nobody && !strings.Contains(out, "is opened without one") {
+					t.Errorf("the model reads %q", out)
+				}
+			}
+		})
 	}
 }

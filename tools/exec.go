@@ -86,6 +86,9 @@ type Turn struct {
 	// Search looks something up on the web, for web.run, and returns what
 	// the model reads. nil: the session cannot. Lesson 64.
 	Search func(ctx context.Context, c codexapi.SearchCommands) (string, error)
+	// MadeUp are the addresses of pages that such a call would have fetched from their sites,
+	// and that the model put together itself. nil: nobody is asked about any. Lesson 114.
+	MadeUp func(c codexapi.SearchCommands) []string
 	// Draw has a picture made, for the call callID of imagegen. The error
 	// says why there is none, and whether to try again. nil: the session
 	// makes none. Lesson 69.

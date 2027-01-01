@@ -399,7 +399,7 @@ func (tc *turnContext) leg(ctx context.Context, m models.Info, cfg engine.Config
 	}
 	turn.NewWindow = tc.mayStartAnew // Lesson 107
 	if search != nil {
-		turn.Search = search.search
+		turn.Search, turn.MadeUp = search.search, tc.madeUp // Lesson 114
 	}
 	turn.Pictures = tc.cfg.ImageGen.SessionDir(tc.sessionID)
 	if drawing != nil {

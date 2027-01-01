@@ -10,6 +10,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/fragment"
 	"github.com/programming-pupil/kernel-codex/provenance"
 	"github.com/programming-pupil/kernel-codex/shorten"
+	"github.com/programming-pupil/kernel-codex/websearch"
 )
 
 // Lesson 114: whoever is asked whether a call may run is told which of its words they never
@@ -82,4 +83,21 @@ func lacks(it codexapi.Item) bool {
 	k, _ := fragment.KindOf(it)
 	return it.IsSealed() || k == fragment.ConversationSummary || k == fragment.NewWindow ||
 		it.IsToolOutput() && shorten.Done(it.Result().String())
+}
+
+// madeUp is tools.Turn.MadeUp: the pages a call of web.run has the server fetch now, whose
+// address the model put together. In it may be anything the model has read, and the site
+// gets to see it: that is how a page that fooled the model hears of what else it knows. An
+// address that the user gave, or that a search found, has nothing in it that was not there
+// before. Only Live fetches an address that the server does not know; and if the user said
+// which sites may be searched, those are theirs, and no other is opened (Config.Allows).
+//
+// It makes that harder, and not impossible: a page may have a hundred links, and which of
+// them the model opens says something too.
+func (tc *turnContext) madeUp(c codexapi.SearchCommands) []string {
+	if how := tc.cfg.WebSearch; how.Mode != websearch.Live || len(how.AllowedDomains) > 0 {
+		return nil
+	}
+	items := tc.read()
+	return slices.DeleteFunc(websearch.Addresses(c), func(a string) bool { return provenance.Copied(items, a) })
 }

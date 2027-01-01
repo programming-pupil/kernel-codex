@@ -401,13 +401,16 @@ sites (allowed_domains), how much of what is found the model reads
 (context_size), and where you are (location). The server does the search,
 and OpenAI takes money for each one, besides the tokens; the header says
 if the model may, and each search shows as it is done. What a page says
-goes to the model, whoever wrote it. Most models search with web.run: a
-request of kcodex's own, with your last two messages in it, and what it
-finds stays in the session. The others have the server's web_search, whose
-finds only that reply sees; so do all of a provider of yours, unless it
-says supports_standalone_web_search = true. Ollama and LM Studio get no
-search, nor does a provider whose capabilities say web_search = false; with
-external_web_access = false, "live" and "indexed" become "cached".
+goes to the model, whoever wrote it. With "live", you are asked before
+web.run opens an address that the model made up itself, for its site gets
+to read that; not if allowed_domains says which sites there are. Most
+models search with web.run: a request of kcodex's own, with your last two
+messages in it, and what it finds stays in the session. The others have
+the server's web_search, whose finds only that reply sees; so do all of a
+provider of yours, unless it says supports_standalone_web_search = true.
+Ollama and LM Studio get no search, nor does a provider whose capabilities
+say web_search = false; with external_web_access = false, "live" and
+"indexed" become "cached".
 
 The model has no pictures made unless the feature image_generation is on
 (-enable image_generation). Then it has image_gen.imagegen, which asks

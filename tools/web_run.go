@@ -6,8 +6,14 @@ import (
 	_ "embed" // the tool's description and schema
 	"encoding/json"
 	"errors"
+	"net"
+	"regexp"
+	"slices"
 
+	"github.com/programming-pupil/kernel-codex/approval"
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/readonly"
+	"github.com/programming-pupil/kernel-codex/websearch"
 )
 
 // Lesson 64: a tool that searches the web, run by kcodex. Lesson 63's
@@ -44,8 +50,56 @@ func WebRun() Tool {
 		}
 		return search(ctx, c)
 	})
-	return Namespaced(WebNamespace, "Tools in the web namespace.", Parallel(Free(run)))[0]
+	return Namespaced(WebNamespace, "Tools in the web namespace.", Parallel(webRun{run}))[0]
 }
+
+// webRun says which calls of web.run somebody has to agree to: those that have a page
+// fetched at an address the model made up. All the rest asks the server that has the
+// conversation anyway, and nobody else. Codex asks about none (ext/web-search/src/tool.rs).
+// Lesson 114.
+type webRun struct{ Tool }
+
+func (t webRun) Unwrap() Tool { return t.Tool }
+
+func (webRun) Approval(_ context.Context, call Call) approval.Request {
+	var c codexapi.SearchCommands
+	r := approval.Request{Need: approval.Free}
+	if call.Turn.MadeUp == nil || decodeArguments(call.Arguments, &c) != nil {
+		return r
+	}
+	var sites []string
+	for _, a := range call.Turn.MadeUp(c) {
+		if noAddress.MatchString(a) {
+			continue // the server will tell the model
+		}
+		site, who := websearch.Site(a), "a site that kcodex cannot make out"
+		if siteName.MatchString(site) || net.ParseIP(site) != nil {
+			who = site
+		} else {
+			site = ""
+		}
+		r.Need, sites = approval.Must, append(sites, site)
+		r.Parts = append(r.Parts, readonly.Part{Text: a, Why: who + " gets to read this address, and the model made it up"})
+	}
+	if r.Need == approval.Must {
+		slices.Sort(sites)
+		sites = slices.Compact(sites)
+		if r.Once = len(sites) > 1 || sites[0] == ""; !r.Once {
+			r.Same = "pages of " + sites[0]
+		}
+		r.Else = "An address that the user gave, or that a search found, is opened without one."
+	}
+	return r
+}
+
+var (
+	// noAddress is what cannot be the address of anything, however it is read: "turn0", say.
+	// It goes by what is known to be harmless. What the server makes of http://134744072/,
+	// of //evil.test or of a dot that is no dot, is not known here, so those are asked about.
+	noAddress = regexp.MustCompile(`^[A-Za-z0-9_-]*$`)
+	// siteName is the name of a site as anybody would write it, and read it in a question.
+	siteName = regexp.MustCompile(`^(?:[a-z0-9_-]+\.)+[a-z][a-z0-9-]*$`)
+)
 
 // The description and the schema are Codex's, unchanged: see
 // codex/README.md. They are not kcodex's to word: some models keep the

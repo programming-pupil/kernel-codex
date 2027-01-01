@@ -92,6 +92,9 @@ type Request struct {
 	// Same, if not "", is what has to be the same for "from now on" to cover a
 	// call, in the place of Text: for a picture, not each prompt anew.
 	Same string `json:"same,omitempty"`
+	// Else is what the model can do without asking, in the place of it, in words for the
+	// model: said where nobody is there to ask. Lesson 114.
+	Else string `json:"-"`
 	// Once: "from now on" is not to be had.
 	Once bool `json:"once,omitempty"`
 	// Script is the call that is a script, if it is the script that makes

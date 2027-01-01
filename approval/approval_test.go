@@ -593,6 +593,11 @@ func TestRefusalOfParts(t *testing.T) {
 	if s := (Answer{Decision: Denied, By: ByUser}).Refusal(r); strings.Contains(s, "It is needed for") {
 		t.Errorf("the user knows: %s", s)
 	}
+	r.Else = "A page that was found is opened." // Lesson 114: something else than a line runs
+	if s := (Answer{Decision: Denied, By: ByNobody}).Refusal(r); !strings.Contains(s, "Nobody said no: it may well be right. A page that was found is opened. ") || strings.Contains(s, "A line that only looks") || !strings.Contains(s, "put in your answer what you would have run") {
+		t.Errorf("what may be done instead: %s", s)
+	}
+	r.Else = ""
 	r.Parts = nil
 	for i := range 9 {
 		r.Parts = append(r.Parts, part(fmt.Sprintf("c%d", i), "no"))

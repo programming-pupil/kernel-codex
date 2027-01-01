@@ -76,7 +76,11 @@ func (r Request) handOver() string {
 	if len(for_) > partsTold {
 		for_[partsTold] = "…"
 	}
-	return " It is needed for " + strings.Join(for_, ", ") + "." + handOverParts
+	needed := " It is needed for " + strings.Join(for_, ", ") + "."
+	if r.Else != "" { // Lesson 114
+		return needed + " Nobody said no: it may well be right. " + r.Else + inTheAnswer
+	}
+	return needed + handOverParts
 }
 
 func (r Request) noun() string {

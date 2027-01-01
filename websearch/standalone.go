@@ -52,24 +52,14 @@ func (c Config) Allows(cmds codexapi.SearchCommands) error {
 	if len(cmds.Click) > 0 {
 		return errors.New("a link cannot be followed with click, for where it goes is not known here; open its address instead; " + only)
 	}
-	var refs []string
-	for _, o := range cmds.Open {
-		refs = append(refs, o.RefID)
-	}
-	for _, o := range cmds.Find {
-		refs = append(refs, o.RefID)
-	}
-	for _, o := range cmds.Screenshot {
-		refs = append(refs, o.RefID)
-	}
-	for _, ref := range refs {
-		if !reference.MatchString(ref) && !c.allowsSite(host(ref)) {
-			return fmt.Errorf("%s may not be opened: %s", ref, only)
+	for _, a := range Addresses(cmds) {
+		if !c.allowsSite(Site(a)) {
+			return fmt.Errorf("%s may not be opened: %s", a, only)
 		}
 	}
 	for _, q := range slices.Concat(cmds.SearchQuery, cmds.ImageQuery) {
 		for _, d := range q.Domains {
-			if !c.allowsSite(host(d)) {
+			if !c.allowsSite(Site(d)) {
 				return fmt.Errorf("%s may not be searched: %s", d, only)
 			}
 		}
@@ -77,12 +67,27 @@ func (c Config) Allows(cmds codexapi.SearchCommands) error {
 	return nil
 }
 
+// Addresses are the pages a call wants to read that it names by their address, and not as
+// something the server found before (turn0search0).
+func Addresses(cmds codexapi.SearchCommands) (as []string) {
+	for _, o := range cmds.Open {
+		as = append(as, o.RefID)
+	}
+	for _, o := range cmds.Find {
+		as = append(as, o.RefID)
+	}
+	for _, o := range cmds.Screenshot {
+		as = append(as, o.RefID)
+	}
+	return slices.DeleteFunc(as, reference.MatchString)
+}
+
 // reference is a name the server gave to something it found.
 var reference = regexp.MustCompile(`^turn[0-9]+[a-z]+[0-9]+$`)
 
-// host is the site of an address, "" if it has none kcodex can tell: that
+// Site is the site of an address, "" if it has none kcodex can tell: that
 // one no list allows. The model may leave out the scheme.
-func host(address string) string {
+func Site(address string) string {
 	if !strings.Contains(address, "://") {
 		address = "https://" + address
 	}
