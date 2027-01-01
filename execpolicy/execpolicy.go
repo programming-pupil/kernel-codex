@@ -28,7 +28,7 @@
 // wherever it stands. So files can be put together without one knowing of the other.
 //
 // It is about how a command is written, and no wall around a program: make push, or a script
-// the model wrote, runs what it wants. What a program can do, a sandbox says (Lesson 118).
+// the model wrote, runs what it wants. What a program can do, a sandbox says (Lesson 119).
 package execpolicy
 
 import (
