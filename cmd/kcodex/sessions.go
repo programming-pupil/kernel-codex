@@ -65,9 +65,9 @@ those a rollback dropped too. -requests lists them one by one.
 
 approvals says who let what run: each command, patch and input that somebody
 had to agree to, what was said to it, and after how long, those of turns a rollback
-dropped too: what ran has run. -full has all of each, -all the commands that only
-look too, which nobody was asked about. What ran under -yolo is not in it, for nobody
-was asked.
+dropped too: what ran has run. -full has all of each, -all the commands too that
+nobody was asked about, for they only look, or a rule of yours allows them. What ran
+under -yolo is not in it, for nobody was asked; what a rule kept from running is.
 `
 
 // runSessions runs "kcodex sessions …".

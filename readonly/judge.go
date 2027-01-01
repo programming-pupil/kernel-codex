@@ -56,9 +56,12 @@ type Place struct {
 // Part is one command of a line, and why it has to be asked about.
 type Part struct {
 	Text string `json:"text"`
-	Why  string `json:"why,omitempty"` // "": it only looks
+	Why  string `json:"why,omitempty"` // "": nobody need be asked, for it only looks, or has a Rule
 	// Found is what the repository has git start, if that is why: Lesson 112.
 	Found []gitrepo.Found `json:"found,omitempty"`
+	// Rule is where the rule stands that lets it run, if it does more than look: nobody
+	// would be asked about it by itself. Lesson 115.
+	Rule string `json:"rule,omitempty"`
 
 	git  bool
 	told string // Why, for the model, if there is more in it than the model wrote
@@ -88,7 +91,7 @@ func (l *List) Judge(line string, p Place) []Part {
 		}
 		j.found, j.told = nil, ""
 		why := j.command(c, next)
-		parts = append(parts, Part{c.Text, why, j.found, c.Args[0] == "git", j.told})
+		parts = append(parts, Part{Text: c.Text, Why: why, Found: j.found, git: c.Args[0] == "git", told: j.told})
 	}
 	if s.Rest != nil {
 		parts = append(parts, Part{Text: s.Rest.Text, Why: s.Rest.Why})

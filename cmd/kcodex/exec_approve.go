@@ -274,7 +274,7 @@ func (p *execPrinter) approval(r kc.ApprovalRequest, width int, whole bool) mayA
 	if marked {
 		fmt.Fprintln(p.w, p.style("what stands between ‹ and › is there, and a terminal does not show it", yellow))
 	}
-	more := p.origins(r.Request, whole) + p.parts(r.Parts, r.Dir, whole)
+	more := p.rulesSay(r.Request, whole) + p.origins(r.Request, whole) + p.parts(r.Request, whole)
 	if r.Into != "" {
 		fmt.Fprintln(p.w, p.style("to: ", dim)+clip(inLine(r.Into), aboutChars))
 	}
@@ -330,23 +330,30 @@ const partsShown, partChars, whyChars = 6, 80, 120
 // parts says which of the commands of a line it is that the user is asked about, and why:
 // the one that deletes may be the eleventh of twelve. The others only look, as far as kcodex
 // can tell. more is how many it leaves out, unless whole. Lesson 111.
-func (p *execPrinter) parts(parts []readonly.Part, dir string, whole bool) (more int) {
-	var asked []readonly.Part
+func (p *execPrinter) parts(r approval.Request, whole bool) (more int) {
+	parts, dir := r.Parts, r.Dir
+	var asked, ruled []readonly.Part
+	said := 0
 	for _, part := range parts {
-		if part.Why != "" {
+		switch {
+		case part.Rule != "": // Lesson 115
+			ruled = append(ruled, part)
+		case slices.ContainsFunc(r.Rules, func(h execpolicy.Hit) bool { return h.Text == part.Text }) && (part.Why == "" || strings.HasSuffix(part.Why, readonly.NotListed)):
+			said++ // it is the rule that it is asked about for: rulesSay has said so
+		case part.Why != "":
 			asked = append(asked, part)
 		}
 	}
 	why := func(part readonly.Part) string {
-		said := inLine(part.Why)
-		if cut := clip(said, whyChars); cut != said && !whole {
-			said = cut
+		because := inLine(part.Why)
+		if cut := clip(because, whyChars); cut != because && !whole {
+			because = cut
 			more++ // the end of it is to be had too
 		}
-		return p.style(said, dim)
+		return p.style(because, dim)
 	}
 	if len(parts) == 1 {
-		if !strings.HasSuffix(parts[0].Why, readonly.NotListed) { // the command says as much
+		if len(asked) == 1 && !strings.HasSuffix(parts[0].Why, readonly.NotListed) { // the command says as much
 			fmt.Fprintln(p.w, p.style("you are asked because ", dim)+why(parts[0]))
 			more += p.found(parts[0].Found, dir, whole)
 		}
@@ -371,7 +378,10 @@ func (p *execPrinter) parts(parts []readonly.Part, dir string, whole bool) (more
 			more += p.found(part.Found, dir, whole)
 		}
 	}
-	if n := len(parts) - len(asked); n > 0 {
+	for _, part := range ruled { // it is the rest of the line that the user is asked for
+		fmt.Fprintln(p.w, p.style("besides, "+clip(inLine(part.Text), partChars)+", which a rule allows by itself: "+shortPath(part.Rule, r.Home), dim))
+	}
+	if n := len(parts) - len(asked) - len(ruled) - said; n > 0 {
 		fmt.Fprintln(p.w, p.style(fmt.Sprintf("besides, %s", oneOrMore(n, "command that only looks", "commands that only look")), dim))
 	}
 	return more
@@ -512,7 +522,8 @@ func (p *execPrinter) refused(ev kc.ToolRefused) {
 	}
 	p.shown = ""
 	fmt.Fprintln(p.w, p.style(" did not run", yellow))
-	p.origins(p.unasked[ev.Call.CallID], false) // Lesson 114
+	p.rulesSay(p.unasked[ev.Call.CallID], false) // Lesson 115
+	p.origins(p.unasked[ev.Call.CallID], false)  // Lesson 114
 }
 
 // width is how many columns the terminal has; 0: it is not known.

@@ -16,6 +16,7 @@ import (
 
 	"github.com/programming-pupil/kernel-codex/approval"
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/execpolicy"
 	kc "github.com/programming-pupil/kernel-codex/kcodex"
 	"github.com/programming-pupil/kernel-codex/model/modeltest"
 )
@@ -267,6 +268,14 @@ func TestApprovalShown(t *testing.T) {
 			[]string{"it runs what is in /w/go, which is not shown here\n"}, []string{"/w/up", "plainly"}, kc.ApprovedForSession},
 		{"which file it runs, nobody can tell", approval.Request{Kind: approval.Command, Text: "sh $F", Dir: "/w", Unclear: true}, "a\ny\n",
 			[]string{"\nwhich file it runs, the command does not plainly say: you are asked each time, there is no \"a\"\n"}, []string{"a yes"}, kc.Approved},
+		{"a rule has it asked", approval.Request{Kind: approval.Command, Text: "gh pr create", Home: "/w", Dir: "/w", Once: true, Rules: []execpolicy.Hit{{Text: "gh pr create", Rule: "gh pr", Decision: execpolicy.Prompt, At: "/w/.kcodex/rules/a.rules:3"}}}, "a\ny\n",
+			[]string{"│ gh pr create\na rule has you asked about gh pr, each time: .kcodex/rules/a.rules:3\nin /w\n"}, []string{"a yes"}, kc.Approved},
+		{"what may be forbidden", approval.Request{Kind: approval.Command, Text: "git $x\x1b", Home: "/w", Dir: "/w", Once: true, Rules: []execpolicy.Hit{
+			{Text: "git $x\x1b", Rule: "git push", Decision: execpolicy.Forbidden, Why: strings.Repeat("看", 200) + "\n> ", At: "/etc/a.rules:3", Doubt: execpolicy.Gaps},
+			{Text: "git $x\x1b", Rule: "git add", Decision: execpolicy.Prompt, At: "/etc/a.rules:4", Doubt: execpolicy.Options},
+			{Rule: "b", Decision: execpolicy.Prompt}, {Rule: "c", Decision: execpolicy.Prompt}, {Rule: "d\x1b", Decision: execpolicy.Prompt}}}, "v\ny\n",
+			[]string{"\ngit $x‹esc› may be git push, which a rule forbids: part of it is known only once it runs (" + strings.Repeat("看", 120) + "…): /etc/a.rules:3\n",
+				"\ngit $x‹esc› may be git add, which a rule has you asked about: there are options in between: /etc/a.rules:4\n", "\n… and 2 rules more\n", "看‹nl›> ): /etc/a.rules:3\n", "asked about d‹esc›, each time"}, []string{"a yes", "\x1b"}, kc.Approved},
 		{"some tool", approval.Request{Tool: "till\u200b.open", Text: `{"n":1}`, Script: "c0"}, "y\n",
 			[]string{"may till‹U+200B›.open be called?\n│ {\"n\":1}\na script of the model's makes this call\n"}, []string{"\nin "}, kc.Approved},
 		{"a file that is another now", approval.Request{Kind: approval.Command, Text: "sh fix.sh", Dir: "/w", Runs: []approval.File{{Path: "/w/fix.sh"}}, Changed: []string{"/w/fix.sh"}}, "y\n",

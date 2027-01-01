@@ -111,7 +111,7 @@ type execPrinter struct {
 	// commandRules is for the header too: where the rules for commands are from. Lesson 115.
 	commandRules string
 	asked        string // the call the user was asked about last: it is on the screen
-	// unasked are the calls that do not run, and that nobody was asked about. Lesson 114.
+	// unasked are the calls that nobody was asked about, for when one does not run. Lesson 114.
 	unasked map[string]approval.Request
 }
 
@@ -275,7 +275,7 @@ func (p *execPrinter) print(ev engine.Event) {
 		if ev.By == approval.BySession {
 			fmt.Fprintln(p.w, p.style("you agreed to this one before:", dim))
 		}
-		if ev.ID == "" && len(ev.Request.Origins) > 0 { // Lesson 114: with nobody there, nobody saw it
+		if ev.ID == "" && len(ev.Request.Origins)+len(ev.Request.Rules) > 0 { // Lesson 114: with nobody there, nobody saw it
 			if p.unasked == nil {
 				p.unasked = map[string]approval.Request{}
 			}

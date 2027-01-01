@@ -39,6 +39,7 @@ func ruledHome(t *testing.T, config string) (home string) {
 // in the directory then, and were not before.
 func ruled(t *testing.T, admin, user, project, cmd string, args ...string) (screen, read string, made []string) {
 	t.Helper()
+	bashed(t, nil)
 	m := modeltest.New(t, modeltest.Items(shellCall("call_1", cmd, "")), modeltest.Answer("好了。"))
 	useModel(t, m)
 	workDir(t)
@@ -135,6 +136,7 @@ func TestExecRules(t *testing.T) {
 
 // TestExecRulesWrong: kcodex does not start with rules it cannot read, and says where.
 func TestExecRulesWrong(t *testing.T) {
+	bashed(t, nil)
 	workDir(t)
 	home := ruledHome(t, "")
 	ruleFile(t, home, "default.rules", "prefix_rule([\"git\", \"push\"], \"forbid\")\n")
@@ -144,7 +146,7 @@ func TestExecRulesWrong(t *testing.T) {
 		}
 	}
 	ruleFile(t, home, "default.rules", "network_rule(host = \"api.shop.test\", protocol = \"https\", decision = \"allow\")\n")
-	if code, _, errs := runKcodex(t, "debug", "asked", "ls"); code == 1 || !strings.Contains(errs, "warning: ") || !strings.Contains(errs, "network_rule") {
+	if code, _, errs := runKcodex(t, "debug", "asked", "ls"); code != 0 || !strings.Contains(errs, "warning: ") || !strings.Contains(errs, "network_rule") {
 		t.Errorf("exit %d\n%s", code, errs)
 	}
 }
@@ -169,9 +171,108 @@ func TestRulesTold(t *testing.T) {
 	}
 }
 
+// TestExecPolicyCheck: the flags and the output are those of codex execpolicy check.
+func TestExecPolicyCheck(t *testing.T) {
+	t.Chdir(t.TempDir())
+	ruleFile(t, ".", "a.rules", `prefix_rule(["git", "push"], "forbidden", justification = "the user pushes")`)
+	ruleFile(t, ".", "b.rules", `prefix_rule(["git"], "prompt")`)
+	ruleFile(t, ".", "c.rules", `prefix_rule(["git"], "never")`)
+	for _, tt := range []struct {
+		args []string
+		code int
+		out  string
+		errs string
+	}{
+		{[]string{"--rules", "rules/a.rules", "--rules", "rules/b.rules", "--", "git", "push", "origin"}, 0,
+			`{"matchedRules":[{"prefixRuleMatch":{"matchedPrefix":["git","push"],"decision":"forbidden","justification":"the user pushes"}},{"prefixRuleMatch":{"matchedPrefix":["git"],"decision":"prompt"}}],"decision":"forbidden"}` + "\n", ""},
+		{[]string{"-r", "rules/a.rules", "git", "status"}, 0, `{"matchedRules":[]}` + "\n", ""},
+		{[]string{"-r", "rules/a.rules", "-pretty", "ls"}, 0, "{\n  \"matchedRules\": []\n}\n", ""},
+		{[]string{"-r", "rules/b.rules", "-resolve-host-executables", "/usr/bin/git"}, 0, `{"matchedRules":[{"prefixRuleMatch":{"matchedPrefix":["git"],"decision":"prompt","resolvedProgram":"/usr/bin/git"}}],"decision":"prompt"}` + "\n", ""},
+		{[]string{"-r", "rules/c.rules", "ls"}, 1, "", "kcodex: rules/c.rules:1:12: "},
+		{[]string{"-r", "rules/none.rules", "ls"}, 1, "", "kcodex: open rules/none.rules: "},
+		{[]string{"ls"}, 2, "", "Usage: kcodex execpolicy check"},
+		{[]string{"-r", "rules/a.rules"}, 2, "", "Usage: kcodex execpolicy check"},
+	} {
+		code, out, errs := runKcodex(t, append([]string{"execpolicy", "check"}, tt.args...)...)
+		if code != tt.code || out != tt.out || !strings.HasPrefix(errs, tt.errs) {
+			t.Errorf("%q: exit %d\n%s%s\nwant %d\n%s%s", tt.args, code, out, errs, tt.code, tt.out, tt.errs)
+		}
+	}
+	if code, _, errs := runKcodex(t, "execpolicy"); code != 2 || !strings.HasPrefix(errs, "Usage: ") {
+		t.Errorf("exit %d: %s", code, errs)
+	}
+}
+
+// TestRulesSeen: which rule it is, and where it stands, is said as the user is asked, as
+// something does not run, beforehand (debug asked), and afterwards (sessions approvals).
+func TestRulesSeen(t *testing.T) {
+	bashed(t, nil)
+	m := modeltest.New(t, modeltest.Calls(shellCall("c1", "touch ok.txt", "")), modeltest.Calls(shellCall("c2", "touch no.txt", "")), modeltest.Calls(shellCall("c3", "touch ask.txt", "")), modeltest.Answer("好了。"))
+	useModel(t, m)
+	workDir(t)
+	home := ruledHome(t, "")
+	ruleFile(t, home, "default.rules", `prefix_rule(["touch", "ok.txt"])
+prefix_rule(["touch", "no.txt"], "forbidden", justification = "the shop has one")
+prefix_rule(["touch", "ask.txt"], "prompt")
+prefix_rule(["cat", "go.mod"], "prompt")
+prefix_rule(["make", "test"])
+`)
+	atTerminal(t, "y\n")
+	var stderr bytes.Buffer
+	if code := run([]string{"exec", "-color", "never", "-ask-wait", "0", "做吧"}, io.Discard, &stderr); code != 0 {
+		t.Fatalf("exit %d\n%s", code, stderr.String())
+	}
+	screen := stderr.String()
+	if got := strings.Join(files(t), " "); !strings.Contains(got, "ask.txt") || !strings.Contains(got, "ok.txt") || strings.Contains(got, "no.txt") {
+		t.Errorf("there is %s", got)
+	}
+	for _, want := range []string{" did not run\na rule forbids touch no.txt (the shop has one): ", "default.rules:2\n", "│ touch ask.txt\na rule has you asked about touch ask.txt, each time: ", "default.rules:3\n"} {
+		if !strings.Contains(screen, want) {
+			t.Errorf("no %q in\n%s", want, screen)
+		}
+	}
+	if strings.Contains(screen, "a rule allows") {
+		t.Errorf("of what runs without a question, nothing is said\n%s", screen)
+	}
+	real, err := filepath.EvalSymlinks(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		line string
+		code int
+		want string
+	}{
+		{"touch no.txt", 4, "│ touch no.txt\ndoes not run, and you are not asked\na rule forbids touch no.txt (the shop has one): "},
+		{"make test && touch x && cat a.txt", 3, "│ make test && touch x && cat a.txt\nyou are asked\nasked for touch x: touch is not known to only look\n      and cat a.txt: what comes before it may put another file there\nbesides, make test, which a rule allows by itself: "},
+		{"ls && make test && touch ask.txt", 3, "│ ls && make test && touch ask.txt\nyou are asked\na rule has you asked about touch ask.txt, each time: KC/rules/default.rules:3\nbesides, make test, which a rule allows by itself: KC/rules/default.rules:5\nbesides, 1 command that only looks\n"},
+		{"cat go.mod", 3, "│ cat go.mod\nyou are asked\na rule has you asked about cat go.mod, each time: KC/rules/default.rules:4\n"},
+		{"touch ask.txt", 3, "│ touch ask.txt\nyou are asked\na rule has you asked about touch ask.txt, each time: "},
+	} {
+		if code, out, errs := runKcodex(t, "debug", "asked", tt.line); code != tt.code || !strings.HasPrefix(strings.ReplaceAll(out, real, "KC"), tt.want) {
+			t.Errorf("%s: exit %d\n%s%s", tt.line, code, out, errs)
+		}
+	}
+	if code, out, errs := runKcodex(t, "debug", "asked", "touch no.txt", "touch ask.txt", "touch ok.txt"); code != 4 {
+		t.Errorf("of some, one is forbidden: exit %d:\n%s%s", code, out, errs)
+	}
+	id := strings.TrimSuffix(filepath.Base(sessionFiles(t, home)[0]), ".jsonl")
+	id = id[len("rollout-2006-01-02T15-04-05-"):]
+	_, out, errs := runKcodex(t, "sessions", "approvals", id)
+	for _, want := range []string{"  no: a rule forbids it\n  touch no.txt\n", "\n  a rule forbids touch no.txt (the shop has one): ", "yes, said the user after ", "\n1 command ran without asking, for your rules allow it: -all lists them\n"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("no %q in\n%s%s", want, out, errs)
+		}
+	}
+	if _, out, _ := runKcodex(t, "sessions", "approvals", "-all", id); !strings.Contains(out, "  nobody was asked: a rule allows it\n  touch ok.txt\n") {
+		t.Error(out)
+	}
+}
+
 // TestRuledHands: where nobody can be asked, a rule that allows something gives the model a
 // shell for it, also if the commands that only look have none.
 func TestRuledHands(t *testing.T) {
+	bashed(t, nil)
 	m := modeltest.New(t, modeltest.Answer("好了。"))
 	useModel(t, m)
 	workDir(t)

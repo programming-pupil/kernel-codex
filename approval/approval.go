@@ -95,6 +95,9 @@ type Request struct {
 	// that forbid it, or have it asked about each time, and those that may be about it
 	// (Hit.Doubt); or, of a command that is Free, those that let it run. Lesson 115.
 	Rules []execpolicy.Hit `json:"rules,omitempty"`
+	// Ruled: there are rules that let some commands run. What the model reads of one that did
+	// not says so.
+	Ruled bool `json:"-"`
 	// With is what a command that only looks gets in its environment besides, each
 	// NAME=value: nobody is asked about it, and it is not in Text (gitrepo.Calm, Lesson 112).
 	With []string `json:"with,omitempty"`

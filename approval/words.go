@@ -32,7 +32,9 @@ const (
 	handOver = " Nobody said no: it may well be right. Anything else that changes files or runs a command will need it as well, so do not try other ways." + inTheAnswer
 	// The same where commands that only look run all the same (Lesson 111): it reads which
 	// of the line's commands it was that did not let it.
-	handOverParts = " Nobody said no: it may well be right. A line that only looks still runs. Anything else will need a go-ahead as well, so do not try other ways." + inTheAnswer
+	handOverParts = " Nobody said no: it may well be right. A line that only looks still runs" + needsIt
+	needsIt       = ". Anything else will need a go-ahead as well, so do not try other ways." + inTheAnswer
+	handOverRuled = " Nobody said no: it may well be right. A line that only looks still runs, and so does one of commands that a rule allows" + needsIt // Lesson 115
 	inTheAnswer   = " Do what is left without it, and put in your answer what you would have run, or written, word for word, so that the user can do it. Do not say that it was done."
 )
 
@@ -95,6 +97,15 @@ func (r Request) handOver() string {
 	needed := " It is needed for " + strings.Join(for_, ", ") + "."
 	if r.Else != "" { // Lesson 114
 		return needed + " Nobody said no: it may well be right. " + r.Else + inTheAnswer
+	}
+	for _, p := range r.Parts { // Lesson 115
+		if p.Rule != "" {
+			needed += fmt.Sprintf(" %q needs none, in a line of its own: a rule allows it.", p.Text)
+			break
+		}
+	}
+	if r.Ruled {
+		return needed + handOverRuled
 	}
 	return needed + handOverParts
 }

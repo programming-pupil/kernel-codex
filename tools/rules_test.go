@@ -146,6 +146,43 @@ func TestRulesElsewhere(t *testing.T) {
 			t.Errorf("%q: %s, want %s", line, got, want)
 		}
 	}
+	r := needOf(t, tools.ExecCommand(), input(t, map[string]any{"cmd": "make test; pushd / && make test"}), turn)
+	if len(r.Parts) != 3 || r.Parts[0].Rule == "" || r.Parts[1].Rule != "" || !strings.Contains(r.Parts[1].Why, "not sure where") || r.Parts[2].Rule == "" {
+		t.Errorf("for which it is asked: %+v", r.Parts)
+	}
+}
+
+// TestRulesLeave: of a line that is asked about, it is said for which of its commands: not for
+// one that a rule allows.
+func TestRulesLeave(t *testing.T) {
+	turn := snapped(t, looker(t, usershell.Bash, nil))
+	turn.Rules = rulesOf(t, shopRules)
+	const no, behind = " is not known to only look", "what comes before it may put another file there"
+	for line, want := range map[string]string{
+		"make test && make ship":                "make test: shop.rules:2 | make ship: make" + no,
+		"make test && cat a.txt && tail -n 1":   "make test: shop.rules:2 | cat a.txt: " + behind + " | tail -n 1: ",
+		"cat a.txt; git add a.txt; git stash":   "cat a.txt:  | git add a.txt: shop.rules:3 | git stash: git stash" + no,
+		"make test; ship --dry-run":             "make test: shop.rules:2 | ship --dry-run: ship" + no, // another rule has it asked about
+		"make test; curl https://shop.test":     "make test: shop.rules:2 | curl https://shop.test: curl" + no,
+		"make test; CC=evil make test; git add": "make test: shop.rules:2 | CC=evil make test; git add: name=… sets a variable",
+		"make ship":                             "make ship: make" + no,
+	} {
+		r := needOf(t, tools.ExecCommand(), input(t, map[string]any{"cmd": line}), turn)
+		var parts []string
+		for _, p := range r.Parts {
+			parts = append(parts, p.Text+": "+p.Rule+p.Why)
+		}
+		if got := strings.Join(parts, " | "); r.Need != approval.Must || got != want || !r.Ruled {
+			t.Errorf("%s:\n got %s\nwant %s", line, got, want)
+		}
+	}
+	// Somewhere else, and with another shell, the rule says nothing, and it is not said that it does.
+	for name, arg := range map[string]any{"workdir": t.TempDir(), "shell": "sh"} {
+		r := needOf(t, tools.ExecCommand(), input(t, map[string]any{"cmd": "make test; make ship", name: arg}), turn)
+		if r.Need != approval.Must || len(r.Parts) != 2 || r.Parts[0].Rule != "" || r.Parts[0].Why == "" {
+			t.Errorf("%s: %+v", name, r)
+		}
+	}
 }
 
 // inRepo is turn in a repository.

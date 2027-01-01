@@ -120,6 +120,16 @@ the working directory, none of them one for keys (.env). Of any other it says
 which command in it you are asked about, and why. kcodex debug asked COMMAND
 tells beforehand. -disable read_only_commands has it ask about those too.
 
+You can say for some commands, once and for all, whether they run without a question,
+are asked about each time, or never run: in $KCODEX_HOME/rules/*.rules, in the
+language of Codex's rules files, a line for each:
+  prefix_rule(["make", "test"])
+  prefix_rule(["git", "push"], "forbidden", justification = "I push myself")
+A rule goes by the words that a command begins with. A project you trust may have
+some in .kcodex/rules; of all that are about a command the strictest counts. What is
+forbidden does not run with -yolo either. That is about how a command is written: it
+keeps no program from doing what it does.
+
 If the model had read a command somewhere, in a README, say, and you never
 said it, you are told so, and where it was. That it is not told means
 nothing: the model may put in its own words what it read. What it says the

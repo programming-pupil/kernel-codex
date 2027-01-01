@@ -25,7 +25,7 @@ func runSessionsApprovals(store *threadstore.Local, args []string, stdout, stder
 	fs.SetOutput(stderr)
 	fs.Usage = func() { fmt.Fprint(stderr, sessionsUsage) }
 	full := fs.Bool("full", false, "all of each command and patch")
-	each := fs.Bool("all", false, "the commands that only look too, which nobody was asked about")
+	each := fs.Bool("all", false, "the commands that ran without a question too")
 	if err := fs.Parse(args); err != nil || fs.NArg() != 1 {
 		if err == nil {
 			fs.Usage()
@@ -45,11 +45,13 @@ func runSessionsApprovals(store *threadstore.Local, args []string, stdout, stder
 		return 1
 	}
 	fmt.Fprintln(stdout, strings.TrimSpace("session "+id+"  "+title))
-	all, looks := rollout.Approvals(saved.Lines), 0
+	all, looks, ruled := rollout.Approvals(saved.Lines), 0, 0
 	if !*each { // Lesson 111: they would bury what somebody did say yes to
 		n := len(all)
 		all = slices.DeleteFunc(all, func(a rollout.Approval) bool { return a.By == approval.ByReadOnly })
-		looks = n - len(all)
+		looks, n = n-len(all), len(all)
+		all = slices.DeleteFunc(all, func(a rollout.Approval) bool { return a.By == approval.ByRule && a.Decision.Allows() }) // Lesson 115
+		ruled = n - len(all)
 	}
 	if len(all) == 0 {
 		fmt.Fprintln(stdout, "nobody was asked about anything")
@@ -59,6 +61,9 @@ func runSessionsApprovals(store *threadstore.Local, args []string, stdout, stder
 	}
 	if looks > 0 {
 		fmt.Fprintf(stdout, "\n%s ran without asking, for all they do is look: -all lists them\n", plural(looks, "command"))
+	}
+	if ruled > 0 {
+		fmt.Fprintf(stdout, "\n%s ran without asking, for your rules allow it: -all lists them\n", plural(ruled, "command"))
 	}
 	return 0
 }
@@ -96,7 +101,8 @@ func printApproval(w io.Writer, a rollout.Approval, full bool) {
 		where += ", by a script"
 	}
 	fmt.Fprintln(w, "  "+where)
-	var b strings.Builder // Lesson 114
+	var b strings.Builder                   // Lesson 114
+	(&execPrinter{w: &b}).rulesSay(r, full) // Lesson 115
 	(&execPrinter{w: &b}).origins(r, full)
 	for l := range strings.Lines(b.String()) {
 		fmt.Fprint(w, "  ", l)
@@ -118,6 +124,11 @@ func whatWasSaid(a rollout.Approval) string {
 		return "yes: the user had agreed to it before"
 	case approval.ByReadOnly:
 		return "nobody was asked: it only looks" + besides(a.Request.With)
+	case approval.ByRule:
+		if a.Decision.Allows() {
+			return "nobody was asked: a rule allows it" + besides(a.Request.With)
+		}
+		return "no: a rule forbids it"
 	case approval.ByPolicy:
 		return "no: the approval policy was never"
 	case approval.ByNobody:

@@ -42,34 +42,58 @@ func forbidden(stops []execpolicy.Hit) (approval.Request, bool) {
 // The environment of the line stays as it is, though a git status alone in it would get
 // another (gitrepo.Calm): that would have git commit, which a rule allows, skip the user's
 // hooks without a word.
-func (t Turn) allowed(line, dir string, parts []readonly.Part) []execpolicy.Hit {
-	l := shellsplit.Split(line)
-	if !t.Rules.Has(execpolicy.Allow) || l.Rest != nil || t.away(dir) {
-		return nil
+//
+// If the line does not run, left is parts with what the rules change in them: it is not for a
+// command that a rule allows that the user is asked, but for the others.
+func (t Turn) allowed(line, dir string, parts []readonly.Part) (hits []execpolicy.Hit, left []readonly.Part) {
+	if !t.Rules.Has(execpolicy.Allow) || t.away(dir) {
+		return nil, parts
 	}
-	var hits []execpolicy.Hit
+	l := shellsplit.Split(line)
+	free, known := l.Rest == nil, len(parts) >= len(l.Commands)
+	left = slices.Clone(parts)
 	for i, c := range l.Commands {
-		looks := len(parts) == len(l.Commands) && parts[i].Why == ""
+		looks := known && parts[i].Why == ""
 		if !looks && slices.Contains(moves, c.Args[0]) && i+1 < len(l.Commands) {
-			return nil
+			free = false
+			if known {
+				left[i].Why, left[i].Found = elsewhere, nil
+			}
+			continue
 		}
 		if looks && (hits == nil || t.Looks.Given(c.Args)) {
 			if c.Args[0] == "cd" && t.away(within(dir, c.Args[1])) { // it is the first, and has one word: readonly says so
-				return nil
+				return nil, parts
 			}
 			continue
 		}
 		h, ok := t.Rules.Allowed(c.Args, c.Text)
-		if !ok {
-			return nil
+		switch {
+		case ok:
+			hits = append(hits, h)
+			if known && len(t.Rules.Stops(c.Text)) == 0 { // else another rule is stricter
+				left[i].Why, left[i].Found, left[i].Rule = "", nil, h.At
+			}
+		case looks:
+			free, left[i].Why = false, notAsItWas
+		default:
+			free = false
 		}
-		hits = append(hits, h)
 	}
-	return hits
+	if !free {
+		hits = nil
+	}
+	return hits, left
 }
 
 // moves are the shell's own commands that go to another directory.
 var moves = []string{"cd", "chdir", "pushd", "popd"}
+
+// elsewhere is why one of moves is asked about, whatever a rule says of it.
+const elsewhere = "it is not sure where the commands behind it would run"
+
+// notAsItWas is why a command that only looks is asked about, behind one that a rule allows.
+const notAsItWas = "what comes before it may put another file there"
 
 // away says whether dir is none of the directories the session works in.
 func (t Turn) away(dir string) bool {

@@ -5,6 +5,7 @@ import (
 
 	"github.com/programming-pupil/kernel-codex/approval"
 	"github.com/programming-pupil/kernel-codex/codexapi"
+	"github.com/programming-pupil/kernel-codex/execpolicy"
 	"github.com/programming-pupil/kernel-codex/gitrepo"
 	"github.com/programming-pupil/kernel-codex/patch"
 	"github.com/programming-pupil/kernel-codex/readonly"
@@ -117,11 +118,13 @@ func (execCommand) Approval(ctx context.Context, call Call) approval.Request {
 			return r
 		}
 	}
-	if sh.Path == t.Shell.User.Path && len(stops) == 0 {
-		if hits := t.allowed(args.Cmd, dir, r.Parts); hits != nil {
+	if sh.Path == t.Shell.User.Path {
+		hits, left := t.allowed(args.Cmd, dir, r.Parts)
+		if hits != nil && len(stops) == 0 {
 			r.Need, r.Parts, r.Rules = approval.Free, nil, hits
 			return r
 		}
+		r.Parts, r.Ruled = left, t.Rules.Has(execpolicy.Allow)
 	}
 	r.Runs, r.Unclear = approval.Programs(dir, args.Cmd)
 	for _, part := range r.Parts {

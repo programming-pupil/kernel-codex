@@ -31,8 +31,10 @@ const debugAskedUsage = `Usage: kcodex debug asked [-p profile] [-c key=value]..
 
 Whether the user is asked before the model's command COMMAND runs here, one
 argument each, and why: which of the commands it is made of is not known to
-only look. It goes by your shell's startup files and by the files that are
-here, as exec does. COMMAND does not run, and nothing is sent.
+only look, and which of your rules it is because of. It goes by your shell's
+startup files and by the files that are here, as exec does. COMMAND does not
+run, and nothing is sent. It exits with 3 if you are asked about one, with 4 if a
+rule forbids one.
 
 -resume SESSION: as if the model wrote it next in that session. What in it the
 user never said there is said too, and what the model had read it in. Where
@@ -40,8 +42,8 @@ nothing is said of that, nothing was found: the model may have put in words of
 its own what it read.
 `
 
-// runDebugAsked judges the commands in args. It exits with 0 if none is asked about, and
-// with 3 if one is.
+// runDebugAsked judges the commands in args. It exits with 0 if none is asked about, with 3
+// if one is, and with 4 if one does not run, for a rule forbids it.
 func runDebugAsked(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("debug asked", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -106,15 +108,23 @@ func runDebugAsked(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stdout)
 		}
 		p.boxed(approval.Show(line), 0, false)
-		if r.Need == approval.Free {
+		switch r.Need {
+		case approval.Free:
 			fmt.Fprintln(stdout, "runs without asking"+besides(r.With))
+			p.rulesSay(r, true)
+			continue
+		case approval.Forbidden:
+			code = 4
+			fmt.Fprintln(stdout, "does not run, and you are not asked")
+			p.rulesSay(r, true)
 			continue
 		}
-		code = 3
+		code = max(code, 3)
 		fmt.Fprintln(stdout, "you are asked")
+		p.rulesSay(r, true)
 		r.Origins = provenance.Find(said, r, from)
 		p.origins(r, true)
-		p.parts(r.Parts, r.Dir, true)
+		p.parts(r, true)
 	}
 	return code
 }

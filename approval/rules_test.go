@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/programming-pupil/kernel-codex/execpolicy"
+	"github.com/programming-pupil/kernel-codex/readonly"
 )
 
 // TestRefusalByRule: what is ruled out, by what rule, and why; not where the rule stands, for
@@ -33,6 +34,8 @@ func TestRefusalByRule(t *testing.T) {
 			[]string{"needs a person's go-ahead, and nobody is here to give it, so it did not run. That is because \"git push origin main\" may be \"git push\", which a rule forbids (the user pushes): part of it is known only once it runs.", "write it so that this can be told"}, []string{"Nobody said no"}},
 		{"to be asked about, and nobody asks", Answer{Decision: Denied, By: ByPolicy}, line, []execpolicy.Hit{curl},
 			[]string{`It is needed for "curl a.test" (a rule has a person asked each time). Nobody said no: it may well be right.`}, []string{"forbid"}},
+		{"not because of all of it", Answer{Decision: Denied, By: ByNobody}, Request{Kind: Command, Text: "make test && touch x", Ruled: true, Parts: []readonly.Part{{Text: "make test", Rule: "/home/me/.kcodex/rules/default.rules:1"}, {Text: "touch x", Why: "touch is not known to only look"}}}, nil,
+			[]string{`It is needed for "touch x" (touch is not known to only look). "make test" needs none, in a line of its own: a rule allows it. Nobody said no: it may well be right. A line that only looks still runs, and so does one of commands that a rule allows. Anything else will need`}, nil},
 		{"the user said no", Answer{Decision: Denied, By: ByUser}, line, []execpolicy.Hit{curl}, []string{"The user said no to this command."}, []string{"rule"}},
 	} {
 		c.r.Rules = c.rules
