@@ -17,6 +17,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/internal/columns"
 	"github.com/programming-pupil/kernel-codex/internal/tty"
 	kc "github.com/programming-pupil/kernel-codex/kcodex"
+	"github.com/programming-pupil/kernel-codex/readonly"
 )
 
 // Lesson 110: the model wants to run a command, change files, or type at a
@@ -252,6 +253,7 @@ func (p *execPrinter) approval(r kc.ApprovalRequest, width int, whole bool) mayA
 	if marked {
 		fmt.Fprintln(p.w, p.style("what stands between ‹ and › is there, and a terminal does not show it", yellow))
 	}
+	more := p.parts(r.Parts, whole)
 	if r.Into != "" {
 		fmt.Fprintln(p.w, p.style("to: ", dim)+clip(inLine(r.Into), aboutChars))
 	}
@@ -287,7 +289,7 @@ func (p *execPrinter) approval(r kc.ApprovalRequest, width int, whole bool) mayA
 		fmt.Fprintln(p.w, p.style("the model says: ", dim)+clip(inLine(r.Reason), aboutChars))
 	}
 	p.shown, p.asked = "", r.CallID
-	return mayAnswer{always: left == 0 && len(r.Keys()) > 0, view: left > 0}
+	return mayAnswer{always: left == 0 && len(r.Keys()) > 0, view: left > 0 || more > 0}
 }
 
 // files says it of each of the files at, the first few of them.
@@ -299,6 +301,49 @@ func (p *execPrinter) files(say string, at []string, color string) {
 		}
 		fmt.Fprintln(p.w, p.style(fmt.Sprintf(say, clip(inLine(f), aboutChars)), color))
 	}
+}
+
+// How much is said of the commands a line is made of, unless all of it is wanted.
+const partsShown, partChars, whyChars = 6, 80, 120
+
+// parts says which of the commands of a line it is that the user is asked about, and why:
+// the one that deletes may be the eleventh of twelve. The others only look, as far as kcodex
+// can tell. more is how many it leaves out, unless whole. Lesson 111.
+func (p *execPrinter) parts(parts []readonly.Part, whole bool) (more int) {
+	var asked []readonly.Part
+	for _, part := range parts {
+		if part.Why != "" {
+			asked = append(asked, part)
+		}
+	}
+	why := func(part readonly.Part) string { return p.style(clip(inLine(part.Why), whyChars), dim) }
+	if len(parts) == 1 {
+		if !strings.HasSuffix(parts[0].Why, readonly.NotListed) { // the command says as much
+			fmt.Fprintln(p.w, p.style("you are asked because ", dim)+why(parts[0]))
+		}
+		return 0
+	}
+	before := "asked for "
+	for i, part := range asked {
+		if !whole && i == partsShown {
+			more = len(asked) - i
+			fmt.Fprintln(p.w, p.style(fmt.Sprintf("      and %d more", more), dim))
+			break
+		}
+		fmt.Fprintln(p.w, p.style(before, dim)+p.style(clip(inLine(part.Text), partChars), yellow)+p.style(": ", dim)+why(part))
+		before = "      and "
+	}
+	if n := len(parts) - len(asked); n > 0 {
+		fmt.Fprintln(p.w, p.style(fmt.Sprintf("besides, %s", oneOrMore(n, "command that only looks", "commands that only look")), dim))
+	}
+	return more
+}
+
+func oneOrMore(n int, one, more string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return fmt.Sprintf("%d %s", n, more)
 }
 
 // inLine is s on one line, with nothing hidden in it.

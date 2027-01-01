@@ -103,6 +103,9 @@ const debugUsage = `Usage:
       the variables a command the model runs sees, where each comes from,
       and those of this shell it does not see, and why: what
       shell_environment_policy comes to; names only, no value
+  kcodex debug asked [-p profile] [-c key=value]... COMMAND...
+      whether you are asked before the model's COMMAND runs here, and what
+      in it is not known to only look; it does not run
   kcodex debug tools [-json] [-yolo] [-p profile] [-c key=value]... [MODEL]
       the tools kcodex exec gives MODEL, as its requests describe them,
       with the bytes each takes; nothing is sent
@@ -170,6 +173,8 @@ func runDebug(args []string, stdout, stderr io.Writer) int {
 		return runDebugHTTP(args[1:], stdout, stderr)
 	case len(args) > 0 && args[0] == "env":
 		return runDebugEnv(args[1:], stdout, stderr)
+	case len(args) > 0 && args[0] == "asked":
+		return runDebugAsked(args[1:], stdout, stderr)
 	case len(args) > 0 && args[0] == "tools":
 		return runDebugTools(args[1:], stdout, stderr)
 	case len(args) > 0 && args[0] == "prompt-input":

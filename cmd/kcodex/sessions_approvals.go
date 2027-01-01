@@ -4,6 +4,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 	"time"
 
@@ -24,6 +25,7 @@ func runSessionsApprovals(store *threadstore.Local, args []string, stdout, stder
 	fs.SetOutput(stderr)
 	fs.Usage = func() { fmt.Fprint(stderr, sessionsUsage) }
 	full := fs.Bool("full", false, "all of each command and patch")
+	each := fs.Bool("all", false, "the commands that only look too, which nobody was asked about")
 	if err := fs.Parse(args); err != nil || fs.NArg() != 1 {
 		if err == nil {
 			fs.Usage()
@@ -43,12 +45,20 @@ func runSessionsApprovals(store *threadstore.Local, args []string, stdout, stder
 		return 1
 	}
 	fmt.Fprintln(stdout, strings.TrimSpace("session "+id+"  "+title))
-	all := rollout.Approvals(saved.Lines)
+	all, looks := rollout.Approvals(saved.Lines), 0
+	if !*each { // Lesson 111: they would bury what somebody did say yes to
+		n := len(all)
+		all = slices.DeleteFunc(all, func(a rollout.Approval) bool { return a.By == approval.ByReadOnly })
+		looks = n - len(all)
+	}
 	if len(all) == 0 {
 		fmt.Fprintln(stdout, "nobody was asked about anything")
 	}
 	for _, a := range all {
 		printApproval(stdout, a, *full)
+	}
+	if looks > 0 {
+		fmt.Fprintf(stdout, "\n%s ran without asking, for all they do is look: -all lists them\n", plural(looks, "command"))
 	}
 	return 0
 }
@@ -101,6 +111,8 @@ func whatWasSaid(a rollout.Approval) string {
 	switch a.By {
 	case approval.BySession:
 		return "yes: the user had agreed to it before"
+	case approval.ByReadOnly:
+		return "nobody was asked: it only looks"
 	case approval.ByPolicy:
 		return "no: the approval policy was never"
 	case approval.ByNobody:

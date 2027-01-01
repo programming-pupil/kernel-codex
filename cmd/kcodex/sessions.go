@@ -32,7 +32,7 @@ const sessionsUsage = `Usage: kcodex sessions list [-archived] [-from SESSION] [
        kcodex sessions delete [-force] SESSION
        kcodex sessions rollback [-turns N | -before TURN] SESSION
        kcodex sessions usage [-requests] SESSION
-       kcodex sessions approvals [-full] SESSION
+       kcodex sessions approvals [-full] [-all] SESSION
 
 The sessions kept in the kcodex home, newest first: each one's id, when
 it was last written to, where it last ran, its title: its name, else its
@@ -65,8 +65,9 @@ those a rollback dropped too. -requests lists them one by one.
 
 approvals says who let what run: each command, patch and input that somebody
 had to agree to, what was said to it, and after how long, those of turns a rollback
-dropped too: what ran has run. -full has all of each. What ran under -yolo is not in
-it, for nobody was asked.
+dropped too: what ran has run. -full has all of each, -all the commands that only
+look too, which nobody was asked about. What ran under -yolo is not in it, for nobody
+was asked.
 `
 
 // runSessions runs "kcodex sessions …".
