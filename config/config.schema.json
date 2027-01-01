@@ -5,6 +5,14 @@
     "allow_login_shell": {
       "type": "boolean"
     },
+    "approval_policy": {
+      "enum": [
+        "untrusted",
+        "on-request",
+        "never"
+      ],
+      "type": "string"
+    },
     "compact_prompt": {
       "type": "string"
     },

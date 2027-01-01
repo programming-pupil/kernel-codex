@@ -9,8 +9,8 @@ package config
 //
 // They hold a value three ways:
 //
-//   - a list of the values allowed: allowed_models. One that is not in it
-//     falls back to the first;
+//   - a list of the values allowed: allowed_models, allowed_approval_policies.
+//     One that is not in it falls back to the first;
 //   - one value: openai_base_url, model_provider, allow_login_shell. It
 //     replaces the one set;
 //   - a definition: [model_providers.<id>] (Lesson 26). It replaces the
@@ -26,6 +26,7 @@ package config
 // with many more keys: each part of kcodex adds its own as it comes.
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
 	"maps"
@@ -78,6 +79,11 @@ type Rules struct {
 	// AllowLoginShell, if set, says whether the model's commands may run
 	// in login shells, whatever the layers say. Lesson 54.
 	AllowLoginShell *bool `toml:"allow_login_shell"`
+	// AllowedApprovalPolicies, if not nil, are the values approval_policy may
+	// have. A list, whatever is in it, rules out -yolo, with which no policy
+	// holds: an admin who writes one down means it. In Codex -yolo is the policy
+	// never and no sandbox, and falls to a list without never. Lesson 110.
+	AllowedApprovalPolicies []string `toml:"allowed_approval_policies"`
 	// AllowedWebSearchModes, if not nil, are the values web_search may
 	// have; "disabled" may always be had, so an empty list allows nothing
 	// else. Lesson 63.
@@ -92,6 +98,12 @@ type Rules struct {
 	// (cloud.go).
 	ConfigServer ConfigServer `toml:"config_server"`
 }
+
+// approvalPolicies are the values of approval_policy, and DefaultApprovalPolicy
+// is the one in force if nobody sets it. Lesson 110.
+var approvalPolicies = []string{"untrusted", DefaultApprovalPolicy, "never"}
+
+const DefaultApprovalPolicy = "on-request"
 
 // rulesType is the type that says which keys requirements have.
 var rulesType = reflect.TypeFor[Rules]()
@@ -116,6 +128,17 @@ func (r *Requirements) Rules() (Rules, error) {
 	}
 	if v, ok := eff["allowed_models"]; ok && len(rules.AllowedModels) == 0 {
 		return rules, fmt.Errorf("requirements: allowed_models = %s%s: it must name a model at least", Format(v), s.from("allowed_models"))
+	}
+	if v, ok := eff["allowed_approval_policies"]; ok { // Lesson 110
+		at := fmt.Sprintf("requirements: allowed_approval_policies = %s%s", Format(v), s.from("allowed_approval_policies"))
+		if len(rules.AllowedApprovalPolicies) == 0 {
+			return rules, fmt.Errorf("%s: it must name a policy at least", at)
+		}
+		for _, p := range rules.AllowedApprovalPolicies {
+			if !slices.Contains(approvalPolicies, p) {
+				return rules, fmt.Errorf("%s: there is no policy %q", at, p)
+			}
+		}
 	}
 	for _, m := range rules.AllowedWebSearchModes {
 		if !slices.Contains(websearch.Modes, m) {
@@ -235,6 +258,17 @@ func (s *Stack) enforce() (Values, []string, map[string]any, error) {
 			replaced[key] = *want
 		}
 		v.AllowLoginShell = want
+	}
+	if allowed := rules.AllowedApprovalPolicies; allowed != nil { // Lesson 110
+		const key = "approval_policy"
+		if was := cmp.Or(v.ApprovalPolicy, DefaultApprovalPolicy); !slices.Contains(allowed, was) {
+			if by := set(key); by != "" {
+				warnings = append(warnings, fmt.Sprintf("%s = %s (%s) is not allowed by %s. Using %s.", key, Format(was), by,
+					why("allowed_approval_policies", toAny(allowed)), Format(allowed[0])))
+			}
+			v.ApprovalPolicy = allowed[0]
+			replaced[key] = v.ApprovalPolicy
+		}
 	}
 	if modes := rules.AllowedWebSearchModes; modes != nil { // Lesson 63
 		const key = "web_search"

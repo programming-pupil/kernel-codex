@@ -447,6 +447,14 @@ type Values struct {
 	// shells: a call that asks for one is refused. Not set: true. The
 	// commands the user types run in one either way. Lesson 54.
 	AllowLoginShell *bool `toml:"allow_login_shell"`
+	// ApprovalPolicy says whether somebody has to agree to a command, a patch or
+	// what is typed at a program, before it runs: "on-request" and "untrusted" ask
+	// about each, as long as there is no sandbox (package session says how they
+	// differ), and "never" asks about none, and runs none. Not set: on-request, as
+	// in Codex. There is no value for "runs, and nobody is asked": that is a flag,
+	// -yolo, for one run at a time, and no file can say it, a project's least of
+	// all. Lesson 110.
+	ApprovalPolicy string `toml:"approval_policy" enum:"untrusted,on-request,never"`
 
 	// WebSearch is how far the model may search the web, with the tool the
 	// server runs (package websearch): "disabled", "cached", "indexed" or
