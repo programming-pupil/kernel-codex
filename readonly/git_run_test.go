@@ -357,8 +357,13 @@ func TestGitNothingHappens(t *testing.T) {
 	before, was := files(), index()
 	ran := map[string]int{}
 	tried, free := 0, 0
-	for ; free < 300; tried++ {
+	// At least 300, and as many more as it takes for each to have run: of git remote, with words
+	// at random, one in four is let through, and in 300 there was none at times.
+	for ; free < 300 || len(ran) < len(names) && tried < 100*len(names); tried++ {
 		name := names[tried%len(names)]
+		if free >= 300 && ran[name] > 0 {
+			continue
+		}
 		line := someCommandOf(rnd, func(n string) bool { return n == name }, words, values)
 		if !Free(Known.Judge(line, g.Place)) {
 			continue
