@@ -100,6 +100,10 @@ type Request struct {
 	// Changed are files of Runs that are not what they were when the user
 	// agreed to this before, or while they thought about it.
 	Changed []string `json:"changed,omitempty"`
+	// Origins are pieces of it that the user never said, and where they were first said.
+	// The session fills them in as it asks: what the model reads of the call never has
+	// them, for the words are a stranger's. Lesson 114.
+	Origins []Origin `json:"origins,omitempty"`
 }
 
 // Outside is what of it is not below Home, or Dir, if there is no Home: the Paths

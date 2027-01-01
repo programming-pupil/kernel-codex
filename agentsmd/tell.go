@@ -67,3 +67,9 @@ func oneLine(dir string) string {
 		return r
 	}, dir)
 }
+
+// HasProject says whether text, a message that told the model of the rules, has a project's
+// in it: the heading has the directory they are for then. Lesson 114.
+func HasProject(text string) bool {
+	return strings.HasPrefix(text, fragment.Of(fragment.AgentsMD).Open+" for ")
+}

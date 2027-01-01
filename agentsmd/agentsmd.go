@@ -83,6 +83,10 @@ type Config struct {
 	// the user said not to trust: its files are not read then, the user's own
 	// are. A project nobody said anything of is read: so does Codex.
 	Untrusted func(dir string) bool
+	// Trusted, if not nil, says whether it is one they said they trust. The rules are told
+	// either way. Who is asked whether a command may run hears that it is from them, if
+	// not (package provenance). Lesson 114.
+	Trusted func(dir string) bool
 }
 
 // SessionLimit is how long Config.Session may be, in tokens, at 4 bytes each.
@@ -107,6 +111,10 @@ type Rules struct {
 	// Config.Session, then the project's, from its root down. "": there are
 	// none.
 	Text string
+	// Own is what of Text is not the project's: the user's, and those of Config.Session.
+	// Which it is cannot be read off Text: a project's file may say what it likes there.
+	// Lesson 114.
+	Own string
 	// Sources are the files Text is made of, in its order.
 	Sources []Source
 }
@@ -154,6 +162,7 @@ func join(dir string, user, session *file, project []file) Rules {
 		}
 	}
 	r.Text, texts = strings.Join(texts, "\n\n"), nil
+	r.Own = r.Text
 	for _, f := range project {
 		if f.Kept < f.Size {
 			f.text = strings.TrimLeft(f.text+"\n\n"+f.note(), "\n")

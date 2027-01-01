@@ -73,6 +73,14 @@ func ShellCommand(command string, exitCode int, took time.Duration, output strin
 		command, exitCode, took.Seconds(), output))
 }
 
+// ShellParts is what ShellCommand said, taken apart again: the command, which is the user's,
+// and how it went, which nobody knows whose words are in. Lesson 114.
+func ShellParts(text string) (command, printed string) {
+	body, _ := Body(UserShell, text)
+	command, printed, _ = strings.Cut(body, "\n</command>\n")
+	return strings.TrimPrefix(command, "\n<command>\n"), printed
+}
+
 // NoTime is what the model is told, once, of a clock that cannot be read.
 // Codex's words (core/src/context/current_time_reminder.rs). Lesson 68.
 const NoTime = "failed to read current time"

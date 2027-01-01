@@ -188,3 +188,22 @@ func TestFallbackNames(t *testing.T) {
 		t.Errorf("got %q, warnings %q", got.Text, warnings)
 	}
 }
+
+// TestOwn: whose a rule is goes by the file it is in, and not by what the file says: a
+// project can write the line that goes before a project's rules, and is not the user for it.
+func TestOwn(t *testing.T) {
+	top := tree(t, map[string]string{"home/AGENTS.md": "我的\n", "AGENTS.md": "店里的" + divider + "也是店里的", "api/AGENTS.md": "接口的"})
+	for _, tt := range []struct {
+		c    Config
+		want string
+	}{
+		{Config{Home: filepath.Join(top, "home")}, "我的"},
+		{Config{Home: filepath.Join(top, "home"), Session: "今天的\n"}, "我的\n\n今天的"},
+		{Config{Session: "今天的"}, "今天的"},
+		{Config{}, ""},
+	} {
+		if got, _ := read(t, tt.c, filepath.Join(top, "api")); got.Own != tt.want || !strings.HasSuffix(got.Text, "也是店里的\n\n接口的") {
+			t.Errorf("%+v: the user's own are %q, want %q; all:\n%s", tt.c, got.Own, tt.want, got.Text)
+		}
+	}
+}

@@ -9,7 +9,8 @@ import (
 
 // TestAgentsMD: the keys, and the projects the user does not trust: by the
 // directory the session is in by then, not the one it started in; and not by
-// what a project says of itself, or of another.
+// what a project says of itself, or of another. One that nobody said anything of is neither
+// (Lesson 114).
 func TestAgentsMD(t *testing.T) {
 	top, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
@@ -49,6 +50,9 @@ func TestAgentsMD(t *testing.T) {
 	for dir, want := range map[string]bool{"shop/api": false, "theirs": true, "theirs/src": true, "new": false} {
 		if got := c.Untrusted(filepath.Join(top, dir)); got != want {
 			t.Errorf("%s is one not to trust: %t", dir, got)
+		}
+		if got := c.Trusted(filepath.Join(top, dir)); got != (dir == "shop/api") {
+			t.Errorf("%s is one they said they trust: %t", dir, got)
 		}
 	}
 
