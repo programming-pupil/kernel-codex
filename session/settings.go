@@ -38,7 +38,7 @@ const (
 	// ApprovalOnRequest asks before a command that nothing else keeps from
 	// harm. In Codex that is the sandbox, and it asks before a command leaves
 	// it: with none, "danger-full-access", it asks about none, and runs them
-	// all. kcodex has no sandbox before Lesson 119, and to do the same would
+	// all. kcodex has no sandbox before Lesson 120, and to do the same would
 	// be to ask about nothing: until then it asks about each, but for those
 	// that only look. The default, here and there.
 	ApprovalOnRequest = "on-request"

@@ -511,7 +511,7 @@ func (f *file) hostExecutable(_ *starlark.Thread, fn *starlark.Builtin, args sta
 }
 
 // networkRule is network_rule: read, so that a file with one in it is, and not gone by. What a
-// command may reach is for the proxy in front of it to say (Lesson 122).
+// command may reach is for the proxy in front of it to say (Lesson 123).
 func (f *file) networkRule(thread *starlark.Thread, fn *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
 	var host, protocol, decision, why string
 	if err := starlark.UnpackArgs(fn.Name(), args, kwargs, "host", &host, "protocol", &protocol, "decision", &decision, "justification?", &why); err != nil {

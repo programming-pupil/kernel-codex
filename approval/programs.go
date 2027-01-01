@@ -43,7 +43,7 @@ const biggest = 8 << 20
 // reads the Makefile, npm its scripts, go test compiles whatever is there, fix.sh
 // calls another script, run.py imports one. Nor is an interpreter that is not in the
 // list below. Whoever agrees to those agrees to all that the model writes into them.
-// Only a sandbox holds that in (Lesson 119). This is no judge of what a command does,
+// Only a sandbox holds that in (Lesson 120). This is no judge of what a command does,
 // either: what it says nothing of may well delete (Lesson 111).
 func Programs(dir, command string) (fs []File, unclear bool) {
 	if len(command) > longest {
