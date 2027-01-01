@@ -15,6 +15,7 @@ import (
 
 	"github.com/programming-pupil/kernel-codex/approval"
 	"github.com/programming-pupil/kernel-codex/execpolicy"
+	"github.com/programming-pupil/kernel-codex/remember"
 	"github.com/programming-pupil/kernel-codex/rulereview"
 	"github.com/programming-pupil/kernel-codex/rulereview/reviewtest"
 )
@@ -239,4 +240,196 @@ func mapped(all []string, by func(string) string) []string {
 		all[i] = by(all[i])
 	}
 	return all
+}
+
+// TestSheetWalk: a user works for some weeks. What the files say was decided is what was, whatever became of the
+// sessions. Of what the sheet says to add nothing lets run what the user said no to, with any of the others or
+// without them; and what it says of how many questions that is, it is. A rule that is wide, with the
+// narrow ones in its place, has nothing asked about but what the sheet says. They look at it twice: on the way, and
+// at the end.
+func TestSheetWalk(t *testing.T) {
+	users := 30
+	if testing.Short() {
+		users = 8
+	}
+	n := walks(t, users, func(t *testing.T, seed uint64, n map[string]int) {
+		rnd := rand.New(rand.NewPCG(seed, 117))
+		w := world(t)
+		w.Write(filepath.Join(w.Root, "go.mod"), "module shop\n")
+		w.Write(filepath.Join(w.Root, "web/Makefile"), "test:\n")
+		w.Write(filepath.Join(w.Root, "tools/check.sh"), "true\n")
+		w.Write(filepath.Join(w.Root, "manage.py"), "pass\n")
+		usual := []string{line(rnd), line(rnd), line(rnd), line(rnd), pick(rnd, lines) + " && " + pick(rnd, lines)}
+		own := func(n int) { // what the user writes themselves, of which one says a lot
+			text := []string{"allow " + pick(rnd, []string{"npm", "make", "go", "git", "python3", "gh", "sh"})}
+			for range n {
+				text = append(text, pick(rnd, []string{"allow", "allow", "allow", "prompt", "forbidden"})+" "+pick(rnd, patterns))
+			}
+			w.Rules(text...)
+		}
+		own(0)
+		look := func() {
+			v := review(t, w)
+			if got, want := sayAll(tally(v.Past)), sayAll(told(w)); got != want {
+				t.Fatalf("seed %d: the files say\n%s\nand it was\n%s", seed, got, want)
+			}
+			sheet := v.Sheet()
+			rule := func(words []string, scope rulereview.Scope) *rulereview.Rule {
+				r := &rulereview.Rule{Rule: remember.Rule(words), Scope: scope}
+				r.File, r.Line = "new.rules", 1
+				return r
+			}
+			door := func(rules []*rulereview.Rule) (runs func(s reviewtest.Said) bool) { // it says the same of a line each time, and is asked once
+				said := map[[3]string]bool{}
+				return func(s reviewtest.Said) bool {
+					k := [3]string{s.Cwd, s.Dir, s.Text}
+					yes, ok := said[k]
+					if !ok {
+						yes = asked(w, rules, s.Cwd, s.Dir, s.Text).Need == approval.Free
+						said[k] = yes
+					}
+					return yes
+				}
+			}
+			with := slices.Clone(v.Rules)
+			for _, a := range sheet.Add {
+				with = append(with, rule(a.Words, rulereview.Saved))
+			}
+			was, all := door(v.Rules), door(with)
+			for i, a := range sheet.Add { // what is asked about without it, and not with it: with the others there, and with none of them
+				n["added"]++
+				at := len(v.Rules) + i
+				but, only := door(slices.Delete(slices.Clone(with), at, at+1)), door(append(slices.Clone(v.Rules), with[at]))
+				fewer, alone := 0, 0
+				for _, s := range w.Said {
+					if s.By != approval.ByUser && s.By != approval.ByTimeout && s.By != approval.ByRule || s.By == approval.ByRule && !s.Decision.Allows() {
+						continue // nobody was asked
+					}
+					if all(s) && !but(s) {
+						fewer++
+					}
+					if !was(s) && only(s) {
+						alone++
+					}
+				}
+				if fewer != a.Fewer || alone != a.Alone {
+					t.Errorf("seed %d: with %v %d questions are fewer, %d of them with it alone, and the sheet says %d and %d", seed, a.Words, fewer, alone, a.Fewer, a.Alone)
+				}
+				if alone < fewer {
+					n["not alone"]++
+				}
+			}
+			for range 3 {
+				some := slices.Clone(v.Rules)
+				for _, r := range with[len(v.Rules):] {
+					if rnd.IntN(2) == 0 {
+						some = append(some, r)
+					}
+				}
+				for i, runs := range []func(reviewtest.Said) bool{door(some), all} {
+					for _, s := range w.Said {
+						if s.By == approval.ByUser && (s.Decision == approval.Denied || s.Decision == approval.Abort) {
+							if n["said no to"]++; !was(s) && runs(s) {
+								t.Fatalf("seed %d: the user said no to %q, and it runs with %v", seed, s.Text, [][]*rulereview.Rule{some, with}[i][len(v.Rules):])
+							}
+						}
+					}
+				}
+			}
+			for _, x := range sheet.Not {
+				if x.No != nil {
+					n["not to be added"]++
+				}
+			}
+
+			for _, k := range sheet.Take {
+				if k.Why != rulereview.Wide {
+					continue
+				}
+				n["wide"]++
+				then := slices.DeleteFunc(slices.Clone(v.Rules), func(r *rulereview.Rule) bool { return r == k.Rule })
+				for _, i := range k.Instead {
+					then = append(then, rule(i.Words, rulereview.User))
+				}
+				runs := door(then)
+				for _, s := range w.Said {
+					if s.By != approval.ByRule || !s.Decision.Allows() || !slices.Contains(s.Rules, k.String()) || !was(s) {
+						continue
+					}
+					said := slices.ContainsFunc(k.Besides, func(b rulereview.Instead) bool { return strings.Contains(s.Text, b.Words[0]) })
+					if n["ran by a wide one"]++; !runs(s) && !said {
+						t.Errorf("seed %d: %q ran by %v, and is asked about now; the sheet says %+v", seed, s.Text, k.Rule, k)
+					}
+				}
+			}
+		}
+		var open []*reviewtest.Session // those that are over, and may go on
+		for nth := range 25 {
+			w.Now = w.Now.Add(time.Duration(1+rnd.IntN(60)) * time.Hour)
+			if rnd.IntN(12) == 0 {
+				own(rnd.IntN(3))
+			}
+			var s *reviewtest.Session
+			switch i := rnd.IntN(len(open) + 1); {
+			case i == len(open) || rnd.IntN(2) == 0:
+				s = w.Open(pick(rnd, []string{"", "", "web"}))
+			case rnd.IntN(3) == 0:
+				s = open[i].RollBack(1)
+				open = slices.Delete(open, i, i+1)
+				n["rolled back"]++
+			case rnd.IntN(3) == 0:
+				s = open[i].Resume()
+				open = slices.Delete(open, i, i+1)
+			default:
+				s = open[i].Fork(rnd.IntN(2) == 0)
+				n["forked"]++
+			}
+			s.Yolo = rnd.IntN(10) == 0
+			for range 1 + rnd.IntN(2) {
+				s.Turn()
+				for range rnd.IntN(5) {
+					l := pick(rnd, usual)
+					if rnd.IntN(3) == 0 {
+						l = line(rnd)
+					}
+					say := reviewtest.Yes
+					switch rnd.IntN(14) {
+					case 0:
+						say = reviewtest.No
+					case 1:
+						say = reviewtest.ForSession
+					case 2:
+						say = reviewtest.Nobody
+					case 3:
+						say = reviewtest.Late
+					case 4:
+						if s.Offered(l) {
+							say = reviewtest.FromNow
+						}
+					}
+					s.RunIn(pick(rnd, []string{"", "", "", "web"}), l, say)
+				}
+			}
+			s.End()
+			switch rnd.IntN(12) {
+			case 0:
+				must(t, w.Store.Archive(s.ID))
+				n["archived"]++
+			case 1:
+				w.Compress()
+				open = append(open, s)
+				n["compressed"]++
+			default:
+				open = append(open, s)
+			}
+			if nth == 15 || nth == 24 {
+				look()
+			}
+		}
+	})
+	for what, least := range map[string]int{"rolled back": 1, "forked": 2, "archived": 1, "compressed": 1, "added": 1, "not alone": 1, "said no to": 4, "not to be added": 1, "wide": 1, "ran by a wide one": 1} {
+		if n[what] < least*users/2 {
+			t.Errorf("%s: only %d with %d users", what, n[what], users)
+		}
+	}
 }

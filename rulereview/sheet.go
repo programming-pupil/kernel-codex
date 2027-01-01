@@ -9,6 +9,8 @@ import (
 // Sheet is what there is to say of the rules, for the user to go through.
 type Sheet struct {
 	Take []*Take
+	Add  []*Add
+	Not  []*Not
 
 	Rules    int // that let commands run here
 	Sessions int // of this project, that are left
@@ -20,6 +22,7 @@ type Sheet struct {
 func (v *Review) Sheet() *Sheet {
 	v.prepare()
 	s := &Sheet{Take: v.takes(), Sessions: len(v.sessions)}
+	s.Add, s.Not = v.adds()
 	for _, r := range v.Rules {
 		if r.Decision == execpolicy.Allow {
 			s.Rules++
