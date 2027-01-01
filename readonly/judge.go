@@ -96,6 +96,21 @@ func (l *List) Judge(line string, p Place) []Part {
 	return parts
 }
 
+// Given says whether the command args looks at nothing but what it is given: its words, and
+// what comes in. It names no file, and is none of those that look around where they are then,
+// as ls does, and rg. So whatever came before it in the line, it only looks still: Judge saw
+// the files as they were before. Lesson 115.
+func (l *List) Given(args []string) bool {
+	p, n := l.find(args)
+	if p == nil || args[0] == "git" || slices.ContainsFunc(p.operands, kind.around) {
+		return false
+	}
+	words, why := p.read(args[n:])
+	return why == "" && !slices.ContainsFunc(words, func(w word) bool { return w.text != "-" && (w.kind == aFile || w.kind.around()) })
+}
+
+func (k kind) around() bool { return k == aName || k == aTree || k == aRev || k == aGlob }
+
 // Git says whether one of parts is a git command: then gitrepo.Calm belongs in the
 // environment of the line.
 func Git(parts []Part) bool {

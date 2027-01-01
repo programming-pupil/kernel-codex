@@ -97,17 +97,29 @@ func (execCommand) Approval(ctx context.Context, call Call) approval.Request {
 		return free
 	}
 	dir := absolute(within(t.Cwd, args.Workdir))
+	stops := t.Rules.Stops(args.Cmd)
+	if r, ok := forbidden(stops); ok { // before all else: a patch may be a part of it
+		r.Kind, r.Text, r.Dir, r.Shell, r.Login, r.TTY = approval.Command, args.Cmd, dir, sh.Path, login, args.TTY
+		return r
+	}
 	if text, cd, ok := patch.FromShell(args.Cmd); ok && isDir(within(dir, cd)) {
 		return patchApproval(within(dir, cd), text, args.Justification)
 	}
 	r := approval.Request{Need: approval.Must, Kind: approval.Command, Text: args.Cmd, Dir: dir, Shell: sh.Path, Login: login, TTY: args.TTY}
+	r.Rules, r.Once = stops, len(stops) > 0
 	if t.Looks != nil { // Lesson 111
 		p := t.place(ctx, sh, login, dir)
-		if r.Parts = t.Looks.Judge(args.Cmd, p); readonly.Free(r.Parts) {
+		if r.Parts = t.Looks.Judge(args.Cmd, p); readonly.Free(r.Parts) && len(stops) == 0 {
 			if readonly.Git(r.Parts) { // Lesson 112
 				r.With = gitrepo.Calm(p.Env)
 			}
 			r.Need, r.Parts = approval.Free, nil
+			return r
+		}
+	}
+	if sh.Path == t.Shell.User.Path && len(stops) == 0 {
+		if hits := t.allowed(args.Cmd, dir, r.Parts); hits != nil {
+			r.Need, r.Parts, r.Rules = approval.Free, nil, hits
 			return r
 		}
 	}
@@ -125,7 +137,8 @@ func (execCommand) Approval(ctx context.Context, call Call) approval.Request {
 
 // What is typed at a program is asked about each time: "y" is an answer to
 // something else every time, and a shell runs whatever it is. To poll one, or
-// to interrupt it, nobody need be asked.
+// to interrupt it, nobody need be asked. What a rule forbids, nobody types at a shell
+// (Lesson 115).
 func (writeStdin) Approval(_ context.Context, call Call) approval.Request {
 	free := approval.Request{Need: approval.Free}
 	var args writeArgs
@@ -136,7 +149,17 @@ func (writeStdin) Approval(_ context.Context, call Call) approval.Request {
 	if into == "" || args.Chars == "" || args.Chars == "\x03" {
 		return free
 	}
-	return approval.Request{Need: approval.Must, Kind: approval.Keys, Text: args.Chars, Into: into, Dir: absolute(call.Turn.Terminals.Dir(args.SessionID)), TTY: true, Once: true}
+	r := approval.Request{Need: approval.Must}
+	if opensShell(into) {
+		stops := call.Turn.Rules.Stops(args.Chars)
+		if no, ok := forbidden(stops); ok {
+			r = no
+		} else {
+			r.Rules = stops
+		}
+	}
+	r.Kind, r.Text, r.Into, r.Dir, r.TTY, r.Once = approval.Keys, args.Chars, into, absolute(call.Turn.Terminals.Dir(args.SessionID)), true, true
+	return r
 }
 
 func (applyPatch) Approval(_ context.Context, call Call) approval.Request {

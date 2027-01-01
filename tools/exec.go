@@ -19,6 +19,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/clock"
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/dynamic"
+	"github.com/programming-pupil/kernel-codex/execpolicy"
 	"github.com/programming-pupil/kernel-codex/images"
 	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/patch"
@@ -69,6 +70,9 @@ type Turn struct {
 	// Looks are the commands that run without anybody being asked, for they only look.
 	// nil: none does. Lesson 111.
 	Looks *readonly.List
+	// Rules are the user's for commands: which run without a question, which are asked about
+	// each time, and which do not run. nil: there are none. Lesson 115.
+	Rules *execpolicy.Policy
 	// Diff adds up what the turn's patches change; nil: nobody does.
 	// Lesson 57.
 	Diff *turndiff.Tracker

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/programming-pupil/kernel-codex/readonly"
+	"github.com/programming-pupil/kernel-codex/shellsplit"
 )
 
 // shop makes a small project, and something outside of it, and returns the place a
@@ -534,5 +535,24 @@ func TestPlace(t *testing.T) {
 		if got == "" != (c.why == "") || !strings.Contains(got, c.why) {
 			t.Errorf("%s: %s: %q, not %q", c.name, c.line, got, c.why)
 		}
+	}
+}
+
+// TestGiven: what looks at nothing but what comes in, and its words.
+func TestGiven(t *testing.T) {
+	for line, want := range map[string]bool{
+		"tail -n 1": true, "tail": true, "head -5": true, "grep -c ok": true, "grep -e ok": true, "wc -l": true, "sort": true, "sed -n 1,3p": true, "cat": true, "cat -": true,
+		"echo a": true, "printf '%s' a": true, "tr a b": true, "cut -d : -f 1": true, "true": true,
+		"tail -n 1 a.txt": false, "grep ok a.txt": false, "grep -e ok a.txt": false, "cat a.txt": false, "sed -n 1,3p a.txt": false, "sort - a.txt": false,
+		"rg ok": false, "rg --files": false, "ls": false, "ls a": false, "find .": false, "du": false, "df": false, "git status": false, "git log": false, "git remote": false, "git remote -v": false, "git branch": false,
+		"cd a": false, "make": false, "tail -f": false, "uniq a b": false,
+	} {
+		if got := readonly.Known.Given(shellsplit.Split(line).Commands[0].Args); got != want {
+			t.Errorf("%s: %v", line, got)
+		}
+	}
+	var none *readonly.List
+	if none.Given([]string{"tail"}) {
+		t.Error("there is no list")
 	}
 }

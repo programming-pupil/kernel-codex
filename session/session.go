@@ -19,6 +19,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/dynamic"
 	"github.com/programming-pupil/kernel-codex/engine"
 	"github.com/programming-pupil/kernel-codex/environment"
+	"github.com/programming-pupil/kernel-codex/execpolicy"
 	"github.com/programming-pupil/kernel-codex/fragment"
 	"github.com/programming-pupil/kernel-codex/handoff"
 	"github.com/programming-pupil/kernel-codex/history"
@@ -228,6 +229,11 @@ type Config struct {
 	// ReadOnly are the commands that run without anybody being asked, for they only look;
 	// nil: none does. Lesson 111.
 	ReadOnly *readonly.List
+	// Rules are the user's for commands, and come before ReadOnly and before the user: what
+	// one allows runs, what one forbids does not, and what one wants asked about is, each
+	// time. With ApprovalsOff too: every call runs then but those that a rule stops. nil:
+	// there are none. They are read by whoever starts the session, once. Lesson 115.
+	Rules *execpolicy.Policy
 	// TellPermissions has the model told what runs at once, what the user is asked about,
 	// and what they agreed to already; and told anew once any of it is different. Not set,
 	// it finds out by trying, and what it was told before is taken back. Lesson 113.

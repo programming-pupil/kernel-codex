@@ -102,7 +102,7 @@ var ErrDecision = errors.New("session: that is no answer to whether a call may r
 // It is gone when the session is closed. Whoever resumes it is asked again: they
 // may be somebody else, days later, and nothing on the screen says what was
 // agreed to then. So is Codex's; what is to hold for good is a rule, and goes
-// to a file where the user can read it (Lesson 115).
+// to a file where the user can read it (Lesson 116).
 type consents struct {
 	open waitlist[approval.Answer]
 	line line
@@ -135,8 +135,19 @@ func (tc *turnContext) approve(_ context.Context, call codexapi.Item, r approval
 	}
 	never := tc.cfg.Settings().Approval == ApprovalNever
 	switch {
+	case r.Need == approval.Forbidden: // Lesson 115
+		return decided(approval.Answer{Decision: approval.Denied, By: approval.ByRule})
+	case tc.cfg.Approvals == ApprovalsOff:
+		if r.Need == approval.Must && len(r.Rules) > 0 { // a rule has a person asked, and none is, ever
+			return decided(approval.Answer{Decision: approval.Denied, By: approval.ByPolicy})
+		}
+		return nil
 	case r.Need == approval.Free: // Lesson 111
-		tc.resolved(engine.ApprovalResolved{CallID: call.CallID, Request: r, Answer: approval.Answer{Decision: approval.Approved, By: approval.ByReadOnly}})
+		by := approval.ByReadOnly
+		if len(r.Rules) > 0 { // Lesson 115
+			by = approval.ByRule
+		}
+		tc.resolved(engine.ApprovalResolved{CallID: call.CallID, Request: r, Answer: approval.Answer{Decision: approval.Approved, By: by}})
 		return nil
 	case tc.approvals.covers(r):
 		tc.resolved(engine.ApprovalResolved{CallID: call.CallID, Request: r, Answer: approval.Answer{Decision: approval.Approved, By: approval.BySession}})

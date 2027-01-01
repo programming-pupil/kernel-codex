@@ -2,8 +2,13 @@ package approval
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/programming-pupil/kernel-codex/execpolicy"
 )
 
 // What the model reads of a call that did not run. The words were tried on
@@ -43,6 +48,8 @@ func (a Answer) Refusal(r Request) string {
 		return fmt.Sprintf("This %s needs a person's go-ahead, and nobody is here to give it, so it did not run.", what) + r.handOver()
 	case ByTimeout:
 		return fmt.Sprintf("This %s needs a person's go-ahead, and nobody gave it in %s, so it did not run.", what, a.After.Round(time.Second)) + r.handOver()
+	case ByRule:
+		return r.forbidden()
 	case "": // the session's file has the question, and no answer
 		return fmt.Sprintf("kcodex ended before anyone agreed to this %s: it did not run", what)
 	case ByStop:
@@ -65,8 +72,17 @@ const partsTold = 4
 
 func (r Request) handOver() string {
 	var for_ []string
+	for _, h := range r.Rules { // Lesson 115
+		switch {
+		case h.Decision == execpolicy.Forbidden:
+			return mayBe(h)
+		case h.Doubt == "" && len(for_) <= partsTold:
+			for_ = append(for_, fmt.Sprintf("%q (a rule has a person asked each time%s)", h.Text, because(h)))
+		}
+	}
 	for _, p := range r.Parts {
-		if p.Why != "" && len(for_) <= partsTold {
+		named := slices.ContainsFunc(r.Rules, func(h execpolicy.Hit) bool { return h.Text == p.Text })
+		if p.Why != "" && !named && len(for_) <= partsTold {
 			for_ = append(for_, fmt.Sprintf("%q (%s)", p.Text, p.Told()))
 		}
 	}
@@ -81,6 +97,56 @@ func (r Request) handOver() string {
 		return needed + " Nobody said no: it may well be right. " + r.Else + inTheAnswer
 	}
 	return needed + handOverParts
+}
+
+// Lesson 115. What the model reads of a call that a rule forbids has no "nobody said no" in it:
+// somebody did, before. And it has the rule's own reason, if there is one. Tried on gpt-6-luna,
+// with a git push that was stopped: with no reason it stopped there and told the user, four
+// times of four, though it had read of a make ship that pushes; with "only when somebody has
+// looked at it" it said that to the user, four of four; with "push with make ship" it took that
+// way, four of five with ruledOut alone, three of three with otherWay before it.
+const (
+	ruledOut = "the outcome that is ruled out, not the wording: do not bring it about in some other way, in whole or in part. The task still stands: do what is left without it, and say in your answer what you did not do, and why."
+	otherWay = " If the reason names another way, that one is right: take it. If it names none, it is "
+)
+
+func (r Request) forbidden() string {
+	said, then := fmt.Sprintf("A rule forbids this %s, whoever asks for it. It did not run.", r.noun()), " It is "
+	if len(r.Rules) > 0 {
+		h := r.Rules[0] // the strictest, and sure
+		said = fmt.Sprintf("A rule forbids %q, whoever asks for it. This %s did not run", h.Rule, r.noun())
+		if h.Text != strings.TrimSpace(r.Text) {
+			said += ", nor any part of it"
+		}
+		if said += "."; h.Why != "" {
+			said, then = said+" The rule's reason: "+sentence(h.Why), otherWay
+		}
+	}
+	return said + then + ruledOut
+}
+
+// mayBe is for a command of which it cannot be told whether it is the one that is forbidden.
+// What the model can do about it is to say it plainly.
+func mayBe(h execpolicy.Hit) string {
+	return fmt.Sprintf(" That is because %q may be %q, which a rule forbids%s: %s. If it is something else, write it so that this can be told, and run that: each command with its words as they are, no variables, no $(…), no options between a program and its subcommand. If it is that, leave it, do what is left without it, and say so in your answer.",
+		h.Text, h.Rule, because(h), h.Doubt)
+}
+
+// sentence is text with an end: what the user wrote may have none, and more comes behind it.
+func sentence(text string) string {
+	text = strings.TrimSpace(text)
+	if last, _ := utf8.DecodeLastRuneInString(text); unicode.IsLetter(last) || unicode.IsDigit(last) {
+		text += "."
+	}
+	return text
+}
+
+// because is the rule's reason, if it has one.
+func because(h execpolicy.Hit) string {
+	if why := strings.TrimSpace(h.Why); why != "" {
+		return fmt.Sprintf(" (%s)", why)
+	}
+	return ""
 }
 
 func (r Request) noun() string {

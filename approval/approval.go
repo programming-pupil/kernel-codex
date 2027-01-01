@@ -14,6 +14,9 @@
 //   - Show makes visible what a terminal would hide.
 //   - Answer.Refusal is what the model reads of a call that did not run.
 //
+// Two things are settled before anybody is asked: what only looks runs (package readonly),
+// and what a rule is about does as the rule says (package execpolicy).
+//
 // It asks nobody itself: the session does (package session), through whoever
 // embeds kcodex.
 package approval
@@ -27,6 +30,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/programming-pupil/kernel-codex/execpolicy"
 	"github.com/programming-pupil/kernel-codex/readonly"
 )
 
@@ -41,9 +45,13 @@ const (
 	Ask Need = iota
 	// Must: nobody agreed, and it does not run.
 	Must
-	// Free: it changes nothing outside the conversation. If it has a Kind, that it ran
-	// without anybody being asked is written down.
+	// Free: it changes nothing outside the conversation, or a rule lets it run. If it has a
+	// Kind, that it ran without anybody being asked is written down.
 	Free
+	// Forbidden: a rule says that it does not run, and nobody can say otherwise: not the
+	// user as they are asked, for they are not; not -yolo. Who wrote the rule can, in its
+	// file, and then it is there for all to read. Lesson 115.
+	Forbidden
 )
 
 // Kind is what sort of thing is to be agreed to: how it is shown.
@@ -83,6 +91,10 @@ type Request struct {
 	// Parts are the commands Text is made of, and why each has to be asked about, or
 	// that it only looks (package readonly). nil: nobody took it apart. Lesson 111.
 	Parts []readonly.Part `json:"parts,omitempty"`
+	// Rules are the rules that decided it, the strictest first, as Policy.Stops has them: those
+	// that forbid it, or have it asked about each time, and those that may be about it
+	// (Hit.Doubt); or, of a command that is Free, those that let it run. Lesson 115.
+	Rules []execpolicy.Hit `json:"rules,omitempty"`
 	// With is what a command that only looks gets in its environment besides, each
 	// NAME=value: nobody is asked about it, and it is not in Text (gitrepo.Calm, Lesson 112).
 	With []string `json:"with,omitempty"`
@@ -251,6 +263,9 @@ const (
 	ByStop    By = "stop"    // the turn was stopped before anybody did
 	// ByReadOnly: nobody had to, for it only looks (Lesson 111).
 	ByReadOnly By = "read_only"
+	// ByRule: a rule of the user's did, before, or of whoever looks after the machine
+	// (Lesson 115).
+	ByRule By = "rule"
 )
 
 // Answer is what came of a Request.

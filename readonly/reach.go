@@ -93,7 +93,7 @@ func follow(path string) (string, error) {
 // written here; there are others. A file that says what an .env is to look like has none. Who
 // reads one by its name is asked about it; a search that comes by one is not stopped here:
 // rg leaves out what begins with a dot, unless an .ignore in the project says !.env, and
-// what no model is to read at all, the permissions say (Lesson 116).
+// what no model is to read at all, the permissions say (Lesson 117).
 var (
 	secrets = []string{".env", ".env.*", ".envrc", "*.pem", "*.key", "*.p12", "*.pfx", "*.jks", "*.keystore", "id_rsa", "id_dsa", "id_ecdsa", "id_ed25519",
 		".netrc", "_netrc", ".npmrc", ".pypirc", ".pgpass", ".my.cnf", ".git-credentials", ".htpasswd", "*credentials.json", ".vault-token", "*.tfstate", "*.tfstate.*",
