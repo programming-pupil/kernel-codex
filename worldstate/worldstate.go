@@ -71,8 +71,8 @@ func Tell(items []codexapi.Item, world ...Section) []codexapi.Item {
 		}
 		kinds = append(kinds, k)
 		body := s.Say(slices.Collect(fragment.Told(items, k)))
-		if o, ok := s.(over); ok && body == "" {
-			body = o.again(items, out)
+		if l, ok := s.(later); ok {
+			body = l.again(items, out, body)
 		}
 		if body != "" {
 			out = append(out, fragment.New(k, body))
@@ -117,13 +117,42 @@ type over struct {
 	base fragment.Kind
 }
 
-// again is what to say to a model that knows of s, after items and out, which
-// it is about to be told: "", if base was not said since.
-func (s over) again(items, out []codexapi.Item) string {
-	if fragment.Last(out, s.base) < 0 && fragment.Last(items, s.base) <= fragment.Last(items, s.kind) {
-		return ""
+// again is s.Next to a model that knows of s, if base was said since: "" if there
+// is none of s, which the model knows too.
+func (s over) again(items, out []codexapi.Item, body string) string {
+	if body != "" || !since(items, out, s.base, s.kind) {
+		return body
 	}
-	return s.Next // "": there is none, and the model knows
+	return s.Next
+}
+
+// later is a Section that is to be said after another. Tell asks it what to say to a
+// model that was sent items, and is about to be told out, where body is what Say has.
+type later interface {
+	again(items, out []codexapi.Item, body string) string
+}
+
+// since says whether base was said after k was, or is about to be.
+func since(items, out []codexapi.Item, base, k fragment.Kind) bool {
+	return fragment.Last(out, base) >= 0 || fragment.Last(items, base) > fragment.Last(items, k)
+}
+
+// After is s for what is to win over what is said as base, as Over is, where Say may have
+// only what was added: once base was said after it, whole is said in the place of that.
+// Lesson 113.
+func After(base fragment.Kind, s Section, whole string) Section { return after{s, base, whole} }
+
+type after struct {
+	Section
+	base  fragment.Kind
+	whole string
+}
+
+func (s after) again(items, out []codexapi.Item, body string) string {
+	if fragment.Last(items, s.Kind()) < 0 || !since(items, out, s.base, s.Kind()) {
+		return body
+	}
+	return s.whole
 }
 
 // Instructions are what the model goes by, w, after items: those of the model

@@ -2,6 +2,7 @@ package worldstate_test
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/programming-pupil/kernel-codex/codexapi"
@@ -78,4 +79,47 @@ func TestWorldTellTwice(t *testing.T) {
 		}
 	}()
 	worldstate.Tell(nil, note("短一点"), note("长一点"))
+}
+
+// seats is a list that only ever grows: a model that was told of some is told of the
+// others.
+type seats []string
+
+func (seats) Kind() fragment.Kind { return fragment.CommandSessions }
+
+func (s seats) Say(told []string) string {
+	return strings.Join(s[min(len(told), len(s)):], "、")
+}
+
+// TestWorldAfter: what may say only what is new says all of it once what it is to win
+// over was said after it, and not before. Lesson 113.
+func TestWorldAfter(t *testing.T) {
+	var items []codexapi.Item
+	for i, tt := range []struct {
+		rules string
+		seats seats
+		want  []string
+	}{
+		{"短一点", seats{"窗边"}, []string{"短一点", "窗边"}},
+		{"短一点", seats{"窗边"}, nil},
+		{"短一点", seats{"窗边", "门口"}, []string{"门口"}},
+		{"长一点", seats{"窗边", "门口"}, []string{"长一点", "窗边、门口"}},
+		{"长一点", seats{"窗边", "门口"}, nil},
+		{"短一点", seats{"窗边", "门口", "楼上"}, []string{"短一点", "窗边、门口、楼上"}},
+		{"短一点", nil, nil},
+	} {
+		whole := strings.Join(tt.seats, "、")
+		var got []string
+		for _, it := range worldstate.Tell(items, note(tt.rules), worldstate.After(fragment.DeveloperInstructions, tt.seats, whole)) {
+			k, _ := fragment.KindOf(it)
+			for says := range fragment.Said([]codexapi.Item{it}, k) {
+				got = append(got, strings.TrimPrefix(strings.TrimSpace(says), "These developer instructions replace all previously provided developer instructions.\n\n"))
+			}
+			items = append(items, it)
+		}
+		if !slices.Equal(got, tt.want) {
+			t.Errorf("%d: told %q, want %q", i, got, tt.want)
+		}
+		items = append(items, codexapi.UserMessage("好"))
+	}
 }
