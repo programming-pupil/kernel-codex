@@ -3,6 +3,7 @@
 package procgroup
 
 import (
+	"context"
 	"errors"
 	"math/rand/v2"
 	"os"
@@ -124,5 +125,29 @@ func TestNoGroup(t *testing.T) {
 		if err := signal(&os.Process{Pid: pid}, 0); err == nil || errors.Is(err, syscall.EPERM) || errors.Is(err, syscall.ESRCH) {
 			t.Errorf("a signal for the group of %d got to the system: %v", pid, err)
 		}
+	}
+}
+
+// TestKillEnded: a command that has ended by itself and is cancelled before anybody has waited
+// for it did not fail. On macOS the kill was refused, for there is a group, and nobody in it
+// that can be signalled; and Wait had that for the command's error.
+func TestKillEnded(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cmd := exec.CommandContext(ctx, "/bin/sh", "-c", "exit 0")
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	killed := make(chan error, 1)
+	cmd.Cancel = func() error { err := Kill(cmd.Process); killed <- err; return err }
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	if err := Exited(cmd.Process); err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	if err := <-killed; err != nil && !errors.Is(err, os.ErrProcessDone) { // Linux signals the dead: nil
+		t.Errorf("Kill = %v", err)
+	}
+	if err := cmd.Wait(); err != nil && !errors.Is(err, context.Canceled) {
+		t.Errorf("Wait = %v", err)
 	}
 }

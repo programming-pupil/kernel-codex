@@ -53,3 +53,8 @@ func Members(pgid int) []int {
 	}
 	return out
 }
+
+// allDead says whether the group pgid, to which a signal was not permitted, is one in which
+// nobody runs any more. macOS says EPERM of it as long as there is a number of the group: until
+// its dead have been waited for, and for a moment after that.
+func allDead(pgid int) bool { return len(Members(pgid)) == 0 }

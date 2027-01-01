@@ -19,7 +19,8 @@ const killTime = 200 * time.Millisecond
 // Kill kills every process in the group p leads. It returns
 // os.ErrProcessDone if the group is gone already, as an exec.Cmd wants of
 // its Cancel: a command that has just exited by itself is then not taken
-// for a killed one.
+// for a killed one, nor for one that could not be killed, though it may not
+// have been waited for yet.
 //
 // One SIGKILL to the group is not enough on macOS: a child that one of
 // its processes is forking at that moment joins the group once the signal
@@ -29,7 +30,7 @@ const killTime = 200 * time.Millisecond
 // (kill_process_group in utils/pty/src/process_group.rs). Lesson 56.
 func Kill(p *os.Process) error {
 	err := signal(p, syscall.SIGKILL)
-	if errors.Is(err, syscall.ESRCH) {
+	if errors.Is(err, syscall.ESRCH) || errors.Is(err, syscall.EPERM) && allDead(p.Pid) {
 		return os.ErrProcessDone
 	}
 	if err != nil {
