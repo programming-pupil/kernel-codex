@@ -88,7 +88,7 @@ func TestPromptInputIsExecs(t *testing.T) {
 // TestPromptInputAlone: without a prompt, what kcodex says by itself; <, >
 // and & as a person reads them.
 func TestPromptInputAlone(t *testing.T) {
-	configHome(t, "", "")
+	configHome(t, "include_permissions_instructions = false\n", "")
 	workDir(t)
 	items, _, _ := promptInput(t, "-c", "features.current_time_reminder=true", "-c", "include_environment_context=false")
 	var got []string

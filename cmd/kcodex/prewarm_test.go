@@ -20,7 +20,7 @@ import (
 // turn carries on from it, with the user's words alone.
 func TestExecTypedPrewarm(t *testing.T) {
 	api := apitest.New(t, modeltest.Answer("好。"))
-	configHome(t, wsUser(api), "")
+	configHome(t, "include_permissions_instructions = false\n"+wsUser(api), "")
 	for _, v := range []string{"OPENAI_BASE_URL", "OPENAI_API_KEY", "OPENAI_ORGANIZATION", "OPENAI_PROJECT"} {
 		t.Setenv(v, "")
 	}

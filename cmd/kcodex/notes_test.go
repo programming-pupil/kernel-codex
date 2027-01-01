@@ -22,7 +22,7 @@ import (
 // two people's. With the notes taken out of the file, as a kcodex before
 // would have left it, they are guesses, and one is wrong.
 func TestPromptInputNotes(t *testing.T) {
-	home := configHome(t, "developer_instructions = \"注释用英文写。\"\ninclude_environment_context_time = false\n", "")
+	home := configHome(t, "developer_instructions = \"注释用英文写。\"\ninclude_environment_context_time = false\ninclude_permissions_instructions = false\n", "")
 	useModel(t, modeltest.New(t, modeltest.Calls(modeltest.Call("c1", "list_dir", `{"path":"."}`)), modeltest.Answer("好。")))
 	workDir(t)
 	work, err := os.Getwd()

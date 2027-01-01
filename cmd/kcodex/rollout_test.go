@@ -162,7 +162,7 @@ func kcodexAt(t *testing.T, baseURL string, args ...string) (*exec.Cmd, string) 
 		t.Fatal(err)
 	}
 	home := t.TempDir()
-	if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte("include_environment_context = false\nopenai_base_url = \""+baseURL+"\"\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte("include_environment_context = false\ninclude_permissions_instructions = false\nopenai_base_url = \""+baseURL+"\"\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	cmd := exec.Command(os.Args[0], args...)

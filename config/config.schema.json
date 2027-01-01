@@ -160,6 +160,9 @@
     "include_environment_context_time": {
       "type": "boolean"
     },
+    "include_permissions_instructions": {
+      "type": "boolean"
+    },
     "instructions": {
       "type": "string"
     },

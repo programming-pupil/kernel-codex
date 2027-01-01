@@ -58,7 +58,7 @@ func TestExecAgentsMD(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			home, cwd := rulesHere(t, "")
-			if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte(strings.ReplaceAll(tt.config, "ROOT", filepath.Dir(cwd))), 0o666); err != nil {
+			if err := os.WriteFile(filepath.Join(home, "config.toml"), []byte("include_permissions_instructions = false\n"+strings.ReplaceAll(tt.config, "ROOT", filepath.Dir(cwd))), 0o666); err != nil {
 				t.Fatal(err)
 			}
 			m := modeltest.NewFunc(t, func(int, model.Prompt) modeltest.Reply { return modeltest.Answer("在。") })
@@ -97,7 +97,7 @@ func TestExecAgentsMDCut(t *testing.T) {
 // TestPromptInputAgentsMD: debug prompt-input -blocks says which files the
 // rules are from, and how much of each the model gets.
 func TestPromptInputAgentsMD(t *testing.T) {
-	home, cwd := rulesHere(t, "project_doc_max_bytes = 30\n")
+	home, cwd := rulesHere(t, "include_permissions_instructions = false\nproject_doc_max_bytes = 30\n")
 	var stdout, stderr bytes.Buffer
 	if code := run([]string{"debug", "prompt-input", "-blocks", "你好"}, &stdout, &stderr); code != 0 {
 		t.Fatalf("exit code = %d, stderr: %s", code, stderr.String())

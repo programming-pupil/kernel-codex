@@ -434,6 +434,10 @@ type Values struct {
 	// true, as in Codex. Lesson 80.
 	IncludeEnvironmentContext     *bool `toml:"include_environment_context"`
 	IncludeEnvironmentContextTime *bool `toml:"include_environment_context_time"`
+	// IncludePermissionsInstructions, if false, keeps from the model what runs at once, what
+	// the user is asked about, and what they agreed to already. It changes nothing of what
+	// runs. Not set: true, as in Codex. Lesson 113.
+	IncludePermissionsInstructions *bool `toml:"include_permissions_instructions"`
 	// ResponsesAPIMetadata is the user's own metadata: it goes with each
 	// request, in the turn's metadata, for whoever reads the requests on
 	// the way or at the server; the model never sees it. A project may

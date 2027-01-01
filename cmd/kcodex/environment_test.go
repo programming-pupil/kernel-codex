@@ -64,7 +64,7 @@ func TestExecEnvironment(t *testing.T) {
 // TestPromptInputEnvironment: debug prompt-input shows all of it, and whose
 // words they are.
 func TestPromptInputEnvironment(t *testing.T) {
-	configHome(t, "", "")
+	configHome(t, "include_permissions_instructions = false\n", "")
 	workDir(t)
 	var stdout, stderr bytes.Buffer
 	if code := run([]string{"debug", "prompt-input", "-blocks", "你好"}, &stdout, &stderr); code != 0 {

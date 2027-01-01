@@ -58,7 +58,7 @@ func TestExecAddedInstructions(t *testing.T) {
 // TestInstructionsKeyLater: like the file, the text takes the place of what the
 // session started with, and is told right before what the user adds to it.
 func TestInstructionsKeyLater(t *testing.T) {
-	configHome(t, "", "")
+	configHome(t, "include_permissions_instructions = false\n", "")
 	workDir(t)
 	m := modeltest.New(t, modeltest.Answer("一。"), modeltest.Answer("二。"))
 	useModel(t, m)
@@ -119,7 +119,7 @@ func TestExecManagedInstructions(t *testing.T) {
 // TestPromptInputWhose: -blocks says of each block whose it is: which key, in
 // which file; what a program brought, under its key.
 func TestPromptInputWhose(t *testing.T) {
-	home, _ := rulesHere(t, "instructions = \"你是店员。\"\ndeveloper_instructions = \"注释用英文写。\"\n")
+	home, _ := rulesHere(t, "include_permissions_instructions = false\ninstructions = \"你是店员。\"\ndeveloper_instructions = \"注释用英文写。\"\n")
 	req := requirements(t, "additional_developer_instructions = \"不改生产库。\"\n")
 	shown := func(args ...string) string {
 		t.Helper()

@@ -143,7 +143,7 @@ func TestDebugTokensUsage(t *testing.T) {
 // TestBlocksTokens: -blocks says of each item about how many tokens it has,
 // and of all of them.
 func TestBlocksTokens(t *testing.T) {
-	configHome(t, "include_environment_context = false\n", "")
+	configHome(t, "include_environment_context = false\ninclude_permissions_instructions = false\n", "")
 	workDir(t)
 	var stdout, stderr bytes.Buffer
 	if code := run([]string{"debug", "prompt-input", "-blocks", "你好"}, &stdout, &stderr); code != 0 {
