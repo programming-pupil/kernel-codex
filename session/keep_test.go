@@ -134,6 +134,44 @@ func TestFromNowOn(t *testing.T) {
 	}
 }
 
+// TestFromNowOnTold: the model hears of it in the next request, and of that alone; in the next
+// session with the first.
+func TestFromNowOnTold(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "shop.rules")
+	told := func(m *modeltest.Model, n int) (all []string) {
+		for _, it := range m.Prompts()[n].Input {
+			if it.Role == "developer" && strings.Contains(it.Content[0].Text, "permissions") {
+				all = append(all, it.Content[0].Text)
+			}
+		}
+		return all
+	}
+	for _, tt := range []struct {
+		line  string
+		first int // how many there are in the first request
+		then  string
+	}{{"touch b.txt", 0, "\n- \"touch\"\n"}, {"mkdir d", 1, "\n- \"mkdir\"\n"}} {
+		m := modeltest.New(t, modeltest.Calls(execCall(t, "c1", tt.line)), modeltest.Answer("好了。"))
+		s, _ := shelled(t, m, func(c *Config) { c.Remember, c.TellPermissions = keeperAt(t, path), true })
+		begin(t, s, "做吧")
+		_, _, q, _ := settled(t, s)
+		say(t, s, q.ID, approval.ApprovedFromNowOn, "")
+		settled(t, s)
+		first, then := told(m, 0), told(m, 1)
+		if len(first) != 1 || strings.Count(first[0], "\n- \"") != tt.first || len(then) != 2 || strings.Count(then[1], "\n- \"") != 1 ||
+			!strings.Contains(then[1], "one of these too: ") || !strings.Contains(then[1], tt.then) {
+			t.Errorf("%s: told %q\nand then %q", tt.line, first, then)
+		}
+		text, err := os.ReadFile(path) // by hand: this one lets nothing run, and is not told
+		if err == nil {
+			err = os.WriteFile(path, append(text, "prefix_rule([\"npm\"])\n"...), 0o644)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 // TestFromNowOnCannotBe: what the user was not shown they cannot say yes to, whoever asks for it;
 // and the question is still open.
 func TestFromNowOnCannotBe(t *testing.T) {

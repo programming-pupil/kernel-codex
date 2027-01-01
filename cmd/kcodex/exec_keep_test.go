@@ -188,6 +188,25 @@ func TestExecKeepsElsewhere(t *testing.T) {
 	}
 }
 
+// TestKeptSeen: what shows a request before it is sent, and the tools, goes by what was kept as
+// exec does.
+func TestKeptSeen(t *testing.T) {
+	bashed(t, nil)
+	m := modeltest.New(t, modeltest.Calls(shellCall("c1", "touch a.txt", "")), modeltest.Answer("好了。"))
+	if _, screen, _ := looking(t, m, "p\n"); !strings.Contains(screen, "\nkept in ") {
+		t.Fatal(screen)
+	}
+	if code, out, errs := runKcodex(t, "debug", "prompt-input", "-blocks", "做吧"); code != 0 || !strings.Contains(out, "said yes, from now on, to every command") {
+		t.Errorf("exit %d\n%s%s", code, out, errs)
+	}
+	for _, there := range []bool{true, false} { // and once it is taken back
+		if code, out, errs := runKcodex(t, "debug", "tools", "-c", "approval_policy=never", "-disable", "read_only_commands"); code != 0 || strings.Contains(out, "exec_command") != there {
+			t.Errorf("it is there %v: exit %d\n%s%s", there, code, out, errs)
+		}
+		runKcodex(t, "execpolicy", "remove", "touch")
+	}
+}
+
 // TestExecPolicyRemoveAllTheSame: taken back, and it runs all the same: the user hears why.
 func TestExecPolicyRemoveAllTheSame(t *testing.T) {
 	workDir(t)

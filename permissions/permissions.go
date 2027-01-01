@@ -22,6 +22,7 @@ package permissions
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -60,6 +61,9 @@ type State struct {
 	// Rules are the user's for commands, and those of whoever else has a say. They are the
 	// same as long as the session is open. Lesson 115.
 	Rules *execpolicy.Policy
+	// Kept are those the user said yes to from now on, oldest first: in this project, before the
+	// session or while it goes on. They let run what begins so whatever Who is. Lesson 116.
+	Kept *execpolicy.Policy
 	// Shell and Login are how a command is started that does not say.
 	Shell string
 	Login bool
@@ -99,7 +103,7 @@ func (section) Kind() fragment.Kind { return fragment.Permissions }
 // gone too: what the user does not agree to any more, as the session was opened again,
 // cannot be taken out of a list but by another list.
 func (s section) Say(told []string) string {
-	last, listed := s.standing(told)
+	last, listed, begun := s.standing(told)
 	switch {
 	case s.Who == Untold && (last == "" || last == goneUntold), s.Who == Unasked && !s.held() && (last == "" || last == goneUnasked):
 		return ""
@@ -112,8 +116,11 @@ func (s section) Say(told []string) string {
 	case last != s.rules(false) && last != s.rules(true):
 		return s.whole(true)
 	}
-	all := s.lines()
-	if slices.ContainsFunc(listed, func(line string) bool { return !slices.Contains(all, line) }) {
+	all, kept := s.lines(), s.kept()
+	gone := func(listed, all []string) bool {
+		return slices.ContainsFunc(listed, func(line string) bool { return !slices.Contains(all, line) })
+	}
+	if gone(listed, all) || gone(begun, kept) {
 		return s.whole(true)
 	}
 	// What is older than the last one it knows was left out: there were too many.
@@ -124,24 +131,33 @@ func (s section) Say(told []string) string {
 			break
 		}
 	}
-	if len(newer) == 0 {
-		return ""
+	text := ""
+	if len(newer) > 0 {
+		text = s.agreed(true) + "\n" + list(newer, maxLines, maxBytes)
 	}
-	return s.agreed(true) + "\n" + list(newer)
+	if kept = slices.DeleteFunc(newest(kept), func(line string) bool { return slices.Contains(begun, line) }); len(kept) > 0 {
+		text = cmp.Or(text, "\n") + s.begin(kept, true)
+	}
+	return text
 }
 
 // standing is what a model goes by that was told told: the rules of the last message that
-// has any, and the lines of its list and of those that came after it. rules is "" if it
-// was told nothing.
-func (s State) standing(told []string) (rules string, listed []string) {
+// has any, and the lines of its list and of those that came after it, and begun, of its other
+// list. rules is "" if it was told nothing.
+func (s State) standing(told []string) (rules string, listed, begun []string) {
 	for _, body := range slices.Backward(told) {
+		body, kept := cutKept(body)
+		begun = append(kept, begun...)
+		if body == "\n" {
+			continue
+		}
 		before, lines := cut(body)
 		listed = append(lines, listed...)
 		if !strings.HasPrefix(before, alsoAgreed) {
-			return strings.TrimSuffix(before, s.agreed(false)), listed
+			return strings.TrimSuffix(before, s.agreed(false)), listed, begun
 		}
 	}
-	return "", listed
+	return "", listed, begun
 }
 
 // cut is body without its list, and the lines of that.
@@ -159,11 +175,11 @@ func cut(body string) (before string, lines []string) {
 // mark is in front of each line of the list, and of no other line.
 const mark = "- "
 
-// list is lines as they are told, the newest if there are too many.
-func list(lines []string) string {
+// list is lines as they are told, the newest if there are more than most, or than size bytes.
+func list(lines []string, most, size int) string {
 	var text string
 	for i, line := range slices.Backward(lines) {
-		if len(lines)-i > maxLines || len(text)+len(line) > maxBytes {
+		if len(lines)-i > most || len(text)+len(line) > size {
 			break
 		}
 		text = mark + line + "\n" + text
@@ -173,11 +189,16 @@ func list(lines []string) string {
 
 // whole is all of it; again: to a model that was told something else before.
 func (s State) whole(again bool) string {
-	all := s.lines()
-	if len(all) == 0 {
-		return s.rules(again) + "\n"
+	text := s.rules(again)
+	if all := s.lines(); len(all) > 0 {
+		text += s.agreed(false) + "\n" + list(all, maxLines, maxBytes)
+	} else {
+		text += "\n"
 	}
-	return s.rules(again) + s.agreed(false) + "\n" + list(all)
+	if all := newest(s.kept()); len(all) > 0 {
+		text += s.begin(all, false)
+	}
+	return text
 }
 
 // lines are what the user agreed to, a line for each: what the model has to write. A

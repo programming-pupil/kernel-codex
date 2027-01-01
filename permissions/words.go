@@ -91,7 +91,7 @@ func (s State) rules(again bool) string {
 const (
 	unasked    = "Every call runs at once, and nobody is asked."
 	ruled      = "\nBut for some commands there is a rule. It goes by the words that a command begins with, whatever follows; a|b is a or b."
-	ruledFree  = " At once, with nobody asked, runs %s. But only in a line where each other command has such a rule too, or only looks, and with plain words: no variable, no $(…), no > to a file."
+	ruledFree  = " At once, with nobody asked, runs %s. But only with " + plain + ", and in a line where each other command has such a rule too"
 	ruledAsked = " The user is asked each time about %s."
 	ruledAlone = " A person has to be asked each time about %s: so that does not run."
 	ruledOut   = " What never runs, whoever asks for it, is %s. Do not try it. Where the reason names another way, that one is right: take it. Where it names none, do not bring about the same in other words: do the rest, and say in your answer what you left."
@@ -123,6 +123,12 @@ func (s State) ruled() string {
 		}
 		if all := rulesOf(s.Rules, part.decision); all != "" {
 			text += fmt.Sprintf(part.says, all)
+			if part.decision == execpolicy.Allow {
+				if s.Looks {
+					text += looks // Lesson 116
+				}
+				text += "."
+			}
 		}
 	}
 	if text == "" {
