@@ -58,6 +58,8 @@ type State struct {
 	// Agreed is what the user agreed to for as long as the session goes on, oldest first.
 	// It runs whatever Who is.
 	Agreed []approval.Request
+	// Files are what may be read and changed. Lesson 119.
+	Files Files
 	// Rules are the user's for commands, and those of whoever else has a say. They are the
 	// same as long as the session is open. Lesson 115.
 	Rules *execpolicy.Policy
@@ -89,9 +91,10 @@ func (s State) Section() worldstate.Section {
 	return worldstate.After(fragment.ModelInstructions, section{s}, s.whole(true))
 }
 
-// held says whether rules stop some calls though every other one runs, and nobody is asked.
+// held says whether rules stop some calls though every other one runs, and nobody is asked; or some files are
+// not to be had (Lesson 119).
 func (s State) held() bool {
-	return s.Who == Unasked && s.Rules.Has(execpolicy.Prompt, execpolicy.Forbidden)
+	return s.Who == Unasked && (s.Rules.Has(execpolicy.Prompt, execpolicy.Forbidden) || s.Files.Tell)
 }
 
 type section struct{ State }

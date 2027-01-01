@@ -51,10 +51,14 @@ const (
 
 // rules are all but the list; again: to a model that was told something else before.
 func (s State) rules(again bool) string {
-	text := "\n"
-	if again {
+	text, files := "\n", s.files()
+	switch {
+	case again && files != "": // Lesson 119
+		text += nowFiles
+	case again:
 		text += now
 	}
+	text += files
 	switch {
 	case s.Who == User && s.Looks:
 		return text + asked + askedLooks + s.ruled()

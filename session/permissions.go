@@ -1,8 +1,10 @@
 package session
 
 import (
+	"reflect"
 	"slices"
 
+	"github.com/programming-pupil/kernel-codex/access"
 	"github.com/programming-pupil/kernel-codex/approval"
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/execpolicy"
@@ -25,7 +27,8 @@ import (
 func (tc *turnContext) permissions(items []codexapi.Item) worldstate.Section {
 	c := &tc.cfg
 	who := c.whoAgrees()
-	if (who == permissions.Never || who == permissions.Nobody) && fragment.Last(items, fragment.Permissions) < 0 && !c.changes() {
+	files := tc.files(items)
+	if (who == permissions.Never || who == permissions.Nobody) && fragment.Last(items, fragment.Permissions) < 0 && !c.changes() && (!files.Tell || !c.showsFiles()) {
 		return nil
 	}
 	var rules, kept *execpolicy.Policy // they are for commands: Lesson 115
@@ -39,6 +42,7 @@ func (tc *turnContext) permissions(items []codexapi.Item) worldstate.Section {
 	sh, login, _ := c.commands(nil).ForCall("", nil) // a call that names no shell: no error
 	return permissions.State{
 		Who:    who,
+		Files:  files,
 		Looks:  len(c.ReadOnly.Names()) > 0,
 		Agreed: tc.approvals.sofar(),
 		Rules:  rules, Kept: kept,
@@ -50,6 +54,40 @@ func (tc *turnContext) permissions(items []codexapi.Item) worldstate.Section {
 // (approval.Must).
 func (c *Config) changes() bool {
 	return slices.ContainsFunc([]string{"exec_command", "apply_patch"}, c.Offers(c.model()))
+}
+
+// showsFiles says whether the model has a tool that shows it what is in a folder, or in a file.
+func (c *Config) showsFiles() bool {
+	return slices.ContainsFunc([]string{"read_file", "list_dir", "view_image"}, c.Offers(c.model()))
+}
+
+// files are what may be read and changed in this turn: what its door goes by. Lesson 119.
+func (tc *turnContext) files(items []codexapi.Item) (f permissions.Files) {
+	p := tc.cfg.Permissions
+	told := false
+	for body := range fragment.Told(items, fragment.Permissions) {
+		told = told || permissions.OfFiles(body)
+	}
+	matters := access.Profile.Holds
+	if tc.cfg.Approvals == ApprovalsOff {
+		matters = access.Profile.Shuts // the rest has been agreed to
+	}
+	f.Tell = told || slices.ContainsFunc(p.Others(), matters)
+	if p.Holds() && matters(p.Profile) && !f.Tell { // not what a session has that was given nothing
+		f.Tell = p.Profile.Roots != nil || !reflect.DeepEqual(p.Profile.Files, access.Default().Files)
+	}
+	d, err := tc.cfg.door(tc.sessionID, tc.saving.folder)
+	if err != nil || !f.Tell { // with the error, the turn does not run
+		return f
+	}
+	for _, t := range d.Tables() {
+		said := permissions.Table{Limit: t.Limit, Partial: t.Partial}
+		for _, l := range d.Lines(t) {
+			said.Lines = append(said.Lines, permissions.Line(l))
+		}
+		f.Tables = append(f.Tables, said)
+	}
+	return f
 }
 
 // whoAgrees is approve's order: the policy, then whether anybody is there.
