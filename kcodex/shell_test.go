@@ -31,7 +31,7 @@ func TestShellSnapshot(t *testing.T) {
 			return modeltest.Calls(modeltest.Call(id, "exec_command", string(args)))
 		}
 		h := kcodextest.NewWith(t, kcodextest.Options{Layer: l, Config: kcodex.Config{
-			Tools: []kcodex.Tool{kcodex.ExecCommand()}, Cwd: dir,
+			BypassApprovals: true, Tools: []kcodex.Tool{kcodex.ExecCommand()}, Cwd: dir,
 			Shell: bash, SnapshotDir: filepath.Join(dir, "shell_snapshots"), CommandEnv: kcodex.CommandEnv{Base: env}}},
 			call("c1"), modeltest.Answer("有。"), call("c2"), modeltest.Answer("没有。"))
 		for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(5 * time.Millisecond) {

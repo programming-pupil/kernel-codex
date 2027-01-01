@@ -61,7 +61,7 @@ func TestCompactTellsAgain(t *testing.T) {
 	cfg := allSorts(m, top, filepath.Join(t.TempDir(), "sessions"))
 	cfg.Environment = &kcodex.Environment{}
 	cfg.TimeReminder, cfg.Clock = time.Hour, &wall{at: evening}
-	cfg.Tools = []kcodex.Tool{kcodex.ExecCommand(), kcodex.WriteStdin()}
+	cfg.Tools, cfg.BypassApprovals = []kcodex.Tool{kcodex.ExecCommand(), kcodex.WriteStdin()}, true
 	cfg.Features = map[string]bool{"command_sessions_world_state": true, "untrusted_as_tool_output": false}
 	cfg.ToolSearchFrom = 1
 	cfg.RunDynamicTool = func(context.Context, kcodex.DynamicToolCall) (kcodex.ToolResult, error) {

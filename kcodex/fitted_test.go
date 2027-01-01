@@ -26,7 +26,7 @@ func inTightRoom(t *testing.T, calls []codexapi.Item, change func(*kcodex.Config
 		c.Usage = &codexapi.Usage{InputTokens: 11_900, OutputTokens: 100, TotalTokens: 12_000}
 	}), modeltest.Calls(calls...), modeltest.Answer("看完了。"))
 	home := t.TempDir()
-	cfg := kcodex.Config{Model: m, ModelName: "gpt-6-luna", Cwd: home, OutputsDir: filepath.Join(home, "outputs"), Tools: []kcodex.Tool{kcodex.ExecCommand(), kcodex.CodeMode()},
+	cfg := kcodex.Config{Model: m, ModelName: "gpt-6-luna", BypassApprovals: true, Cwd: home, OutputsDir: filepath.Join(home, "outputs"), Tools: []kcodex.Tool{kcodex.ExecCommand(), kcodex.CodeMode()},
 		ToolMode: kcodex.ToolModeCodeMode}
 	cfg.ModelOverrides.ContextWindow = 20_000
 	cfg.Features = map[string]bool{"fitted_outputs": true}
@@ -72,7 +72,7 @@ func TestFittedCommand(t *testing.T) {
 	m := modeltest.New(t, modeltest.Calls(modeltest.Call("c1", "exec_command", prints)).Completing(func(c *codexapi.Completed) {
 		c.Usage = &codexapi.Usage{InputTokens: 11_900, OutputTokens: 100, TotalTokens: 12_000}
 	}), modeltest.Answer("看完了。"))
-	cfg := kcodex.Config{Model: m, ModelName: "gpt-6-luna", Cwd: home, OutputsDir: filepath.Join(home, "outputs"), Tools: []kcodex.Tool{kcodex.ExecCommand()}}
+	cfg := kcodex.Config{Model: m, ModelName: "gpt-6-luna", BypassApprovals: true, Cwd: home, OutputsDir: filepath.Join(home, "outputs"), Tools: []kcodex.Tool{kcodex.ExecCommand()}}
 	cfg.ModelOverrides.ContextWindow, cfg.Features = 20_000, map[string]bool{"auto_compaction": false} // over the line, and no summary
 	a, err := kcodex.New(cfg)
 	if err != nil {

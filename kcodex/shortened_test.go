@@ -67,7 +67,7 @@ func pages(n int, p model.Prompt) modeltest.Reply {
 func shorter(t *testing.T, m model.Model) (kcodex.Config, string) {
 	home := t.TempDir()
 	return kcodex.Config{Model: m, ModelName: "gpt-6-luna", Cwd: home, SessionsDir: filepath.Join(home, "sessions"), OutputsDir: filepath.Join(home, "outputs"),
-		Tools: []kcodex.Tool{pager(), kcodex.ExecCommand(), kcodex.ViewImage(nil)}}, home
+		BypassApprovals: true, Tools: []kcodex.Tool{pager(), kcodex.ExecCommand(), kcodex.ViewImage(nil)}}, home
 }
 
 // isShort counts the results in items that are short, and those that are not. All of each

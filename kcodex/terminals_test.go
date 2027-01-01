@@ -26,7 +26,7 @@ func TestAgentBackgroundTerminals(t *testing.T) {
 		dir := t.TempDir()
 		args, _ := json.Marshal(map[string]any{"cmd": "echo $$ > pid; sleep 30", "workdir": dir, "yield_time_ms": 250})
 		h := kcodextest.NewWith(t, kcodextest.Options{Layer: l,
-			Config: kcodex.Config{Tools: []kcodex.Tool{kcodex.ExecCommand(), kcodex.WriteStdin()}}},
+			Config: kcodex.Config{BypassApprovals: true, Tools: []kcodex.Tool{kcodex.ExecCommand(), kcodex.WriteStdin()}}},
 			modeltest.Calls(modeltest.Call("c1", "exec_command", string(args))),
 			modeltest.Answer("在后台跑着，会话 1000。"))
 		if _, err := h.Run("后台跑个任务"); err != nil {
@@ -60,7 +60,7 @@ func TestAgentBackgroundTerminals(t *testing.T) {
 func TestUnifiedExecTTY(t *testing.T) {
 	for _, l := range kcodextest.Layers {
 		h := kcodextest.NewWith(t, kcodextest.Options{Layer: l,
-			Config: kcodex.Config{Tools: []kcodex.Tool{kcodex.ExecCommand(), kcodex.WriteStdin()}}},
+			Config: kcodex.Config{BypassApprovals: true, Tools: []kcodex.Tool{kcodex.ExecCommand(), kcodex.WriteStdin()}}},
 			modeltest.Answer("有。"), modeltest.Answer("没有。"))
 		if _, err := h.Run("有终端吗？"); err != nil {
 			t.Fatal(err)

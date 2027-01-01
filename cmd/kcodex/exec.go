@@ -768,6 +768,7 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	ac.Model, ac.Tools = m, execTools(root, *shell, cfg.Tools, cfg.Features)
+	ac.BypassApprovals = *shell // Lesson 110: -yolo, and nobody is asked
 	if err := sayAsExec(&ac, stack, cfg); err != nil {
 		fmt.Fprintln(stderr, "kcodex:", err)
 		return 1

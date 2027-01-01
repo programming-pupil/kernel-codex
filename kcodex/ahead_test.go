@@ -301,6 +301,7 @@ func TestAheadWhole(t *testing.T) {
 	}, func(c *kcodex.Config) {
 		c.ModelOverrides.AutoCompactTokenLimit, c.OutputsDir = 20_000, filepath.Join(t.TempDir(), "tool_outputs")
 		c.Tools = append(c.Tools, kcodex.ExecCommand()) // to read a file with
+		c.BypassApprovals = true
 	})
 	s := a.Start(t.Context())
 	defer s.Close()

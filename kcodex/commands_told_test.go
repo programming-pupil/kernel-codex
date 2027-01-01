@@ -51,7 +51,7 @@ func ends(t *testing.T, s *kcodex.Session, dir string) {
 // those.
 func shellConfig(m kcodex.Model) kcodex.Config {
 	return kcodex.Config{Model: m, ModelName: "gpt-6-luna", Store: threadstore.NewMemory(nil),
-		Tools: []kcodex.Tool{kcodex.ExecCommand(), kcodex.WriteStdin()}}
+		BypassApprovals: true, Tools: []kcodex.Tool{kcodex.ExecCommand(), kcodex.WriteStdin()}}
 }
 
 // toldCommands is what the request n, from 1, says of the commands: what comes

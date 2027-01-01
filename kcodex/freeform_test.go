@@ -76,7 +76,7 @@ func TestApplyPatchForm(t *testing.T) {
 				t.Fatal(err)
 			}
 			h := kcodextest.NewWith(t, kcodextest.Options{Layer: tt.layer,
-				Config: kcodex.Config{ModelName: tt.model, Cwd: dir, Tools: []kcodex.Tool{kcodex.ApplyPatch()}}},
+				Config: kcodex.Config{BypassApprovals: true, ModelName: tt.model, Cwd: dir, Tools: []kcodex.Tool{kcodex.ApplyPatch()}}},
 				modeltest.Calls(tt.call), modeltest.Answer("改好了。"))
 			if _, err := h.Run("把 one 改成 two"); err != nil {
 				t.Fatal(err)
@@ -112,7 +112,7 @@ func TestFreeformSaved(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(work, "a.txt"), []byte("one \"1\"\n"), 0o666); err != nil {
 		t.Fatal(err)
 	}
-	cfg := kcodex.Config{ModelName: "gpt-6.2-sol", Cwd: work, SessionsDir: dir, Tools: []kcodex.Tool{kcodex.ApplyPatch()}}
+	cfg := kcodex.Config{BypassApprovals: true, ModelName: "gpt-6.2-sol", Cwd: work, SessionsDir: dir, Tools: []kcodex.Tool{kcodex.ApplyPatch()}}
 	first := modeltest.New(t, modeltest.Calls(modeltest.CustomCall("call_1", "apply_patch", onePatch)), modeltest.Answer("改好了。"))
 	cfg.Model = first
 	a, err := kcodex.New(cfg)
@@ -173,7 +173,7 @@ func TestFreeformSwitch(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := kcodextest.NewWith(t, kcodextest.Options{Layer: kcodextest.HTTP,
-		Config: kcodex.Config{ModelName: "gpt-6.2-sol", Cwd: dir, Tools: []kcodex.Tool{kcodex.ApplyPatch()}}},
+		Config: kcodex.Config{BypassApprovals: true, ModelName: "gpt-6.2-sol", Cwd: dir, Tools: []kcodex.Tool{kcodex.ApplyPatch()}}},
 		modeltest.Calls(modeltest.CustomCall("call_1", "apply_patch", patchA("one", "two"))), modeltest.Answer("二。"),
 		modeltest.Calls(modeltest.Call("call_2", "apply_patch", string(js))), modeltest.Answer("三。"))
 	if _, err := h.Run("改成 two"); err != nil {

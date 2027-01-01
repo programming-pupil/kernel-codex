@@ -138,6 +138,8 @@ func lookAtExec(c configFlags, l lookAt, stderr io.Writer) (*kc.Agent, config.Va
 		fmt.Fprintln(stderr, "kcodex: warning: model catalog:", err)
 	}
 	ac.Tools = execTools(l.root, l.shell, cfg.Tools, cfg.Features)
+	// As exec has it (Lesson 110).
+	ac.BypassApprovals = l.shell
 	if no := giveImageGen(&ac, cfg, id, prov, l.root, l.shell); no != "" { // Lesson 69
 		fmt.Fprintln(stderr, "kcodex: warning:", no)
 	}

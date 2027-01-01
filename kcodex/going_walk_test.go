@@ -173,7 +173,7 @@ func walkGoing(t *testing.T, seed uint64, saw func(string)) {
 		}))
 	m := &noting{Model: modeltest.NewFunc(t, puppet)}
 	cfg := kcodex.Config{Model: m, ModelName: "gpt-6-luna", AskAsync: true, ToolMode: kcodex.ToolModeCodeMode, SessionsDir: filepath.Join(t.TempDir(), "sessions"),
-		Tools: []kcodex.Tool{kcodex.ExecCommand(), kcodex.WriteStdin(), kcodex.CodeMode(), kcodex.CodeModeWait(), kcodex.Parallel(big()), gate}}
+		BypassApprovals: true, Tools: []kcodex.Tool{kcodex.ExecCommand(), kcodex.WriteStdin(), kcodex.CodeMode(), kcodex.CodeModeWait(), kcodex.Parallel(big()), gate}}
 	cfg.ModelOverrides.ContextWindow = 14_000
 	a, err := kcodex.New(cfg)
 	if err != nil {

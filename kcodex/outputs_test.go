@@ -136,7 +136,7 @@ func TestAllOfItIsSaved(t *testing.T) {
 			outputs := filepath.Join(t.TempDir(), "tool_outputs")
 			o := kcodextest.Options{Layer: kcodextest.Layers[len(kcodextest.Layers)-1], Timeout: time.Minute,
 				Config: kcodex.Config{ModelName: "gpt-6-luna", OutputsDir: outputs,
-					Tools: append(tt.tools, kcodex.ExecCommand(), kcodex.WriteStdin(), kcodex.ReadFile(root), kcodex.ListDir(root))}}
+					BypassApprovals: true, Tools: append(tt.tools, kcodex.ExecCommand(), kcodex.WriteStdin(), kcodex.ReadFile(root), kcodex.ListDir(root))}}
 			if tt.with != nil {
 				tt.with(&o)
 			}

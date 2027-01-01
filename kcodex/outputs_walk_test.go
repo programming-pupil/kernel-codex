@@ -113,7 +113,7 @@ func TestWalkOutputs(t *testing.T) {
 			return now
 		})
 		cfg := kcodex.Config{Model: m, ModelName: "gpt-6-luna", SessionsDir: filepath.Join(home, "sessions"), OutputsDir: outputs, OutputLimits: limits,
-			Tools: []kcodex.Tool{own, kcodex.ReadFile(root), kcodex.ExecCommand(), kcodex.WriteStdin(), kcodex.CodeMode(), kcodex.CodeModeWait()}}
+			BypassApprovals: true, Tools: []kcodex.Tool{own, kcodex.ReadFile(root), kcodex.ExecCommand(), kcodex.WriteStdin(), kcodex.CodeMode(), kcodex.CodeModeWait()}}
 		cfg.ModelOverrides.ToolOutputTokenLimit = 1000 + r.Int64N(1500)
 		cfg.Features = map[string]bool{"shortened_outputs": false} // Lesson 101: what was sent once is not the same then
 		a, err := kcodex.New(cfg)

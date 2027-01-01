@@ -128,7 +128,7 @@ func TestNothingBigGetsIn(t *testing.T) {
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			o := kcodextest.Options{Layer: kcodextest.Layers[len(kcodextest.Layers)-1], Timeout: time.Minute,
-				Config: kcodex.Config{ModelName: "gpt-6-luna", Tools: append(tt.tools, kcodex.ReadFile(root), kcodex.ListDir(root))}}
+				Config: kcodex.Config{ModelName: "gpt-6-luna", BypassApprovals: true, Tools: append(tt.tools, kcodex.ReadFile(root), kcodex.ListDir(root))}}
 			if tt.with != nil {
 				tt.with(&o)
 			}
@@ -209,7 +209,7 @@ func TestWhoDecidesHowMuch(t *testing.T) {
 			}
 			b, _ := json.Marshal(args)
 			h := kcodextest.NewWith(t, kcodextest.Options{Layer: kcodextest.Layers[len(kcodextest.Layers)-1], Timeout: time.Minute,
-				Config: kcodex.Config{ModelName: "gpt-6-luna", Tools: []kcodex.Tool{kcodex.ExecCommand(), kcodex.WriteStdin(), kcodex.ReadFile(root)},
+				Config: kcodex.Config{ModelName: "gpt-6-luna", BypassApprovals: true, Tools: []kcodex.Tool{kcodex.ExecCommand(), kcodex.WriteStdin(), kcodex.ReadFile(root)},
 					ModelOverrides: models.Overrides{ToolOutputTokenLimit: tt.config}}},
 				modeltest.Calls(modeltest.Call("c1", "exec_command", string(b)), modeltest.Call("c2", "read_file", `{"path":"big.log"}`)), modeltest.Answer("好。"))
 			if _, err := h.Run("看看"); err != nil {

@@ -118,7 +118,7 @@ func TestWhatIsWashed(t *testing.T) {
 			t.Run(fmt.Sprintf("%s, off %v", tt.name, off), func(t *testing.T) {
 				o := kcodextest.Options{Layer: kcodextest.Layers[len(kcodextest.Layers)-1], Timeout: time.Minute,
 					Config: kcodex.Config{ModelName: "gpt-6-luna", Features: map[string]bool{"washed_outputs": !off},
-						Tools: []kcodex.Tool{kcodex.ExecCommand(), kcodex.WriteStdin(), kcodex.ReadFile(root), kcodex.CodeMode(), kcodex.CodeModeWait()}}}
+						BypassApprovals: true, Tools: []kcodex.Tool{kcodex.ExecCommand(), kcodex.WriteStdin(), kcodex.ReadFile(root), kcodex.CodeMode(), kcodex.CodeModeWait()}}}
 				if tt.with != nil {
 					tt.with(&o)
 				}

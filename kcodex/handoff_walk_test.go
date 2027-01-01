@@ -185,7 +185,7 @@ func walkHandoff(t *testing.T, seed uint64, saw func(string)) {
 		t.Fatal(err)
 	}
 	m := &noting{Model: modeltest.NewFunc(t, clerk)}
-	cfg := kcodex.Config{Model: m, ModelName: "gpt-6-luna", Cwd: dir, SessionsDir: filepath.Join(dir, "sessions"), Tools: []kcodex.Tool{kcodex.ApplyPatch()},
+	cfg := kcodex.Config{Model: m, ModelName: "gpt-6-luna", BypassApprovals: true, Cwd: dir, SessionsDir: filepath.Join(dir, "sessions"), Tools: []kcodex.Tool{kcodex.ApplyPatch()},
 		Features: map[string]bool{"async_compaction": false, "untrusted_as_tool_output": seed%4 > 0}}
 	a, err := kcodex.New(cfg)
 	if err != nil {

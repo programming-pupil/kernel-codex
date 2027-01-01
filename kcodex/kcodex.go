@@ -129,6 +129,9 @@ type Config struct {
 	// Codex's default. kcodex asks nobody yet: a session keeps it, for
 	// the lessons on approval. Lesson 23.
 	Approval string
+	// BypassApprovals says that every call may run, and nobody is asked. So it is
+	// so far, whether one says so or not; who needs it says so. Lesson 110.
+	BypassApprovals bool
 	// Cwd is each session's working directory, an absolute path. "": the
 	// working directory of the process. The commands the user types run
 	// there (package session, RunUserShellCommand); the facade runs none

@@ -62,7 +62,7 @@ func hoarder(t *testing.T, change ...func(*kcodex.Config)) (home string, m *noti
 			return b.String(), nil
 		})
 	cfg := kcodex.Config{Model: m, ModelName: "gpt-6-luna", Cwd: home, SessionsDir: filepath.Join(home, "sessions"), OutputsDir: filepath.Join(home, "outputs"),
-		Tools: []kcodex.Tool{list, kcodex.ExecCommand(), kcodex.WriteStdin(), kcodex.ViewImage(nil), kcodex.CodeMode()}, ToolMode: kcodex.ToolModeCodeMode}
+		BypassApprovals: true, Tools: []kcodex.Tool{list, kcodex.ExecCommand(), kcodex.WriteStdin(), kcodex.ViewImage(nil), kcodex.CodeMode()}, ToolMode: kcodex.ToolModeCodeMode}
 	for _, f := range change {
 		f(&cfg)
 	}

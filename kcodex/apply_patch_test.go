@@ -30,7 +30,7 @@ func TestApplyPatch(t *testing.T) {
 			t.Fatal(err)
 		}
 		h := kcodextest.NewWith(t, kcodextest.Options{Layer: l,
-			Config: kcodex.Config{Cwd: dir, Tools: []kcodex.Tool{kcodex.ApplyPatch()}}},
+			Config: kcodex.Config{BypassApprovals: true, Cwd: dir, Tools: []kcodex.Tool{kcodex.ApplyPatch()}}},
 			modeltest.Calls(modeltest.Call("c1", "apply_patch", arguments("2"))),
 			modeltest.Calls(modeltest.Call("c2", "apply_patch", arguments("two"))),
 			modeltest.Answer("改好了。"))

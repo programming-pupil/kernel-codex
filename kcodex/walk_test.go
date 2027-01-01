@@ -38,7 +38,7 @@ func TestPastedEach(t *testing.T) {
 		m := &noting{Model: modeltest.New(t, modeltest.Answer("好。"), modeltest.Answer("好。"), modeltest.Answer("好。"))}
 		cfg := allSorts(m, top, dir)
 		cfg.TimeReminder, cfg.Clock = time.Hour, &wall{at: evening}
-		cfg.Tools = []kcodex.Tool{kcodex.ExecCommand(), kcodex.WriteStdin()}
+		cfg.Tools, cfg.BypassApprovals = []kcodex.Tool{kcodex.ExecCommand(), kcodex.WriteStdin()}, true
 		cfg.Features = map[string]bool{"command_sessions_world_state": true}
 		a, err := kcodex.New(cfg)
 		if err != nil {

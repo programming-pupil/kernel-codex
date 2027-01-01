@@ -22,7 +22,7 @@ func TestCommandEnv(t *testing.T) {
 			Base:   []string{"PATH=/usr/bin:/bin", "DEMO_API_KEY=made-up", "DEMO_REGION=eu-1"},
 		}
 		h := kcodextest.NewWith(t, kcodextest.Options{Layer: l,
-			Config: kcodex.Config{Tools: []kcodex.Tool{kcodex.ExecCommand()}, CommandEnv: env}},
+			Config: kcodex.Config{BypassApprovals: true, Tools: []kcodex.Tool{kcodex.ExecCommand()}, CommandEnv: env}},
 			modeltest.Calls(modeltest.Call("c1", "exec_command",
 				`{"cmd":"echo ${DEMO_API_KEY-unset} $DEMO_REGION $DEMO_TENANT"}`)),
 			modeltest.Answer("看完了。"))

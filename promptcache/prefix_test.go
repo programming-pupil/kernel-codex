@@ -1270,7 +1270,7 @@ func TestPrefix(t *testing.T) {
 			}
 			t.Cleanup(func() { _ = root.Close() })
 			cfg := kcodex.Config{APIKey: "test", BaseURL: s.api.URL(), ModelName: "gpt-6.2-sol", Effort: "low",
-				Instructions: "你是跑堂。", Tools: []kcodex.Tool{kcodex.ReadFile(root)}, SessionsDir: s.dir}
+				Instructions: "你是跑堂。", Tools: []kcodex.Tool{kcodex.ReadFile(root)}, SessionsDir: s.dir, BypassApprovals: true}
 			if tt.config != nil {
 				tt.config(&cfg)
 			}
