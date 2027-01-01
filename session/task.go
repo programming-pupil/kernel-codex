@@ -364,7 +364,7 @@ func (tc *turnContext) leg(ctx context.Context, m models.Info, cfg engine.Config
 	// What the turn's calls get to know of it: where it runs, the
 	// session's commands, how much of a tool's output its model keeps
 	// (Lesson 50), which environment its commands get (Lesson 53), in which
-	// shell (Lesson 54), where it adds up its changes (Lesson 57), who is
+	// shell (Lesson 54), which of them nobody is asked about (Lesson 111), where it adds up its changes (Lesson 57), who is
 	// told of its plan (Lesson 58), what pictures its model takes (Lesson
 	// 59), how to ask the user (Lessons 61 and 62), how to search the web
 	// (Lesson 64), which tools there are to look for (Lesson 65), how to
@@ -374,7 +374,7 @@ func (tc *turnContext) leg(ctx context.Context, m models.Info, cfg engine.Config
 	// how (Lesson 70), which scripts run on (Lesson 72), and where the outputs
 	// go that are too long for the model (Lesson 92).
 	turn := tools.Turn{Cwd: tc.cfg.Cwd, Terminals: tc.terminals, Truncation: m.TruncationPolicy,
-		NoTTY: tc.cfg.NoTTY, Env: tc.cfg.CommandEnv, ThreadID: tc.sessionID, Shell: tc.shell, Diff: tc.diff,
+		NoTTY: tc.cfg.NoTTY, Env: tc.cfg.CommandEnv, ThreadID: tc.sessionID, Shell: tc.shell, Looks: tc.cfg.ReadOnly, Diff: tc.diff,
 		Plan:   func(u plan.Update) { tc.emit(TurnEvent{engine.PlanUpdate{Update: u}}) },
 		Images: tc.images, NoImages: tc.noImages, Ask: tc.ask, Deferred: b.later, Dynamic: tc.callHost, Gone: tc.gone,
 		Scriptable: b.scripts, Nested: engine.Nested, Cells: tc.cells, Outlive: engine.Outlive,

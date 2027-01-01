@@ -27,6 +27,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/models"
 	"github.com/programming-pupil/kernel-codex/promptcache"
 	"github.com/programming-pupil/kernel-codex/quota"
+	"github.com/programming-pupil/kernel-codex/readonly"
 	"github.com/programming-pupil/kernel-codex/rollout"
 	"github.com/programming-pupil/kernel-codex/shellenv"
 	"github.com/programming-pupil/kernel-codex/spill"
@@ -224,6 +225,9 @@ type Config struct {
 	// takes. The zero Approvals: nobody is, and every call runs. Lesson 110.
 	Approvals       Approvals
 	ApprovalTimeout time.Duration
+	// ReadOnly are the commands that run without anybody being asked, for they only look;
+	// nil: none does. Lesson 111.
+	ReadOnly *readonly.List
 	// Approval and Cwd are the approval policy and the working directory
 	// the session starts with; with Engine.ModelName and the effort of
 	// Engine.Reasoning, they are its Settings, which UpdateSettings

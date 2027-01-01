@@ -41,6 +41,7 @@ import (
 	"github.com/programming-pupil/kernel-codex/instructions"
 	"github.com/programming-pupil/kernel-codex/model"
 	"github.com/programming-pupil/kernel-codex/models"
+	"github.com/programming-pupil/kernel-codex/readonly"
 	"github.com/programming-pupil/kernel-codex/rollout"
 	"github.com/programming-pupil/kernel-codex/session"
 	"github.com/programming-pupil/kernel-codex/state"
@@ -156,6 +157,13 @@ type Config struct {
 	// It is no sandbox. The user agrees to a command, and what that does is up to
 	// the programs it starts. Lesson 110.
 	Approve func(ctx context.Context, r ApprovalRequest) (ApprovalAnswer, error)
+	// ReadOnly are the commands that run without Approve being asked, and where nobody is
+	// there to be asked: they only look. nil: readonly.Known. readonly.Parse makes another,
+	// with the program's own commands below the lines of readonly.Default; &readonly.List{}
+	// has none on it. Lesson 111.
+	//
+	// It saves questions, and keeps nothing out: a command is read, not watched.
+	ReadOnly *readonly.List
 	// ApprovalTimeout is how long a call waits for Approve; past it, it does not
 	// run, and the turn goes on. 0: as long as it takes.
 	ApprovalTimeout time.Duration
@@ -676,6 +684,8 @@ type Agent struct {
 	snapshotDir string
 	// neverCompact is Config.AutoCompact.Off: setFeatures reads it. Lesson 96.
 	neverCompact bool
+	// readOnly is Config.ReadOnly, or readonly.Known. Lesson 111.
+	readOnly *readonly.List
 	// ahead is Config.AutoCompact.Ahead, or what that is if nobody says. Lesson 104.
 	ahead int
 	// idle is the same of Config.AutoCompact.Idle. Lesson 105.
@@ -726,6 +736,10 @@ func (a *Agent) setFeatures(c *session.Config, on features.Set) {
 	c.ShortenOutputs = on.Enabled(features.ShortenedOutputs)
 	c.FitOutputs = on.Enabled(features.FittedOutputs) // Lesson 106
 	c.TellRemaining = on.Enabled(features.TokenBudget)
+	c.ReadOnly = nil
+	if on.Enabled(features.ReadOnlyCommands) { // Lesson 111
+		c.ReadOnly = a.readOnly
+	}
 	c.AutoCompact.Off = a.neverCompact || !on.Enabled(features.AutoCompaction)
 	c.AutoCompact.Ahead = 0
 	if on.Enabled(features.AsyncCompaction) { // Lesson 104
@@ -1047,6 +1061,7 @@ func New(cfg Config) (*Agent, error) {
 		snapshotDir:      cfg.SnapshotDir,
 		outputsDir:       cfg.OutputsDir,
 		neverCompact:     cfg.AutoCompact.Off,                                 // Lesson 96
+		readOnly:         cmp.Or(cfg.ReadOnly, readonly.Known),                // Lesson 111
 		ahead:            cmp.Or(cfg.AutoCompact.Ahead, compact.AheadPercent), // Lesson 104
 		idle:             cmp.Or(cfg.AutoCompact.Idle, compact.BeforeGone),    // Lesson 105
 		ask:              cfg.Ask,

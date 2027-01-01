@@ -27,19 +27,20 @@ import (
 // all (Config.Approvals). Lesson 110:
 const (
 	// ApprovalUntrusted asks before every command, unless it is known to
-	// change nothing (Lesson 111: so far, none is).
+	// change nothing (Lesson 111: Config.ReadOnly).
 	//
 	// Codex goes by it in projects that are not trusted, and nowhere else:
 	// written in its config, it is an error by now (core/src/config/mod.rs).
 	// Its users asked for it back (issue 39973). It stays here: somebody who
-	// wants to be asked about everything has to be able to say so.
+	// wants to be asked about everything has to be able to say so, with a
+	// sandbox too. (With Config.ReadOnly nil it is everything.)
 	ApprovalUntrusted = "untrusted"
 	// ApprovalOnRequest asks before a command that nothing else keeps from
 	// harm. In Codex that is the sandbox, and it asks before a command leaves
 	// it: with none, "danger-full-access", it asks about none, and runs them
-	// all. kcodex has no sandbox before Lesson 115, and to do the same would
-	// be to ask about nothing: until then it asks about each. The default,
-	// here and there.
+	// all. kcodex has no sandbox before Lesson 116, and to do the same would
+	// be to ask about nothing: until then it asks about each, but for those
+	// that only look. The default, here and there.
 	ApprovalOnRequest = "on-request"
 	// ApprovalNever never asks, and what must be asked for does not run: it is
 	// refused, and the model reads why. It does not let everything through;

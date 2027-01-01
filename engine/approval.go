@@ -100,10 +100,10 @@ func (r *round) request(ctx context.Context, c *call) approval.Request {
 }
 
 func (r *round) asks(ctx context.Context, c *call, req approval.Request) question {
-	if req.Need == approval.Free {
+	if req.Need == approval.Free && req.Kind == approval.Tool {
 		return nil
 	}
-	return r.cfg.Approve(ctx, c.item, req)
+	return r.cfg.Approve(ctx, c.item, req) // Lesson 111: of a command that only looks it makes a note
 }
 
 // ask asks about c, in a goroutine of its own, and hands in the answer.

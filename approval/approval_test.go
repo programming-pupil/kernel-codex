@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 	"unicode/utf8"
+
+	"github.com/programming-pupil/kernel-codex/readonly"
 )
 
 // read back what Show made: what stands between the marks, as it was.
@@ -574,6 +576,33 @@ func TestRefusal(t *testing.T) {
 		if s := (Answer{Decision: Denied, By: ByUser}).Refusal(Request{Kind: k}); !strings.Contains(s, want) {
 			t.Errorf("%q: %s", k, s)
 		}
+	}
+}
+
+// TestRefusalOfParts: where nobody is asked, the model reads which of the line's commands
+// it is that cannot run, a few of them, and that one without them can. Lesson 111.
+func TestRefusalOfParts(t *testing.T) {
+	part := func(text, why string) readonly.Part { return readonly.Part{Text: text, Why: why} }
+	r := Request{Kind: Command, Text: "…", Parts: []readonly.Part{part("cat a", ""), part("make", "make is not known to only look"), part("> b", "it writes to b")}}
+	for _, by := range []By{ByPolicy, ByNobody, ByTimeout} {
+		s := Answer{Decision: Denied, By: by}.Refusal(r)
+		if !strings.Contains(s, ` It is needed for "make" (make is not known to only look), "> b" (it writes to b). Nobody said no:`) || !strings.Contains(s, "A line that only looks still runs.") || !strings.Contains(s, "put in your answer what you would have run") || strings.Contains(s, "cat a") {
+			t.Errorf("%s: %s", by, s)
+		}
+	}
+	if s := (Answer{Decision: Denied, By: ByUser}).Refusal(r); strings.Contains(s, "It is needed for") {
+		t.Errorf("the user knows: %s", s)
+	}
+	r.Parts = nil
+	for i := range 9 {
+		r.Parts = append(r.Parts, part(fmt.Sprintf("c%d", i), "no"))
+	}
+	if s := (Answer{Decision: Denied, By: ByNobody}).Refusal(r); !strings.Contains(s, `"c3" (no), …. Nobody`) || strings.Contains(s, "c4") {
+		t.Errorf("nine of them: %s", s)
+	}
+	r.Parts = []readonly.Part{part("cat a", "")}
+	if s, plain := (Answer{Decision: Denied, By: ByNobody}).Refusal(r), (Answer{Decision: Denied, By: ByNobody}).Refusal(Request{Kind: Command}); s != plain {
+		t.Errorf("no reason: %s", s)
 	}
 }
 

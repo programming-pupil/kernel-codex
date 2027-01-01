@@ -24,7 +24,11 @@ import (
 // that nobody said no, and to hand over what it would have run, it did.
 const (
 	outcome  = " It is the outcome they turned down, not the wording: do not bring it about in some other way, in whole or in part. The task still stands: if there is a way to it with another outcome, take it. If there is none, stop, and tell the user what you wanted to run, and why."
-	handOver = " Nobody said no: it may well be right. Anything else that changes files or runs a command will need it as well, so do not try other ways. Do what is left without it, and put in your answer what you would have run, or written, word for word, so that the user can do it. Do not say that it was done."
+	handOver = " Nobody said no: it may well be right. Anything else that changes files or runs a command will need it as well, so do not try other ways." + inTheAnswer
+	// The same where commands that only look run all the same (Lesson 111): it reads which
+	// of the line's commands it was that did not let it.
+	handOverParts = " Nobody said no: it may well be right. A line that only looks still runs. Anything else will need a go-ahead as well, so do not try other ways." + inTheAnswer
+	inTheAnswer   = " Do what is left without it, and put in your answer what you would have run, or written, word for word, so that the user can do it. Do not say that it was done."
 )
 
 // Refusal is what the model reads of the call r that did not run because of a.
@@ -34,11 +38,11 @@ func (a Answer) Refusal(r Request) string {
 	what := r.noun()
 	switch a.By {
 	case ByPolicy:
-		return fmt.Sprintf("This %s needs a person's go-ahead, and the approval policy is never to ask for one, so it did not run.", what) + handOver
+		return fmt.Sprintf("This %s needs a person's go-ahead, and the approval policy is never to ask for one, so it did not run.", what) + r.handOver()
 	case ByNobody:
-		return fmt.Sprintf("This %s needs a person's go-ahead, and nobody is here to give it, so it did not run.", what) + handOver
+		return fmt.Sprintf("This %s needs a person's go-ahead, and nobody is here to give it, so it did not run.", what) + r.handOver()
 	case ByTimeout:
-		return fmt.Sprintf("This %s needs a person's go-ahead, and nobody gave it in %s, so it did not run.", what, a.After.Round(time.Second)) + handOver
+		return fmt.Sprintf("This %s needs a person's go-ahead, and nobody gave it in %s, so it did not run.", what, a.After.Round(time.Second)) + r.handOver()
 	case "": // the session's file has the question, and no answer
 		return fmt.Sprintf("kcodex ended before anyone agreed to this %s: it did not run", what)
 	case ByStop:
@@ -54,6 +58,25 @@ func (a Answer) Refusal(r Request) string {
 		s += "\nThe user's words: " + n
 	}
 	return s
+}
+
+// partsTold is how many of a line's commands the model reads about.
+const partsTold = 4
+
+func (r Request) handOver() string {
+	var for_ []string
+	for _, p := range r.Parts {
+		if p.Why != "" && len(for_) <= partsTold {
+			for_ = append(for_, fmt.Sprintf("%q (%s)", p.Text, p.Why))
+		}
+	}
+	if len(for_) == 0 {
+		return handOver
+	}
+	if len(for_) > partsTold {
+		for_[partsTold] = "…"
+	}
+	return " It is needed for " + strings.Join(for_, ", ") + "." + handOverParts
 }
 
 func (r Request) noun() string {
