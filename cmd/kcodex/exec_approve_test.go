@@ -111,9 +111,12 @@ func TestExecApproveNoAnswer(t *testing.T) {
 }
 
 // TestExecApproveOffered: what the model gets to change things with, and what
-// the header says of who is asked.
+// the header says of who is asked. Since Lesson 111 a command that only looks runs in a
+// session in which nobody can be asked too; with the feature off all is as before it.
 func TestExecApproveOffered(t *testing.T) {
 	const asks, nobody = "\napprovals: you are asked before a command runs, a file is changed, or something is typed at a program\n", "\napprovals: nobody is asked (-yolo)\n"
+	const asksMore, looks = "\napprovals: you are asked before a command runs that may change something, a file is changed, or something is typed at a program\n",
+		"\napprovals: nobody is asked: a command runs if all it does is look, and no other\n"
 	for _, tt := range []struct {
 		name     string
 		args     []string
@@ -135,46 +138,60 @@ func TestExecApproveOffered(t *testing.T) {
 		{"the admin has a list", []string{"-yolo"}, `allowed_approval_policies = ["on-request", "never"]`, true, false, "",
 			"kcodex: -yolo: with it no approval policy holds, and the requirements say which may (allowed_approval_policies, "},
 	} {
-		t.Run(tt.name, func(t *testing.T) {
-			var replies []modeltest.Reply
-			if tt.fails == "" {
-				replies = append(replies, modeltest.Answer("好。"))
-			}
-			m := modeltest.New(t, replies...)
-			useModel(t, m)
-			configHome(t, "", "")
-			if tt.admin != "" {
-				requirements(t, tt.admin+"\n")
-			}
-			workDir(t)
-			atTerminal(t, "")
-			useTerminal(t, tt.terminal)
-			var stderr bytes.Buffer
-			if tt.name == "what it asks goes to a file" {
-				isTerminal = func(f any) bool { return f != any(&stderr) } // useTerminal puts it back
-			}
-			code := run(append(append([]string{"exec", "-color", "never"}, tt.args...), "你好"), io.Discard, &stderr)
-			if tt.fails != "" {
-				if code != 1 || !strings.Contains(stderr.String(), tt.fails) {
-					t.Fatalf("exit %d: %s", code, stderr.String())
-				}
-				return
-			}
-			if code != 0 {
+		offering(t, tt.name, append([]string{"-disable", "read_only_commands"}, tt.args...), tt.admin, tt.terminal, tt.shell, tt.header == asks, tt.header, tt.fails)
+		header := tt.header
+		switch header {
+		case asks:
+			header = asksMore
+		case "":
+			header = looks
+		}
+		offering(t, tt.name+", looks", tt.args, tt.admin, tt.terminal, true, tt.header == asks, header, tt.fails)
+	}
+}
+
+// offering runs kcodex exec and looks at what the model got: a shell or none, whether it is
+// to say why it runs a command; and at the header.
+func offering(t *testing.T, name string, args []string, admin string, terminal, shell, reason bool, header, fails string) {
+	t.Run(name, func(t *testing.T) {
+		var replies []modeltest.Reply
+		if fails == "" {
+			replies = append(replies, modeltest.Answer("好。"))
+		}
+		m := modeltest.New(t, replies...)
+		useModel(t, m)
+		configHome(t, "", "")
+		if admin != "" {
+			requirements(t, admin+"\n")
+		}
+		workDir(t)
+		atTerminal(t, "")
+		useTerminal(t, terminal)
+		var stderr bytes.Buffer
+		if strings.HasPrefix(name, "what it asks goes to a file") {
+			isTerminal = func(f any) bool { return f != any(&stderr) } // useTerminal puts it back
+		}
+		code := run(append(append([]string{"exec", "-color", "never"}, args...), "你好"), io.Discard, &stderr)
+		if fails != "" {
+			if code != 1 || !strings.Contains(stderr.String(), fails) {
 				t.Fatalf("exit %d: %s", code, stderr.String())
 			}
-			i := slices.IndexFunc(m.Prompts()[0].Tools, func(s codexapi.Tool) bool { return s.Name == "exec_command" })
-			if (i >= 0) != tt.shell {
-				t.Fatalf("exec_command at %d, want it: %v", i, tt.shell)
-			}
-			if i >= 0 && strings.Contains(string(m.Prompts()[0].Tools[i].Parameters), "justification") != (tt.header == asks) {
-				t.Errorf("exec_command takes %s", m.Prompts()[0].Tools[i].Parameters)
-			}
-			if tt.header == "" && strings.Contains(stderr.String(), "\napprovals: ") || !strings.Contains(stderr.String(), tt.header) {
-				t.Errorf("the header:\n%s", stderr.String())
-			}
-		})
-	}
+			return
+		}
+		if code != 0 {
+			t.Fatalf("exit %d: %s", code, stderr.String())
+		}
+		i := slices.IndexFunc(m.Prompts()[0].Tools, func(s codexapi.Tool) bool { return s.Name == "exec_command" })
+		if (i >= 0) != shell {
+			t.Fatalf("exec_command at %d, want it: %v", i, shell)
+		}
+		if i >= 0 && strings.Contains(string(m.Prompts()[0].Tools[i].Parameters), "justification") != reason {
+			t.Errorf("exec_command takes %s", m.Prompts()[0].Tools[i].Parameters)
+		}
+		if header == "" && strings.Contains(stderr.String(), "\napprovals: ") || !strings.Contains(stderr.String(), header) {
+			t.Errorf("the header:\n%s", stderr.String())
+		}
+	})
 }
 
 // TestReadAnswer: what is not plainly a yes runs nothing.

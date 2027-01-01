@@ -90,6 +90,8 @@ import (
 //
 // Lesson 110: at a terminal the model has a shell without -yolo, for the user is
 // asked about each command (exec_approve.go). Anywhere else, it has none.
+//
+// Lesson 111: a command that only looks runs without a question, there and anywhere.
 
 const execUsage = `Usage: kcodex exec [-m model] [-e effort] [-p profile] [-c key=value]... [-enable NAME]... [-disable NAME]... [-strict-config] [-trust] [-oss [-local-provider ollama|lmstudio]] [-cyber-access-program PROGRAM] [-color auto|always|never] [-ephemeral] [-diff FILE] [-dangerously-bypass-approvals-and-sandbox] [-ask-wait DURATION] [-i FILE]... [PROMPT | - | -from DRAFT]
        kcodex exec resume [those flags, but -ephemeral] [-last [-all] | [-all] NAME | SESSION_ID] [PROMPT | -]
@@ -112,6 +114,12 @@ If you do not answer within -ask-wait (2m; 0: as long as it takes), it does
 not run, and the model goes on without. What the model types at a program
 that runs is asked about in the same way.
 
+It does not ask about a command line that, as far as kcodex can tell, only
+looks: cat, rg, ls, sed -n and some more, with options it knows, on files below
+the working directory, none of them one for keys (.env). Of any other it says
+which command in it you are asked about, and why. kcodex debug asked COMMAND
+tells beforehand. -disable read_only_commands has it ask about those too.
+
 It has apply_patch there as well, which changes files with a patch: any file
 you may change, not only those below the working directory. You are asked
 about each patch; a is for all that changes no other files than these. The
@@ -119,9 +127,10 @@ commands it runs find an apply_patch in their PATH, which is kcodex itself
 under another name.
 
 With stdin or stderr anywhere else (a pipe, a file, a CI job) nobody can say
-yes, and the model has none of these tools: it reads files, and tells you what
-to run. approval_policy = "never" in config.toml, or as -c
-approval_policy=never, has it so at a terminal too.
+yes. What only looks runs there as well. Nothing else does, and there is no
+apply_patch: the model tells you what to run, and what to change.
+approval_policy = "never" in config.toml, or as -c approval_policy=never, has
+it so at a terminal too.
 
 -dangerously-bypass-approvals-and-sandbox, or -yolo, gives the model those
 tools anywhere, and asks nobody: use it only where anything may run (a
@@ -852,21 +861,23 @@ func runExec(args []string, stdout, stderr io.Writer) int {
 	}
 	ac.Searcher = searcher(m, prov) // Lesson 64
 
-	if may.shell { // the model runs commands: run the startup files once (Lesson 54)
+	if may.shell || may.looks { // the model runs commands: run the startup files once (Lesson 54)
 		home, err := config.Home(os.Getenv("KCODEX_HOME"))
 		if err != nil {
 			fmt.Fprintln(stderr, "kcodex:", err)
 			return 1
 		}
 		ac.SnapshotDir = filepath.Join(home, usershell.SubDir)
-		// apply_patch, for the commands (Lesson 55). They do without if
-		// it is not to be had.
-		exe, err := os.Executable()
-		if err == nil {
-			ac.CommandEnv.PathFirst, err = linkCommands(home, exe)
-		}
-		if err != nil {
-			fmt.Fprintln(stderr, "kcodex: warning: the commands have no apply_patch:", err)
+		if may.shell {
+			// apply_patch, for the commands (Lesson 55). They do without if
+			// it is not to be had.
+			exe, err := os.Executable()
+			if err == nil {
+				ac.CommandEnv.PathFirst, err = linkCommands(home, exe)
+			}
+			if err != nil {
+				fmt.Fprintln(stderr, "kcodex: warning: the commands have no apply_patch:", err)
+			}
 		}
 	}
 	// The outputs too long for the model (Lesson 92).

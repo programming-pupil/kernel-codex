@@ -44,11 +44,16 @@ func TestExecInstructions(t *testing.T) {
 	if shown := toldFirst(t, items); shown != told {
 		t.Errorf("exec says\n%s\nprompt-input shows\n%s", told, shown)
 	}
-	if !strings.HasPrefix(told, "你是 kcodex") || !strings.Contains(told, "你跑不了命令") || strings.Contains(told, "`rg`") {
+	const none, looks = "你跑不了命令", "你只跑得了看东西的命令"
+	if !strings.HasPrefix(told, "你是 kcodex") || !strings.Contains(told, looks) || strings.Contains(told, none) || !strings.Contains(told, "`rg`") {
+		t.Errorf("where only what looks runs, exec says\n%s", told)
+	}
+	items, _, _ = promptInput(t, "-disable", "read_only_commands", "你好")
+	if told := toldFirst(t, items); !strings.Contains(told, none) || strings.Contains(told, looks) || strings.Contains(told, "`rg`") {
 		t.Errorf("without a tool that runs commands, exec says\n%s", told)
 	}
 	items, _, _ = promptInput(t, "-yolo", "你好")
-	if told := toldFirst(t, items); strings.Contains(told, "你跑不了命令") || !strings.Contains(told, "`rg`") {
+	if told := toldFirst(t, items); strings.Contains(told, none) || strings.Contains(told, looks) || !strings.Contains(told, "`rg`") {
 		t.Errorf("with one, exec says\n%s", told)
 	}
 }

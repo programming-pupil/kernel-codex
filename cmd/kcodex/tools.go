@@ -59,7 +59,11 @@ func execToolList(root *os.Root, shell bool, cfg config.ToolsConfig) []tools.Too
 // for. Codex gives it both, shell or not. The two cost gpt-6-luna 91 tokens
 // in every request.
 func execTools(root *os.Root, h hands, cfg config.ToolsConfig, table map[string]bool) []tools.Tool {
-	ts := append(execToolList(root, h.shell, cfg), tools.CurrTime())
+	ts := execToolList(root, h.shell, cfg)
+	if h.looks && !h.shell { // Lesson 111: no patch of its would be let through
+		ts = append(ts, tools.ExecCommand(), tools.WriteStdin())
+	}
+	ts = append(ts, tools.CurrTime())
 	on := features.All.Resolve(knownFeatures(table))
 	if h.shell && on.Enabled(features.SleepTool) {
 		ts = append(ts, tools.Sleep())

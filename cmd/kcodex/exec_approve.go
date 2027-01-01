@@ -14,6 +14,7 @@ import (
 
 	"github.com/programming-pupil/kernel-codex/approval"
 	"github.com/programming-pupil/kernel-codex/config"
+	"github.com/programming-pupil/kernel-codex/features"
 	"github.com/programming-pupil/kernel-codex/internal/columns"
 	"github.com/programming-pupil/kernel-codex/internal/tty"
 	kc "github.com/programming-pupil/kernel-codex/kcodex"
@@ -23,7 +24,8 @@ import (
 // Lesson 110: the model wants to run a command, change files, or type at a
 // program, and kcodex exec asks the user at the terminal it runs on. So the
 // model has a shell there without -yolo. Where nobody can answer, it has none:
-// a tool whose every call is refused is paid for in each request, and tried.
+// a tool whose every call is refused is paid for in each request, and tried. Since
+// Lesson 111 it has one for the commands that only look.
 //
 // Codex's exec asks nobody. Its policy is never, and what it lets run, its
 // sandbox holds; a request that comes all the same it refuses ("command
@@ -33,26 +35,35 @@ import (
 type hands struct {
 	shell bool // it has exec_command, write_stdin and apply_patch
 	asks  bool // the user is asked about each call of them, at this terminal
+	// looks: a command that only looks runs, and nobody is asked. So it has exec_command
+	// and write_stdin with no shell too. Lesson 111.
+	looks bool
 }
 
 // handsFor says what exec gives the model: with -yolo everything, and nobody is
 // asked; else, if the policy lets it ask and there is somebody at the terminal,
-// the same, asked about.
+// the same, asked about; else a shell for what needs no asking.
 func handsFor(yolo bool, cfg config.Values, stderr io.Writer) hands {
 	if yolo {
 		return hands{shell: true}
 	}
 	ask := cfg.ApprovalPolicy != kc.ApprovalNever && isTerminal(stdin) && isTerminal(stderr)
-	return hands{shell: ask, asks: ask}
+	looks := features.All.Resolve(knownFeatures(cfg.Features)).Enabled(features.ReadOnlyCommands)
+	return hands{shell: ask, asks: ask, looks: looks}
 }
 
 // words are what the header says of it.
 func (h hands) words() string {
 	switch {
 	case h.asks:
+		if h.looks {
+			return "you are asked before a command runs that may change something, a file is changed, or something is typed at a program"
+		}
 		return "you are asked before a command runs, a file is changed, or something is typed at a program"
 	case h.shell:
 		return "nobody is asked (-yolo)"
+	case h.looks:
+		return "nobody is asked: a command runs if all it does is look, and no other"
 	}
 	return ""
 }
