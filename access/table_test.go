@@ -310,6 +310,17 @@ func TestReadProfile(t *testing.T) {
 	if err != nil || notes != nil || p.Name != "shop" || !p.Network || len(p.Files) != 1 || !p.Holds() {
 		t.Errorf("%+v, %q, %v", p, notes, err)
 	}
+	if p.Offline {
+		t.Error("a network that is there is shut")
+	}
+	for _, tt := range []struct {
+		network any
+		offline bool
+	}{{map[string]any{"enabled": false}, true}, {map[string]any{}, false}} { // not said, somebody may still say yes
+		if p, _, err := access.ReadProfile("off", map[string]any{"network": tt.network}); err != nil || p.Network || p.Offline != tt.offline {
+			t.Errorf("%v: %+v, %v", tt.network, p, err)
+		}
+	}
 	if p, notes, err := access.ReadProfile("none", nil); err != nil || len(notes) != 1 || len(p.Files) != 0 || !p.Holds() {
 		t.Errorf("%+v, %q, %v", p, notes, err)
 	}

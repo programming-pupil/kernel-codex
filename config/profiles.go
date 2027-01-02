@@ -609,7 +609,7 @@ func (r *reading) add(l *Layer, name string) {
 					wrong("network."+k, errors.New("all that is known there is enabled, true or false"))
 					continue
 				}
-				r.p.Network = on
+				r.p.Network, r.p.Offline = on, !on
 			}
 		case key == "workspace_roots" && isTable:
 			if l.Kind == Project {

@@ -260,7 +260,7 @@ func ReadProfile(name string, table map[string]any) (p Profile, notes []string, 
 				if k != "enabled" || !isBool {
 					errs = append(errs, fmt.Errorf("network.%s: all that is known there is enabled, true or false", k))
 				}
-				p.Network = on
+				p.Network, p.Offline = on, !on
 			}
 		case key == "description":
 		default:

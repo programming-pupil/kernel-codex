@@ -44,6 +44,7 @@ func walk(path string, last bool) (access.Place, error) {
 	steps := []access.Step{{Name: top, ID: ID(info, top)}}
 	at := []string{top} // the path of each step
 	var through []access.ID
+	var via []string
 	todo := names(path[len(top)-1:])
 	links := 0
 	for len(todo) > 0 {
@@ -75,7 +76,7 @@ func walk(path string, last bool) (access.Place, error) {
 				if err != nil {
 					return access.Place{}, err
 				}
-				through = append(through, ID(info, next))
+				through, via = append(through, ID(info, next)), append(via, next)
 				if filepath.IsAbs(to) {
 					steps, at = steps[:1], at[:1]
 				}
@@ -88,7 +89,7 @@ func walk(path string, last bool) (access.Place, error) {
 		}
 		steps, at = append(steps, step), append(at, next)
 	}
-	return access.Place{Path: at[len(at)-1], Steps: steps, Links: through}, nil
+	return access.Place{Path: at[len(at)-1], Steps: steps, Links: through, Via: via}, nil
 }
 
 // names are the names in path, without those that lead nowhere else.

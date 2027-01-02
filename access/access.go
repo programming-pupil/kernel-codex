@@ -53,8 +53,9 @@ type Profile struct {
 	// Files is the table. Which line comes first does not matter. What no line is about is
 	// not to be touched: an empty table denies everything.
 	Files []Line
-	// Network: commands may use the network. Nothing keeps to it before there is a cage.
-	Network bool
+	// Network: commands may use the network. If not, one may all the same that somebody agreed to, unless Offline:
+	// somebody wrote that there is to be none, and that stands like a line that denies. Lesson 120.
+	Network, Offline bool
 	// Roots are more folders that Workspace stands for, besides those the session works in: absolute, or
 	// beginning with ~. Lesson 119.
 	Roots []string
@@ -186,6 +187,8 @@ type Place struct {
 	// Links are the links that were followed to get here. Who takes one of them away has the path lead somewhere
 	// else, or nowhere, and a line about it with it.
 	Links []ID
+	// Via is where those links are, in the same order: a cage goes by paths. Lesson 120.
+	Via []string
 }
 
 // by says whether p is one of the links that lead to q.
