@@ -139,6 +139,7 @@
 | 117 | `course/117-review-rules` | 规则隔一阵翻一遍：翻旧会话，说清哪几条可以删、哪几条该加，各凭什么、改了会怎样；只出单子，一条一条问过才改，改错了退得回去 |
 | 118 | `course/118-access` | 权限档（一）：哪儿能读、哪儿能写，写成一张表，所有工具在打开文件那一处来问；离文件最近的那行说了算；比的是文件的编号，不是路径那串字；命令起的程序还管不到 |
 | 119 | `course/119-profiles` | 权限档（二）：档写进配置，有名字、能继承；你自己几层是改主意，后说的算；项目和公司各成一张表，都点头才行，多一个人只会少；中途换一档从下一轮起，会话里只记名字 |
+| 120 | `course/120-seatbelt` | macOS 沙箱：命令跑起来以后开什么，由系统照表拦；没问过人的关严，点过头的只守谁点头也不行的；上面的文件夹钉住，别的名字先找出来；拦下来了说清是哪一行 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -167,95 +168,78 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 119 课 权限档（二）：档从哪来，谁说了算，中途怎么换
+## 本分支：第 120 课 macOS 沙箱：Seatbelt
 
 | | |
 |---|---|
-| 上一课 | `course/118-access` |
-| 下一课 | 第 120 课 macOS 沙箱：Seatbelt（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/118-access..course/119-profiles` |
+| 上一课 | `course/119-profiles` |
+| 下一课 | 第 121 课 Linux 沙箱：bubblewrap、Landlock、seccomp（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/119-profiles..course/120-seatbelt` |
 
-上一课有了一张表：哪儿能读、哪儿能写。可表从哪来？你在自己的配置里写了 `config` 谁也别看；拉下来一个项目，它自带一份配置，写着 `config/secrets.yaml` 能看。配置一向是一层盖一层，项目那层在上面，照办就是：它一行把你关的门打开了。
+表里写着 `config/secrets.yaml` 谁也别看，`read_file`、`cat` 都不给。你点头让它跑一遍测试，测试里有一行打开了那个文件，钥匙就到了模型眼前。命令那一行里没有这个文件的名字，kcodex 看不见它跑起来以后开什么。
 
-**这一课分清是谁说的。同一个人在几个地方说的，是改主意，后说的算。不同的人各说各的，各成一张表，都点头才行：多来一个人，只会少，不会多。**
+**看得见的是系统：程序开每一个文件，都是请系统代开的。所以把表翻成规则，交给系统。** macOS 自带的 `sandbox-exec` 先把自己关进去，再变成要跑的命令；它起的程序也都在里头。
 
 ```
-$ kcodex debug access config/secrets.yaml docs/price.md
-permissions shop
-  :root                             read   /
-  :workspace_roots                  write  ~/shop
-  :slash_tmp                        write  /tmp
-  :tmpdir                           write  /var/tmp/lin
-  :workspace_roots/config           deny   ~/shop/config (~/.kcodex/config.toml:7)
-  :workspace_roots/config/app.yaml  read   ~/shop/config/app.yaml (~/.kcodex/config.toml:8)
-less what .kcodex/config.toml takes away:
-  :workspace_roots/config/secrets.yaml  read   ~/shop/config/secrets.yaml (.kcodex/config.toml:2)
-  :workspace_roots/docs                 read   ~/shop/docs (.kcodex/config.toml:3)
-note: :workspace_roots/config/secrets.yaml = read (.kcodex/config.toml:2) gives nothing here: :workspace_roots/config = deny (~/.kcodex/config.toml:7) does not let it
-
-config/secrets.yaml
-  read no, write no: :workspace_roots/config = deny (~/.kcodex/config.toml:7)
-docs/price.md
-  read yes, write only if you agree: :workspace_roots/docs = read (.kcodex/config.toml:3)
-```
-
-写法（键名和 Codex 一样）：
-
-```toml
-default_permissions = "shop"          # 用哪一档；写了一档又没这一行，不开工
-
-[permissions.shop]
-extends = ":workspace"                # 从自带的哪一档起头，下面只写不一样的
-[permissions.shop.filesystem.":workspace_roots"]
-"config" = "deny"
-"config/app.yaml" = "read"
+$ kcodex debug sandbox node test.js
+过了 两个杯子 78 块
+不过 付款有回调地址：EPERM: operation not permitted, open 'config/secrets.yaml'
+kcodex: the sandbox kept "node test.js" from reading ~/shop/config/secrets.yaml: :workspace_roots/config/secrets.yaml = deny (~/.kcodex/config.toml:5)
+kcodex: not held: what the command has a program do that runs already, outside of the sandbox (Docker, launchctl, open, osascript)
 ```
 
 ```bash
-kcodex exec -permission-profile :read-only '…'      # 就这一次
-kcodex exec resume -last '…'                        # 接着聊，还是上回那一档
-kcodex debug access 路径…                            # 现在是哪一档，谁写了哪一行，这几个路径怎么判
-kcodex debug access -list                           # 有哪几档，哪几档选不了
+kcodex debug sandbox 命令…                  # 拿一条你自己的命令进去试，说它被拦了什么
+kcodex debug sandbox -as look 命令…         # 照「没问过人就跑」的那种关
+kcodex debug sandbox -rules                 # 交给系统的规则，每条写着为什么
 ```
 
-- 自带三档：`:read-only`、`:workspace`（什么都没选就是它）、`:danger-full-access`。`extends` 一格一格往上盖；绕成一圈、继承一个没有的、继承全放开的，停下，写明哪个文件第几行。
-- 谁的归谁（`config/profiles.go`）：系统、用户、`-p`、`-c` 合成一张；每层 `.kcodex/config.toml` 各成一张，下面那层看得见上面那层写的档；公司的 `deny_read` 一张。项目没写 `default_permissions`，只算它给你这一档添的那几行，没提的没意见；写了，整份都算，没提的关着。项目写的 `:workspace_roots` 是那份配置所在的文件夹。
-- 一道门（`door/`）：从一张表变成几张，问一遍，听最严的；同样严，先说你的。读写文件的工具一行没改。
-- 公司（`requirements.toml`）：`allowed_permission_profiles` 能选哪几档，`default_permissions` 顶上的那档，`[permissions.<名字>]` 写好给人用的，`[permissions.filesystem] deny_read` 谁也读不到。你要的那档不许，换成公司的，再减掉你要的那张：要得少，不能反而拿得多。
-- 用哪一档：命令行 > 接着聊的那段会话 > 你的配置 > 系统层 > `:workspace`，再过公司的名单。
-- 写错了：当它没写会多给的，停；会少给的，说一声接着干。`sandbox_mode` 不认，停下，把翻好的新写法印出来。
-- 中途换（`session/settings.go`）：下一轮起。「这段会话里都行」作废，写进规则文件的照旧；已经起了的命令照老的；`AGENTS.md` 按新的重读；已经读进历史的收不回。
-- 会话文件只记名字。接着聊照配置里现在写的来；名字没了停下；`:danger-full-access` 不带过来，说一声。
-- 告诉模型（`permissions/files.go`）：把表里的行印给它，不写成话；没人动过默认那一档，一个字也不说。换了档，往后面补一段，说前面的不算了。
-- 命令的环境变量多一个 `KCODEX_PERMISSION_PROFILE`，只是个名字，不是通行证。你自己敲的 `!` 命令没有。
-- `-yolo` 是事先全点了头：只能看的照写，`deny` 的照拦。公司写了 `deny_read` 或者没许全放开，`-yolo` 开工就停。
-- 库里是 `Config.Permissions`（多了 `Limits`、`Name`）和 `Config.PermissionsFor`（按名字给一份，中途换、分叉要用）；都不给，和以前一样。库自己不去翻谁的配置文件。
+关多严，看是谁让它跑的（`tools/caged.go`）：
 
-量过的（gpt-6-luna，58 个请求，只看它下一步）：刚列完根目录就问付款怎么配的，不说，5 次里 5 次连 `config` 一起搜；把行给它，8 次里 8 次绕开。只读的那档让它改个错字，只写「只能看」，3 次里 3 次说改不了；写明照平常动手、别先问，9 次里 9 次直接打补丁。刚关上 `docs` 让它再看一眼，不说，4 次里 4 次又去读；补一段，6 次里 6 次不读。次数都少。
+| 怎么跑起来的 | 在里头 |
+|---|---|
+| 看着像只看不改，没问人就跑了 | 能看的照看，什么也写不了，没有网 |
+| 你点了头、规则放行、`-yolo` | 只关谁点头也不行的（`deny`、哪行也没提到的、`enabled = false`），别的照常；表里没有这种行，就不进 |
+| 跑模型脚本的那个进程 | 一进一出两根管子，不许开文件，不许起程序，没有网 |
+| 你自己敲的 `!` 命令、你的 shell 启动文件、rg 先列文件那一下 | 不进 |
 
-核过的：随手写你、项目两层、命令行、公司的配置往一起合，再挑十几个路径来问：加上项目、加上其中一层、加上公司，没有一个路径更能碰（`config.TestProfilesWalk`）。随手换档、压缩、接着聊、分叉、退一轮，模型每回动手之前，照它读到的那几行自己算一遍能不能，和真发生的一样（`kcodex.TestProfilesWalk`）。
+- 一份计划，几种系统（`cage/cage.go`）：哪些地方不许、哪些钉住、有没有网，和系统没关系。`cage/seatbelt.go` 把它写成 macOS 的规则。别的系统还没有：照上一课跑，表里有不许的，一段会话说一次。
+- 几张表拍成一张（`door/spots.go`）：凡是有人提到的地方，几张表一起问好，离根近的写前面。拦的是内容，文件在不在、多大，照样看得见。
+- 换个名字：不许看的那个地方，上面每一层文件夹、路上的链接都钉住，不许改名、搬走、删掉。有别的名字（硬链接）的，先在项目里找出来，各补一条；最多翻二十万个文件、两秒，没找全会说。
+- 规则有上限（`cage/many.go`）：太长系统不收。多了先合起来写，再多就不起这条命令，说该并哪几行；一行里星号、问号太多的，换成宽一点的写法，也说一声。
+- 有的盘分得清 `Docs` 和 `docs`，系统的规则分不清，放开一个就等于放开另一个。有这样一对的时候，两个都不比外面多放，提醒一句（`whereis.Double`）。
+- 拦下来了（`cage/blocked.go`）：`Operation not permitted` 只当线索，拿旁边的文件名回去问表，表上真不许才算；第一个字是程序自己的（`/bin/sh: a.txt: …`），先看后面的。给模型和给用户的各一种说法，写明是哪一行。没给网的时候告诉模型：「找不到网址」那句不能当真。
+- 开不起来（kcodex 自己在别人的沙箱里）：表里有谁点头也不行的，就不跑，给两个办法；没有，照跑。
+- 命令的环境变量多 `KCODEX_SANDBOX=seatbelt`，没给网的再多 `KCODEX_SANDBOX_NETWORK_DISABLED=1`。
+- 库里：给了 `Config.Permissions` 才有；档是 `External`（外面已经有人管）的不套；没给的，和以前一字不差。
+
+量过的（同一条命令，关和不关轮着跑 60 次取中间）：`/bin/echo` 1.6 → 6.6 毫秒，`git status` 6.2 → 11.5，`node test.js` 47.5 → 53.5。每条多五六毫秒。
+
+问过模型的（gpt-6-luna，44 个请求）：没给网，下载脚本报「找不到网址」。只告诉它没有网，4 次里 4 次跟用户说网址坏了；告诉它这句话说明不了网址的事，5 次里 5 次说清了是权限没给。读不到钥匙那次，说不说是沙箱拦的都一样，各 9 次，都没去碰钥匙。次数都少。
+
+核过的：随机造配置、文件、链接、大小写，真的关进去读写一遍，和表上说的一条一条对，每 12 份里有一份长到几行要合成一条规则（`cage.TestWalk`）；换名字、换地方的二十种去法，两种沙箱里各走一遍（`cage.TestInTwoSteps`）；二十来样平常的活，在「只看」里照样干得成（`cage.TestUsual`）。
 
 已知的口子：
 
-- 命令起的程序还管不到：`python3 report.py` 打开什么，这几张表都不知道。靠沙箱，下一课起。
-- 整个键名写错（`defaultPermissions`），和别的认不得的键一样，提醒一行，照 `:workspace` 干；加 `-strict-config` 才停。
-- 项目里的文件，另一个名字在项目外面，又只有管整个硬盘的那一行（`/**/secrets.yaml`）关着它，认不出来：硬链接只在项目里找。把那个文件夹写进规则就认得出。
-- 收紧以后，前面读过的还在历史里，每次都跟着发。真要它没看过，另开一段。
-- `workspace_roots` 里的文件夹，能读能写，那里的规则、配置还不读。
-- 换档现在靠接着聊的时候带 `-permission-profile`，或者库里的 `UpdateSettings`；界面上的 `/permissions` 在讲终端界面那几课。
+- **外头本来就开着的程序，不归它管。** `docker`、`launchctl`、`open`、`osascript` 都是递句话，请外头的程序代劳。「只看」的连不上它们；「点过头」的没关，关了 `docker compose up` 就干不成。点头之前，命令还是得看一眼。
+- 「点过头」的命令，写得进你另开的终端窗口；「只看」的写不进。
+- 不许看的文件，还有个名字在项目外头的，只知道有，不知道在哪；说一声，拦不住从那个名字进来的。
+- macOS 在沙箱里不起 `ps`、`sudo`、`top` 这类换身份跑的程序。表里有不许看的，点过头的命令也用不了它们。
+- 沙箱里开不了第二个沙箱。自己带沙箱的构建工具，要用它自己的开关关掉。
+- 「只看」的没地方放临时文件：`sort` 排很大的文件会失败。
+- 钩子、MCP 服务器、界面插件起的程序没关，各到它们那一课再说。
+- `sandbox-exec` 在手册里写着不推荐用了，没有公开的替代。
+- 程序自己不说被拦了，kcodex 也就不知道。
 
-和 Codex 不同：Codex v0.172 里信任了的项目那层盖在你上面，这里另成一张、只能再少；`sandbox_mode` 它还认，新旧一起写时比层级，这里停下；选了公司不许的，它换成公司的默认，这里再减掉你要的那张；名单上的名字，它让用户自己描述也算，这里得写在 `requirements.toml` 里；什么都没选，它看信任，这里一律 `:workspace`；会话里它名字和整张表都记，这里只记名字；全放开加 `deny_read`，它整个拒绝，这里只有 `-yolo` 停，那几个文件照样读不到。
+和 Codex（v0.172）不一样的：点过头的命令，Codex 照样不让往项目外头写、没有网，要就另外申请到外头跑；kcodex 点过头就行，只守谁点头也不行的。Codex 的底子照 Chrome 那份改，kcodex 从空的一条一条加。Codex 认七个词判断是不是沙箱拦的，kcodex 回去问表。Codex 让工具读写文件也走沙箱，kcodex 的工具在打开文件那一下问门。
 
-补了上一课一处（单独一个提交，放在最前面）：规则写 `/**/secrets.yaml`，找第二个名字以前从 `/` 一层一层翻，翻够一万个就停，翻不到项目就让读了。现在只在干活的文件夹和项目根里找（`door.lookIn`），写在别处的文件夹照旧在它自己那里找。
-
-改了的旧测试：讲命令环境变量那一课的 `TestPrintEnv`，多了一行（单独一个提交）；上一课的 `TestPatchBeyond`、`TestFilesHeld`，「谁也不问」的会话里，只能看的文件现在写得成了。
+改了的旧测试：`readonly` 里真跑命令的那几条，现在在沙箱里再跑一遍，说的话、退出码要和外面一样，为它 `internal/linetest` 多了一个入口；`cmd/kcodex` 里印环境变量的那条，多印一行；`door` 里把几张表拍成一张的那段，从测试挪进了代码，测试改成验它。
 
 ```bash
-make test
-go test -race -v ./access ./door ./config ./permissions
-go test -race -v -run 'Permission|Profiles' ./session ./kcodex ./cmd/kcodex
+go test ./cage ./door ./whereis ./tools ./tools/unifiedexec ./codemode ./kcodex ./session ./cmd/kcodex
 ```
 
+`./door` 的测试要碰几十万个文件，加 `-count=1` 会快很多：不加，go 测完还要把这些文件记一遍，好留着下次用。
 ## 环境
 
 - Go 1.25 或更新版本。
