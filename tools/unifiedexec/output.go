@@ -16,6 +16,7 @@ package unifiedexec
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -154,6 +155,7 @@ type Output struct {
 	text    string // what was kept of it, washed, marked where bytes were dropped
 	omitted int
 	color   string    // what the model is to know of its colors (Lesson 93)
+	held    string    // what a cage kept it from, for the model (Lesson 120)
 	raw     *headTail // what was kept of it as it came; nil: that is text
 	screen  *drawn    // what is on the screen, if it is filled; that is not in text. Lesson 94
 
@@ -215,6 +217,9 @@ func (o Output) Data(maxTokens *int) Data {
 	}
 	if maxTokens != nil {
 		d.Output = excerpt.Middle(d.Output, excerpt.InTokens(int64(*maxTokens)))
+	}
+	if o.held != "" { // there is no other place for it, and a script shows what went wrong as it is
+		d.Output = spill.After(d.Output, o.held)
 	}
 	return d
 }
@@ -278,7 +283,7 @@ func (o Output) Read(maxTokens int, model excerpt.Limit) (string, codexapi.Cut) 
 		l = excerpt.Room(l, model, h.String(), countRoom, page)
 	}
 	fmt.Fprintf(&h, "Original token count: %d\n"+output, o.OriginalTokens+excerpt.Tokens(page))
-	s, cut := said(o.text, o.omitted, o.OriginalTokens, l, model, h.String()+page, o.color, o.saved)
+	s, cut := said(o.text, o.omitted, o.OriginalTokens, l, model, h.String()+page, notes(o.color, o.held), o.saved)
 	switch {
 	case page == "":
 	case s == "":
@@ -289,11 +294,16 @@ func (o Output) Read(maxTokens int, model excerpt.Limit) (string, codexapi.Cut) 
 	return h.String() + s, cut
 }
 
+// notes are those of them that say something, a line each.
+func notes(all ...string) string {
+	return strings.Join(slices.DeleteFunc(all, func(s string) bool { return s == "" }), "\n")
+}
+
 // countRoom is as long as what Read says of how much output there was.
 const countRoom = "Original token count: 1000000000\nOutput:\n\n"
 
 // said is text as the model gets it, cut to l, and below it what kcodex has to
-// say of it: color, of its colors, and, if it was cut, what saved says, where all
+// say of it: color, of its colors, or of what a cage kept it from, and, if it was cut, what saved says, where all
 // of it is. omitted and tokens are render's, around is what else the answer has,
 // and policy the model's: all of that goes through the gate in one piece.
 func said(text string, omitted, tokens int, l, policy excerpt.Limit, around, color string, saved func(*codexapi.Cut) string) (string, codexapi.Cut) {

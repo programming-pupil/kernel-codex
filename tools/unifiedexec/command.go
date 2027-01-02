@@ -50,6 +50,7 @@ type command struct {
 	// may hold open long after it exited. May be nil.
 	stopReading func()
 	stopOnce    sync.Once
+	cage        *Caged // nil: it runs in none. Lesson 120
 	// noMore has the reader take what is there of its output already, and close
 	// closed then, whoever holds the output open. An error: it cannot, here. nil
 	// for a test's. Lesson 93.
@@ -221,6 +222,9 @@ type Command struct {
 	// Permissions is the name of the profile it is started under (shellenv.PermissionProfile). Lesson 119.
 	Permissions string
 
+	// Cage, if not nil, is what holds it to what may be read and written. Lesson 120.
+	Cage *Caged
+
 	// With is put over all of that, each NAME=value: the policy's too. Lesson 112.
 	With []string
 
@@ -316,6 +320,9 @@ func (c Command) cmd() *exec.Cmd {
 	if c.Snapshot != nil {
 		args = c.Snapshot.Args(c.Shell, c.Line, c.again())
 	}
+	if c.Cage != nil {
+		args = append(slices.Clone(c.Cage.Args), args...)
+	}
 	cmd := exec.Command(args[0], args[1:]...)
 	cmd.Dir = c.Dir
 	c.Env.Set(cmd, c.labels())
@@ -353,14 +360,31 @@ func (c Command) Environment() []shellenv.Var {
 
 // labels is c as its environment is to know it.
 func (c Command) labels() shellenv.Command {
-	return shellenv.Command{ThreadID: c.ThreadID, ToolCallID: c.CallID, PermissionProfile: c.Permissions, Defaults: c.execEnv()}
+	l := shellenv.Command{ThreadID: c.ThreadID, ToolCallID: c.CallID, PermissionProfile: c.Permissions, Defaults: c.execEnv()}
+	if c.Cage != nil {
+		l.Sandbox, l.NoNetwork = c.Cage.Name, c.Cage.NoNetwork
+	}
+	return l
+}
+
+// Caged is how a command is started that the system holds to something, and who says so if that got in its way: it
+// comes from package cage. Lesson 120.
+type Caged struct {
+	// Args stand before the command's own: a program that makes the cage, and then becomes the command.
+	Args []string
+	// Name and NoNetwork are what the command gets to know of it (shellenv).
+	Name      string
+	NoNetwork bool
+	// Said is what there is to say about text, which the command wrote, for the model; "": nothing. It is asked about
+	// each answer. failed: the command is over, and did not end well. nil: there never is.
+	Said func(text string, failed bool) string
 }
 
 // follow makes a command of cmd, which run is, started, and which writes to what out
 // reads. reply gives it what its terminal answers, if it has one.
 func (run Command) follow(cmd *exec.Cmd, out *os.File, reply func([]byte)) *command {
 	c := newCommand()
-	c.reply = reply
+	c.reply, c.cage = reply, run.Cage
 	if c.log, c.pending = run.Log, newKept(run.Wash); run.TTY && run.Screen {
 		c.pending.onScreen()
 	}

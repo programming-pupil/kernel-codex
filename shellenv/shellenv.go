@@ -111,6 +111,11 @@ const (
 	// CODEX_PERMISSION_PROFILE. A script may go by it to say why it did not get on; that it may do something it
 	// does not say. Lesson 119.
 	PermissionProfile = "KCODEX_PERMISSION_PROFILE"
+	// Sandbox is which sandbox the command runs in, Codex's CODEX_SANDBOX, and NoNetwork is 1 if that has no
+	// network, Codex's CODEX_SANDBOX_NETWORK_DISABLED: a test that wants to listen on a port skips itself, and
+	// apitest's server has it do so. A script may go by them as by PermissionProfile, no further. Lesson 120.
+	Sandbox   = "KCODEX_SANDBOX"
+	NoNetwork = "KCODEX_SANDBOX_NETWORK_DISABLED"
 )
 
 // Command is the command an environment is for.
@@ -120,6 +125,10 @@ type Command struct {
 	// kcodex that runs in a command of another has its outer one's. So does
 	// PermissionProfile (Lesson 119).
 	ThreadID, ToolCallID, PermissionProfile string
+	// Sandbox and NoNetwork go into theirs. Those the program inherited stay if this command has none: what runs
+	// in a sandbox starts nothing outside of it. Lesson 120.
+	Sandbox   string
+	NoNetwork bool
 	// Defaults are what kcodex sets for the command: over what it
 	// inherits, but not over what the policy's Set says.
 	Defaults [][2]string
@@ -181,7 +190,7 @@ const (
 	Inherited Source = iota // the program's own environment
 	FromSet                 // the policy's Set
 	Default                 // Command.Defaults
-	Label                   // ThreadID, ToolCallID, PermissionProfile
+	Label                   // ThreadID, ToolCallID, PermissionProfile, Sandbox, NoNetwork
 )
 
 func (s Source) String() string {
@@ -277,6 +286,12 @@ func (p Policy) Explain(base []string, c Command) []Var {
 			}
 			return ""
 		})
+	}
+	if c.Sandbox != "" {
+		put(Sandbox, c.Sandbox, Label)
+	}
+	if c.NoNetwork {
+		put(NoNetwork, "1", Label)
 	}
 	drop(func(name string) string {
 		if matchAny(never, name) != "" {

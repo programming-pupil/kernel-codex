@@ -333,6 +333,9 @@ func (m *Manager) finish(out Output, s *session, c *command, before *drawn) Outp
 	out.text, out.omitted, out.color, out.raw = p.text(), p.omitted, p.color, p.raw
 	out.log, out.lines = c.log, p.lines
 	out.lines.Washed = p.changed()
+	if c.cage != nil && c.cage.Said != nil {
+		out.held = c.cage.Said(out.text, p.over && c.exitCode() != 0)
+	}
 	out.fromSaved = out.fromSaved || s != nil && s.fromSaved
 	out.OriginalTokens = p.tokens("")
 	out.ChunkID = chunkID()

@@ -131,6 +131,20 @@ func TestLabels(t *testing.T) {
 	if value(env, ThreadID) != "t-1" || value(env, ToolCallID) != "-" {
 		t.Errorf("without a call: %q, %q", value(env, ThreadID), value(env, ToolCallID))
 	}
+
+	// Lesson 120: what runs in a sandbox hears so, whatever the policy sets; and one that has none of its own, in a
+	// kcodex that runs in one, is in that.
+	p = Policy{Set: map[string]string{Sandbox: "forged", NoNetwork: "0"}}
+	env = p.Build(made, Command{Sandbox: "seatbelt", NoNetwork: true})
+	if value(env, Sandbox) != "seatbelt" || value(env, NoNetwork) != "1" {
+		t.Errorf("in a sandbox: %q, %q", value(env, Sandbox), value(env, NoNetwork))
+	}
+	if env = (Policy{}).Build(made, Command{Sandbox: "seatbelt"}); value(env, NoNetwork) != "-" {
+		t.Errorf("in one with a network: %q", value(env, NoNetwork))
+	}
+	if env = (Policy{}).Build(append([]string{Sandbox + "=seatbelt", NoNetwork + "=1"}, made...), Command{}); value(env, Sandbox) != "seatbelt" || value(env, NoNetwork) != "1" {
+		t.Errorf("in the sandbox of a kcodex further out: %q", env)
+	}
 }
 
 // Some names no policy brings back, however they are written.
