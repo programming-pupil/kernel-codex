@@ -97,6 +97,7 @@ func TestPrintEnv(t *testing.T) {
     TERM                       set by kcodex
 it does not see: 1
     DEMO_API_KEY               default excludes: *KEY*
+one that runs in a sandbox sees KCODEX_SANDBOX too, and KCODEX_SANDBOX_NETWORK_DISABLED if it has no network
 a command you run (!) sees the same, but for what kcodex sets, KCODEX_PERMISSION_PROFILE and KCODEX_TOOL_CALL_ID
 `
 	if out.String() != want {

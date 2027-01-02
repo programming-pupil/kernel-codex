@@ -76,5 +76,6 @@ func printEnv(w io.Writer, env kc.CommandEnv) {
 	}
 	list("a command the model runs sees", seen, func(v shellenv.Var) string { return v.From.String() })
 	list("it does not see", hidden, func(v shellenv.Var) string { return v.Dropped })
+	fmt.Fprintf(w, "one that runs in a sandbox sees %s too, and %s if it has no network\n", shellenv.Sandbox, shellenv.NoNetwork) // Lesson 120
 	fmt.Fprintf(w, "a command you run (!) sees the same, but for what kcodex sets, %s and %s\n", shellenv.PermissionProfile, shellenv.ToolCallID)
 }
