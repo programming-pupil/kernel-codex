@@ -232,21 +232,22 @@ func TestPermissions(t *testing.T) {
 	}
 }
 
-// flat is one table that comes to what all of d's come to together: a cage has one (Lesson 120). Each place that any
-// of them has a line about has what all of them let there. That is enough: between two such places next to each
-// other on the way to a file, none of them changes its mind.
+// flat is the one table that d's spots and patterns are: the cage is made of them (Lesson 120), and package cage has the
+// system try that, file by file.
 func flat(d *door.Door, at door.Setting) access.Profile {
-	p := access.Profile{Name: "flat", Files: []access.Line{{At: access.Root, Mode: mode(d, "/")}}}
-	for _, t := range d.Tables() {
-		for _, e := range t.Entries() {
-			switch {
-			case e.Kept != "":
-			case e.Glob != nil:
-				p.Files = append(p.Files, access.Line{At: e.Place.Path, Sub: strings.TrimPrefix(e.Sub, strings.TrimPrefix(e.Place.Path, at.Roots[0]+"/")+"/"), Mode: access.Deny})
-			default:
-				p.Files = append(p.Files, access.Line{At: e.Place.Path, Mode: mode(d, e.Place.Path)})
-			}
+	p := access.Profile{Name: "flat"}
+	for _, s := range d.Spots() {
+		m := access.Deny
+		if s.Read.OK {
+			m = access.Read
 		}
+		if s.Write.OK {
+			m = access.Write
+		}
+		p.Files = append(p.Files, access.Line{At: s.Path, Mode: m})
+	}
+	for _, e := range d.Patterns() {
+		p.Files = append(p.Files, access.Line{At: e.Place.Path, Sub: strings.TrimPrefix(e.Sub, strings.TrimPrefix(e.Place.Path, at.Roots[0]+"/")+"/"), Mode: access.Deny})
 	}
 	return p
 }

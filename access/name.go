@@ -16,6 +16,9 @@ import (
 // not there yet, and for a pattern. It errs on the side of yes, on every system, so it is only asked
 // where yes means "better not".
 func SameName(a, b string) bool {
+	if ascii(a) && ascii(b) { // most are, and with a thousand lines each is compared with each (Lesson 120)
+		return strings.EqualFold(a, b)
+	}
 	return a == b || slices.EqualFunc(letters(a), letters(b), sameLetter)
 }
 
@@ -178,17 +181,15 @@ func matchOne(p []rune, name []letter) (rest []rune, left []letter, ok bool) {
 	return p[n:], name, true
 }
 
-// class reads the [a-c] that p begins with: whether a letter is in it, and what comes after it. ok is
-// false if it has no end.
-func class(p []rune) (in func(letter) bool, rest []rune, ok bool) {
+// readClass reads the [a-c] that p begins with: what is in it, or not in it, and what comes after it. ok is false if it
+// has no end.
+func readClass(p []rune) (spans [][2]rune, not bool, rest []rune, ok bool) {
 	i := 1
-	not := i < len(p) && (p[i] == '!' || p[i] == '^')
+	not = i < len(p) && (p[i] == '!' || p[i] == '^')
 	if not {
 		i++
 	}
 	start := i
-	type span struct{ from, to rune }
-	var spans []span
 	for ; i < len(p) && (p[i] != ']' || i == start); i++ {
 		from := p[i]
 		if from == '\\' && i+1 < len(p) {
@@ -200,18 +201,27 @@ func class(p []rune) (in func(letter) bool, rest []rune, ok bool) {
 			i += 2
 			to = p[i]
 		}
-		spans = append(spans, span{from, to})
+		spans = append(spans, [2]rune{from, to})
 	}
 	if i >= len(p) {
+		return nil, false, nil, false
+	}
+	return spans, not, p[i+1:], true
+}
+
+// class is readClass, asked of a letter.
+func class(p []rune) (in func(letter) bool, rest []rune, ok bool) {
+	spans, not, rest, ok := readClass(p)
+	if !ok {
 		return nil, nil, false
 	}
 	return func(l letter) bool {
 		if len(l) > 1 { // with a mark: it may be one letter on the disk, and which one takes a table to know
 			return true
 		}
-		has := slices.ContainsFunc(spans, func(s span) bool {
+		has := slices.ContainsFunc(spans, func(s [2]rune) bool {
 			for r := l[0]; ; {
-				if s.from <= r && r <= s.to {
+				if s[0] <= r && r <= s[1] {
 					return true
 				}
 				if r = unicode.SimpleFold(r); r == l[0] {
@@ -220,7 +230,7 @@ func class(p []rune) (in func(letter) bool, rest []rune, ok bool) {
 			}
 		})
 		return has != not
-	}, p[i+1:], true
+	}, rest, true
 }
 
 // NewGlob reads a pattern: names with / between them, as of a path, and in them * for any letters, ?
