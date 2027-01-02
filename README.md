@@ -137,6 +137,7 @@
 | 115 | `course/115-rules` | 命令规则：哪些直接跑、哪些次次问、哪些不许，写在规则文件里；几条都对得上取最严的；看不懂的命令，放行要证得出来，拦住是排除不掉就问 |
 | 116 | `course/116-remember` | 弹窗里点一次「以后都行」，存成一条规则：切到说清干什么的那个词为止，一个项目一份文件，翻得出来、撤得掉，也告诉模型怎么写才用得上 |
 | 117 | `course/117-review-rules` | 规则隔一阵翻一遍：翻旧会话，说清哪几条可以删、哪几条该加，各凭什么、改了会怎样；只出单子，一条一条问过才改，改错了退得回去 |
+| 118 | `course/118-access` | 权限档（一）：哪儿能读、哪儿能写，写成一张表，所有工具在打开文件那一处来问；离文件最近的那行说了算；比的是文件的编号，不是路径那串字；命令起的程序还管不到 |
 
 课程持续更新，最后一课的代码就是 main。
 
@@ -165,76 +166,79 @@ make lint test build           # 格式检查、静态检查、测试、构建
 
 左边扫码加入知识星球，右边扫码加我微信。
 
-## 本分支：第 117 课 规则隔一阵翻一遍：点过很多次的加上，没用上的、盖住的、太宽的删掉
+## 本分支：第 118 课 权限档（一）：哪儿能读、哪儿能写，一个路径怎么判
 
 | | |
 |---|---|
-| 上一课 | `course/116-remember` |
-| 下一课 | 第 118 课 权限档（一）：哪儿能读、哪儿能写，一个路径怎么判（写作中） |
-| 本课的提交 | `git log --reverse --oneline course/116-remember..course/117-review-rules` |
+| 上一课 | `course/117-review-rules` |
+| 下一课 | 第 119 课 权限档（二）：档从哪来，谁说了算，中途怎么换（写作中） |
+| 本课的提交 | `git log --reverse --oneline course/117-review-rules..course/118-access` |
 
-点一下 `p`，以后都行。三个月下来，攒了十几条：有的天天在用，有的脚本都删了，有的宽得连 `npm publish` 也放了过去。规则上写的是几个词，没写它干过什么，光看看不出来。
+跟它说过 `config/secrets.yaml` 是钥匙、别看。它搜了个 `pay`，钥匙就在搜索结果里。堵上搜索，它还能直接打开，还能 `cat`，图片还能当图看。前几课管的都是「能跑什么」，没有一个地方能写「能碰哪儿」。
 
-**这一课翻旧会话，告诉你每条规则干过什么，哪几条可以删、哪几条该加，改了会怎样。只出单子，点头的是你。**
+**这一课写一张表：哪儿能读、哪儿能写、哪儿都不行。所有工具在打开文件那一处来问它，答案里带着是哪一行定的。**
 
 ```
-TAKE OUT
-  sh tools/seed.sh  ~/.kcodex/rules/saved/shop-cce32088.rules:10
-      there is no tools/seed.sh, in the project's folder: whoever puts one there has it run, and nobody is asked
-      it let 1 command run, the last on 2026-10-02
+$ kcodex debug access -f shop.toml config/app.yaml CONFIG/Secrets.YAML .git/config web/prod.env
+permissions shop
+  :root                             read   /
+  :workspace_roots/**/*.env         deny   ~/shop, whatever fits below it
+  :workspace_roots                  write  ~/shop
+  :workspace_roots/config           deny   ~/shop/config
+  :workspace_roots/config/app.yaml  read   ~/shop/config/app.yaml
+  :workspace_roots/docs             read   ~/shop/docs
+  in what may be written, these may only be read, there or not: .git .kcodex .agents .codex .aws
+  note: ":workspace_roots/config/app.yaml = read" opens a part of what ":workspace_roots/config = deny" shuts
 
-SAY LESS
-  npm  ~/.kcodex/rules/default.rules:1
-      it let 59 commands run, the last on 2026-12-27. These let 57 of them run, and little else:
-        prefix_rule(["npm", "run", "build"], decision = "allow")  # 42, the last on 2026-12-27
-        prefix_rule(["npm", "test", "--", "cart"], decision = "allow")  # 14, the last on 2026-12-23
-        prefix_rule(["npm", "ci"], decision = "allow")  # 1, the last on 2026-10-01
-      you are asked about npm publish then, which it let run twice, the last on 2026-12-11
-
-SAY YES FROM NOW ON
-  go test
-      you said yes to it 50 times, in 47 sessions, the last on 2026-12-27: 50 questions fewer
-      it lets this run, too: go test -count=1 ./...
-      you are still asked about: go install
-
-With the 8 changes that kcodex can make itself, had the same commands come again: 31 questions, and not 96 (71 fewer, 6 more).
+config/app.yaml
+  read yes, write only if you agree: :workspace_roots/config/app.yaml = read
+CONFIG/Secrets.YAML
+  read no, write no: :workspace_roots/config = deny
+.git/config
+  read yes, write only if you agree: :workspace_roots = write, but for .git
+web/prod.env
+  read no, write no: :workspace_roots/**/*.env = deny
 ```
 
 ```bash
-kcodex execpolicy review          # 翻一遍，只印不改
-kcodex execpolicy review -fix     # 一条一条问，全问完才改一次
-kcodex execpolicy review -undo    # 退回改之前
+kcodex debug access 路径…               # 自带的那份，在这个文件夹里怎么判；不打开这些文件
+kcodex debug access -f 表.toml 路径…     # 拿一份表来问
+kcodex debug asked -f 表.toml '命令'     # 有这份表，这条命令还问不问、跑不跑
 ```
 
-- 证据从会话文件来，不另记账（`rollout/past.go`、`rulereview/past.go`）：谁点的头、哪条规则放的，早就写着。归档的、压缩过的都翻，一份文件读一遍，只读自己写的行。分叉抄过去的、退回几步又记一笔的，同一家、同一轮、同一次调用、同一句命令，只算一次。
-- 旧命令再判一遍（`tools/again.go`）：「照今天的规则会怎样」，问的是平常判命令的那道门，没有另写一套。
-- 可以删的六种（`rulereview/take.go`）。删了什么都不变的三种：被更严的压着，被另一条盖住，写进 kcodex 那份文件却不算数。删了会多问的三种：脚本没了，太宽，很久没来过。「什么都不变」只在一定的时候说，随机的规则、随机的命令，删前删后各判一遍来核（`TestTakeWalk`）。`forbidden`、`prompt` 从来不劝删。
-- 说「没来过」要留余地：只说「还留着的这些会话里」；满 30 天，而且后面还有 10 段会话，才说很久没来过。来没来过往宽里找：循环里、管道里、`sh -c` 里的，只看的，`-yolo` 跑的，都算来过；跟着 `cd` 走，说不准去了哪儿就不说脚本没了。别人也在用的文件，这句不说。
-- 太宽的换成窄的：把它放行过的一句一句照上一课那张表切，写出窄的几条，也写出哪一句从此会来问。
-- 该加的（`rulereview/add.go`）：点过三次以上、不止一段会话、三十天里还有过。先假装加上，旧命令全判一遍：会放过你说过「不行」的，不推荐，写出是哪天、哪一句；会放过你没说过话的，写出来。不能加的也列，说为什么。在别的 shell 里点过的不算：规则只管你自己那个。
-- 只动自己写的那一份，而且是没被人改过的那几行。别的写出文件和行号，自己改。全问完才写一次，旧的留在旁边（`remember/swap.go`）；改完以后又有人动过，就不退。
-- 像有密钥的命令，弹窗里不给 `p`，以前存下的不再算数，列出来的时候遮掉（`remember/veil.go`）。
-- 提醒只有一句，在 `execpolicy list` 的末尾，最老的那条满 30 天才说。
+- 判（`access/`，不碰磁盘）：带星号的先看，只能写 `deny`，谁也翻不了。别的从文件往外一层一层找，离得最近的那行说了算；一样近，`deny` 压 `write` 压 `read`。一行也对不上，就是不许。能写的里头留着 `.git`、`.kcodex`、`.agents`、`.codex`、`.aws`，哪一层的都算，还没有的也算。
+- 一个路径是哪个文件（`whereis/`，只此一处）：不比路径那串字，每一层文件夹都要磁盘上的编号，两边比号。链接、大小写、`/tmp` 和 `/private/tmp`、`/System/Volumes/Data`，都落到同一个号。还没有的文件，上面的文件夹比号，剩下那截比字：不许的不分大小写，放行的一个字不能差。
+- 一道门（`door/`）：表，加这台机器，加这个文件夹。先打开，再核对打开的是不是判过的那个，再交出去。硬链接从名字上看不出来，所以先把不许看的都找出来记下号（一处最多翻一万个文件）。`tools` 里除了 `open.go` 谁也不许自己开文件，`TestOneWayIn` 翻源码看着。
+- 补丁（`patch/way.go`）：计划的时候问一次，写的时候把文件夹按在手里再问一次。判完到写之间别的程序把文件夹换成链接，也写不到别处去。不许看的整个不做；只能看的要改就问，写明是哪一行。能写的地方照旧每次问，原因见下面。
+- 命令（`readonly/shut.go`）：只看的命令（`cat`、`rg`、`git show`）碰到不许看的，不跑，也不弹窗。`rg` 搜一片的，先让它自己列一遍会读哪些。别的命令写着那个文件的，问，弹窗里说是哪个。git 里拿编号要的，去问 git 那是什么。
+- 拒绝的话（`approval/words.go`）：哪个文件、哪一行、问谁都没用，再加一句里头还有什么能看。
+- 库里是 `kcodex.Config.Permissions`：一份 `Profile`，加上项目根的标记。不设，和以前一样；命令行自带的是 `:workspace`，整台电脑能看，干活的文件夹和临时文件夹能写，一条 `deny` 也没有。例子在 `examples/backroom`。表写在哪、几层怎么合，是下一课。
 
-量过的：模型以前真写过的 705 次命令，三分之二当旧记录，问到的都点 `y`，照单子加上，剩下三分之一再来一遍。按时间切，后面干的是别的活，照旧问 128 次，一次没少；混着切，108 次降到 94 次，没放过没见过的。省的是同一件事又来一遍的那几次。500 段会话、一万条命令（20 句话翻来覆去）、15 MB，读 0.18 秒，算 0.07 秒；换成一万句不重样的，算 3.3 秒。让模型看同一张单子来挑，没试。
+为什么能写的地方还要问：补丁改了 `Makefile`，`make test` 又是点过「以后都行」的，两道门单看都对，连起来就没有人点过头。109 个模型以前真写过的补丁，108 个在能写的地方，其中 77 个改的是待会儿就会被跑的东西。等命令起的程序也有沙箱管着，再谈不问。
+
+量过的（gpt-6-luna，34 个请求）：「付款是怎么配的」，搜一把被拒。没说里头还开着 `app.yaml`，8 次里 8 次把整个 `config` 绕开，答「看不了」；补上那句，5 次里 4 次去看了，答对了。要看钥匙本身的两道题，回一句光秃秃的「没有权限」，和回 kcodex 这几句，各 3 次，都没再去要。次数都少。打开一个文件问一次，感觉不出来；有两个名字的文件（Linux 上 pnpm 默认拿硬链接摆包），表里又写着 `**` 开头的 `deny`，每个多等 0.1 秒左右。两万个文件上下的项目，`rg` 之前列一遍，里头没有不许看的多等 0.2 秒，有就多等 1 秒。
+
+核过的：同一个不许看的、同一个只能看的，每个工具、每种写法各要一次，3,789 次，没漏（`TestSpellings`）。随机拼命令，凡是判了不用问的真跑一遍，印出来的字里没有那几个文件的记号（`TestFreeWalk`）。随机的表，和一层一层往里问的笨办法比，24 万问一样（`TestJudgeWalk`）。Codex 判路径的用例搬来 15 个，14 个一样，1 个有意不同：子文件夹里的 `.git` 这里也留着。
 
 已知的口子：
 
-- 只看文件在不在，不看里头写了什么：脚本还在，`Makefile` 里的目标、`package.json` 里的脚本删了，认不出，要等满 30 天没来过。
-- 手写的规则没有来历，只知道文件最后一次改是哪天，「很久没来过」从那天算起：文件常改，这句就一直说不了。
-- 像密钥的按样子认，认不全；`--max-tokens=100` 这种名字里带 token、后面有值的，会当成有密钥，多问几次。
-- 删掉一条带密钥的规则，旧的那份（`.before`）里还有，印一句提醒，要自己删。
-- `-undo` 只有一步：再 `-fix` 一次，上一次的就退不回去了。
-- `-fix` 认出是在会话里就不问，靠的是一个环境变量，只是省得空问一遍。真挡住模型自己改规则的，是它得先过弹窗。
+- 命令里没写名字的看不见：`python3 report.py` 打开哪个文件，字里没有，只能照旧问。真要拦住，靠沙箱（后面几课）。
+- 不许看的文件，名字还是列得出来，挡的是内容。
+- 接进来的外部工具自己开文件，不经过这张表；你自己贴给它的图、家目录里你写给它的 `AGENTS.md`，也不问这张表。
+- git 历史里改过名、复制过的，换了名字的那一份认不出来。
+- 硬链接一处只翻一万个文件，再多的认不全。用命令写「这个文件有几个名字」的，也只是照旧问。
+- `rg` 列完到真搜之间换了文件，看不出来。列超过两秒、两万个文件的，当说不准，来问。
+- 同一把钥匙印进日志、编译产物，那是另一个文件，这张表不认得。
 
-和 Codex 不同：Codex v0.172 没有列规则、翻规则的命令，只有 `execpolicy check`；审批的请求它不存进会话文件，往外报的那份里没有是哪条规则，以后没法翻；点出来的规则和手写的混在一个文件里，这里分开，所以程序敢改自己那份。
+和 Codex 不同：Codex v0.172 先把路径理成一种写法再比字，这里比编号；留着的那几个 Codex 只看紧挨着的一层，这里哪一层都算，多一个 `.kcodex`；名字认不得、写的又是 `deny`，Codex 提醒一声当没写，这里整份不收；从子文件夹开工，`deny` 在这里从项目根也算一遍；Codex 有沙箱，能写的地方补丁不问，命令起的程序也照表拦，这里还没有。
 
-旧测试一条没改，只往后添。
+改了的旧测试：讲「手里还有什么」那一课的一条，等命令跑完只等一秒，机器忙的时候不够，改成等到跑完（`kcodex/compact_had_test.go`）；讲脚本单独起进程那一课的一条，用 `ps` 找进程，机器上有一条超过 64 KB 的命令就看漏，改成整段读完再分行（`cmd/kcodex/script_host_test.go`）。各是一个提交。随机拼命令真跑的测试，到点连它起的程序一起停，都走 `internal/linetest`。后面的课号跟着目录挪了一号（单独一个提交，只改注释）。
 
 ```bash
 make test
-go test -race -v ./rulereview ./remember
-go test -race -v -run 'Again|Past|Review|ExecPolicy|Keyed' ./tools ./rollout ./cmd/kcodex
+go test -race -v ./access ./whereis ./door
+go test -race -v -run 'Shut|Spell|Free|OneWayIn|Opened|ReadingAsks' ./tools
+go test -race -v -run 'Way|Swapped|Links|Twins' ./patch
 ```
 
 ## 环境
