@@ -211,6 +211,14 @@ func clean(dir string) string {
 	return dir
 }
 
+// Path is the file it is in; "" for nil: a command that is held to some files has to be let read it. Lesson 120.
+func (n *Snapshot) Path() string {
+	if n == nil {
+		return ""
+	}
+	return n.path
+}
+
 // take takes the snapshot for dir. The file gets its name only once a
 // shell has sourced it without an error: nobody ever sees one that is
 // half written, or that no shell can read. And whoever sees it finds it

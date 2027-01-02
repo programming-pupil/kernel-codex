@@ -140,6 +140,8 @@ type turnContext struct {
 	waits *waits
 	// approvals is the session's. Lesson 110.
 	approvals *consents
+	// once are the session's: what the user has been told of its sandbox. Lesson 120.
+	once *toldOnce
 	// hadRead is what the model had read when it made the calls. Lesson 114.
 	hadRead *hadRead
 	// inForce is the session's config in force, where new tools of the
@@ -403,7 +405,13 @@ func (tc *turnContext) leg(ctx context.Context, m models.Info, cfg engine.Config
 	if turn.Door, err = tc.cfg.door(tc.sessionID, tc.saving.folder); err != nil { // Lesson 118
 		return engine.Result{}, err // not one without a door
 	}
-	turn.Permissions = tc.cfg.Permissions.InForce() // Lesson 119
+	turn.Permissions = tc.cfg.Permissions.InForce()                           // Lesson 119
+	turn.Cages, turn.Unasked = tc.cfg.Cages, tc.cfg.Approvals == ApprovalsOff // Lesson 120
+	turn.Tell = func(s string) {
+		if tc.once.first(s) {
+			tc.emit(TurnEvent{engine.Warning{Message: s}})
+		}
+	}
 	if k := tc.cfg.Remember; k != nil {
 		turn.Kept, turn.Keeps = k.Rules, tc.cfg.keeps()
 	}

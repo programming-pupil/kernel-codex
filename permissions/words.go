@@ -29,9 +29,9 @@ import (
 // in what the user pastes: it fell for them in none of three, and what runs does not depend
 // on it.
 //
-// A session that will have a sandbox says what that lets a command do before all of this,
-// and one whose network is shut says so right after it: what nobody can agree to, then who
-// agrees to the rest, then what they agreed to, which grows at the end.
+// What nobody can agree to comes first, then who agrees to the rest, then what they agreed to, which grows at
+// the end. Of the sandbox that the commands run in there is nothing in here, nor that they have no network: told so,
+// the model did no better than without, and what was held back it hears where it happens (package cage, Lesson 120).
 const (
 	now = "This is how it is now. What was said before of who is asked, and of what runs, does not hold any more.\n"
 

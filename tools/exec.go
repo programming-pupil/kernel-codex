@@ -16,6 +16,7 @@ import (
 
 	"github.com/programming-pupil/kernel-codex/approval"
 	"github.com/programming-pupil/kernel-codex/ask"
+	"github.com/programming-pupil/kernel-codex/cage"
 	"github.com/programming-pupil/kernel-codex/clock"
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/door"
@@ -89,6 +90,12 @@ type Turn struct {
 	// Door says what may be read and written, and is asked about each file as it is opened. nil:
 	// nothing is held back. Lesson 118.
 	Door *door.Door
+	// Cages is how a command is held to that once it runs, and what it starts. nil: as this machine does it
+	// (cage.Here). Unasked says that everything was agreed to beforehand, what only looks too. Tell tells
+	// the user something that they need hear once; nil: nobody is there. Lesson 120.
+	Cages   func() cage.System
+	Unasked bool
+	Tell    func(string)
 	// Diff adds up what the turn's patches change; nil: nobody does.
 	// Lesson 57.
 	Diff *turndiff.Tracker
@@ -429,6 +436,9 @@ func (execCommand) HandleParts(ctx context.Context, call Call) (codexapi.Result,
 		Shell: sh, Login: login, Wash: call.Turn.Wash, Screen: call.Turn.Screens}
 	if login {
 		c.Snapshot = call.Turn.Shell.Snapshots.Ready(dir)
+	}
+	if err := call.Turn.caged(ctx, &c); err != nil { // Lesson 120
+		return none, err
 	}
 	// All it writes is saved, for the answer may have only a part of it. But not
 	// what it reads out of a saved output: that is there already, and running the

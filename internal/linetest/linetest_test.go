@@ -17,7 +17,7 @@ var env = []string{"PATH=/usr/bin:/bin"}
 func TestRunStopsAll(t *testing.T) {
 	dir := t.TempDir()
 	start := time.Now()
-	out, ended := run(time.Second, "/bin/sh", "echo started; (sleep 3; echo > late) | cat; echo done", dir, env)
+	out, _, ended := run(time.Second, nil, "/bin/sh", "echo started; (sleep 3; echo > late) | cat; echo done", dir, env)
 	if took := time.Since(start); ended || string(out) != "started\n" || took > 4*time.Second {
 		t.Errorf("ended: %v, in %v: %q", ended, took, out)
 	}
@@ -31,6 +31,9 @@ func TestRun(t *testing.T) {
 	dir := t.TempDir()
 	if out, ended := Run("/bin/sh", "echo a > b; cat b no; exit 3", dir, env); !ended || !strings.HasPrefix(string(out), "a\n") || !strings.Contains(string(out), "no") {
 		t.Errorf("ended: %v: %q", ended, out)
+	}
+	if out, how, ended := Behind([]string{"/usr/bin/env", "A=b"}, "/bin/sh", "echo $A; exit 3", dir, env); !ended || string(out) != "b\n" || how != "exit status 3" {
+		t.Errorf("behind another: %v, %s: %q", ended, how, out)
 	}
 }
 

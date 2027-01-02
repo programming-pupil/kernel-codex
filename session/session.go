@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/programming-pupil/kernel-codex/agentsmd"
+	"github.com/programming-pupil/kernel-codex/cage"
 	"github.com/programming-pupil/kernel-codex/clock"
 	"github.com/programming-pupil/kernel-codex/codemode"
 	"github.com/programming-pupil/kernel-codex/codexapi"
@@ -243,9 +244,11 @@ type Config struct {
 	Keeps    *remember.Table
 	// Permissions say what the model may read and write, with the tools that open files
 	// themselves: what is shut stays so, whoever agrees. nil: nothing is held back, as before
-	// there were any. What a command opens they do not hold back, as long as there is no
-	// sandbox. Lesson 118.
+	// there were any. Lesson 118. What a command opens once it runs the system keeps to them, if there
+	// is a sandbox here. Lesson 120.
 	Permissions *door.Permissions
+	// Cages says what there is of sandboxes. nil: what this machine has (cage.Here). Lesson 120.
+	Cages func() cage.System
 	// PermissionsFor are those of another name, for a session that is to go by them from its next turn on
 	// (Settings.Permissions), or the error that says why it may not. They are the same each time it is asked for one
 	// name. nil: there are no others. Lesson 119.
@@ -527,7 +530,9 @@ type Session struct {
 	cells *tools.Cells
 	// approvals is what the user agreed to, and what they are asked. Lesson 110.
 	approvals *consents
-	floor     *engine.Floor
+	// once is what the user has been told of the sandbox. Lesson 120.
+	once  *toldOnce
+	floor *engine.Floor
 	// startedHere are the notes this session made of what it has going, for a
 	// conversation made short. Lesson 99.
 	startedHere startedNotes
@@ -747,7 +752,7 @@ func Start(ctx context.Context, cfg Config) *Session {
 	if cfg.AgentsMD != nil {
 		s.rules = agentsmd.NewReader(*cfg.AgentsMD) // Lesson 81; who may read them: Lessons 118 and 119
 	}
-	s.approvals = &consents{}
+	s.approvals, s.once = &consents{}, &toldOnce{}
 	s.cells = tools.NewCells(0)
 	if cfg.Restored != nil {
 		s.cells = cfg.Restored.scripted.Cells()
@@ -1299,6 +1304,7 @@ func (s *Session) turnContext(id string, p *permit) *turnContext {
 		floor:     s.floor,
 		waits:     &waits{},
 		approvals: s.approvals, // Lesson 110
+		once:      s.once,      // Lesson 120
 		inForce:   s.cfg.Load,  // Lesson 67, as the next two
 		host:      &s.host,
 		given:     cfg.Engine.Tools,

@@ -13,6 +13,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/programming-pupil/kernel-codex/access"
+	"github.com/programming-pupil/kernel-codex/cage"
+	"github.com/programming-pupil/kernel-codex/door"
 	"github.com/programming-pupil/kernel-codex/internal/linetest"
 )
 
@@ -24,6 +27,7 @@ type bench struct {
 	vars   []string
 	shells []string
 	rg     bool // there is one: no system brings it
+	cage   []string
 	before map[string]string
 	hung   []string // the lines that did not end
 }
@@ -49,7 +53,7 @@ func newBench(t *testing.T, more map[string]string) *bench {
 		}
 	}
 	env := map[string]string{"PATH": "/usr/bin:/bin", "HOME": dir, "LC_ALL": "C.UTF-8", "TMPDIR": t.TempDir()}
-	b := &bench{dir: dir, before: look(t, dir)}
+	b := &bench{dir: dir, before: look(t, dir), cage: caged(t, dir)}
 	if rg, err := exec.LookPath("rg"); err == nil {
 		bin := t.TempDir() // rg alone: what lies next to it is none of ours
 		if err := os.Symlink(rg, filepath.Join(bin, "rg")); err != nil {
@@ -69,13 +73,57 @@ func newBench(t *testing.T, more map[string]string) *bench {
 	return b
 }
 
+// caged is what stands before a command for it to run as kcodex runs one that only looks (Lesson 120); nil: there
+// is no cage here.
+func caged(t *testing.T, dir string) []string {
+	t.Helper()
+	here := cage.Here()
+	if here.Err != nil {
+		t.Logf("none of it is tried in a cage: %v", here.Err)
+		return nil
+	}
+	d, err := door.New(access.Default(), door.Setting{Roots: []string{dir}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	args, err := here.Args(cage.Of(d, cage.Look))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return args
+}
+
+// sameInCage runs line again in the cage, where it says out as it did before, and ends as it did: who put it on the
+// list has it work there too. What says something else each time, as date does, is left alone. Two programs in a pipe
+// complain in any order, and in the middle of each other's lines: so it is the letters that are compared.
+func (b *bench) sameInCage(t *testing.T, sh, line, out string) {
+	t.Helper()
+	if b.cage == nil {
+		return
+	}
+	again := func(before []string) string {
+		out, how, _ := linetest.Behind(before, sh, line, b.dir, b.vars)
+		return string(out) + how
+	}
+	letters := func(s string) string {
+		all := []byte(s)
+		slices.Sort(all)
+		return string(all)
+	}
+	if got := again(b.cage); letters(got) != letters(out) && letters(again(nil)) == letters(out) {
+		t.Errorf("%s with %s says in the cage\n%s\nand not\n%s", line, sh, got, out)
+	}
+}
+
 // run runs text in the shell sh, and is what it prints. No file may be another afterwards, and
 // none of the programs that lie about may have run.
 func (b *bench) run(t *testing.T, sh, text string) string {
 	t.Helper()
-	out, ended := linetest.Run(sh, text, b.dir, b.vars) // many make no sense, and say so
+	out, how, ended := linetest.Behind(nil, sh, text, b.dir, b.vars) // many make no sense, and say so
 	if !ended {
 		b.hung = append(b.hung, sh+" -c "+text)
+	} else {
+		b.sameInCage(t, sh, text, string(out)+how)
 	}
 	if now := look(t, b.dir); !maps.Equal(now, b.before) {
 		t.Fatalf("%s\nwith %s: there is now\n%v\nnot\n%v\nit said %s", text, sh, now, b.before, out)
@@ -109,6 +157,19 @@ func TestNothingHappens(t *testing.T) {
 	t.Logf("%d of %d let through, of %d programs", free, tried, len(ran))
 	if len(ran) < 15 {
 		t.Errorf("only %v ran", ran)
+	}
+}
+
+// TestPipedInCage: these take a file of their own to do it, and it is not one of the project's. Lesson 120.
+func TestPipedInCage(t *testing.T) {
+	b := newBench(t, map[string]string{"big.txt": strings.Repeat("a line of a log\n", 1_000_000)})
+	for _, line := range []string{"cat a.txt | diff - b.txt", "cat a.txt | diff -u a.txt -", "cat big.txt | sort | uniq -c", "tail -r big.txt | head -n 1", "cat big.txt | cmp - big.txt"} {
+		if !Free(Known.Judge(line, b.Place)) {
+			t.Errorf("%s is no look any more", line)
+		}
+		for _, sh := range b.shells {
+			b.run(t, sh, line)
+		}
 	}
 }
 

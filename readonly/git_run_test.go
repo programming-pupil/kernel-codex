@@ -372,9 +372,12 @@ func TestGitNothingHappens(t *testing.T) {
 		free++
 		ran[name]++
 		sh := g.shells[rnd.IntN(len(g.shells))]
-		out, ended := linetest.Run(sh, line, g.dir, g.vars)
+		out, how, ended := linetest.Behind(nil, sh, line, g.dir, g.vars)
 		if !ended { // git is the same everywhere
 			t.Errorf("%s does not end", line)
+		}
+		if ended {
+			g.sameInCage(t, sh, line, string(out)+how)
 		}
 		if now := files(); !maps.Equal(now, before) {
 			t.Fatalf("%s\nwith %s: something is another now: %v\nit said %s", line, sh, differ(before, now), out)
