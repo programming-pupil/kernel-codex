@@ -98,7 +98,10 @@ func TestWalk(t *testing.T) {
 	r := rand.New(rand.NewPCG(118, 2))
 	met := map[string]int{}
 	for range 60 {
-		dir := t.TempDir()
+		dir := filepath.Join(t.TempDir(), "1", "2", "3") // for who goes up from it to be in a folder of this round's own
+		must(t, os.MkdirAll(dir, 0o755))
+		top, err := filepath.EvalSymlinks(dir)
+		must(t, err)
 		dirs, files := []string{"."}, []string{}
 		pick := func(from []string) string { return from[r.IntN(len(from))] }
 		for i := range 14 {
@@ -115,7 +118,11 @@ func TestWalk(t *testing.T) {
 				to, err := filepath.Rel(filepath.Dir(name), pick(dirs))
 				must(t, err)
 				must(t, os.Symlink(to, full))
-				if info, err := os.Stat(full); err == nil && info.IsDir() { // up from a link may be somewhere else
+				if at, err := filepath.EvalSymlinks(full); err == nil { // up from a link may be somewhere else
+					if at != top && !strings.HasPrefix(at, top+"/") { // and even outside, where more rounds than one would put things
+						must(t, os.Remove(full))
+						continue
+					}
 					dirs = append(dirs, name)
 				}
 			case 4: // to a file, or to nothing
