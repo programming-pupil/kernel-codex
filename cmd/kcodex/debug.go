@@ -111,6 +111,9 @@ const debugUsage = `Usage:
       what may be read and written here, by the permissions that hold, or the
       table in FILE: each line, and who wrote it where; for each PATH, and by
       which line; -list: the profiles there are
+  kcodex debug sandbox [-as look|agreed|whole] [-rules] [-f FILE] [-permission-profile NAME] [-p profile] [-c key=value]... [--] [COMMAND...]
+      run a command of yours in the sandbox the model's run in here, and say
+      what it was kept from; -rules: what the system is told, and why
   kcodex debug tools [-json] [-yolo] [-p profile] [-c key=value]... [MODEL]
       the tools kcodex exec gives MODEL, as its requests describe them,
       with the bytes each takes; nothing is sent
@@ -183,6 +186,8 @@ func runDebug(args []string, stdout, stderr io.Writer) int {
 		return runDebugAsked(args[1:], stdout, stderr)
 	case len(args) > 0 && args[0] == "access":
 		return runDebugAccess(args[1:], stdout, stderr)
+	case len(args) > 0 && args[0] == "sandbox":
+		return runDebugSandbox(args[1:], os.Stdin, stdout, stderr)
 	case len(args) > 0 && args[0] == "tools":
 		return runDebugTools(args[1:], stdout, stderr)
 	case len(args) > 0 && args[0] == "prompt-input":
