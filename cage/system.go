@@ -14,6 +14,8 @@ type System struct {
 	// Args is what stands before a command for it to run by p. An error: p comes to more than the system is to be
 	// given.
 	Args func(p *Plan) ([]string, error)
+
+	bare func(path string) []string // Bare's
 }
 
 // ErrNone: kcodex has no cage for this system. Nothing is wrong, and there is nothing that could be done about it; if

@@ -32,6 +32,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/programming-pupil/kernel-codex/cage"
 	"github.com/programming-pupil/kernel-codex/codexapi"
 	"github.com/programming-pupil/kernel-codex/compact"
 	"github.com/programming-pupil/kernel-codex/engine"
@@ -981,7 +982,7 @@ func New(cfg Config) (*Agent, error) {
 	default:
 		return nil, fmt.Errorf("kcodex: Config.ToolMode is %q: want %s, %s or %s", cfg.ToolMode, ToolModeDirect, ToolModeCodeMode, ToolModeCodeModeOnly)
 	}
-	host, err := scriptHost(cfg.ScriptHost, reg) // Lesson 74
+	host, unheld, err := scriptHost(cfg.ScriptHost, reg, cage.Bare) // Lesson 74
 	if err != nil {
 		return nil, fmt.Errorf("kcodex: a process for scripts: %w", err)
 	}
@@ -1036,8 +1037,13 @@ func New(cfg Config) (*Agent, error) {
 	if cfg.CompactBy == ByServer && !caps.Compaction {
 		return nil, fmt.Errorf("kcodex: Config.CompactBy: %q, and %s has no way to ask for it", cfg.CompactBy, caps.API)
 	}
+	var warnings []string
+	if unheld != "" { // Lesson 120
+		warnings = []string{unheld}
+	}
 	a := &Agent{
 		cfg: session.Config{
+			Warnings: warnings,
 			Engine: engine.Config{
 				Model:       m,
 				ModelName:   cfg.ModelName,

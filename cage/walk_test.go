@@ -35,6 +35,14 @@ func TestMain(m *testing.M) {
 		try()
 		return
 	}
+	if os.Getenv("CAGE_TEST_BARE") != "" {
+		in := bufio.NewScanner(os.Stdin)
+		in.Scan()
+		file := in.Text()
+		in.Scan()
+		fmt.Println(strings.Join(bare(file, in.Text()), " "))
+		return
+	}
 	if os.Getenv("CAGE_TEST_HERE") != "" {
 		fmt.Println(cage.Here().Err)
 		return

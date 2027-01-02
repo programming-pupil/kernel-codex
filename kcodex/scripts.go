@@ -52,23 +52,35 @@ func ServeScripts(args []string, in io.Reader, out io.Writer) bool {
 
 // scriptHost is where the scripts of an agent with the tools reg run: in a
 // process of the program path, or of this one if it can do that; nil: here.
-// It starts one, so as to say now if that does not work.
-func scriptHost(path string, reg *tools.Registry) (*codemode.Host, error) {
+// It starts one, so as to say now if that does not work. around is what goes around it (cage.Bare). What is wrong
+// with that the user is to know, if the program is this one: it runs in there, or there is something wrong with kcodex.
+func scriptHost(path string, reg *tools.Registry, around func(path string) []string) (h *codemode.Host, warning string, err error) {
 	if !tools.WritesScripts(reg.Specs()) {
-		return nil, nil
+		return nil, "", nil
 	}
+	ours := path == ""
 	if path == "" {
 		if !servesScripts.Load() {
-			return nil, nil
+			return nil, "", nil
 		}
 		self, err := os.Executable()
 		if err != nil {
-			return nil, fmt.Errorf("where this program is: %w", err)
+			return nil, "", fmt.Errorf("where this program is: %w", err)
 		}
 		path = self
 	}
-	h := &codemode.Host{Path: path, Args: []string{scriptHostArg}}
-	ctx, cancel := context.WithTimeoutCause(context.Background(), 10*time.Second, fmt.Errorf("it said nothing for 10s"))
-	defer cancel()
-	return h, h.Check(ctx)
+	h = &codemode.Host{Path: path, Args: []string{scriptHostArg}, Around: around} // Lesson 120
+	check := func() error {
+		ctx, cancel := context.WithTimeoutCause(context.Background(), 10*time.Second, fmt.Errorf("it said nothing for 10s"))
+		defer cancel()
+		return h.Check(ctx)
+	}
+	if err = check(); err != nil { // somebody else's program may need more than ours to start, a library of its own, say
+		held := err
+		h.Around = nil
+		if err = check(); err == nil && ours {
+			warning = fmt.Sprintf("The process that the model's scripts run in does not start in its sandbox (%v), so it runs without. Scripts have no way to files or to the network in any case, but that is now all there is to hold them. Please report this.", held)
+		}
+	}
+	return h, warning, err
 }

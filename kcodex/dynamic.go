@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -163,11 +164,11 @@ func (a *Agent) goOn(ctx context.Context, cfg session.Config, saved *rollout.Sav
 	switch {
 	case len(ts) == 0:
 	case a.runDynamic == nil:
-		cfg.Warnings = []string{fmt.Sprintf(nobodyRuns, names(ts))}
+		cfg.Warnings = append(slices.Clip(cfg.Warnings), fmt.Sprintf(nobodyRuns, names(ts)))
 	default:
 		reg, err := a.with(ts)
 		if err != nil {
-			cfg.Warnings = []string{fmt.Sprintf("Tools this session was started with cannot be used here, and are left out:\n%v", err)}
+			cfg.Warnings = append(slices.Clip(cfg.Warnings), fmt.Sprintf("Tools this session was started with cannot be used here, and are left out:\n%v", err))
 		}
 		cfg.Engine.SetToolset(toolset(reg))
 	}

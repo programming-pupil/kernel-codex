@@ -31,6 +31,9 @@ type Host struct {
 	// is started for.
 	Path string
 	Args []string
+	// Around, if not nil, is what stands before Path and Args, for the system to hold the program to the two pipes it
+	// has (cage.Bare); none of it: it runs without. Lesson 120.
+	Around func(path string) []string
 
 	start func() (*process, error) // tests; nil: a process
 }
@@ -68,7 +71,14 @@ func (h *Host) open() (*process, error) {
 	if err != nil {
 		return nil, err
 	}
-	cmd := exec.Command(path, h.Args...)
+	args := append([]string{path}, h.Args...)
+	if h.Around != nil {
+		if real, err := filepath.EvalSymlinks(path); err == nil { // the system goes by that one
+			args[0] = real
+		}
+		args = append(h.Around(args[0]), args...)
+	}
+	cmd := exec.Command(args[0], args[1:]...)
 	cmd.Env = environment(cmd.Environ())
 	apart(cmd)
 	last := &tail{most: 8 << 10}

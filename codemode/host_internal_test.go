@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"runtime"
 	"runtime/debug"
 	"slices"
@@ -18,6 +19,7 @@ import (
 	"testing/synctest"
 	"time"
 
+	"github.com/programming-pupil/kernel-codex/cage"
 	"github.com/programming-pupil/kernel-codex/internal/procgroup"
 )
 
@@ -408,6 +410,36 @@ func TestInAProcessCheck(t *testing.T) {
 	out := Run(t.Context(), Script{Host: &Host{Path: "/no/such/program"}, Source: "text(1)"})
 	if got := fmt.Sprint(out.Err); got != "the script did not run, not a line of it: no process could be started for it (no such file or directory)" {
 		t.Error(got)
+	}
+}
+
+// TestInAProcessAround: what goes around the host is started, with the host behind it, by the name the system has for
+// it; and a script runs in the cage that there is for it as it does without.
+func TestInAProcessAround(t *testing.T) {
+	t.Setenv("TZ", "UTC")
+	link := t.TempDir() + "/host"
+	if err := os.Symlink(os.Args[0], link); err != nil {
+		t.Skip("no symlinks here:", err)
+	}
+	real, err := filepath.EvalSymlinks(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := &Host{Path: link, Args: []string{"script-host", "environ"}, Around: func(path string) []string {
+		if path != real {
+			t.Errorf("it is asked about %s, and the system calls it %s", path, real)
+		}
+		return []string{"/usr/bin/env", "TZ=Asia/Tokyo"}
+	}}
+	if got := shownBy(Run(t.Context(), Script{Host: h, Source: "x"})); !strings.Contains(got, "\nTZ=Asia/Tokyo\n") {
+		t.Errorf("it has %q", got)
+	}
+	h = &Host{Path: link, Args: []string{"script-host"}, Around: cage.Bare}
+	for range 2 {
+		out := Run(t.Context(), Script{Host: h, Source: `text([3, 1, 2].sort().join("") + new Date(0).getHours())`})
+		if got := shownBy(out); got != "1230" {
+			t.Errorf("in the cage: %q, %v", got, out.Err)
+		}
 	}
 }
 
